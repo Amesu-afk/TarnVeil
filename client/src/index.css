@@ -688,3 +688,87 @@ button.link:hover {
   color: var(--text-bright);
   background: rgba(88, 101, 242, 0.1);
 }
+
+/* ===== Адаптив: телефоны (≤768px) ===== */
+.menu-btn {
+  display: none;
+}
+.mobile-overlay {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  body,
+  #root,
+  .chat,
+  .center {
+    height: 100dvh; /* учитывает адресную строку мобильного браузера */
+  }
+
+  /* Боковые колонки превращаются в выезжающее меню (drawer) */
+  .servers-rail {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    transform: translateX(-312px);
+    transition: transform 0.2s ease;
+    z-index: 50;
+  }
+  .channels {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 72px;
+    transform: translateX(-312px);
+    transition: transform 0.2s ease;
+    z-index: 50;
+  }
+  .chat.sidebar-open .servers-rail,
+  .chat.sidebar-open .channels {
+    transform: translateX(0);
+  }
+
+  /* Затемнение позади меню */
+  .mobile-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.5);
+    z-index: 40;
+  }
+  .chat.sidebar-open .mobile-overlay {
+    display: block;
+  }
+
+  /* Чат — на весь экран; список участников прячем */
+  .main {
+    width: 100%;
+  }
+  .members {
+    display: none;
+  }
+
+  /* Кнопка-гамбургер в шапке канала */
+  .menu-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    margin-right: 4px;
+    font-size: 20px;
+    color: var(--text);
+    border-radius: 4px;
+  }
+  .menu-btn:hover {
+    background: rgba(255, 255, 255, 0.06);
+  }
+
+  /* Вход и модалки — по ширине экрана */
+  .auth-card {
+    width: 90%;
+  }
+  .modal {
+    width: 90%;
+  }
+}

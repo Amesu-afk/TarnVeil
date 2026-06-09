@@ -67,6 +67,7 @@ export default function Chat({ token, user, onLogout }: Props) {
   const [messages, setMessages] = useState<Message[]>([])
   const [onlineUsers, setOnlineUsers] = useState<User[]>([])
   const [text, setText] = useState('')
+  const [sidebarOpen, setSidebarOpen] = useState(false) // мобильное боковое меню
 
   // Голос
   const [voiceState, setVoiceState] = useState<VoiceState>({})
@@ -224,7 +225,10 @@ export default function Chat({ token, user, onLogout }: Props) {
     modal === 'server' ? 'Новый сервер' : modal === 'channel' ? 'Новый канал' : modal === 'join' ? 'Войти по коду' : ''
 
   return (
-    <div className="chat">
+    <div className={'chat' + (sidebarOpen ? ' sidebar-open' : '')}>
+      {/* Затемнение позади бокового меню (только на телефоне) */}
+      <div className="mobile-overlay" onClick={() => setSidebarOpen(false)} />
+
       {/* Колонка серверов */}
       <aside className="servers-rail">
         {servers.map((s) => (
@@ -267,7 +271,10 @@ export default function Chat({ token, user, onLogout }: Props) {
                 <div key={c.id} className="voice-group">
                   <button
                     className={'channel voice' + (here ? ' active' : '')}
-                    onClick={() => (here ? leaveVoice() : joinVoice(c.id))}
+                    onClick={() => {
+                      here ? leaveVoice() : joinVoice(c.id)
+                      setSidebarOpen(false)
+                    }}
                   >
                     <span className="vicon">🔊</span>
                     {c.name}
@@ -286,7 +293,10 @@ export default function Chat({ token, user, onLogout }: Props) {
               <button
                 key={c.id}
                 className={'channel' + (c.id === activeChannelId ? ' active' : '')}
-                onClick={() => setActiveChannelId(c.id)}
+                onClick={() => {
+                  setActiveChannelId(c.id)
+                  setSidebarOpen(false)
+                }}
               >
                 <span className="hash">#</span>
                 {c.name}
@@ -331,6 +341,9 @@ export default function Chat({ token, user, onLogout }: Props) {
       {/* Основная область — сообщения */}
       <main className="main">
         <header className="channel-header">
+          <button className="menu-btn" onClick={() => setSidebarOpen(true)} title="Каналы">
+            ☰
+          </button>
           <span className="hash">#</span>
           {activeChannel?.name ?? '—'}
         </header>
