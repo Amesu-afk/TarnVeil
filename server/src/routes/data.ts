@@ -155,4 +155,75 @@ export async function dataRoutes(app: FastifyInstance) {
     await prisma.server.delete({ where: { id: serverId } })
     return reply.send({ ok: true })
   })
+
+  // Переименовать сервер (только владелец)
+  app.patch('/servers/:serverId', async (request, reply) => {
+    const user = getUserFromHeader(request.headers.authorization)
+    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const { serverId } = request.params as { serverId: string }
+    const { name } = (request.body ?? {}) as { name?: string }
+    const trimmed = (name ?? '').trim()
+    if (trimmed.length < 2) return reply.code(400).send({ error: 'Название — минимум 2 символа' })
+    const server = await prisma.server.findUnique({ where: { id: serverId }, select: { ownerId: true } })
+    if (!server) return reply.code(404).send({ error: 'Сервер не найден' })
+    if (server.ownerId !== user.userId) return reply.code(403).send({ error: 'Только владелец' })
+    const updated = await prisma.server.update({
+      where: { id: serverId },
+      data: { name: trimmed },
+      select: { id: true, name: true }
+    })
+    return reply.send({ server: updated })
+  })
+
+  // Переименовать канал (только владелец сервера)
+  app.patch('/channels/:channelId', async (request, reply) => {
+    const user = getUserFromHeader(request.headers.authorization)
+    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const { channelId } = request.params as { channelId: string }
+    const { name } = (request.body ?? {}) as { name?: string }
+    const trimmed = (name ?? '').trim().toLowerCase().replace(/\s+/g, '-')
+    if (!trimmed) return reply.code(400).send({ error: 'Укажи название канала' })
+    const channel = await prisma.channel.findUnique({
+      where: { id: channelId },
+      select: { server: { select: { ownerId: true } } }
+    })
+    if (!channel) return reply.code(404).send({ error: 'Канал не найден' })
+    if (channel.server.ownerId !== user.userId) return reply.code(403).send({ error: 'Только владелец сервера' })
+    const updated = await prisma.channel.update({
+      where: { id: channelId },
+      data: { name: trimmed },
+      select: { id: true, name: true, type: true }
+    })
+    return reply.send({ channel: updated })
+  })
+
+  // Удалить канал (только владелец сервера) — сообщения удалятся каскадом
+  app.delete('/channels/:channelId', async (request, reply) => {
+    const user = getUserFromHeader(request.headers.authorization)
+    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const { channelId } = request.params as { channelId: string }
+    const channel = await prisma.channel.findUnique({
+      where: { id: channelId },
+      select: { server: { select: { ownerId: true } } }
+    })
+    if (!channel) return reply.code(404).send({ error: 'Канал не найден' })
+    if (channel.server.ownerId !== user.userId) return reply.code(403).send({ error: 'Только владелец сервера' })
+    await prisma.channel.delete({ where: { id: channelId } })
+    return reply.send({ ok: true })
+  })
+
+  // Очистить все сообщения канала (только владелец сервера)
+  app.delete('/channels/:channelId/messages', async (request, reply) => {
+    const user = getUserFromHeader(request.headers.authorization)
+    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const { channelId } = request.params as { channelId: string }
+    const channel = await prisma.channel.findUnique({
+      where: { id: channelId },
+      select: { server: { select: { ownerId: true } } }
+    })
+    if (!channel) return reply.code(404).send({ error: 'Канал не найден' })
+    if (channel.server.ownerId !== user.userId) return reply.code(403).send({ error: 'Только владелец сервера' })
+    await prisma.message.deleteMany({ where: { channelId } })
+    return reply.send({ ok: true })
+  })
 }

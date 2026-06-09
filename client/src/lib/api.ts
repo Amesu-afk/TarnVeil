@@ -5,9 +5,10 @@ const BASE = import.meta.env.DEV ? 'http://127.0.0.1:3001' : window.location.ori
 
 async function request(path: string, options: RequestInit = {}, token: string | null = null) {
   const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
     ...(options.headers as Record<string, string> | undefined)
   }
+  // Content-Type ставим только когда есть тело — иначе Fastify ругается на пустой body у DELETE
+  if (options.body) headers['Content-Type'] = 'application/json'
   if (token) headers.Authorization = `Bearer ${token}`
 
   const res = await fetch(`${BASE}${path}`, { ...options, headers })
@@ -47,5 +48,17 @@ export const api = {
     request(`/livekit/token?room=${encodeURIComponent(room)}`, {}, token),
 
   deleteServer: (serverId: string, token: string) =>
-    request(`/servers/${serverId}`, { method: 'DELETE' }, token)
+    request(`/servers/${serverId}`, { method: 'DELETE' }, token),
+
+  renameServer: (serverId: string, name: string, token: string) =>
+    request(`/servers/${serverId}`, { method: 'PATCH', body: JSON.stringify({ name }) }, token),
+
+  renameChannel: (channelId: string, name: string, token: string) =>
+    request(`/channels/${channelId}`, { method: 'PATCH', body: JSON.stringify({ name }) }, token),
+
+  deleteChannel: (channelId: string, token: string) =>
+    request(`/channels/${channelId}`, { method: 'DELETE' }, token),
+
+  clearChannelMessages: (channelId: string, token: string) =>
+    request(`/channels/${channelId}/messages`, { method: 'DELETE' }, token)
 }

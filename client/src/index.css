@@ -828,3 +828,57 @@ button.link:hover {
 .primary.danger:hover {
   background: #c93b3e;
 }
+
+/* ===== Управление каналами/серверами ===== */
+.channel-row {
+  display: flex;
+  align-items: center;
+}
+.channel-row .channel {
+  flex: 1;
+  min-width: 0;
+}
+.channel-gear {
+  color: var(--text-muted);
+  width: 26px;
+  height: 30px;
+  flex-shrink: 0;
+  font-size: 13px;
+  border-radius: 4px;
+  opacity: 0.45;
+}
+.channel-row:hover .channel-gear {
+  opacity: 1;
+}
+.channel-gear:hover {
+  color: var(--text-bright);
+  background: rgba(255, 255, 255, 0.06);
+}
+.settings-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.settings-actions button {
+  padding: 10px;
+  border-radius: 6px;
+  font-weight: 600;
+  font-size: 14px;
+}
+.btn-warn {
+  background: rgba(240, 178, 50, 0.15);
+  color: #f0b232;
+}
+.btn-warn:hover {
+  background: #f0b232;
+  color: #1a1a1a;
+}
+.btn-danger {
+  background: rgba(242, 63, 67, 0.15);
+  color: #f5a3a5;
+}
+.btn-danger:hover {
+  background: var(--danger);
+  color: #fff;
+}

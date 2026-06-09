@@ -32,7 +32,7 @@ interface VoiceMember {
 }
 type VoiceState = Record<string, VoiceMember[]>
 
-type ModalType = 'server' | 'channel' | 'join' | 'invite' | 'deleteServer'
+type ModalType = 'server' | 'channel' | 'join' | 'invite' | 'deleteServer' | 'renameServer' | 'channelSettings'
 
 // Набор смайлов для быстрой вставки
 const EMOJIS = ['😀','😂','😅','😊','😍','😎','🤔','😢','😡','👍','👎','🙏','🔥','🎉','❤️','💯','✅','❌','👀','🚀','🥳','😴','🤝','💪','🙌','🤩','😜','😱','🤯','🫡','👋','🍕','☕','🎮','😭','🥺','😉','🤣','💀','✨']
@@ -73,6 +73,7 @@ export default function Chat({ token, user, onLogout }: Props) {
   const [text, setText] = useState('')
   const [sidebarOpen, setSidebarOpen] = useState(false) // мобильное боковое меню
   const [emojiOpen, setEmojiOpen] = useState(false)
+  const [settingsChannel, setSettingsChannel] = useState<Channel | null>(null)
 
   // Голос
   const [voiceState, setVoiceState] = useState<VoiceState>({})
@@ -92,6 +93,7 @@ export default function Chat({ token, user, onLogout }: Props) {
   const activeServer = servers.find((s) => s.id === activeServerId) ?? null
   const activeChannel = activeServer?.channels.find((c) => c.id === activeChannelId) ?? null
   const voiceChannelName = servers.flatMap((s) => s.channels).find((c) => c.id === voiceChannelId)?.name ?? ''
+  const isOwner = !!activeServer && activeServer.ownerId === user.id
 
   // 1) Сокет: онлайн + голос; грузим серверы
   useEffect(() => {
@@ -182,12 +184,77 @@ export default function Chat({ token, user, onLogout }: Props) {
     }
   }
 
+  function openServerRename() {
+    if (!activeServer) return
+    setModalValue(activeServer.name)
+    setModalError('')
+    setModal('renameServer')
+  }
+  function openChannelSettings(c: Channel) {
+    setSettingsChannel(c)
+    setModalValue(c.name)
+    setModalError('')
+    setModal('channelSettings')
+  }
+
+  async function renameServer() {
+    if (!activeServerId) return
+    const name = modalValue.trim()
+    if (!name) return
+    try {
+      await api.renameServer(activeServerId, name, token)
+      await refreshServers()
+      closeModal()
+    } catch (err) {
+      setModalError(err instanceof Error ? err.message : 'Не удалось')
+    }
+  }
+  async function renameChannel() {
+    if (!settingsChannel) return
+    const name = modalValue.trim()
+    if (!name) return
+    try {
+      await api.renameChannel(settingsChannel.id, name, token)
+      await refreshServers()
+      closeModal()
+    } catch (err) {
+      setModalError(err instanceof Error ? err.message : 'Не удалось')
+    }
+  }
+  async function clearChannel() {
+    if (!settingsChannel) return
+    try {
+      await api.clearChannelMessages(settingsChannel.id, token)
+      if (settingsChannel.id === activeChannelId) setMessages([])
+      closeModal()
+    } catch (err) {
+      setModalError(err instanceof Error ? err.message : 'Не удалось')
+    }
+  }
+  async function deleteChannel() {
+    if (!settingsChannel) return
+    const delId = settingsChannel.id
+    try {
+      await api.deleteChannel(delId, token)
+      const list = await refreshServers()
+      if (delId === activeChannelId) {
+        const srv = list.find((s) => s.id === activeServerId)
+        const next = srv?.channels.find((c) => c.type !== 'voice') ?? srv?.channels[0]
+        setActiveChannelId(next?.id ?? null)
+      }
+      closeModal()
+    } catch (err) {
+      setModalError(err instanceof Error ? err.message : 'Не удалось')
+    }
+  }
+
   function closeModal() {
     setModal(null)
     setModalValue('')
     setModalError('')
     setInviteCode('')
     setCopied(false)
+    setSettingsChannel(null)
   }
 
   async function openModal(type: ModalType) {
@@ -285,10 +352,15 @@ export default function Chat({ token, user, onLogout }: Props) {
               <button className="icon-btn" title="Создать канал" onClick={() => openModal('channel')}>
                 +
               </button>
-              {activeServer.ownerId === user.id && (
-                <button className="icon-btn danger" title="Удалить сервер" onClick={() => openModal('deleteServer')}>
-                  🗑
-                </button>
+              {isOwner && (
+                <>
+                  <button className="icon-btn" title="Переименовать сервер" onClick={openServerRename}>
+                    ✎
+                  </button>
+                  <button className="icon-btn danger" title="Удалить сервер" onClick={() => openModal('deleteServer')}>
+                    🗑
+                  </button>
+                </>
               )}
             </div>
           )}
@@ -296,21 +368,29 @@ export default function Chat({ token, user, onLogout }: Props) {
 
         <div className="channel-list">
           {activeServer?.channels.map((c) => {
+            const gear = isOwner ? (
+              <button className="channel-gear" title="Настройки канала" onClick={() => openChannelSettings(c)}>
+                ⚙
+              </button>
+            ) : null
             if (c.type === 'voice') {
               const members = voiceState[c.id] ?? []
               const here = c.id === voiceChannelId
               return (
                 <div key={c.id} className="voice-group">
-                  <button
-                    className={'channel voice' + (here ? ' active' : '')}
-                    onClick={() => {
-                      here ? leaveVoice() : joinVoice(c.id)
-                      setSidebarOpen(false)
-                    }}
-                  >
-                    <span className="vicon">🔊</span>
-                    {c.name}
-                  </button>
+                  <div className="channel-row">
+                    <button
+                      className={'channel voice' + (here ? ' active' : '')}
+                      onClick={() => {
+                        here ? leaveVoice() : joinVoice(c.id)
+                        setSidebarOpen(false)
+                      }}
+                    >
+                      <span className="vicon">🔊</span>
+                      {c.name}
+                    </button>
+                    {gear}
+                  </div>
                   {members.map((m) => (
                     <div className="voice-member" key={m.socketId}>
                       <span className="vdot" />
@@ -322,17 +402,19 @@ export default function Chat({ token, user, onLogout }: Props) {
               )
             }
             return (
-              <button
-                key={c.id}
-                className={'channel' + (c.id === activeChannelId ? ' active' : '')}
-                onClick={() => {
-                  setActiveChannelId(c.id)
-                  setSidebarOpen(false)
-                }}
-              >
-                <span className="hash">#</span>
-                {c.name}
-              </button>
+              <div key={c.id} className="channel-row">
+                <button
+                  className={'channel' + (c.id === activeChannelId ? ' active' : '')}
+                  onClick={() => {
+                    setActiveChannelId(c.id)
+                    setSidebarOpen(false)
+                  }}
+                >
+                  <span className="hash">#</span>
+                  {c.name}
+                </button>
+                {gear}
+              </div>
             )
           })}
         </div>
@@ -509,6 +591,54 @@ export default function Chat({ token, user, onLogout }: Props) {
                   </button>
                   <button type="button" className="primary danger" onClick={deleteServer}>
                     Удалить
+                  </button>
+                </div>
+              </>
+            ) : modal === 'renameServer' ? (
+              <>
+                <h2>Переименовать сервер</h2>
+                <input
+                  autoFocus
+                  value={modalValue}
+                  onChange={(e) => setModalValue(e.target.value)}
+                  placeholder="Название сервера"
+                />
+                {modalError && <div className="error">{modalError}</div>}
+                <div className="modal-actions">
+                  <button type="button" className="link" onClick={closeModal}>
+                    Отмена
+                  </button>
+                  <button type="button" className="primary" onClick={renameServer}>
+                    Сохранить
+                  </button>
+                </div>
+              </>
+            ) : modal === 'channelSettings' ? (
+              <>
+                <h2>Настройки канала</h2>
+                <input
+                  autoFocus
+                  value={modalValue}
+                  onChange={(e) => setModalValue(e.target.value)}
+                  placeholder="название-канала"
+                />
+                {modalError && <div className="error">{modalError}</div>}
+                <div className="settings-actions">
+                  <button type="button" className="primary" onClick={renameChannel}>
+                    Сохранить имя
+                  </button>
+                  {settingsChannel?.type === 'text' && (
+                    <button type="button" className="btn-warn" onClick={clearChannel}>
+                      🧹 Очистить чат
+                    </button>
+                  )}
+                  <button type="button" className="btn-danger" onClick={deleteChannel}>
+                    🗑 Удалить канал
+                  </button>
+                </div>
+                <div className="modal-actions">
+                  <button type="button" className="link" onClick={closeModal}>
+                    Закрыть
                   </button>
                 </div>
               </>
