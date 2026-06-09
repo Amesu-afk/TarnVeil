@@ -1,0 +1,24 @@
+# зависимости
+node_modules/
+
+# сборки
+dist/
+dist-electron/
+out/
+build/
+
+# логи
+*.log
+npm-debug.log*
+
+# окружение / секреты
+.env
+.env.*
+
+# база данных (появится в Фазе 1)
+*.db
+*.sqlite
+
+# системное
+.DS_Store
+Thumbs.db

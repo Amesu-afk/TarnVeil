@@ -1,0 +1,44 @@
+// Обёртка над fetch для общения с сервером по HTTP.
+// В разработке — локальный сервер; в собранной версии — тот же адрес,
+// откуда открыта страница (это и будет адрес туннеля/хостинга).
+const BASE = import.meta.env.DEV ? 'http://127.0.0.1:3001' : window.location.origin
+
+async function request(path: string, options: RequestInit = {}, token: string | null = null) {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...(options.headers as Record<string, string> | undefined)
+  }
+  if (token) headers.Authorization = `Bearer ${token}`
+
+  const res = await fetch(`${BASE}${path}`, { ...options, headers })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(data.error || `Ошибка ${res.status}`)
+  return data
+}
+
+export const api = {
+  register: (username: string, password: string) =>
+    request('/auth/register', { method: 'POST', body: JSON.stringify({ username, password }) }),
+
+  login: (username: string, password: string) =>
+    request('/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) }),
+
+  me: (token: string) => request('/auth/me', {}, token),
+
+  getServers: (token: string) => request('/servers', {}, token),
+
+  getMessages: (channelId: string, token: string) =>
+    request(`/channels/${channelId}/messages`, {}, token),
+
+  createServer: (name: string, token: string) =>
+    request('/servers', { method: 'POST', body: JSON.stringify({ name }) }, token),
+
+  createChannel: (serverId: string, name: string, token: string, type: string = 'text') =>
+    request(`/servers/${serverId}/channels`, { method: 'POST', body: JSON.stringify({ name, type }) }, token),
+
+  createInvite: (serverId: string, token: string) =>
+    request(`/servers/${serverId}/invites`, { method: 'POST', body: JSON.stringify({}) }, token),
+
+  joinByCode: (code: string, token: string) =>
+    request(`/invites/${code}/join`, { method: 'POST', body: JSON.stringify({}) }, token)
+}

@@ -1,0 +1,83 @@
+// Схема базы данных RuDiscord.
+// После изменений выполняй: npm run db:migrate
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// Пользователь
+model User {
+  id           String   @id @default(cuid())
+  username     String   @unique
+  passwordHash String
+  createdAt    DateTime @default(now())
+
+  ownedServers Server[]     @relation("ServerOwner")
+  memberships  Membership[]
+  messages     Message[]
+}
+
+// Сервер (как «гильдия» в Discord) — контейнер для каналов
+model Server {
+  id        String   @id @default(cuid())
+  name      String
+  ownerId   String
+  createdAt DateTime @default(now())
+
+  owner       User         @relation("ServerOwner", fields: [ownerId], references: [id])
+  channels    Channel[]
+  memberships Membership[]
+  invites     Invite[]
+}
+
+// Участие пользователя в сервере (связь многие-ко-многим)
+model Membership {
+  id       String   @id @default(cuid())
+  userId   String
+  serverId String
+  joinedAt DateTime @default(now())
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  server Server @relation(fields: [serverId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, serverId])
+}
+
+// Канал внутри сервера
+model Channel {
+  id        String   @id @default(cuid())
+  name      String
+  type      String   @default("text") // text | voice (голос — в Фазе 3)
+  serverId  String
+  createdAt DateTime @default(now())
+
+  server   Server    @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  messages Message[]
+}
+
+// Сообщение в канале
+model Message {
+  id        String   @id @default(cuid())
+  content   String
+  channelId String
+  authorId  String
+  createdAt DateTime @default(now())
+
+  channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  author  User    @relation(fields: [authorId], references: [id])
+}
+
+// Приглашение в сервер: по короткому коду можно вступить
+model Invite {
+  code      String   @id
+  serverId  String
+  createdBy String
+  createdAt DateTime @default(now())
+
+  server Server @relation(fields: [serverId], references: [id], onDelete: Cascade)
+}

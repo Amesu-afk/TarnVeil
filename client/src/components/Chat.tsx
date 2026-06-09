@@ -1,0 +1,501 @@
+import { useEffect, useRef, useState, Fragment, type FormEvent } from 'react'
+import { api } from '../lib/api'
+import { connectSocket, getSocket, disconnectSocket } from '../lib/socket'
+import { useVoice } from '../lib/useVoice'
+
+interface User {
+  id: string
+  username: string
+}
+interface Channel {
+  id: string
+  name: string
+  type: string
+}
+interface Server {
+  id: string
+  name: string
+  channels: Channel[]
+}
+interface Message {
+  id: string
+  content: string
+  channelId: string
+  createdAt: string
+  author: { id: string; username: string }
+}
+interface VoiceMember {
+  socketId: string
+  userId: string
+  username: string
+}
+type VoiceState = Record<string, VoiceMember[]>
+
+type ModalType = 'server' | 'channel' | 'join' | 'invite'
+
+interface Props {
+  token: string
+  user: User
+  onLogout: () => void
+}
+
+function avatarColor(name: string): string {
+  let hash = 0
+  for (let i = 0; i < name.length; i++) hash = name.charCodeAt(i) + ((hash << 5) - hash)
+  return `hsl(${Math.abs(hash) % 360}, 60%, 50%)`
+}
+function initial(name: string): string {
+  return name.slice(0, 1).toUpperCase()
+}
+function formatTime(iso: string): string {
+  return new Date(iso).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
+}
+function formatDate(iso: string): string {
+  const d = new Date(iso)
+  const today = new Date()
+  const yesterday = new Date()
+  yesterday.setDate(today.getDate() - 1)
+  if (d.toDateString() === today.toDateString()) return 'Сегодня'
+  if (d.toDateString() === yesterday.toDateString()) return 'Вчера'
+  return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })
+}
+
+export default function Chat({ token, user, onLogout }: Props) {
+  const [servers, setServers] = useState<Server[]>([])
+  const [activeServerId, setActiveServerId] = useState<string | null>(null)
+  const [activeChannelId, setActiveChannelId] = useState<string | null>(null)
+  const [messages, setMessages] = useState<Message[]>([])
+  const [onlineUsers, setOnlineUsers] = useState<User[]>([])
+  const [text, setText] = useState('')
+
+  // Голос
+  const [voiceState, setVoiceState] = useState<VoiceState>({})
+  const [voiceChannelId, setVoiceChannelId] = useState<string | null>(null)
+  const { muted, toggleMute, micError, remoteStreams } = useVoice(voiceChannelId)
+
+  // Модальные окна
+  const [modal, setModal] = useState<ModalType | null>(null)
+  const [modalValue, setModalValue] = useState('')
+  const [modalError, setModalError] = useState('')
+  const [channelType, setChannelType] = useState<'text' | 'voice'>('text')
+  const [inviteCode, setInviteCode] = useState('')
+  const [copied, setCopied] = useState(false)
+
+  const bottomRef = useRef<HTMLDivElement>(null)
+
+  const activeServer = servers.find((s) => s.id === activeServerId) ?? null
+  const activeChannel = activeServer?.channels.find((c) => c.id === activeChannelId) ?? null
+  const voiceChannelName = servers.flatMap((s) => s.channels).find((c) => c.id === voiceChannelId)?.name ?? ''
+
+  // 1) Сокет: онлайн + голос; грузим серверы
+  useEffect(() => {
+    const socket = connectSocket(token)
+    socket.on('presence', (list: User[]) => setOnlineUsers(list))
+    socket.on('voice_state', (state: VoiceState) => setVoiceState(state))
+
+    api.getServers(token).then((data) => {
+      const list: Server[] = data.servers
+      setServers(list)
+      const firstServer = list[0]
+      if (firstServer) {
+        setActiveServerId(firstServer.id)
+        const firstText = firstServer.channels.find((c) => c.type !== 'voice') ?? firstServer.channels[0]
+        setActiveChannelId(firstText?.id ?? null)
+      }
+    })
+    return () => disconnectSocket()
+  }, [token])
+
+  // 2) Текстовый канал: история + комната + подписка на новые сообщения
+  useEffect(() => {
+    if (!activeChannelId) {
+      setMessages([])
+      return
+    }
+    const socket = getSocket()
+    if (!socket) return
+
+    api
+      .getMessages(activeChannelId, token)
+      .then((data) => setMessages(data.messages))
+      .catch(() => setMessages([]))
+
+    socket.emit('join_channel', activeChannelId)
+
+    function onNew(msg: Message) {
+      if (msg.channelId === activeChannelId) setMessages((prev) => [...prev, msg])
+    }
+    socket.on('new_message', onNew)
+    return () => {
+      socket.off('new_message', onNew)
+    }
+  }, [activeChannelId, token])
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [messages])
+
+  async function refreshServers(): Promise<Server[]> {
+    const data = await api.getServers(token)
+    setServers(data.servers)
+    return data.servers
+  }
+
+  function selectServer(server: Server) {
+    setActiveServerId(server.id)
+    const firstText = server.channels.find((c) => c.type !== 'voice') ?? server.channels[0]
+    setActiveChannelId(firstText?.id ?? null)
+  }
+
+  // Голос: просто меняем состояние — всю работу (микрофон, WebRTC, join/leave) делает useVoice
+  function joinVoice(channelId: string) {
+    setVoiceChannelId(channelId)
+  }
+  function leaveVoice() {
+    setVoiceChannelId(null)
+  }
+
+  function closeModal() {
+    setModal(null)
+    setModalValue('')
+    setModalError('')
+    setInviteCode('')
+    setCopied(false)
+  }
+
+  async function openModal(type: ModalType) {
+    setModalValue('')
+    setModalError('')
+    setInviteCode('')
+    setCopied(false)
+    setChannelType('text')
+    setModal(type)
+    if (type === 'invite' && activeServerId) {
+      try {
+        const res = await api.createInvite(activeServerId, token)
+        setInviteCode(res.code)
+      } catch (err) {
+        setModalError(err instanceof Error ? err.message : 'Не удалось создать приглашение')
+      }
+    }
+  }
+
+  async function submitModal(e: FormEvent) {
+    e.preventDefault()
+    const value = modalValue.trim()
+    if (!value) return
+    setModalError('')
+    try {
+      if (modal === 'server') {
+        const { server } = await api.createServer(value, token)
+        await refreshServers()
+        setActiveServerId(server.id)
+        setActiveChannelId(server.channels[0]?.id ?? null)
+      } else if (modal === 'channel' && activeServerId) {
+        await api.createChannel(activeServerId, value, token, channelType)
+        await refreshServers()
+      } else if (modal === 'join') {
+        const { server } = await api.joinByCode(value, token)
+        await refreshServers()
+        if (server) {
+          setActiveServerId(server.id)
+          setActiveChannelId(server.channels[0]?.id ?? null)
+        }
+      }
+      closeModal()
+    } catch (err) {
+      setModalError(err instanceof Error ? err.message : 'Не получилось')
+    }
+  }
+
+  function copyInvite() {
+    navigator.clipboard.writeText(inviteCode).then(() => setCopied(true))
+  }
+
+  function send(e: FormEvent) {
+    e.preventDefault()
+    const content = text.trim()
+    if (!content || !activeChannelId) return
+    getSocket()?.emit('send_message', { channelId: activeChannelId, content })
+    setText('')
+  }
+
+  const modalTitle =
+    modal === 'server' ? 'Новый сервер' : modal === 'channel' ? 'Новый канал' : modal === 'join' ? 'Войти по коду' : ''
+
+  return (
+    <div className="chat">
+      {/* Колонка серверов */}
+      <aside className="servers-rail">
+        {servers.map((s) => (
+          <button
+            key={s.id}
+            className={'server-icon' + (s.id === activeServerId ? ' active' : '')}
+            title={s.name}
+            onClick={() => selectServer(s)}
+          >
+            {initial(s.name)}
+          </button>
+        ))}
+        <button className="server-icon add" title="Создать или войти в сервер" onClick={() => openModal('server')}>
+          +
+        </button>
+      </aside>
+
+      {/* Колонка каналов */}
+      <nav className="channels">
+        <div className="server-name">
+          <span className="server-name-text">{activeServer?.name ?? 'RuDiscord'}</span>
+          {activeServer && (
+            <div className="server-actions">
+              <button className="icon-btn" title="Пригласить" onClick={() => openModal('invite')}>
+                🔗
+              </button>
+              <button className="icon-btn" title="Создать канал" onClick={() => openModal('channel')}>
+                +
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className="channel-list">
+          {activeServer?.channels.map((c) => {
+            if (c.type === 'voice') {
+              const members = voiceState[c.id] ?? []
+              const here = c.id === voiceChannelId
+              return (
+                <div key={c.id} className="voice-group">
+                  <button
+                    className={'channel voice' + (here ? ' active' : '')}
+                    onClick={() => (here ? leaveVoice() : joinVoice(c.id))}
+                  >
+                    <span className="vicon">🔊</span>
+                    {c.name}
+                  </button>
+                  {members.map((m) => (
+                    <div className="voice-member" key={m.socketId}>
+                      <span className="vdot" />
+                      {m.username}
+                      {m.userId === user.id ? ' (ты)' : ''}
+                    </div>
+                  ))}
+                </div>
+              )
+            }
+            return (
+              <button
+                key={c.id}
+                className={'channel' + (c.id === activeChannelId ? ' active' : '')}
+                onClick={() => setActiveChannelId(c.id)}
+              >
+                <span className="hash">#</span>
+                {c.name}
+              </button>
+            )
+          })}
+        </div>
+
+        {/* Панель голосового статуса */}
+        {voiceChannelId && (
+          <div className="voice-bar">
+            <div className="voice-bar-info">
+              <span className="voice-bar-status">{micError ? '⚠️ Нет микрофона' : '🔊 Голос подключён'}</span>
+              <span className="voice-bar-channel">{voiceChannelName}</span>
+            </div>
+            {!micError && (
+              <button
+                className={'voice-mute' + (muted ? ' muted' : '')}
+                onClick={toggleMute}
+                title={muted ? 'Включить микрофон' : 'Выключить микрофон'}
+              >
+                {muted ? '🔇' : '🎤'}
+              </button>
+            )}
+            <button className="voice-leave" onClick={leaveVoice} title="Выйти из голоса">
+              Выйти
+            </button>
+          </div>
+        )}
+
+        <div className="user-bar">
+          <div className="avatar small" style={{ background: avatarColor(user.username) }}>
+            {initial(user.username)}
+          </div>
+          <span className="me">{user.username}</span>
+          <button className="logout" onClick={onLogout} title="Выйти">
+            ⎋
+          </button>
+        </div>
+      </nav>
+
+      {/* Основная область — сообщения */}
+      <main className="main">
+        <header className="channel-header">
+          <span className="hash">#</span>
+          {activeChannel?.name ?? '—'}
+        </header>
+
+        <div className="messages">
+          {messages.length === 0 && (
+            <div className="empty">Здесь пока пусто. Напиши первое сообщение! ✍️</div>
+          )}
+          {messages.map((m, i) => {
+            const prev = messages[i - 1]
+            const sameDay = prev && new Date(prev.createdAt).toDateString() === new Date(m.createdAt).toDateString()
+            const showDate = !prev || !sameDay
+            const grouped =
+              !!prev &&
+              prev.author.id === m.author.id &&
+              !!sameDay &&
+              new Date(m.createdAt).getTime() - new Date(prev.createdAt).getTime() < 5 * 60 * 1000
+
+            return (
+              <Fragment key={m.id}>
+                {showDate && (
+                  <div className="date-divider">
+                    <span>{formatDate(m.createdAt)}</span>
+                  </div>
+                )}
+                <div className={'message' + (grouped ? ' grouped' : '')}>
+                  {grouped ? (
+                    <div className="message-gutter">
+                      <span className="hover-time">{formatTime(m.createdAt)}</span>
+                    </div>
+                  ) : (
+                    <div className="avatar" style={{ background: avatarColor(m.author.username) }}>
+                      {initial(m.author.username)}
+                    </div>
+                  )}
+                  <div className="message-body">
+                    {!grouped && (
+                      <div className="message-head">
+                        <span className="author">{m.author.username}</span>
+                        <span className="time">{formatTime(m.createdAt)}</span>
+                      </div>
+                    )}
+                    <div className="content">{m.content}</div>
+                  </div>
+                </div>
+              </Fragment>
+            )
+          })}
+          <div ref={bottomRef} />
+        </div>
+
+        <form className="composer" onSubmit={send}>
+          <input
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder={activeChannel ? `Написать в #${activeChannel.name}` : 'Выбери канал'}
+            disabled={!activeChannel}
+          />
+        </form>
+      </main>
+
+      {/* Колонка «в сети» */}
+      <aside className="members">
+        <div className="members-title">В сети — {onlineUsers.length}</div>
+        {onlineUsers.map((u) => (
+          <div className="member" key={u.id}>
+            <div className="avatar small" style={{ background: avatarColor(u.username) }}>
+              {initial(u.username)}
+              <span className="online-dot" />
+            </div>
+            <span className="member-name">
+              {u.username}
+              {u.id === user.id ? ' (ты)' : ''}
+            </span>
+          </div>
+        ))}
+      </aside>
+
+      {/* Модальные окна */}
+      {modal && (
+        <div className="modal-overlay" onClick={closeModal}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            {modal === 'invite' ? (
+              <>
+                <h2>Код приглашения</h2>
+                <p className="hint-text">Передай этот код — по нему можно вступить в «{activeServer?.name}».</p>
+                {modalError ? (
+                  <div className="error">{modalError}</div>
+                ) : (
+                  <div className="invite-code">
+                    <code>{inviteCode || '…'}</code>
+                    <button className="copy" onClick={copyInvite} disabled={!inviteCode}>
+                      {copied ? 'Скопировано ✓' : 'Копировать'}
+                    </button>
+                  </div>
+                )}
+                <div className="modal-actions">
+                  <button className="primary" onClick={closeModal}>
+                    Готово
+                  </button>
+                </div>
+              </>
+            ) : (
+              <form onSubmit={submitModal}>
+                <h2>{modalTitle}</h2>
+                <input
+                  autoFocus
+                  value={modalValue}
+                  onChange={(e) => setModalValue(e.target.value)}
+                  placeholder={
+                    modal === 'server'
+                      ? 'Название сервера'
+                      : modal === 'channel'
+                        ? 'название-канала'
+                        : 'вставь код приглашения'
+                  }
+                />
+                {modal === 'channel' && (
+                  <div className="type-toggle">
+                    <button
+                      type="button"
+                      className={'type-opt' + (channelType === 'text' ? ' active' : '')}
+                      onClick={() => setChannelType('text')}
+                    >
+                      # Текстовый
+                    </button>
+                    <button
+                      type="button"
+                      className={'type-opt' + (channelType === 'voice' ? ' active' : '')}
+                      onClick={() => setChannelType('voice')}
+                    >
+                      🔊 Голосовой
+                    </button>
+                  </div>
+                )}
+                {modalError && <div className="error">{modalError}</div>}
+                <div className="modal-actions">
+                  {modal === 'server' && (
+                    <button type="button" className="link left" onClick={() => openModal('join')}>
+                      Войти по коду
+                    </button>
+                  )}
+                  <button type="button" className="link" onClick={closeModal}>
+                    Отмена
+                  </button>
+                  <button type="submit" className="primary">
+                    {modal === 'join' ? 'Войти' : 'Создать'}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Невидимые аудио-элементы: воспроизводят голос собеседников */}
+      {Array.from(remoteStreams.entries()).map(([sid, stream]) => (
+        <audio
+          key={sid}
+          autoPlay
+          ref={(el) => {
+            if (el && el.srcObject !== stream) el.srcObject = stream
+          }}
+        />
+      ))}
+    </div>
+  )
+}

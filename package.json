@@ -1,0 +1,14 @@
+{
+  "name": "rudiscord",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Учебное приложение типа Discord (десктоп)",
+  "scripts": {
+    "dev": "concurrently -k -n server,client -c blue,green npm:dev:server npm:dev:client",
+    "dev:server": "npm --prefix server run dev",
+    "dev:client": "npm --prefix client run dev"
+  },
+  "devDependencies": {
+    "concurrently": "^10.0.3"
+  }
+}
