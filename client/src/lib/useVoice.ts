@@ -7,7 +7,7 @@ const ICE: RTCConfiguration = {
   iceServers: [
     { urls: 'stun:stun.l.google.com:19302' },
     {
-      urls: ['turn:89.169.4.34:3478?transport=udp', 'turn:89.169.4.34:3478?transport=tcp'],
+      urls: ['turn:voxgrid.duckdns.org:3478?transport=udp', 'turn:voxgrid.duckdns.org:3478?transport=tcp'],
       username: 'rudiscord',
       credential: 'r8Kp2mWq7xLv3nDt'
     }
