@@ -19,6 +19,9 @@ npm-debug.log*
 *.db
 *.sqlite
 
+# загруженные пользователями файлы (вложения в чат)
+uploads/
+
 # системное
 .DS_Store
 Thumbs.db

@@ -3,6 +3,12 @@
 // откуда открыта страница (это и будет адрес туннеля/хостинга).
 const BASE = import.meta.env.DEV ? 'http://127.0.0.1:3001' : window.location.origin
 
+// Абсолютный адрес файла на сервере. В dev страница на :5173, а файлы на :3001 —
+// относительный «/uploads/..» вёл бы не туда, поэтому префиксим BASE.
+export function fileUrl(path: string): string {
+  return `${BASE}${path}`
+}
+
 async function request(path: string, options: RequestInit = {}, token: string | null = null) {
   const headers: Record<string, string> = {
     ...(options.headers as Record<string, string> | undefined)
@@ -25,6 +31,21 @@ export const api = {
     request('/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) }),
 
   me: (token: string) => request('/auth/me', {}, token),
+
+  // Загрузка файла-вложения. Content-Type НЕ ставим вручную — браузер сам пропишет
+  // multipart-границу. Возвращает { url, name, type, size }.
+  uploadFile: async (file: File, token: string) => {
+    const form = new FormData()
+    form.append('file', file)
+    const res = await fetch(`${BASE}/upload`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: form
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(data.error || `Ошибка ${res.status}`)
+    return data as { url: string; name: string; type: string; size: number }
+  },
 
   getServers: (token: string) => request('/servers', {}, token),
 

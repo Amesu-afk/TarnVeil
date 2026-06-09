@@ -46,6 +46,10 @@ export async function dataRoutes(app: FastifyInstance) {
         content: true,
         channelId: true,
         createdAt: true,
+        attachmentUrl: true,
+        attachmentName: true,
+        attachmentType: true,
+        attachmentSize: true,
         author: { select: { id: true, username: true } }
       }
     })

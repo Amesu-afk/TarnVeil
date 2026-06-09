@@ -5,11 +5,13 @@ import { Server } from 'socket.io'
 import { authRoutes } from './routes/auth'
 import { dataRoutes } from './routes/data'
 import { livekitRoutes } from './routes/livekit'
+import { uploadRoutes, UPLOAD_DIR } from './routes/upload'
 import { setupSocket } from './socket'
 import fastifyStatic from '@fastify/static'
+import multipart from '@fastify/multipart'
 import { fileURLToPath } from 'url'
 import { dirname, join } from 'path'
-import { existsSync } from 'fs'
+import { existsSync, mkdirSync } from 'fs'
 
 const PORT = Number(process.env.PORT) || 3001
 
@@ -18,11 +20,35 @@ const fastify = Fastify({ logger: true })
 // CORS — чтобы рендерер Electron (другой origin) мог обращаться к HTTP API
 fastify.register(cors, { origin: true })
 
+// Загрузка файлов (вложения в чат): один файл за раз, максимум 10 МБ.
+// throwFileSizeLimit: false — при превышении поток обрезается (truncated), без исключения.
+fastify.register(multipart, {
+  limits: { fileSize: 10 * 1024 * 1024, files: 1 },
+  throwFileSizeLimit: false
+})
+
 // HTTP-роуты
 fastify.get('/health', async () => ({ status: 'ok', service: 'rudiscord-server' }))
 fastify.register(authRoutes) // /auth/register, /auth/login, /auth/me
 fastify.register(dataRoutes) // /servers, /channels/:id/messages
 fastify.register(livekitRoutes) // /livekit/token
+fastify.register(uploadRoutes) // /upload
+
+// Раздаём загруженные вложения по /uploads/<имя>. Папка должна существовать до регистрации.
+// nosniff + Content-Disposition:attachment для не-картинок — чтобы загруженный HTML/SVG
+// не исполнялся как страница с нашего origin.
+if (!existsSync(UPLOAD_DIR)) mkdirSync(UPLOAD_DIR, { recursive: true })
+const IMAGE_EXTS = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.avif']
+fastify.register(fastifyStatic, {
+  root: UPLOAD_DIR,
+  prefix: '/uploads/',
+  decorateReply: false,
+  setHeaders: (res, filePath) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    const isImage = IMAGE_EXTS.some((e) => filePath.toLowerCase().endsWith(e))
+    if (!isImage) res.setHeader('Content-Disposition', 'attachment')
+  }
+})
 
 // В собранном виде отдаём веб-клиент (client/dist) прямо с сервера —
 // тогда всё приложение доступно по одному адресу (удобно для туннеля/хостинга).

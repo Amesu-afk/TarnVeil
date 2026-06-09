@@ -68,6 +68,13 @@ model Message {
   authorId  String
   createdAt DateTime @default(now())
 
+  // Необязательное вложение (картинка или файл). Сам файл лежит на диске
+  // в server/uploads и раздаётся по /uploads/<имя>; здесь только метаданные.
+  attachmentUrl  String?
+  attachmentName String?
+  attachmentType String?
+  attachmentSize Int?
+
   channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
   author  User    @relation(fields: [authorId], references: [id])
 }

@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, Fragment, type FormEvent } from 'react'
-import { api } from '../lib/api'
+import { useEffect, useRef, useState, Fragment, type FormEvent, type ChangeEvent } from 'react'
+import { api, fileUrl } from '../lib/api'
 import { connectSocket, getSocket, disconnectSocket } from '../lib/socket'
 import { useVoice } from '../lib/useVoice'
 
@@ -18,11 +18,21 @@ interface Server {
   ownerId: string
   channels: Channel[]
 }
+interface Attachment {
+  url: string
+  name: string
+  type: string
+  size: number
+}
 interface Message {
   id: string
   content: string
   channelId: string
   createdAt: string
+  attachmentUrl?: string | null
+  attachmentName?: string | null
+  attachmentType?: string | null
+  attachmentSize?: number | null
   author: { id: string; username: string }
 }
 interface VoiceMember {
@@ -63,6 +73,11 @@ function formatDate(iso: string): string {
   if (d.toDateString() === yesterday.toDateString()) return 'Вчера'
   return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })
 }
+function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} Б`
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} КБ`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} МБ`
+}
 
 export default function Chat({ token, user, onLogout }: Props) {
   const [servers, setServers] = useState<Server[]>([])
@@ -74,6 +89,12 @@ export default function Chat({ token, user, onLogout }: Props) {
   const [sidebarOpen, setSidebarOpen] = useState(false) // мобильное боковое меню
   const [emojiOpen, setEmojiOpen] = useState(false)
   const [settingsChannel, setSettingsChannel] = useState<Channel | null>(null)
+
+  // Вложение, готовое к отправке + статус загрузки
+  const [pendingFile, setPendingFile] = useState<Attachment | null>(null)
+  const [uploading, setUploading] = useState(false)
+  const [uploadError, setUploadError] = useState('')
+  const fileInputRef = useRef<HTMLInputElement>(null)
 
   // Голос
   const [voiceState, setVoiceState] = useState<VoiceState>({})
@@ -306,12 +327,39 @@ export default function Chat({ token, user, onLogout }: Props) {
     navigator.clipboard.writeText(inviteCode).then(() => setCopied(true))
   }
 
+  // Выбор файла → сразу заливаем на сервер, метаданные кладём в pendingFile
+  async function handleFilePick(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    e.target.value = '' // позволяем выбрать тот же файл снова
+    if (!file) return
+    setUploadError('')
+    setUploading(true)
+    try {
+      const res = await api.uploadFile(file, token)
+      setPendingFile(res)
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Не удалось загрузить файл')
+    } finally {
+      setUploading(false)
+    }
+  }
+  function cancelAttachment() {
+    setPendingFile(null)
+    setUploadError('')
+  }
+
   function send(e: FormEvent) {
     e.preventDefault()
     const content = text.trim()
-    if (!content || !activeChannelId) return
-    getSocket()?.emit('send_message', { channelId: activeChannelId, content })
+    if ((!content && !pendingFile) || !activeChannelId) return
+    getSocket()?.emit('send_message', {
+      channelId: activeChannelId,
+      content,
+      attachment: pendingFile ?? undefined
+    })
     setText('')
+    setPendingFile(null)
+    setUploadError('')
     setEmojiOpen(false)
   }
 
@@ -500,7 +548,32 @@ export default function Chat({ token, user, onLogout }: Props) {
                         <span className="time">{formatTime(m.createdAt)}</span>
                       </div>
                     )}
-                    <div className="content">{m.content}</div>
+                    {m.content && <div className="content">{m.content}</div>}
+                    {m.attachmentUrl &&
+                      (m.attachmentType?.startsWith('image/') ? (
+                        <a
+                          className="attachment-image-link"
+                          href={fileUrl(m.attachmentUrl)}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          <img
+                            className="attachment-image"
+                            src={fileUrl(m.attachmentUrl)}
+                            alt={m.attachmentName ?? ''}
+                            loading="lazy"
+                          />
+                        </a>
+                      ) : (
+                        <a className="attachment-file" href={fileUrl(m.attachmentUrl)} download={m.attachmentName ?? true}>
+                          <span className="af-icon">📄</span>
+                          <span className="af-meta">
+                            <span className="af-name">{m.attachmentName ?? 'файл'}</span>
+                            <span className="af-size">{formatSize(m.attachmentSize ?? 0)}</span>
+                          </span>
+                          <span className="af-download">⬇</span>
+                        </a>
+                      ))}
                   </div>
                 </div>
               </Fragment>
@@ -519,6 +592,40 @@ export default function Chat({ token, user, onLogout }: Props) {
               ))}
             </div>
           )}
+          {(pendingFile || uploading || uploadError) && (
+            <div className="attachment-preview">
+              {uploading ? (
+                <span className="ap-info">Загрузка файла…</span>
+              ) : uploadError ? (
+                <span className="ap-error">⚠️ {uploadError}</span>
+              ) : pendingFile ? (
+                <>
+                  {pendingFile.type.startsWith('image/') ? (
+                    <img className="ap-thumb" src={fileUrl(pendingFile.url)} alt="" />
+                  ) : (
+                    <span className="ap-icon">📄</span>
+                  )}
+                  <span className="ap-name">{pendingFile.name}</span>
+                  <span className="ap-size">{formatSize(pendingFile.size)}</span>
+                </>
+              ) : null}
+              {!uploading && (
+                <button type="button" className="ap-remove" onClick={cancelAttachment} title="Убрать">
+                  ✕
+                </button>
+              )}
+            </div>
+          )}
+          <input ref={fileInputRef} type="file" style={{ display: 'none' }} onChange={handleFilePick} />
+          <button
+            type="button"
+            className="attach-btn"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={!activeChannel || uploading}
+            title="Прикрепить файл"
+          >
+            📎
+          </button>
           <button
             type="button"
             className="emoji-toggle"

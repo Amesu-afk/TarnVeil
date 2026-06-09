@@ -2,9 +2,34 @@ import type { Server } from 'socket.io'
 import { prisma } from './lib/prisma'
 import { verifyToken, type TokenPayload } from './lib/auth'
 
+interface Attachment {
+  url: string
+  name: string
+  type: string
+  size: number
+}
+
 interface SendMessagePayload {
   channelId: string
   content: string
+  attachment?: Attachment
+}
+
+const MAX_ATTACHMENT_SIZE = 10 * 1024 * 1024 // 10 МБ — как лимит загрузки
+
+// Приводим вложение к безопасному виду или отбрасываем (null), если оно невалидно.
+// url обязан указывать на наш /uploads/ — произвольным ссылкам не доверяем.
+function sanitizeAttachment(a: unknown): Attachment | null {
+  if (!a || typeof a !== 'object') return null
+  const { url, name, type, size } = a as Record<string, unknown>
+  if (typeof url !== 'string' || !url.startsWith('/uploads/')) return null
+  if (typeof size !== 'number' || !Number.isFinite(size) || size <= 0 || size > MAX_ATTACHMENT_SIZE) return null
+  return {
+    url,
+    name: typeof name === 'string' ? name.slice(0, 255) : 'файл',
+    type: typeof type === 'string' ? type.slice(0, 100) : 'application/octet-stream',
+    size
+  }
 }
 
 // Кто сейчас онлайн (userId -> число подключений)
@@ -73,7 +98,9 @@ export function setupSocket(io: Server) {
     socket.on('send_message', async (payload: SendMessagePayload) => {
       const content = (payload?.content ?? '').trim()
       const channelId = payload?.channelId
-      if (!content || !channelId || content.length > 2000) return
+      const attachment = sanitizeAttachment(payload?.attachment)
+      // Пустой текст допустим, если есть вложение
+      if ((!content && !attachment) || !channelId || content.length > 2000) return
 
       const channel = await prisma.channel.findUnique({
         where: { id: channelId },
@@ -87,7 +114,15 @@ export function setupSocket(io: Server) {
       if (!member) return
 
       const message = await prisma.message.create({
-        data: { content, channelId, authorId: user.userId },
+        data: {
+          content,
+          channelId,
+          authorId: user.userId,
+          attachmentUrl: attachment?.url ?? null,
+          attachmentName: attachment?.name ?? null,
+          attachmentType: attachment?.type ?? null,
+          attachmentSize: attachment?.size ?? null
+        },
         include: { author: { select: { id: true, username: true } } }
       })
 
@@ -96,6 +131,10 @@ export function setupSocket(io: Server) {
         content: message.content,
         channelId: message.channelId,
         createdAt: message.createdAt,
+        attachmentUrl: message.attachmentUrl,
+        attachmentName: message.attachmentName,
+        attachmentType: message.attachmentType,
+        attachmentSize: message.attachmentSize,
         author: message.author
       })
     })
