@@ -504,8 +504,12 @@ export default function Chat({ token, user, onLogout }: Props) {
         <audio
           key={sid}
           autoPlay
+          playsInline
           ref={(el) => {
-            if (el && el.srcObject !== stream) el.srcObject = stream
+            if (el && el.srcObject !== stream) {
+              el.srcObject = stream
+              el.play().catch(() => {})
+            }
           }}
         />
       ))}

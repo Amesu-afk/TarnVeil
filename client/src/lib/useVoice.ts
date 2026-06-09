@@ -1,10 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import { getSocket } from './socket'
 
-// Бесплатный публичный STUN-сервер (помогает узнать свой внешний адрес для P2P).
-// Для двух окон на одной машине он даже не нужен — соединение находится напрямую.
+// STUN помогает узнать свой внешний адрес; TURN ретранслирует звук, когда прямое
+// P2P-соединение не пробивается через NAT (наш TURN-сервер крутится на том же VPS).
 const ICE: RTCConfiguration = {
-  iceServers: [{ urls: 'stun:stun.l.google.com:19302' }]
+  iceServers: [
+    { urls: 'stun:stun.l.google.com:19302' },
+    {
+      urls: ['turn:89.169.4.34:3478?transport=udp', 'turn:89.169.4.34:3478?transport=tcp'],
+      username: 'rudiscord',
+      credential: 'r8Kp2mWq7xLv3nDt'
+    }
+  ]
 }
 
 interface SignalData {
