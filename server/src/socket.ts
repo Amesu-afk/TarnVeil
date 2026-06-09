@@ -37,9 +37,6 @@ export function setupSocket(io: Server) {
     for (const [channelId, members] of voiceRooms) {
       if (members.delete(socketId)) {
         changed = true
-        for (const otherId of members.keys()) {
-          io.to(otherId).emit('voice_peer_left', { socketId })
-        }
         if (members.size === 0) voiceRooms.delete(channelId)
       }
     }
@@ -105,27 +102,14 @@ export function setupSocket(io: Server) {
 
     // --- Голос ---
     socket.on('voice_join', (channelId: string) => {
-      removeFromVoice(socket.id) // выйти из предыдущего голосового канала (с уведомлением)
+      removeFromVoice(socket.id) // выйти из предыдущего голосового канала
       if (!voiceRooms.has(channelId)) voiceRooms.set(channelId, new Map())
-      const room = voiceRooms.get(channelId)!
-
-      // Список тех, кто УЖЕ в канале — новичок будет звонить им
-      const existing = Array.from(room.keys()).filter((id) => id !== socket.id)
-      room.set(socket.id, { userId: user.userId, username: user.username })
-
-      socket.emit('voice_peers', existing)
+      voiceRooms.get(channelId)!.set(socket.id, { userId: user.userId, username: user.username })
       io.emit('voice_state', voiceStateList())
     })
 
     socket.on('voice_leave', () => {
       if (removeFromVoice(socket.id)) io.emit('voice_state', voiceStateList())
-    })
-
-    // Relay сигналинга WebRTC: пересылаем data конкретному получателю (to = socketId)
-    socket.on('webrtc_signal', (payload: { to: string; data: unknown }) => {
-      if (payload?.to) {
-        io.to(payload.to).emit('webrtc_signal', { from: socket.id, data: payload.data })
-      }
     })
 
     socket.on('disconnect', () => {

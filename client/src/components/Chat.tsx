@@ -72,7 +72,7 @@ export default function Chat({ token, user, onLogout }: Props) {
   // Голос
   const [voiceState, setVoiceState] = useState<VoiceState>({})
   const [voiceChannelId, setVoiceChannelId] = useState<string | null>(null)
-  const { muted, toggleMute, micError, remoteStreams } = useVoice(voiceChannelId)
+  const { muted, toggleMute, micError, audioContainerRef } = useVoice(voiceChannelId, token)
 
   // Модальные окна
   const [modal, setModal] = useState<ModalType | null>(null)
@@ -150,9 +150,11 @@ export default function Chat({ token, user, onLogout }: Props) {
 
   // Голос: просто меняем состояние — всю работу (микрофон, WebRTC, join/leave) делает useVoice
   function joinVoice(channelId: string) {
+    getSocket()?.emit('voice_join', channelId) // presence-значки «кто в голосе»
     setVoiceChannelId(channelId)
   }
   function leaveVoice() {
+    getSocket()?.emit('voice_leave')
     setVoiceChannelId(null)
   }
 
@@ -499,20 +501,8 @@ export default function Chat({ token, user, onLogout }: Props) {
         </div>
       )}
 
-      {/* Невидимые аудио-элементы: воспроизводят голос собеседников */}
-      {Array.from(remoteStreams.entries()).map(([sid, stream]) => (
-        <audio
-          key={sid}
-          autoPlay
-          playsInline
-          ref={(el) => {
-            if (el && el.srcObject !== stream) {
-              el.srcObject = stream
-              el.play().catch(() => {})
-            }
-          }}
-        />
-      ))}
+      {/* Сюда LiveKit добавляет невидимые аудио-элементы собеседников */}
+      <div ref={audioContainerRef} style={{ display: 'none' }} />
     </div>
   )
 }

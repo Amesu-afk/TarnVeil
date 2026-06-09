@@ -40,5 +40,9 @@ export const api = {
     request(`/servers/${serverId}/invites`, { method: 'POST', body: JSON.stringify({}) }, token),
 
   joinByCode: (code: string, token: string) =>
-    request(`/invites/${code}/join`, { method: 'POST', body: JSON.stringify({}) }, token)
+    request(`/invites/${code}/join`, { method: 'POST', body: JSON.stringify({}) }, token),
+
+  // Получить токен (пропуск) для входа в голосовую комнату LiveKit
+  livekitToken: (room: string, token: string) =>
+    request(`/livekit/token?room=${encodeURIComponent(room)}`, {}, token)
 }
