@@ -325,9 +325,14 @@ button.link:hover {
 /* Поле ввода */
 .composer {
   padding: 0 16px 20px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  position: relative;
 }
 .composer input {
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   background: var(--bg-input);
   border: none;
   border-radius: 8px;
@@ -771,4 +776,55 @@ button.link:hover {
   .modal {
     width: 90%;
   }
+}
+
+/* ===== Эмодзи + опасные действия ===== */
+.emoji-toggle {
+  background: var(--bg-input);
+  border-radius: 8px;
+  width: 44px;
+  height: 44px;
+  font-size: 20px;
+  flex-shrink: 0;
+}
+.emoji-toggle:hover {
+  background: #40434a;
+}
+.emoji-toggle:disabled {
+  opacity: 0.5;
+}
+.emoji-popup {
+  position: absolute;
+  bottom: 64px;
+  left: 16px;
+  right: 16px;
+  background: var(--bg-channels);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  padding: 8px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(38px, 1fr));
+  gap: 2px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.emoji {
+  background: none;
+  font-size: 22px;
+  padding: 4px;
+  border-radius: 6px;
+  line-height: 1;
+}
+.emoji:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+.icon-btn.danger:hover {
+  color: #fff;
+  background: var(--danger);
+}
+.primary.danger {
+  background: var(--danger);
+}
+.primary.danger:hover {
+  background: #c93b3e;
 }

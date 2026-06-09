@@ -15,6 +15,7 @@ interface Channel {
 interface Server {
   id: string
   name: string
+  ownerId: string
   channels: Channel[]
 }
 interface Message {
@@ -31,7 +32,10 @@ interface VoiceMember {
 }
 type VoiceState = Record<string, VoiceMember[]>
 
-type ModalType = 'server' | 'channel' | 'join' | 'invite'
+type ModalType = 'server' | 'channel' | 'join' | 'invite' | 'deleteServer'
+
+// Набор смайлов для быстрой вставки
+const EMOJIS = ['😀','😂','😅','😊','😍','😎','🤔','😢','😡','👍','👎','🙏','🔥','🎉','❤️','💯','✅','❌','👀','🚀','🥳','😴','🤝','💪','🙌','🤩','😜','😱','🤯','🫡','👋','🍕','☕','🎮','😭','🥺','😉','🤣','💀','✨']
 
 interface Props {
   token: string
@@ -68,6 +72,7 @@ export default function Chat({ token, user, onLogout }: Props) {
   const [onlineUsers, setOnlineUsers] = useState<User[]>([])
   const [text, setText] = useState('')
   const [sidebarOpen, setSidebarOpen] = useState(false) // мобильное боковое меню
+  const [emojiOpen, setEmojiOpen] = useState(false)
 
   // Голос
   const [voiceState, setVoiceState] = useState<VoiceState>({})
@@ -158,6 +163,25 @@ export default function Chat({ token, user, onLogout }: Props) {
     setVoiceChannelId(null)
   }
 
+  async function deleteServer() {
+    if (!activeServerId) return
+    try {
+      await api.deleteServer(activeServerId, token)
+      const list = await refreshServers()
+      const first = list[0] ?? null
+      if (first) {
+        setActiveServerId(first.id)
+        setActiveChannelId(first.channels.find((c) => c.type !== 'voice')?.id ?? first.channels[0]?.id ?? null)
+      } else {
+        setActiveServerId(null)
+        setActiveChannelId(null)
+      }
+      closeModal()
+    } catch (err) {
+      setModalError(err instanceof Error ? err.message : 'Не удалось удалить сервер')
+    }
+  }
+
   function closeModal() {
     setModal(null)
     setModalValue('')
@@ -221,6 +245,7 @@ export default function Chat({ token, user, onLogout }: Props) {
     if (!content || !activeChannelId) return
     getSocket()?.emit('send_message', { channelId: activeChannelId, content })
     setText('')
+    setEmojiOpen(false)
   }
 
   const modalTitle =
@@ -260,6 +285,11 @@ export default function Chat({ token, user, onLogout }: Props) {
               <button className="icon-btn" title="Создать канал" onClick={() => openModal('channel')}>
                 +
               </button>
+              {activeServer.ownerId === user.id && (
+                <button className="icon-btn danger" title="Удалить сервер" onClick={() => openModal('deleteServer')}>
+                  🗑
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -398,6 +428,24 @@ export default function Chat({ token, user, onLogout }: Props) {
         </div>
 
         <form className="composer" onSubmit={send}>
+          {emojiOpen && (
+            <div className="emoji-popup">
+              {EMOJIS.map((e) => (
+                <button type="button" key={e} className="emoji" onClick={() => setText((t) => t + e)}>
+                  {e}
+                </button>
+              ))}
+            </div>
+          )}
+          <button
+            type="button"
+            className="emoji-toggle"
+            onClick={() => setEmojiOpen((o) => !o)}
+            disabled={!activeChannel}
+            title="Эмодзи"
+          >
+            😀
+          </button>
           <input
             value={text}
             onChange={(e) => setText(e.target.value)}
@@ -445,6 +493,22 @@ export default function Chat({ token, user, onLogout }: Props) {
                 <div className="modal-actions">
                   <button className="primary" onClick={closeModal}>
                     Готово
+                  </button>
+                </div>
+              </>
+            ) : modal === 'deleteServer' ? (
+              <>
+                <h2>Удалить сервер?</h2>
+                <p className="hint-text">
+                  Сервер «{activeServer?.name}» и все его каналы и сообщения будут удалены безвозвратно.
+                </p>
+                {modalError && <div className="error">{modalError}</div>}
+                <div className="modal-actions">
+                  <button type="button" className="link" onClick={closeModal}>
+                    Отмена
+                  </button>
+                  <button type="button" className="primary danger" onClick={deleteServer}>
+                    Удалить
                   </button>
                 </div>
               </>

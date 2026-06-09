@@ -17,6 +17,7 @@ export async function dataRoutes(app: FastifyInstance) {
           select: {
             id: true,
             name: true,
+            ownerId: true,
             channels: {
               select: { id: true, name: true, type: true },
               orderBy: { createdAt: 'asc' }
@@ -139,5 +140,19 @@ export async function dataRoutes(app: FastifyInstance) {
       }
     })
     return reply.send({ server })
+  })
+
+  // Удалить сервер (только владелец). Каскадом удаляются каналы, сообщения, участники, приглашения.
+  app.delete('/servers/:serverId', async (request, reply) => {
+    const user = getUserFromHeader(request.headers.authorization)
+    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+
+    const { serverId } = request.params as { serverId: string }
+    const server = await prisma.server.findUnique({ where: { id: serverId }, select: { ownerId: true } })
+    if (!server) return reply.code(404).send({ error: 'Сервер не найден' })
+    if (server.ownerId !== user.userId) return reply.code(403).send({ error: 'Удалять может только владелец' })
+
+    await prisma.server.delete({ where: { id: serverId } })
+    return reply.send({ ok: true })
   })
 }

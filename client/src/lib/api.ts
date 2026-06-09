@@ -44,5 +44,8 @@ export const api = {
 
   // Получить токен (пропуск) для входа в голосовую комнату LiveKit
   livekitToken: (room: string, token: string) =>
-    request(`/livekit/token?room=${encodeURIComponent(room)}`, {}, token)
+    request(`/livekit/token?room=${encodeURIComponent(room)}`, {}, token),
+
+  deleteServer: (serverId: string, token: string) =>
+    request(`/servers/${serverId}`, { method: 'DELETE' }, token)
 }
