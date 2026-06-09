@@ -4,6 +4,7 @@ import cors from '@fastify/cors'
 import { Server } from 'socket.io'
 import { authRoutes } from './routes/auth'
 import { dataRoutes } from './routes/data'
+import { livekitRoutes } from './routes/livekit'
 import { setupSocket } from './socket'
 import fastifyStatic from '@fastify/static'
 import { fileURLToPath } from 'url'
@@ -21,6 +22,7 @@ fastify.register(cors, { origin: true })
 fastify.get('/health', async () => ({ status: 'ok', service: 'rudiscord-server' }))
 fastify.register(authRoutes) // /auth/register, /auth/login, /auth/me
 fastify.register(dataRoutes) // /servers, /channels/:id/messages
+fastify.register(livekitRoutes) // /livekit/token
 
 // В собранном виде отдаём веб-клиент (client/dist) прямо с сервера —
 // тогда всё приложение доступно по одному адресу (удобно для туннеля/хостинга).
