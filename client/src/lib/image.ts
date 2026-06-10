@@ -1,8 +1,8 @@
 // Уменьшаем картинку в браузере перед загрузкой: телефонное фото на несколько МБ
 // превращается в несколько сотен КБ — быстрее и заливается, и потом грузится у всех.
-// Трогаем только JPEG/PNG; GIF (анимация), SVG и прочее отдаём как есть.
+// Трогаем JPEG/PNG/WebP; GIF (анимация), SVG и прочее отдаём как есть.
 export async function downscaleImage(file: File, maxDim = 1600, quality = 0.82): Promise<File> {
-  if (file.type !== 'image/jpeg' && file.type !== 'image/png') return file
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) return file
   if (typeof createImageBitmap !== 'function') return file
   try {
     const bitmap = await createImageBitmap(file)
