@@ -6,6 +6,7 @@ import Chat from './components/Chat'
 interface User {
   id: string
   username: string
+  isAdmin?: boolean
 }
 
 export default function App() {

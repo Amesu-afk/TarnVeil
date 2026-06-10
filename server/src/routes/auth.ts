@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import { prisma } from '../lib/prisma'
-import { hashPassword, verifyPassword, signToken, getUserFromHeader } from '../lib/auth'
+import { hashPassword, verifyPassword, signToken, getUserFromHeader, isAdmin } from '../lib/auth'
 
 interface AuthBody {
   username?: string
@@ -35,7 +35,10 @@ export async function authRoutes(app: FastifyInstance) {
     await ensureDemoMembership(user.id)
 
     const token = signToken({ userId: user.id, username: user.username })
-    return reply.code(201).send({ token, user: { id: user.id, username: user.username } })
+    return reply.code(201).send({
+      token,
+      user: { id: user.id, username: user.username, isAdmin: isAdmin({ username: user.username }) }
+    })
   })
 
   // Вход существующего пользователя
@@ -50,13 +53,18 @@ export async function authRoutes(app: FastifyInstance) {
     await ensureDemoMembership(user.id)
 
     const token = signToken({ userId: user.id, username: user.username })
-    return reply.send({ token, user: { id: user.id, username: user.username } })
+    return reply.send({
+      token,
+      user: { id: user.id, username: user.username, isAdmin: isAdmin({ username: user.username }) }
+    })
   })
 
   // «Кто я» — фронт зовёт при старте, чтобы понять, авторизован ли пользователь
   app.get('/auth/me', async (request, reply) => {
     const payload = getUserFromHeader(request.headers.authorization)
     if (!payload) return reply.code(401).send({ error: 'Не авторизован' })
-    return reply.send({ user: { id: payload.userId, username: payload.username } })
+    return reply.send({
+      user: { id: payload.userId, username: payload.username, isAdmin: isAdmin(payload) }
+    })
   })
 }

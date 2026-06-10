@@ -4,6 +4,7 @@ import { api } from '../lib/api'
 interface User {
   id: string
   username: string
+  isAdmin?: boolean
 }
 
 interface Props {

@@ -6,6 +6,7 @@ import { useVoice } from '../lib/useVoice'
 interface User {
   id: string
   username: string
+  isAdmin?: boolean
 }
 interface Channel {
   id: string
@@ -42,7 +43,22 @@ interface VoiceMember {
 }
 type VoiceState = Record<string, VoiceMember[]>
 
-type ModalType = 'server' | 'channel' | 'join' | 'invite' | 'deleteServer' | 'renameServer' | 'channelSettings'
+interface AdminUser {
+  id: string
+  username: string
+  createdAt: string
+  _count: { messages: number; ownedServers: number; memberships: number }
+}
+
+type ModalType =
+  | 'server'
+  | 'channel'
+  | 'join'
+  | 'invite'
+  | 'deleteServer'
+  | 'renameServer'
+  | 'channelSettings'
+  | 'adminUsers'
 
 // Набор смайлов для быстрой вставки
 const EMOJIS = ['😀','😂','😅','😊','😍','😎','🤔','😢','😡','👍','👎','🙏','🔥','🎉','❤️','💯','✅','❌','👀','🚀','🥳','😴','🤝','💪','🙌','🤩','😜','😱','🤯','🫡','👋','🍕','☕','🎮','😭','🥺','😉','🤣','💀','✨']
@@ -108,6 +124,7 @@ export default function Chat({ token, user, onLogout }: Props) {
   const [channelType, setChannelType] = useState<'text' | 'voice'>('text')
   const [inviteCode, setInviteCode] = useState('')
   const [copied, setCopied] = useState(false)
+  const [adminUsers, setAdminUsers] = useState<AdminUser[]>([]) // список для панели «Пользователи»
 
   const bottomRef = useRef<HTMLDivElement>(null)
 
@@ -115,6 +132,8 @@ export default function Chat({ token, user, onLogout }: Props) {
   const activeChannel = activeServer?.channels.find((c) => c.id === activeChannelId) ?? null
   const voiceChannelName = servers.flatMap((s) => s.channels).find((c) => c.id === voiceChannelId)?.name ?? ''
   const isOwner = !!activeServer && activeServer.ownerId === user.id
+  const isAdmin = !!user.isAdmin
+  const canManage = isOwner || isAdmin // владелец сервера или глобальный админ
 
   // 1) Сокет: онлайн + голос; грузим серверы
   useEffect(() => {
@@ -154,9 +173,14 @@ export default function Chat({ token, user, onLogout }: Props) {
     function onNew(msg: Message) {
       if (msg.channelId === activeChannelId) setMessages((prev) => [...prev, msg])
     }
+    function onDeleted(payload: { id: string; channelId: string }) {
+      if (payload.channelId === activeChannelId) setMessages((prev) => prev.filter((m) => m.id !== payload.id))
+    }
     socket.on('new_message', onNew)
+    socket.on('message_deleted', onDeleted)
     return () => {
       socket.off('new_message', onNew)
+      socket.off('message_deleted', onDeleted)
     }
   }, [activeChannelId, token])
 
@@ -292,6 +316,13 @@ export default function Chat({ token, user, onLogout }: Props) {
       } catch (err) {
         setModalError(err instanceof Error ? err.message : 'Не удалось создать приглашение')
       }
+    } else if (type === 'adminUsers') {
+      try {
+        const res = await api.adminListUsers(token)
+        setAdminUsers(res.users)
+      } catch (err) {
+        setModalError(err instanceof Error ? err.message : 'Не удалось загрузить пользователей')
+      }
     }
   }
 
@@ -348,6 +379,27 @@ export default function Chat({ token, user, onLogout }: Props) {
     setUploadError('')
   }
 
+  // Удалить сообщение (своё — сразу; чужое, как админ — с подтверждением). Удаление
+  // прилетит всем в канале через событие message_deleted.
+  function deleteMessage(m: Message) {
+    const mine = m.author.id === user.id
+    if (!mine && !window.confirm('Удалить это сообщение?')) return
+    getSocket()?.emit('delete_message', { messageId: m.id })
+  }
+
+  // Удалить пользователя (только админ). Сносит его серверы и сообщения.
+  async function deleteUser(id: string, username: string) {
+    if (!window.confirm(`Удалить пользователя «${username}» со всеми его серверами и сообщениями? Это необратимо.`)) return
+    setModalError('')
+    try {
+      await api.adminDeleteUser(id, token)
+      setAdminUsers((prev) => prev.filter((u) => u.id !== id))
+      await refreshServers() // вдруг удалили владельца видимого сервера
+    } catch (err) {
+      setModalError(err instanceof Error ? err.message : 'Не удалось удалить пользователя')
+    }
+  }
+
   function send(e: FormEvent) {
     e.preventDefault()
     const content = text.trim()
@@ -400,7 +452,7 @@ export default function Chat({ token, user, onLogout }: Props) {
               <button className="icon-btn" title="Создать канал" onClick={() => openModal('channel')}>
                 +
               </button>
-              {isOwner && (
+              {canManage && (
                 <>
                   <button className="icon-btn" title="Переименовать сервер" onClick={openServerRename}>
                     ✎
@@ -416,7 +468,7 @@ export default function Chat({ token, user, onLogout }: Props) {
 
         <div className="channel-list">
           {activeServer?.channels.map((c) => {
-            const gear = isOwner ? (
+            const gear = canManage ? (
               <button className="channel-gear" title="Настройки канала" onClick={() => openChannelSettings(c)}>
                 ⚙
               </button>
@@ -494,6 +546,16 @@ export default function Chat({ token, user, onLogout }: Props) {
             {initial(user.username)}
           </div>
           <span className="me">{user.username}</span>
+          {isAdmin && (
+            <span className="admin-badge" title="Глобальный администратор">
+              admin
+            </span>
+          )}
+          {isAdmin && (
+            <button className="logout" onClick={() => openModal('adminUsers')} title="Пользователи (модерация)">
+              👥
+            </button>
+          )}
           <button className="logout" onClick={onLogout} title="Выйти">
             ⎋
           </button>
@@ -575,6 +637,11 @@ export default function Chat({ token, user, onLogout }: Props) {
                         </a>
                       ))}
                   </div>
+                  {(isAdmin || m.author.id === user.id) && (
+                    <button className="message-delete" title="Удалить сообщение" onClick={() => deleteMessage(m)}>
+                      🗑
+                    </button>
+                  )}
                 </div>
               </Fragment>
             )
@@ -742,6 +809,47 @@ export default function Chat({ token, user, onLogout }: Props) {
                   <button type="button" className="btn-danger" onClick={deleteChannel}>
                     🗑 Удалить канал
                   </button>
+                </div>
+                <div className="modal-actions">
+                  <button type="button" className="link" onClick={closeModal}>
+                    Закрыть
+                  </button>
+                </div>
+              </>
+            ) : modal === 'adminUsers' ? (
+              <>
+                <h2>Пользователи</h2>
+                <p className="hint-text">
+                  Всего: {adminUsers.length}. Удаление аккаунта необратимо — вместе с его серверами и сообщениями.
+                </p>
+                {modalError && <div className="error">{modalError}</div>}
+                <div className="admin-user-list">
+                  {adminUsers.map((u) => (
+                    <div className="admin-user-row" key={u.id}>
+                      <div className="avatar small" style={{ background: avatarColor(u.username) }}>
+                        {initial(u.username)}
+                      </div>
+                      <div className="au-meta">
+                        <span className="au-name">
+                          {u.username}
+                          {u.id === user.id ? ' (ты)' : ''}
+                        </span>
+                        <span className="au-stats">
+                          {u._count.messages} сообщ. · {u._count.ownedServers} серв.
+                        </span>
+                      </div>
+                      {u.id !== user.id && (
+                        <button
+                          type="button"
+                          className="btn-danger small"
+                          onClick={() => deleteUser(u.id, u.username)}
+                          title="Удалить пользователя"
+                        >
+                          🗑
+                        </button>
+                      )}
+                    </div>
+                  ))}
                 </div>
                 <div className="modal-actions">
                   <button type="button" className="link" onClick={closeModal}>

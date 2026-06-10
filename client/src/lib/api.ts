@@ -81,5 +81,11 @@ export const api = {
     request(`/channels/${channelId}`, { method: 'DELETE' }, token),
 
   clearChannelMessages: (channelId: string, token: string) =>
-    request(`/channels/${channelId}/messages`, { method: 'DELETE' }, token)
+    request(`/channels/${channelId}/messages`, { method: 'DELETE' }, token),
+
+  // --- Администрирование (доступно только админу) ---
+  adminListUsers: (token: string) => request('/admin/users', {}, token),
+
+  adminDeleteUser: (userId: string, token: string) =>
+    request(`/admin/users/${userId}`, { method: 'DELETE' }, token)
 }

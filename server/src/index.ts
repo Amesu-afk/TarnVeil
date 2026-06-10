@@ -6,6 +6,7 @@ import { authRoutes } from './routes/auth'
 import { dataRoutes } from './routes/data'
 import { livekitRoutes } from './routes/livekit'
 import { uploadRoutes, UPLOAD_DIR } from './routes/upload'
+import { adminRoutes } from './routes/admin'
 import { setupSocket } from './socket'
 import fastifyStatic from '@fastify/static'
 import multipart from '@fastify/multipart'
@@ -33,6 +34,7 @@ fastify.register(authRoutes) // /auth/register, /auth/login, /auth/me
 fastify.register(dataRoutes) // /servers, /channels/:id/messages
 fastify.register(livekitRoutes) // /livekit/token
 fastify.register(uploadRoutes) // /upload
+fastify.register(adminRoutes) // /admin/users (только администратор)
 
 // Раздаём загруженные вложения по /uploads/<имя>. Папка должна существовать до регистрации.
 // nosniff + Content-Disposition:attachment для не-картинок — чтобы загруженный HTML/SVG

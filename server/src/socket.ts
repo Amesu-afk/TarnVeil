@@ -1,6 +1,6 @@
 import type { Server } from 'socket.io'
 import { prisma } from './lib/prisma'
-import { verifyToken, type TokenPayload } from './lib/auth'
+import { verifyToken, isAdmin, type TokenPayload } from './lib/auth'
 
 interface Attachment {
   url: string
@@ -111,7 +111,7 @@ export function setupSocket(io: Server) {
       const member = await prisma.membership.findUnique({
         where: { userId_serverId: { userId: user.userId, serverId: channel.serverId } }
       })
-      if (!member) return
+      if (!member && !isAdmin(user)) return
 
       const message = await prisma.message.create({
         data: {
@@ -136,6 +136,25 @@ export function setupSocket(io: Server) {
         attachmentType: message.attachmentType,
         attachmentSize: message.attachmentSize,
         author: message.author
+      })
+    })
+
+    // Удалить сообщение: свой автор или админ. Уведомляем всех в канале.
+    socket.on('delete_message', async (payload: { messageId?: string }) => {
+      const messageId = payload?.messageId
+      if (!messageId) return
+
+      const message = await prisma.message.findUnique({
+        where: { id: messageId },
+        select: { channelId: true, authorId: true }
+      })
+      if (!message) return
+      if (message.authorId !== user.userId && !isAdmin(user)) return
+
+      await prisma.message.delete({ where: { id: messageId } })
+      io.to(`channel:${message.channelId}`).emit('message_deleted', {
+        id: messageId,
+        channelId: message.channelId
       })
     })
 
