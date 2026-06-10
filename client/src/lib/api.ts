@@ -90,5 +90,21 @@ export const api = {
   adminListUsers: (token: string) => request('/admin/users', {}, token),
 
   adminDeleteUser: (userId: string, token: string) =>
-    request(`/admin/users/${userId}`, { method: 'DELETE' }, token)
+    request(`/admin/users/${userId}`, { method: 'DELETE' }, token),
+
+  // --- Друзья ---
+  listFriends: (token: string) => request('/friends', {}, token),
+  listFriendRequests: (token: string) => request('/friends/requests', {}, token),
+  sendFriendRequest: (username: string, token: string) =>
+    request('/friends/requests', { method: 'POST', body: JSON.stringify({ username }) }, token),
+  acceptFriendRequest: (id: string, token: string) =>
+    request(`/friends/requests/${id}/accept`, { method: 'POST', body: JSON.stringify({}) }, token),
+  declineFriendRequest: (id: string, token: string) =>
+    request(`/friends/requests/${id}`, { method: 'DELETE' }, token),
+  removeFriend: (userId: string, token: string) =>
+    request(`/friends/${userId}`, { method: 'DELETE' }, token),
+
+  // --- Личные сообщения ---
+  listConversations: (token: string) => request('/dm', {}, token),
+  getDmMessages: (userId: string, token: string) => request(`/dm/${userId}/messages`, {}, token)
 }

@@ -1144,3 +1144,169 @@ button.link:hover {
   font-size: 14px;
   flex-shrink: 0;
 }
+
+/* ===== Друзья и личные сообщения ===== */
+.server-icon.home {
+  font-size: 20px;
+  background: var(--bg-channels);
+}
+.server-icon.home.active,
+.server-icon.home:hover {
+  background: var(--accent);
+  border-radius: 16px;
+}
+.rail-divider {
+  width: 32px;
+  height: 2px;
+  background: var(--bg-channels);
+  border-radius: 1px;
+  margin: 2px 0 6px;
+  flex-shrink: 0;
+}
+
+/* Сайдбар лички в колонке каналов */
+.dm-home-btn {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 6px;
+  color: var(--text-muted);
+  font-weight: 600;
+  font-size: 15px;
+}
+.dm-home-btn:hover,
+.dm-home-btn.active {
+  background: var(--active);
+  color: var(--text-bright);
+}
+.dm-section {
+  text-transform: uppercase;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-muted);
+  padding: 14px 10px 4px;
+  letter-spacing: 0.4px;
+}
+.dm-empty {
+  color: var(--text-muted);
+  font-size: 13px;
+  padding: 6px 10px;
+}
+.dm-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 6px;
+  color: var(--text-muted);
+}
+.dm-item:hover,
+.dm-item.active {
+  background: var(--active);
+  color: var(--text-bright);
+}
+.dm-item-name {
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Шапка диалога */
+.dm-head-avatar {
+  margin-right: 2px;
+}
+.dm-head-name {
+  font-weight: 700;
+  color: var(--text-bright);
+}
+.dm-head-status {
+  font-size: 12px;
+  color: #23a55a;
+  margin-left: 8px;
+  font-weight: 500;
+}
+
+/* Панель друзей */
+.friends-panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.friends-title {
+  font-weight: 700;
+  color: var(--text-bright);
+}
+.friends-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px;
+}
+.add-friend {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.add-friend input {
+  flex: 1;
+  min-width: 0;
+  background: var(--bg-input);
+  border: none;
+  border-radius: 8px;
+  padding: 10px 14px;
+  color: var(--text-bright);
+  font-size: 15px;
+  outline: none;
+}
+.add-friend input::placeholder {
+  color: var(--text-muted);
+}
+.add-friend-msg {
+  font-size: 13px;
+  color: var(--text-muted);
+  margin-bottom: 8px;
+}
+.friends-section {
+  margin-top: 18px;
+}
+.friends-section-title {
+  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-muted);
+  letter-spacing: 0.4px;
+  margin-bottom: 8px;
+}
+.friend-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  border-radius: 8px;
+}
+.friend-row:hover {
+  background: var(--bg-input);
+}
+.friend-name {
+  flex: 1;
+  font-weight: 600;
+  color: var(--text-bright);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.friend-status,
+.friend-pending {
+  font-size: 12px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+.primary.small {
+  padding: 6px 12px;
+  font-size: 13px;
+  border-radius: 6px;
+  flex-shrink: 0;
+}

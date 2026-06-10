@@ -1,0 +1,62 @@
+import type { FastifyInstance } from 'fastify'
+import { prisma } from '../lib/prisma'
+import { getUserFromHeader } from '../lib/auth'
+
+export async function dmRoutes(app: FastifyInstance) {
+  // Список диалогов: с кем уже переписывался + последнее сообщение (для экрана «Друзья»)
+  app.get('/dm', async (request, reply) => {
+    const user = getUserFromHeader(request.headers.authorization)
+    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+
+    // Берём недавние сообщения и сворачиваем по «другому» собеседнику (последнее на пару)
+    const rows = await prisma.directMessage.findMany({
+      where: { OR: [{ senderId: user.userId }, { recipientId: user.userId }] },
+      orderBy: { createdAt: 'desc' },
+      take: 200,
+      select: {
+        content: true,
+        createdAt: true,
+        senderId: true,
+        sender: { select: { id: true, username: true } },
+        recipient: { select: { id: true, username: true } }
+      }
+    })
+
+    const seen = new Set<string>()
+    const conversations: { user: { id: string; username: string }; lastContent: string; lastAt: Date }[] = []
+    for (const m of rows) {
+      const other = m.senderId === user.userId ? m.recipient : m.sender
+      if (seen.has(other.id)) continue
+      seen.add(other.id)
+      conversations.push({ user: other, lastContent: m.content, lastAt: m.createdAt })
+    }
+    return reply.send({ conversations })
+  })
+
+  // История переписки с конкретным пользователем (последние 50)
+  app.get('/dm/:userId/messages', async (request, reply) => {
+    const user = getUserFromHeader(request.headers.authorization)
+    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const { userId } = request.params as { userId: string }
+
+    const messages = await prisma.directMessage.findMany({
+      where: {
+        OR: [
+          { senderId: user.userId, recipientId: userId },
+          { senderId: userId, recipientId: user.userId }
+        ]
+      },
+      orderBy: { createdAt: 'asc' },
+      take: 50,
+      select: {
+        id: true,
+        content: true,
+        createdAt: true,
+        senderId: true,
+        recipientId: true,
+        sender: { select: { id: true, username: true } }
+      }
+    })
+    return reply.send({ messages })
+  })
+}

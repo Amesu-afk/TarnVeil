@@ -7,17 +7,6 @@ interface AuthBody {
   password?: string
 }
 
-// Гарантируем, что пользователь состоит в демо-сервере — чтобы сразу было что показать.
-async function ensureDemoMembership(userId: string) {
-  const demo = await prisma.server.findUnique({ where: { id: 'demo-server' } })
-  if (!demo) return
-  await prisma.membership.upsert({
-    where: { userId_serverId: { userId, serverId: 'demo-server' } },
-    update: {},
-    create: { userId, serverId: 'demo-server' }
-  })
-}
-
 export async function authRoutes(app: FastifyInstance) {
   // Регистрация нового пользователя
   app.post('/auth/register', async (request, reply) => {
@@ -32,7 +21,6 @@ export async function authRoutes(app: FastifyInstance) {
     const user = await prisma.user.create({
       data: { username, passwordHash: await hashPassword(password) }
     })
-    await ensureDemoMembership(user.id)
 
     const token = signToken({ userId: user.id, username: user.username })
     return reply.code(201).send({
@@ -50,7 +38,6 @@ export async function authRoutes(app: FastifyInstance) {
     if (!user || !(await verifyPassword(password, user.passwordHash))) {
       return reply.code(401).send({ error: 'Неверное имя или пароль' })
     }
-    await ensureDemoMembership(user.id)
 
     const token = signToken({ userId: user.id, username: user.username })
     return reply.send({

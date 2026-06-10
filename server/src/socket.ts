@@ -1,6 +1,7 @@
 import type { Server } from 'socket.io'
 import { prisma } from './lib/prisma'
 import { verifyToken, isAdmin, type TokenPayload } from './lib/auth'
+import { setIO } from './lib/realtime'
 
 interface Attachment {
   url: string
@@ -56,6 +57,8 @@ function voiceStateList() {
 }
 
 export function setupSocket(io: Server) {
+  setIO(io) // дать REST-роутам возможность слать события через сокет (друзья/личка)
+
   // Убрать сокет из всех голосовых комнат + уведомить оставшихся (voice_peer_left)
   function removeFromVoice(socketId: string): boolean {
     let changed = false
@@ -79,6 +82,9 @@ export function setupSocket(io: Server) {
 
   io.on('connection', (socket) => {
     const user = socket.data.user as TokenPayload
+
+    // Персональная комната — для личных событий (личка, заявки в друзья)
+    socket.join(`user:${user.userId}`)
 
     const entry = online.get(user.userId)
     if (entry) entry.count++
@@ -156,6 +162,40 @@ export function setupSocket(io: Server) {
         id: messageId,
         channelId: message.channelId
       })
+    })
+
+    // Личное сообщение (текст). Только между друзьями. Эхо отправителю — как new_message в каналах.
+    socket.on('dm_send', async (payload: { recipientId?: string; content?: string }) => {
+      const content = (payload?.content ?? '').trim()
+      const recipientId = payload?.recipientId
+      if (!content || !recipientId || content.length > 2000 || recipientId === user.userId) return
+
+      const friendship = await prisma.friendship.findFirst({
+        where: {
+          status: 'accepted',
+          OR: [
+            { requesterId: user.userId, addresseeId: recipientId },
+            { requesterId: recipientId, addresseeId: user.userId }
+          ]
+        },
+        select: { id: true }
+      })
+      if (!friendship) return
+
+      const message = await prisma.directMessage.create({
+        data: { senderId: user.userId, recipientId, content },
+        include: { sender: { select: { id: true, username: true } } }
+      })
+      const out = {
+        id: message.id,
+        content: message.content,
+        createdAt: message.createdAt,
+        senderId: message.senderId,
+        recipientId: message.recipientId,
+        sender: message.sender
+      }
+      io.to(`user:${recipientId}`).emit('dm_message', out)
+      io.to(`user:${user.userId}`).emit('dm_message', out)
     })
 
     // --- Голос ---

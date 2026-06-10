@@ -20,6 +20,13 @@ model User {
   ownedServers Server[]     @relation("ServerOwner")
   memberships  Membership[]
   messages     Message[]
+
+  // Друзья (заявки в обе стороны)
+  friendRequestsSent     Friendship[] @relation("FriendRequester")
+  friendRequestsReceived Friendship[] @relation("FriendAddressee")
+  // Личные сообщения
+  dmSent     DirectMessage[] @relation("DMSender")
+  dmReceived DirectMessage[] @relation("DMRecipient")
 }
 
 // Сервер (как «гильдия» в Discord) — контейнер для каналов
@@ -87,4 +94,32 @@ model Invite {
   createdAt DateTime @default(now())
 
   server Server @relation(fields: [serverId], references: [id], onDelete: Cascade)
+}
+
+// Дружба/заявка в друзья (requester → addressee). Уникальна для пары в одну сторону.
+model Friendship {
+  id          String   @id @default(cuid())
+  requesterId String
+  addresseeId String
+  status      String   @default("pending") // pending | accepted
+  createdAt   DateTime @default(now())
+
+  requester User @relation("FriendRequester", fields: [requesterId], references: [id], onDelete: Cascade)
+  addressee User @relation("FriendAddressee", fields: [addresseeId], references: [id], onDelete: Cascade)
+
+  @@unique([requesterId, addresseeId])
+}
+
+// Личное сообщение один-на-один (текст). Диалог = все сообщения между двумя пользователями.
+model DirectMessage {
+  id          String   @id @default(cuid())
+  senderId    String
+  recipientId String
+  content     String
+  createdAt   DateTime @default(now())
+
+  sender    User @relation("DMSender", fields: [senderId], references: [id], onDelete: Cascade)
+  recipient User @relation("DMRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+
+  @@index([senderId, recipientId])
 }

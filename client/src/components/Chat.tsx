@@ -51,6 +51,28 @@ interface AdminUser {
   _count: { messages: number; ownedServers: number; memberships: number }
 }
 
+interface Friend {
+  id: string
+  username: string
+}
+interface FriendRequest {
+  id: string
+  user: { id: string; username: string }
+}
+interface Conversation {
+  user: { id: string; username: string }
+  lastContent: string
+  lastAt: string
+}
+interface DMMessage {
+  id: string
+  content: string
+  createdAt: string
+  senderId: string
+  recipientId?: string
+  sender: { id: string; username: string }
+}
+
 type ModalType =
   | 'server'
   | 'channel'
@@ -131,7 +153,21 @@ export default function Chat({ token, user, onLogout }: Props) {
   const [pwNew, setPwNew] = useState('')
   const [pwOk, setPwOk] = useState(false)
 
+  // Домашний экран: друзья + личные сообщения
+  const [view, setView] = useState<'home' | 'server'>('home') // новички стартуют на «Друзья»
+  const [friends, setFriends] = useState<Friend[]>([])
+  const [incoming, setIncoming] = useState<FriendRequest[]>([])
+  const [outgoing, setOutgoing] = useState<FriendRequest[]>([])
+  const [addFriendName, setAddFriendName] = useState('')
+  const [addFriendMsg, setAddFriendMsg] = useState('')
+  const [conversations, setConversations] = useState<Conversation[]>([])
+  const [activeDmUserId, setActiveDmUserId] = useState<string | null>(null)
+  const [dmMessages, setDmMessages] = useState<DMMessage[]>([])
+  const [dmText, setDmText] = useState('')
+
   const bottomRef = useRef<HTMLDivElement>(null)
+  const dmBottomRef = useRef<HTMLDivElement>(null)
+  const activeDmRef = useRef<string | null>(null) // чтобы сокет-слушатель видел актуальный диалог
 
   const activeServer = servers.find((s) => s.id === activeServerId) ?? null
   const activeChannel = activeServer?.channels.find((c) => c.id === activeChannelId) ?? null
@@ -140,11 +176,35 @@ export default function Chat({ token, user, onLogout }: Props) {
   const isAdmin = !!user.isAdmin
   const canManage = isOwner || isAdmin // владелец сервера или глобальный админ
 
-  // 1) Сокет: онлайн + голос; грузим серверы
+  const onlineIds = new Set(onlineUsers.map((u) => u.id))
+  const activeDmUser = activeDmUserId
+    ? friends.find((f) => f.id === activeDmUserId) ??
+      conversations.find((c) => c.user.id === activeDmUserId)?.user ??
+      null
+    : null
+
+  // 1) Сокет: онлайн + голос + личка/друзья; грузим серверы и данные «Друзья»
   useEffect(() => {
     const socket = connectSocket(token)
     socket.on('presence', (list: User[]) => setOnlineUsers(list))
     socket.on('voice_state', (state: VoiceState) => setVoiceState(state))
+
+    // Личка: новое сообщение — в открытый диалог + всегда обновляем список диалогов
+    socket.on('dm_message', (m: DMMessage) => {
+      const otherId = m.senderId === user.id ? m.recipientId : m.senderId
+      if (otherId && otherId === activeDmRef.current) setDmMessages((prev) => [...prev, m])
+      loadConversations()
+    })
+    // Друзья: заявки/изменения — перезагружаем списки
+    socket.on('friend_request', () => {
+      loadFriends()
+      loadRequests()
+    })
+    socket.on('friend_update', () => {
+      loadFriends()
+      loadRequests()
+      loadConversations()
+    })
 
     api.getServers(token).then((data) => {
       const list: Server[] = data.servers
@@ -156,8 +216,33 @@ export default function Chat({ token, user, onLogout }: Props) {
         setActiveChannelId(firstText?.id ?? null)
       }
     })
+    loadFriends()
+    loadRequests()
+    loadConversations()
     return () => disconnectSocket()
   }, [token])
+
+  // Актуальный открытый диалог — чтобы сокет-слушатель (создан один раз) видел его
+  useEffect(() => {
+    activeDmRef.current = activeDmUserId
+  }, [activeDmUserId])
+
+  // История лички при выборе диалога
+  useEffect(() => {
+    if (!activeDmUserId) {
+      setDmMessages([])
+      return
+    }
+    api
+      .getDmMessages(activeDmUserId, token)
+      .then((d) => setDmMessages(d.messages))
+      .catch(() => setDmMessages([]))
+  }, [activeDmUserId, token])
+
+  // Автопрокрутка лички вниз
+  useEffect(() => {
+    dmBottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [dmMessages])
 
   // 2) Текстовый канал: история + комната + подписка на новые сообщения
   useEffect(() => {
@@ -200,9 +285,99 @@ export default function Chat({ token, user, onLogout }: Props) {
   }
 
   function selectServer(server: Server) {
+    setView('server')
     setActiveServerId(server.id)
     const firstText = server.channels.find((c) => c.type !== 'voice') ?? server.channels[0]
     setActiveChannelId(firstText?.id ?? null)
+  }
+
+  // --- Друзья и личка ---
+  async function loadFriends() {
+    try {
+      const d = await api.listFriends(token)
+      setFriends(d.friends)
+    } catch {
+      /* игнор */
+    }
+  }
+  async function loadRequests() {
+    try {
+      const d = await api.listFriendRequests(token)
+      setIncoming(d.incoming)
+      setOutgoing(d.outgoing)
+    } catch {
+      /* игнор */
+    }
+  }
+  async function loadConversations() {
+    try {
+      const d = await api.listConversations(token)
+      setConversations(d.conversations)
+    } catch {
+      /* игнор */
+    }
+  }
+
+  function openHome() {
+    setView('home')
+    setActiveDmUserId(null)
+    setSidebarOpen(false)
+  }
+  function openDm(id: string) {
+    setView('home')
+    setActiveDmUserId(id)
+    setSidebarOpen(false)
+  }
+
+  async function addFriend(e: FormEvent) {
+    e.preventDefault()
+    const name = addFriendName.trim()
+    if (!name) return
+    setAddFriendMsg('')
+    try {
+      const res = await api.sendFriendRequest(name, token)
+      setAddFriendName('')
+      setAddFriendMsg(res.status === 'accepted' ? `Теперь вы друзья с ${name} ✓` : `Заявка отправлена: ${name} ✓`)
+      loadFriends()
+      loadRequests()
+    } catch (err) {
+      setAddFriendMsg(err instanceof Error ? err.message : 'Не удалось')
+    }
+  }
+  async function acceptRequest(id: string) {
+    try {
+      await api.acceptFriendRequest(id, token)
+      loadFriends()
+      loadRequests()
+    } catch {
+      /* игнор */
+    }
+  }
+  async function declineRequest(id: string) {
+    try {
+      await api.declineFriendRequest(id, token)
+      loadRequests()
+    } catch {
+      /* игнор */
+    }
+  }
+  async function removeFriendFn(id: string) {
+    if (!window.confirm('Удалить из друзей?')) return
+    try {
+      await api.removeFriend(id, token)
+      loadFriends()
+      loadConversations()
+    } catch {
+      /* игнор */
+    }
+  }
+  function sendDm(e: FormEvent) {
+    e.preventDefault()
+    const content = dmText.trim()
+    if (!content || !activeDmUserId) return
+    getSocket()?.emit('dm_send', { recipientId: activeDmUserId, content })
+    setDmText('')
+    setEmojiOpen(false)
   }
 
   // Голос: просто меняем состояние — всю работу (микрофон, WebRTC, join/leave) делает useVoice
@@ -472,10 +647,18 @@ export default function Chat({ token, user, onLogout }: Props) {
 
       {/* Колонка серверов */}
       <aside className="servers-rail">
+        <button
+          className={'server-icon home' + (view === 'home' ? ' active' : '')}
+          title="Друзья и личные сообщения"
+          onClick={openHome}
+        >
+          🏠
+        </button>
+        <div className="rail-divider" />
         {servers.map((s) => (
           <button
             key={s.id}
-            className={'server-icon' + (s.id === activeServerId ? ' active' : '')}
+            className={'server-icon' + (view === 'server' && s.id === activeServerId ? ' active' : '')}
             title={s.name}
             onClick={() => selectServer(s)}
           >
@@ -489,6 +672,8 @@ export default function Chat({ token, user, onLogout }: Props) {
 
       {/* Колонка каналов */}
       <nav className="channels">
+        {view === 'server' ? (
+          <>
         <div className="server-name">
           <span className="server-name-text">{activeServer?.name ?? 'RuDiscord'}</span>
           {activeServer && (
@@ -565,6 +750,40 @@ export default function Chat({ token, user, onLogout }: Props) {
             )
           })}
         </div>
+          </>
+        ) : (
+          <>
+            <div className="server-name">
+              <span className="server-name-text">Личные сообщения</span>
+            </div>
+            <div className="channel-list">
+              <button
+                className={'dm-home-btn' + (activeDmUserId === null ? ' active' : '')}
+                onClick={() => {
+                  setActiveDmUserId(null)
+                  setSidebarOpen(false)
+                }}
+              >
+                👋 Друзья
+              </button>
+              <div className="dm-section">Личные сообщения</div>
+              {conversations.length === 0 && <div className="dm-empty">Здесь появятся чаты</div>}
+              {conversations.map((c) => (
+                <button
+                  key={c.user.id}
+                  className={'dm-item' + (activeDmUserId === c.user.id ? ' active' : '')}
+                  onClick={() => openDm(c.user.id)}
+                >
+                  <div className="avatar small" style={{ background: avatarColor(c.user.username) }}>
+                    {initial(c.user.username)}
+                    {onlineIds.has(c.user.id) && <span className="online-dot" />}
+                  </div>
+                  <span className="dm-item-name">{c.user.username}</span>
+                </button>
+              ))}
+            </div>
+          </>
+        )}
 
         {/* Панель голосового статуса */}
         {voiceChannelId && (
@@ -614,6 +833,8 @@ export default function Chat({ token, user, onLogout }: Props) {
 
       {/* Основная область — сообщения */}
       <main className="main">
+        {view === 'server' ? (
+          <>
         <header className="channel-header">
           <button className="menu-btn" onClick={() => setSidebarOpen(true)} title="Каналы">
             ☰
@@ -771,9 +992,175 @@ export default function Chat({ token, user, onLogout }: Props) {
             </button>
           </div>
         </form>
+          </>
+        ) : activeDmUser ? (
+          <>
+            <header className="channel-header">
+              <button className="menu-btn" onClick={() => setSidebarOpen(true)} title="Чаты">
+                ☰
+              </button>
+              <div className="avatar small dm-head-avatar" style={{ background: avatarColor(activeDmUser.username) }}>
+                {initial(activeDmUser.username)}
+              </div>
+              <span className="dm-head-name">{activeDmUser.username}</span>
+              {onlineIds.has(activeDmUser.id) && <span className="dm-head-status">в сети</span>}
+            </header>
+            <div className="messages">
+              {dmMessages.length === 0 && <div className="empty">Начни переписку с {activeDmUser.username} 👋</div>}
+              {dmMessages.map((m, i) => {
+                const prev = dmMessages[i - 1]
+                const sameDay =
+                  prev && new Date(prev.createdAt).toDateString() === new Date(m.createdAt).toDateString()
+                const showDate = !prev || !sameDay
+                const grouped =
+                  !!prev &&
+                  prev.senderId === m.senderId &&
+                  !!sameDay &&
+                  new Date(m.createdAt).getTime() - new Date(prev.createdAt).getTime() < 5 * 60 * 1000
+                return (
+                  <Fragment key={m.id}>
+                    {showDate && (
+                      <div className="date-divider">
+                        <span>{formatDate(m.createdAt)}</span>
+                      </div>
+                    )}
+                    <div className={'message' + (grouped ? ' grouped' : '')}>
+                      {grouped ? (
+                        <div className="message-gutter">
+                          <span className="hover-time">{formatTime(m.createdAt)}</span>
+                        </div>
+                      ) : (
+                        <div className="avatar" style={{ background: avatarColor(m.sender.username) }}>
+                          {initial(m.sender.username)}
+                        </div>
+                      )}
+                      <div className="message-body">
+                        {!grouped && (
+                          <div className="message-head">
+                            <span className="author">{m.sender.username}</span>
+                            <span className="time">{formatTime(m.createdAt)}</span>
+                          </div>
+                        )}
+                        <div className="content">{m.content}</div>
+                      </div>
+                    </div>
+                  </Fragment>
+                )
+              })}
+              <div ref={dmBottomRef} />
+            </div>
+            <form className="composer" onSubmit={sendDm}>
+              {emojiOpen && (
+                <div className="emoji-popup">
+                  {EMOJIS.map((e) => (
+                    <button type="button" key={e} className="emoji" onClick={() => setDmText((t) => t + e)}>
+                      {e}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <div className="composer-field">
+                <input
+                  value={dmText}
+                  onChange={(e) => setDmText(e.target.value)}
+                  placeholder={`Написать ${activeDmUser.username}`}
+                  autoFocus
+                />
+                <button type="button" className="emoji-toggle" onClick={() => setEmojiOpen((o) => !o)} title="Эмодзи">
+                  😀
+                </button>
+                <button type="submit" className="send-btn" disabled={!dmText.trim()} title="Отправить">
+                  ➤
+                </button>
+              </div>
+            </form>
+          </>
+        ) : (
+          <div className="friends-panel">
+            <header className="channel-header">
+              <button className="menu-btn" onClick={() => setSidebarOpen(true)} title="Меню">
+                ☰
+              </button>
+              <span className="friends-title">👋 Друзья</span>
+            </header>
+            <div className="friends-body">
+              <form className="add-friend" onSubmit={addFriend}>
+                <input
+                  value={addFriendName}
+                  onChange={(e) => setAddFriendName(e.target.value)}
+                  placeholder="Добавить друга по нику"
+                />
+                <button type="submit" className="primary" disabled={!addFriendName.trim()}>
+                  Добавить
+                </button>
+              </form>
+              {addFriendMsg && <div className="add-friend-msg">{addFriendMsg}</div>}
+
+              {incoming.length > 0 && (
+                <div className="friends-section">
+                  <div className="friends-section-title">Входящие заявки — {incoming.length}</div>
+                  {incoming.map((r) => (
+                    <div className="friend-row" key={r.id}>
+                      <div className="avatar small" style={{ background: avatarColor(r.user.username) }}>
+                        {initial(r.user.username)}
+                      </div>
+                      <span className="friend-name">{r.user.username}</span>
+                      <button className="primary small" onClick={() => acceptRequest(r.id)}>
+                        Принять
+                      </button>
+                      <button className="link" onClick={() => declineRequest(r.id)}>
+                        Отклонить
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {outgoing.length > 0 && (
+                <div className="friends-section">
+                  <div className="friends-section-title">Исходящие — {outgoing.length}</div>
+                  {outgoing.map((r) => (
+                    <div className="friend-row" key={r.id}>
+                      <div className="avatar small" style={{ background: avatarColor(r.user.username) }}>
+                        {initial(r.user.username)}
+                      </div>
+                      <span className="friend-name">{r.user.username}</span>
+                      <span className="friend-pending">ожидает</span>
+                      <button className="link" onClick={() => declineRequest(r.id)}>
+                        Отменить
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="friends-section">
+                <div className="friends-section-title">Друзья — {friends.length}</div>
+                {friends.length === 0 && <div className="dm-empty">Пока никого. Добавь друга по нику выше.</div>}
+                {friends.map((f) => (
+                  <div className="friend-row" key={f.id}>
+                    <div className="avatar small" style={{ background: avatarColor(f.username) }}>
+                      {initial(f.username)}
+                      {onlineIds.has(f.id) && <span className="online-dot" />}
+                    </div>
+                    <span className="friend-name">{f.username}</span>
+                    <span className="friend-status">{onlineIds.has(f.id) ? 'в сети' : 'не в сети'}</span>
+                    <button className="primary small" onClick={() => openDm(f.id)}>
+                      Написать
+                    </button>
+                    <button className="link" onClick={() => removeFriendFn(f.id)}>
+                      Удалить
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
       </main>
 
-      {/* Колонка «в сети» */}
+      {/* Колонка «в сети» (только на сервере) */}
+      {view === 'server' && (
       <aside className="members">
         <div className="members-title">В сети — {onlineUsers.length}</div>
         {onlineUsers.map((u) => (
@@ -789,6 +1176,7 @@ export default function Chat({ token, user, onLogout }: Props) {
           </div>
         ))}
       </aside>
+      )}
 
       {/* Модальные окна */}
       {modal && (
