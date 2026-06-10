@@ -59,6 +59,7 @@ type ModalType =
   | 'renameServer'
   | 'channelSettings'
   | 'adminUsers'
+  | 'changePassword'
 
 // Набор смайлов для быстрой вставки
 const EMOJIS = ['😀','😂','😅','😊','😍','😎','🤔','😢','😡','👍','👎','🙏','🔥','🎉','❤️','💯','✅','❌','👀','🚀','🥳','😴','🤝','💪','🙌','🤩','😜','😱','🤯','🫡','👋','🍕','☕','🎮','😭','🥺','😉','🤣','💀','✨']
@@ -125,6 +126,9 @@ export default function Chat({ token, user, onLogout }: Props) {
   const [inviteCode, setInviteCode] = useState('')
   const [copied, setCopied] = useState(false)
   const [adminUsers, setAdminUsers] = useState<AdminUser[]>([]) // список для панели «Пользователи»
+  const [pwCurrent, setPwCurrent] = useState('') // смена пароля
+  const [pwNew, setPwNew] = useState('')
+  const [pwOk, setPwOk] = useState(false)
 
   const bottomRef = useRef<HTMLDivElement>(null)
 
@@ -300,6 +304,9 @@ export default function Chat({ token, user, onLogout }: Props) {
     setInviteCode('')
     setCopied(false)
     setSettingsChannel(null)
+    setPwCurrent('')
+    setPwNew('')
+    setPwOk(false)
   }
 
   async function openModal(type: ModalType) {
@@ -308,6 +315,9 @@ export default function Chat({ token, user, onLogout }: Props) {
     setInviteCode('')
     setCopied(false)
     setChannelType('text')
+    setPwCurrent('')
+    setPwNew('')
+    setPwOk(false)
     setModal(type)
     if (type === 'invite' && activeServerId) {
       try {
@@ -397,6 +407,23 @@ export default function Chat({ token, user, onLogout }: Props) {
       await refreshServers() // вдруг удалили владельца видимого сервера
     } catch (err) {
       setModalError(err instanceof Error ? err.message : 'Не удалось удалить пользователя')
+    }
+  }
+
+  // Сменить свой пароль (нужен текущий для подтверждения)
+  async function changePassword() {
+    if (pwNew.length < 6) {
+      setModalError('Новый пароль — минимум 6 символов')
+      return
+    }
+    setModalError('')
+    try {
+      await api.changePassword(pwCurrent, pwNew, token)
+      setPwOk(true)
+      setPwCurrent('')
+      setPwNew('')
+    } catch (err) {
+      setModalError(err instanceof Error ? err.message : 'Не удалось сменить пароль')
     }
   }
 
@@ -556,6 +583,9 @@ export default function Chat({ token, user, onLogout }: Props) {
               👥
             </button>
           )}
+          <button className="logout" onClick={() => openModal('changePassword')} title="Сменить пароль">
+            🔑
+          </button>
           <button className="logout" onClick={onLogout} title="Выйти">
             ⎋
           </button>
@@ -856,6 +886,50 @@ export default function Chat({ token, user, onLogout }: Props) {
                     Закрыть
                   </button>
                 </div>
+              </>
+            ) : modal === 'changePassword' ? (
+              <>
+                <h2>Сменить пароль</h2>
+                {pwOk ? (
+                  <>
+                    <p className="hint-text">Пароль изменён ✓</p>
+                    <div className="modal-actions">
+                      <button type="button" className="primary" onClick={closeModal}>
+                        Готово
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <input
+                      type="password"
+                      autoFocus
+                      value={pwCurrent}
+                      onChange={(e) => setPwCurrent(e.target.value)}
+                      placeholder="Текущий пароль"
+                    />
+                    <input
+                      type="password"
+                      value={pwNew}
+                      onChange={(e) => setPwNew(e.target.value)}
+                      placeholder="Новый пароль (минимум 6 символов)"
+                    />
+                    {modalError && <div className="error">{modalError}</div>}
+                    <div className="modal-actions">
+                      <button type="button" className="link" onClick={closeModal}>
+                        Отмена
+                      </button>
+                      <button
+                        type="button"
+                        className="primary"
+                        onClick={changePassword}
+                        disabled={!pwCurrent || !pwNew}
+                      >
+                        Сменить
+                      </button>
+                    </div>
+                  </>
+                )}
               </>
             ) : (
               <form onSubmit={submitModal}>

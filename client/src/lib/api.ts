@@ -32,6 +32,9 @@ export const api = {
 
   me: (token: string) => request('/auth/me', {}, token),
 
+  changePassword: (currentPassword: string, newPassword: string, token: string) =>
+    request('/auth/change-password', { method: 'POST', body: JSON.stringify({ currentPassword, newPassword }) }, token),
+
   // Загрузка файла-вложения. Content-Type НЕ ставим вручную — браузер сам пропишет
   // multipart-границу. Возвращает { url, name, type, size }.
   uploadFile: async (file: File, token: string) => {

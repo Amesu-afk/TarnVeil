@@ -67,4 +67,29 @@ export async function authRoutes(app: FastifyInstance) {
       user: { id: payload.userId, username: payload.username, isAdmin: isAdmin(payload) }
     })
   })
+
+  // Смена своего пароля: нужен текущий пароль (подтверждение) + новый.
+  app.post('/auth/change-password', async (request, reply) => {
+    const payload = getUserFromHeader(request.headers.authorization)
+    if (!payload) return reply.code(401).send({ error: 'Не авторизован' })
+
+    const { currentPassword, newPassword } = (request.body ?? {}) as {
+      currentPassword?: string
+      newPassword?: string
+    }
+    if (!currentPassword || !newPassword) return reply.code(400).send({ error: 'Укажи текущий и новый пароль' })
+    if (newPassword.length < 6) return reply.code(400).send({ error: 'Новый пароль — минимум 6 символов' })
+
+    const user = await prisma.user.findUnique({ where: { id: payload.userId } })
+    if (!user) return reply.code(404).send({ error: 'Пользователь не найден' })
+    if (!(await verifyPassword(currentPassword, user.passwordHash))) {
+      return reply.code(400).send({ error: 'Неверный текущий пароль' })
+    }
+
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { passwordHash: await hashPassword(newPassword) }
+    })
+    return reply.send({ ok: true })
+  })
 }
