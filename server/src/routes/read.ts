@@ -1,0 +1,72 @@
+import type { FastifyInstance } from 'fastify'
+import { prisma } from '../lib/prisma'
+import { getUserFromHeader } from '../lib/auth'
+
+const EPOCH = new Date(0)
+
+// Индикатор непрочитанного с запоминанием между заходами: ReadState хранит «до куда прочитано».
+export async function readRoutes(app: FastifyInstance) {
+  // Сколько непрочитанного по каналам и личным чатам
+  app.get('/unread', async (request, reply) => {
+    const user = getUserFromHeader(request.headers.authorization)
+    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+
+    const states = await prisma.readState.findMany({ where: { userId: user.userId } })
+    const lastRead = new Map<string, Date>() // `${kind}:${refId}` -> когда прочитано
+    for (const s of states) lastRead.set(`${s.kind}:${s.refId}`, s.lastReadAt)
+
+    // Текстовые каналы пользователя (по членствам)
+    const memberships = await prisma.membership.findMany({
+      where: { userId: user.userId },
+      select: { server: { select: { channels: { select: { id: true, type: true } } } } }
+    })
+    const channelIds = memberships.flatMap((m) =>
+      m.server.channels.filter((c) => c.type !== 'voice').map((c) => c.id)
+    )
+
+    const channels: Record<string, number> = {}
+    for (const cid of channelIds) {
+      const since = lastRead.get(`channel:${cid}`) ?? EPOCH
+      const count = await prisma.message.count({
+        where: { channelId: cid, authorId: { not: user.userId }, createdAt: { gt: since } }
+      })
+      if (count > 0) channels[cid] = count
+    }
+
+    // Личка: собеседники из переписок
+    const recent = await prisma.directMessage.findMany({
+      where: { OR: [{ senderId: user.userId }, { recipientId: user.userId }] },
+      select: { senderId: true, recipientId: true },
+      orderBy: { createdAt: 'desc' },
+      take: 500
+    })
+    const partnerIds = new Set<string>()
+    for (const p of recent) partnerIds.add(p.senderId === user.userId ? p.recipientId : p.senderId)
+
+    const dms: Record<string, number> = {}
+    for (const pid of partnerIds) {
+      const since = lastRead.get(`dm:${pid}`) ?? EPOCH
+      const count = await prisma.directMessage.count({
+        where: { senderId: pid, recipientId: user.userId, createdAt: { gt: since } }
+      })
+      if (count > 0) dms[pid] = count
+    }
+
+    return reply.send({ channels, dms })
+  })
+
+  // Отметить чат прочитанным «до сейчас»
+  app.post('/read', async (request, reply) => {
+    const user = getUserFromHeader(request.headers.authorization)
+    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const { kind, refId } = (request.body ?? {}) as { kind?: string; refId?: string }
+    if ((kind !== 'channel' && kind !== 'dm') || !refId) return reply.code(400).send({ error: 'Неверные kind/refId' })
+
+    await prisma.readState.upsert({
+      where: { userId_kind_refId: { userId: user.userId, kind, refId } },
+      update: { lastReadAt: new Date() },
+      create: { userId: user.userId, kind, refId }
+    })
+    return reply.send({ ok: true })
+  })
+}

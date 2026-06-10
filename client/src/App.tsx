@@ -6,6 +6,7 @@ import Chat from './components/Chat'
 interface User {
   id: string
   username: string
+  displayName?: string | null
   isAdmin?: boolean
 }
 
@@ -45,5 +46,5 @@ export default function App() {
 
   if (loading) return <div className="center">Загрузка…</div>
   if (!token || !user) return <Login onAuth={handleAuth} />
-  return <Chat token={token} user={user} onLogout={handleLogout} />
+  return <Chat token={token} user={user} onLogout={handleLogout} onUserUpdate={setUser} />
 }

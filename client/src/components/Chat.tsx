@@ -4,9 +4,15 @@ import { downscaleImage } from '../lib/image'
 import { connectSocket, getSocket, disconnectSocket } from '../lib/socket'
 import { useVoice } from '../lib/useVoice'
 
+interface NamedUser {
+  id: string
+  username: string
+  displayName?: string | null
+}
 interface User {
   id: string
   username: string
+  displayName?: string | null
   isAdmin?: boolean
 }
 interface Channel {
@@ -35,12 +41,13 @@ interface Message {
   attachmentName?: string | null
   attachmentType?: string | null
   attachmentSize?: number | null
-  author: { id: string; username: string }
+  author: NamedUser
 }
 interface VoiceMember {
   socketId: string
   userId: string
   username: string
+  displayName?: string | null
 }
 type VoiceState = Record<string, VoiceMember[]>
 
@@ -51,16 +58,13 @@ interface AdminUser {
   _count: { messages: number; ownedServers: number; memberships: number }
 }
 
-interface Friend {
-  id: string
-  username: string
-}
+type Friend = NamedUser
 interface FriendRequest {
   id: string
-  user: { id: string; username: string }
+  user: NamedUser
 }
 interface Conversation {
-  user: { id: string; username: string }
+  user: NamedUser
   lastContent: string
   lastAt: string
 }
@@ -70,7 +74,7 @@ interface DMMessage {
   createdAt: string
   senderId: string
   recipientId?: string
-  sender: { id: string; username: string }
+  sender: NamedUser
 }
 
 type ModalType =
@@ -83,6 +87,7 @@ type ModalType =
   | 'channelSettings'
   | 'adminUsers'
   | 'changePassword'
+  | 'settings'
 
 // Набор смайлов для быстрой вставки
 const EMOJIS = ['😀','😂','😅','😊','😍','😎','🤔','😢','😡','👍','👎','🙏','🔥','🎉','❤️','💯','✅','❌','👀','🚀','🥳','😴','🤝','💪','🙌','🤩','😜','😱','🤯','🫡','👋','🍕','☕','🎮','😭','🥺','😉','🤣','💀','✨']
@@ -91,6 +96,7 @@ interface Props {
   token: string
   user: User
   onLogout: () => void
+  onUserUpdate: (user: User) => void
 }
 
 function avatarColor(name: string): string {
@@ -118,8 +124,12 @@ function formatSize(bytes: number): string {
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} КБ`
   return `${(bytes / (1024 * 1024)).toFixed(1)} МБ`
 }
+// Имя для отображения: ник, если задан, иначе логин
+function displayOf(u: { username: string; displayName?: string | null }): string {
+  return u.displayName || u.username
+}
 
-export default function Chat({ token, user, onLogout }: Props) {
+export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
   const [servers, setServers] = useState<Server[]>([])
   const [activeServerId, setActiveServerId] = useState<string | null>(null)
   const [activeChannelId, setActiveChannelId] = useState<string | null>(null)
@@ -136,10 +146,17 @@ export default function Chat({ token, user, onLogout }: Props) {
   const [uploadError, setUploadError] = useState('')
   const fileInputRef = useRef<HTMLInputElement>(null)
 
-  // Голос
+  // Голос + выбранные устройства звука (запоминаем в localStorage)
   const [voiceState, setVoiceState] = useState<VoiceState>({})
   const [voiceChannelId, setVoiceChannelId] = useState<string | null>(null)
-  const { muted, toggleMute, micError, audioContainerRef } = useVoice(voiceChannelId, token)
+  const [micId, setMicId] = useState<string>(() => localStorage.getItem('micId') || '')
+  const [spkId, setSpkId] = useState<string>(() => localStorage.getItem('spkId') || '')
+  const { muted, toggleMute, micError, audioContainerRef } = useVoice(
+    voiceChannelId,
+    token,
+    micId || undefined,
+    spkId || undefined
+  )
 
   // Модальные окна
   const [modal, setModal] = useState<ModalType | null>(null)
@@ -165,9 +182,24 @@ export default function Chat({ token, user, onLogout }: Props) {
   const [dmMessages, setDmMessages] = useState<DMMessage[]>([])
   const [dmText, setDmText] = useState('')
 
+  // Настройки: устройства звука + смена ника
+  const [audioInputs, setAudioInputs] = useState<MediaDeviceInfo[]>([])
+  const [audioOutputs, setAudioOutputs] = useState<MediaDeviceInfo[]>([])
+  const [nickInput, setNickInput] = useState('')
+  const [settingsMsg, setSettingsMsg] = useState('')
+
+  // Непрочитанное (счётчики по каналам/личке), хранится на сервере (ReadState)
+  const [unreadChannels, setUnreadChannels] = useState<Record<string, number>>({})
+  const [unreadDms, setUnreadDms] = useState<Record<string, number>>({})
+
   const bottomRef = useRef<HTMLDivElement>(null)
   const dmBottomRef = useRef<HTMLDivElement>(null)
-  const activeDmRef = useRef<string | null>(null) // чтобы сокет-слушатель видел актуальный диалог
+  // Что сейчас открыто — чтобы сокет-слушатели (созданы один раз) понимали, считать ли непрочитанным
+  const focusRef = useRef<{ view: 'home' | 'server'; channelId: string | null; dmId: string | null }>({
+    view: 'home',
+    channelId: null,
+    dmId: null
+  })
 
   const activeServer = servers.find((s) => s.id === activeServerId) ?? null
   const activeChannel = activeServer?.channels.find((c) => c.id === activeChannelId) ?? null
@@ -189,11 +221,26 @@ export default function Chat({ token, user, onLogout }: Props) {
     socket.on('presence', (list: User[]) => setOnlineUsers(list))
     socket.on('voice_state', (state: VoiceState) => setVoiceState(state))
 
-    // Личка: новое сообщение — в открытый диалог + всегда обновляем список диалогов
+    // Личка: новое сообщение — в открытый диалог, иначе считаем непрочитанным
     socket.on('dm_message', (m: DMMessage) => {
       const otherId = m.senderId === user.id ? m.recipientId : m.senderId
-      if (otherId && otherId === activeDmRef.current) setDmMessages((prev) => [...prev, m])
+      if (!otherId) return
+      const f = focusRef.current
+      const isOpen = f.view === 'home' && f.dmId === otherId
+      if (isOpen) {
+        setDmMessages((prev) => [...prev, m])
+        if (m.senderId !== user.id) api.markRead('dm', otherId, token).catch(() => {})
+      } else if (m.senderId !== user.id) {
+        setUnreadDms((prev) => ({ ...prev, [otherId]: (prev[otherId] || 0) + 1 }))
+      }
       loadConversations()
+    })
+    // Активность в каналах сервера — для индикатора непрочитанного в неоткрытых каналах
+    socket.on('channel_activity', (a: { channelId: string; authorId: string }) => {
+      if (a.authorId === user.id) return
+      const f = focusRef.current
+      if (f.view === 'server' && f.channelId === a.channelId) return // открыт — читаем
+      setUnreadChannels((prev) => ({ ...prev, [a.channelId]: (prev[a.channelId] || 0) + 1 }))
     })
     // Друзья: заявки/изменения — перезагружаем списки
     socket.on('friend_request', () => {
@@ -219,24 +266,39 @@ export default function Chat({ token, user, onLogout }: Props) {
     loadFriends()
     loadRequests()
     loadConversations()
+    api
+      .getUnread(token)
+      .then((d) => {
+        setUnreadChannels(d.channels || {})
+        setUnreadDms(d.dms || {})
+      })
+      .catch(() => {})
     return () => disconnectSocket()
   }, [token])
 
-  // Актуальный открытый диалог — чтобы сокет-слушатель (создан один раз) видел его
+  // Что открыто сейчас — для сокет-слушателей (чтобы не считать открытый чат непрочитанным)
   useEffect(() => {
-    activeDmRef.current = activeDmUserId
-  }, [activeDmUserId])
+    focusRef.current = { view, channelId: activeChannelId, dmId: activeDmUserId }
+  }, [view, activeChannelId, activeDmUserId])
 
-  // История лички при выборе диалога
+  // История лички + отметка «прочитано» при выборе диалога
   useEffect(() => {
     if (!activeDmUserId) {
       setDmMessages([])
       return
     }
+    const dmId = activeDmUserId
     api
-      .getDmMessages(activeDmUserId, token)
+      .getDmMessages(dmId, token)
       .then((d) => setDmMessages(d.messages))
       .catch(() => setDmMessages([]))
+    api.markRead('dm', dmId, token).catch(() => {})
+    setUnreadDms((prev) => {
+      if (!prev[dmId]) return prev
+      const next = { ...prev }
+      delete next[dmId]
+      return next
+    })
   }, [activeDmUserId, token])
 
   // Автопрокрутка лички вниз
@@ -261,7 +323,12 @@ export default function Chat({ token, user, onLogout }: Props) {
     socket.emit('join_channel', activeChannelId)
 
     function onNew(msg: Message) {
-      if (msg.channelId === activeChannelId) setMessages((prev) => [...prev, msg])
+      if (msg.channelId !== activeChannelId) return
+      setMessages((prev) => [...prev, msg])
+      const f = focusRef.current
+      if (f.view === 'server' && f.channelId === activeChannelId && msg.author.id !== user.id) {
+        api.markRead('channel', activeChannelId, token).catch(() => {})
+      }
     }
     function onDeleted(payload: { id: string; channelId: string }) {
       if (payload.channelId === activeChannelId) setMessages((prev) => prev.filter((m) => m.id !== payload.id))
@@ -277,6 +344,19 @@ export default function Chat({ token, user, onLogout }: Props) {
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages])
+
+  // Отмечаем открытый канал прочитанным (на сервере) и убираем его значок непрочитанного
+  useEffect(() => {
+    if (view !== 'server' || !activeChannelId) return
+    const cid = activeChannelId
+    api.markRead('channel', cid, token).catch(() => {})
+    setUnreadChannels((prev) => {
+      if (!prev[cid]) return prev
+      const next = { ...prev }
+      delete next[cid]
+      return next
+    })
+  }, [view, activeChannelId, token])
 
   async function refreshServers(): Promise<Server[]> {
     const data = await api.getServers(token)
@@ -483,6 +563,7 @@ export default function Chat({ token, user, onLogout }: Props) {
     setPwCurrent('')
     setPwNew('')
     setPwOk(false)
+    setSettingsMsg('')
   }
 
   async function openModal(type: ModalType) {
@@ -509,6 +590,10 @@ export default function Chat({ token, user, onLogout }: Props) {
       } catch (err) {
         setModalError(err instanceof Error ? err.message : 'Не удалось загрузить пользователей')
       }
+    } else if (type === 'settings') {
+      setNickInput(user.displayName || '')
+      setSettingsMsg('')
+      loadAudioDevices()
     }
   }
 
@@ -622,6 +707,42 @@ export default function Chat({ token, user, onLogout }: Props) {
     }
   }
 
+  // --- Настройки ---
+  async function loadAudioDevices() {
+    try {
+      // Кратко берём микрофон, чтобы получить названия устройств (без доступа они пустые)
+      await navigator.mediaDevices
+        .getUserMedia({ audio: true })
+        .then((s) => s.getTracks().forEach((t) => t.stop()))
+        .catch(() => {})
+      const devices = await navigator.mediaDevices.enumerateDevices()
+      setAudioInputs(devices.filter((d) => d.kind === 'audioinput'))
+      setAudioOutputs(devices.filter((d) => d.kind === 'audiooutput'))
+    } catch {
+      /* устройства недоступны — оставим пусто */
+    }
+  }
+  function pickMic(id: string) {
+    setMicId(id)
+    if (id) localStorage.setItem('micId', id)
+    else localStorage.removeItem('micId')
+  }
+  function pickSpk(id: string) {
+    setSpkId(id)
+    if (id) localStorage.setItem('spkId', id)
+    else localStorage.removeItem('spkId')
+  }
+  async function saveDisplayName() {
+    setSettingsMsg('')
+    try {
+      const d = await api.changeDisplayName(nickInput.trim(), token)
+      onUserUpdate(d.user)
+      setSettingsMsg('Ник сохранён ✓')
+    } catch (err) {
+      setSettingsMsg(err instanceof Error ? err.message : 'Не удалось сохранить ник')
+    }
+  }
+
   function send(e: FormEvent) {
     e.preventDefault()
     const content = text.trim()
@@ -653,18 +774,23 @@ export default function Chat({ token, user, onLogout }: Props) {
           onClick={openHome}
         >
           🏠
+          {Object.keys(unreadDms).length > 0 && <span className="rail-unread" />}
         </button>
         <div className="rail-divider" />
-        {servers.map((s) => (
-          <button
-            key={s.id}
-            className={'server-icon' + (view === 'server' && s.id === activeServerId ? ' active' : '')}
-            title={s.name}
-            onClick={() => selectServer(s)}
-          >
-            {initial(s.name)}
-          </button>
-        ))}
+        {servers.map((s) => {
+          const unread = s.channels.some((c) => unreadChannels[c.id])
+          return (
+            <button
+              key={s.id}
+              className={'server-icon' + (view === 'server' && s.id === activeServerId ? ' active' : '')}
+              title={s.name}
+              onClick={() => selectServer(s)}
+            >
+              {initial(s.name)}
+              {unread && <span className="rail-unread" />}
+            </button>
+          )
+        })}
         <button className="server-icon add" title="Создать или войти в сервер" onClick={() => openModal('server')}>
           +
         </button>
@@ -726,17 +852,18 @@ export default function Chat({ token, user, onLogout }: Props) {
                   {members.map((m) => (
                     <div className="voice-member" key={m.socketId}>
                       <span className="vdot" />
-                      {m.username}
+                      {displayOf(m)}
                       {m.userId === user.id ? ' (ты)' : ''}
                     </div>
                   ))}
                 </div>
               )
             }
+            const unread = unreadChannels[c.id]
             return (
               <div key={c.id} className="channel-row">
                 <button
-                  className={'channel' + (c.id === activeChannelId ? ' active' : '')}
+                  className={'channel' + (c.id === activeChannelId ? ' active' : '') + (unread ? ' unread' : '')}
                   onClick={() => {
                     setActiveChannelId(c.id)
                     setSidebarOpen(false)
@@ -744,6 +871,7 @@ export default function Chat({ token, user, onLogout }: Props) {
                 >
                   <span className="hash">#</span>
                   {c.name}
+                  {unread ? <span className="unread-badge">{unread}</span> : null}
                 </button>
                 {gear}
               </div>
@@ -768,19 +896,23 @@ export default function Chat({ token, user, onLogout }: Props) {
               </button>
               <div className="dm-section">Личные сообщения</div>
               {conversations.length === 0 && <div className="dm-empty">Здесь появятся чаты</div>}
-              {conversations.map((c) => (
-                <button
-                  key={c.user.id}
-                  className={'dm-item' + (activeDmUserId === c.user.id ? ' active' : '')}
-                  onClick={() => openDm(c.user.id)}
-                >
-                  <div className="avatar small" style={{ background: avatarColor(c.user.username) }}>
-                    {initial(c.user.username)}
-                    {onlineIds.has(c.user.id) && <span className="online-dot" />}
-                  </div>
-                  <span className="dm-item-name">{c.user.username}</span>
-                </button>
-              ))}
+              {conversations.map((c) => {
+                const unread = unreadDms[c.user.id]
+                return (
+                  <button
+                    key={c.user.id}
+                    className={'dm-item' + (activeDmUserId === c.user.id ? ' active' : '') + (unread ? ' unread' : '')}
+                    onClick={() => openDm(c.user.id)}
+                  >
+                    <div className="avatar small" style={{ background: avatarColor(displayOf(c.user)) }}>
+                      {initial(displayOf(c.user))}
+                      {onlineIds.has(c.user.id) && <span className="online-dot" />}
+                    </div>
+                    <span className="dm-item-name">{displayOf(c.user)}</span>
+                    {unread ? <span className="unread-badge">{unread}</span> : null}
+                  </button>
+                )
+              })}
             </div>
           </>
         )}
@@ -808,25 +940,17 @@ export default function Chat({ token, user, onLogout }: Props) {
         )}
 
         <div className="user-bar">
-          <div className="avatar small" style={{ background: avatarColor(user.username) }}>
-            {initial(user.username)}
+          <div className="avatar small" style={{ background: avatarColor(displayOf(user)) }}>
+            {initial(displayOf(user))}
           </div>
-          <span className="me">{user.username}</span>
+          <span className="me">{displayOf(user)}</span>
           {isAdmin && (
             <span className="admin-badge" title="Глобальный администратор">
               admin
             </span>
           )}
-          {isAdmin && (
-            <button className="logout" onClick={() => openModal('adminUsers')} title="Пользователи (модерация)">
-              👥
-            </button>
-          )}
-          <button className="logout" onClick={() => openModal('changePassword')} title="Сменить пароль">
-            🔑
-          </button>
-          <button className="logout" onClick={onLogout} title="Выйти">
-            ⎋
+          <button className="logout" onClick={() => openModal('settings')} title="Настройки">
+            ⚙
           </button>
         </div>
       </nav>
@@ -870,14 +994,14 @@ export default function Chat({ token, user, onLogout }: Props) {
                       <span className="hover-time">{formatTime(m.createdAt)}</span>
                     </div>
                   ) : (
-                    <div className="avatar" style={{ background: avatarColor(m.author.username) }}>
-                      {initial(m.author.username)}
+                    <div className="avatar" style={{ background: avatarColor(displayOf(m.author)) }}>
+                      {initial(displayOf(m.author))}
                     </div>
                   )}
                   <div className="message-body">
                     {!grouped && (
                       <div className="message-head">
-                        <span className="author">{m.author.username}</span>
+                        <span className="author">{displayOf(m.author)}</span>
                         <span className="time">{formatTime(m.createdAt)}</span>
                       </div>
                     )}
@@ -999,14 +1123,14 @@ export default function Chat({ token, user, onLogout }: Props) {
               <button className="menu-btn" onClick={() => setSidebarOpen(true)} title="Чаты">
                 ☰
               </button>
-              <div className="avatar small dm-head-avatar" style={{ background: avatarColor(activeDmUser.username) }}>
-                {initial(activeDmUser.username)}
+              <div className="avatar small dm-head-avatar" style={{ background: avatarColor(displayOf(activeDmUser)) }}>
+                {initial(displayOf(activeDmUser))}
               </div>
-              <span className="dm-head-name">{activeDmUser.username}</span>
+              <span className="dm-head-name">{displayOf(activeDmUser)}</span>
               {onlineIds.has(activeDmUser.id) && <span className="dm-head-status">в сети</span>}
             </header>
             <div className="messages">
-              {dmMessages.length === 0 && <div className="empty">Начни переписку с {activeDmUser.username} 👋</div>}
+              {dmMessages.length === 0 && <div className="empty">Начни переписку с {displayOf(activeDmUser)} 👋</div>}
               {dmMessages.map((m, i) => {
                 const prev = dmMessages[i - 1]
                 const sameDay =
@@ -1030,14 +1154,14 @@ export default function Chat({ token, user, onLogout }: Props) {
                           <span className="hover-time">{formatTime(m.createdAt)}</span>
                         </div>
                       ) : (
-                        <div className="avatar" style={{ background: avatarColor(m.sender.username) }}>
-                          {initial(m.sender.username)}
+                        <div className="avatar" style={{ background: avatarColor(displayOf(m.sender)) }}>
+                          {initial(displayOf(m.sender))}
                         </div>
                       )}
                       <div className="message-body">
                         {!grouped && (
                           <div className="message-head">
-                            <span className="author">{m.sender.username}</span>
+                            <span className="author">{displayOf(m.sender)}</span>
                             <span className="time">{formatTime(m.createdAt)}</span>
                           </div>
                         )}
@@ -1063,7 +1187,7 @@ export default function Chat({ token, user, onLogout }: Props) {
                 <input
                   value={dmText}
                   onChange={(e) => setDmText(e.target.value)}
-                  placeholder={`Написать ${activeDmUser.username}`}
+                  placeholder={`Написать ${displayOf(activeDmUser)}`}
                   autoFocus
                 />
                 <button type="button" className="emoji-toggle" onClick={() => setEmojiOpen((o) => !o)} title="Эмодзи">
@@ -1088,7 +1212,7 @@ export default function Chat({ token, user, onLogout }: Props) {
                 <input
                   value={addFriendName}
                   onChange={(e) => setAddFriendName(e.target.value)}
-                  placeholder="Добавить друга по нику"
+                  placeholder="Добавить друга по логину"
                 />
                 <button type="submit" className="primary" disabled={!addFriendName.trim()}>
                   Добавить
@@ -1101,10 +1225,10 @@ export default function Chat({ token, user, onLogout }: Props) {
                   <div className="friends-section-title">Входящие заявки — {incoming.length}</div>
                   {incoming.map((r) => (
                     <div className="friend-row" key={r.id}>
-                      <div className="avatar small" style={{ background: avatarColor(r.user.username) }}>
-                        {initial(r.user.username)}
+                      <div className="avatar small" style={{ background: avatarColor(displayOf(r.user)) }}>
+                        {initial(displayOf(r.user))}
                       </div>
-                      <span className="friend-name">{r.user.username}</span>
+                      <span className="friend-name">{displayOf(r.user)}</span>
                       <button className="primary small" onClick={() => acceptRequest(r.id)}>
                         Принять
                       </button>
@@ -1121,10 +1245,10 @@ export default function Chat({ token, user, onLogout }: Props) {
                   <div className="friends-section-title">Исходящие — {outgoing.length}</div>
                   {outgoing.map((r) => (
                     <div className="friend-row" key={r.id}>
-                      <div className="avatar small" style={{ background: avatarColor(r.user.username) }}>
-                        {initial(r.user.username)}
+                      <div className="avatar small" style={{ background: avatarColor(displayOf(r.user)) }}>
+                        {initial(displayOf(r.user))}
                       </div>
-                      <span className="friend-name">{r.user.username}</span>
+                      <span className="friend-name">{displayOf(r.user)}</span>
                       <span className="friend-pending">ожидает</span>
                       <button className="link" onClick={() => declineRequest(r.id)}>
                         Отменить
@@ -1136,14 +1260,14 @@ export default function Chat({ token, user, onLogout }: Props) {
 
               <div className="friends-section">
                 <div className="friends-section-title">Друзья — {friends.length}</div>
-                {friends.length === 0 && <div className="dm-empty">Пока никого. Добавь друга по нику выше.</div>}
+                {friends.length === 0 && <div className="dm-empty">Пока никого. Добавь друга по логину выше.</div>}
                 {friends.map((f) => (
                   <div className="friend-row" key={f.id}>
-                    <div className="avatar small" style={{ background: avatarColor(f.username) }}>
-                      {initial(f.username)}
+                    <div className="avatar small" style={{ background: avatarColor(displayOf(f)) }}>
+                      {initial(displayOf(f))}
                       {onlineIds.has(f.id) && <span className="online-dot" />}
                     </div>
-                    <span className="friend-name">{f.username}</span>
+                    <span className="friend-name">{displayOf(f)}</span>
                     <span className="friend-status">{onlineIds.has(f.id) ? 'в сети' : 'не в сети'}</span>
                     <button className="primary small" onClick={() => openDm(f.id)}>
                       Написать
@@ -1165,12 +1289,12 @@ export default function Chat({ token, user, onLogout }: Props) {
         <div className="members-title">В сети — {onlineUsers.length}</div>
         {onlineUsers.map((u) => (
           <div className="member" key={u.id}>
-            <div className="avatar small" style={{ background: avatarColor(u.username) }}>
-              {initial(u.username)}
+            <div className="avatar small" style={{ background: avatarColor(displayOf(u)) }}>
+              {initial(displayOf(u))}
               <span className="online-dot" />
             </div>
             <span className="member-name">
-              {u.username}
+              {displayOf(u)}
               {u.id === user.id ? ' (ты)' : ''}
             </span>
           </div>
@@ -1300,6 +1424,66 @@ export default function Chat({ token, user, onLogout }: Props) {
                       )}
                     </div>
                   ))}
+                </div>
+                <div className="modal-actions">
+                  <button type="button" className="link" onClick={closeModal}>
+                    Закрыть
+                  </button>
+                </div>
+              </>
+            ) : modal === 'settings' ? (
+              <>
+                <h2>Настройки</h2>
+
+                <label className="settings-label">Ник для отображения</label>
+                <div className="settings-row">
+                  <input
+                    className="settings-input"
+                    value={nickInput}
+                    onChange={(e) => setNickInput(e.target.value)}
+                    placeholder={user.username}
+                    maxLength={32}
+                  />
+                  <button type="button" className="primary small" onClick={saveDisplayName}>
+                    Сохранить
+                  </button>
+                </div>
+                <div className="settings-hint">Логин для входа: {user.username}</div>
+
+                <label className="settings-label">Микрофон</label>
+                <select className="settings-select" value={micId} onChange={(e) => pickMic(e.target.value)}>
+                  <option value="">По умолчанию</option>
+                  {audioInputs.map((d) => (
+                    <option key={d.deviceId} value={d.deviceId}>
+                      {d.label || 'Микрофон ' + d.deviceId.slice(0, 6)}
+                    </option>
+                  ))}
+                </select>
+
+                <label className="settings-label">Динамик</label>
+                <select className="settings-select" value={spkId} onChange={(e) => pickSpk(e.target.value)}>
+                  <option value="">По умолчанию</option>
+                  {audioOutputs.map((d) => (
+                    <option key={d.deviceId} value={d.deviceId}>
+                      {d.label || 'Динамик ' + d.deviceId.slice(0, 6)}
+                    </option>
+                  ))}
+                </select>
+
+                {settingsMsg && <div className="add-friend-msg">{settingsMsg}</div>}
+
+                <div className="settings-actions">
+                  <button type="button" className="primary" onClick={() => openModal('changePassword')}>
+                    🔑 Сменить пароль
+                  </button>
+                  {isAdmin && (
+                    <button type="button" className="primary" onClick={() => openModal('adminUsers')}>
+                      👥 Пользователи
+                    </button>
+                  )}
+                  <button type="button" className="btn-danger" onClick={onLogout}>
+                    ⎋ Выйти из аккаунта
+                  </button>
                 </div>
                 <div className="modal-actions">
                   <button type="button" className="link" onClick={closeModal}>

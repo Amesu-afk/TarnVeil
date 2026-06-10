@@ -17,8 +17,8 @@ export async function dmRoutes(app: FastifyInstance) {
         content: true,
         createdAt: true,
         senderId: true,
-        sender: { select: { id: true, username: true } },
-        recipient: { select: { id: true, username: true } }
+        sender: { select: { id: true, username: true, displayName: true } },
+        recipient: { select: { id: true, username: true, displayName: true } }
       }
     })
 
@@ -54,7 +54,7 @@ export async function dmRoutes(app: FastifyInstance) {
         createdAt: true,
         senderId: true,
         recipientId: true,
-        sender: { select: { id: true, username: true } }
+        sender: { select: { id: true, username: true, displayName: true } }
       }
     })
     return reply.send({ messages })

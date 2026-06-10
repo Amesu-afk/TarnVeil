@@ -5,27 +5,34 @@ import { hashPassword, verifyPassword, signToken, getUserFromHeader, isAdmin } f
 interface AuthBody {
   username?: string
   password?: string
+  displayName?: string
 }
 
 export async function authRoutes(app: FastifyInstance) {
   // Регистрация нового пользователя
   app.post('/auth/register', async (request, reply) => {
-    const { username, password } = (request.body ?? {}) as AuthBody
+    const { username, password, displayName } = (request.body ?? {}) as AuthBody
     if (!username || !password) return reply.code(400).send({ error: 'Укажи имя и пароль' })
     if (username.length < 3) return reply.code(400).send({ error: 'Имя — минимум 3 символа' })
     if (password.length < 6) return reply.code(400).send({ error: 'Пароль — минимум 6 символов' })
+    const dn = (displayName ?? '').trim().slice(0, 32) || null
 
     const exists = await prisma.user.findUnique({ where: { username } })
     if (exists) return reply.code(409).send({ error: 'Это имя уже занято' })
 
     const user = await prisma.user.create({
-      data: { username, passwordHash: await hashPassword(password) }
+      data: { username, displayName: dn, passwordHash: await hashPassword(password) }
     })
 
     const token = signToken({ userId: user.id, username: user.username })
     return reply.code(201).send({
       token,
-      user: { id: user.id, username: user.username, isAdmin: isAdmin({ username: user.username }) }
+      user: {
+        id: user.id,
+        username: user.username,
+        displayName: user.displayName,
+        isAdmin: isAdmin({ username: user.username })
+      }
     })
   })
 
@@ -42,7 +49,12 @@ export async function authRoutes(app: FastifyInstance) {
     const token = signToken({ userId: user.id, username: user.username })
     return reply.send({
       token,
-      user: { id: user.id, username: user.username, isAdmin: isAdmin({ username: user.username }) }
+      user: {
+        id: user.id,
+        username: user.username,
+        displayName: user.displayName,
+        isAdmin: isAdmin({ username: user.username })
+      }
     })
   })
 
@@ -50,9 +62,12 @@ export async function authRoutes(app: FastifyInstance) {
   app.get('/auth/me', async (request, reply) => {
     const payload = getUserFromHeader(request.headers.authorization)
     if (!payload) return reply.code(401).send({ error: 'Не авторизован' })
-    return reply.send({
-      user: { id: payload.userId, username: payload.username, isAdmin: isAdmin(payload) }
+    const u = await prisma.user.findUnique({
+      where: { id: payload.userId },
+      select: { id: true, username: true, displayName: true }
     })
+    if (!u) return reply.code(401).send({ error: 'Не авторизован' })
+    return reply.send({ user: { ...u, isAdmin: isAdmin(u) } })
   })
 
   // Смена своего пароля: нужен текущий пароль (подтверждение) + новый.
@@ -78,5 +93,19 @@ export async function authRoutes(app: FastifyInstance) {
       data: { passwordHash: await hashPassword(newPassword) }
     })
     return reply.send({ ok: true })
+  })
+
+  // Сменить ник для отображения (логин не меняется)
+  app.post('/auth/display-name', async (request, reply) => {
+    const payload = getUserFromHeader(request.headers.authorization)
+    if (!payload) return reply.code(401).send({ error: 'Не авторизован' })
+    const { displayName } = (request.body ?? {}) as { displayName?: string }
+    const dn = (displayName ?? '').trim().slice(0, 32) || null
+    const u = await prisma.user.update({
+      where: { id: payload.userId },
+      data: { displayName: dn },
+      select: { id: true, username: true, displayName: true }
+    })
+    return reply.send({ user: { ...u, isAdmin: isAdmin(u) } })
   })
 }

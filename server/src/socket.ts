@@ -33,24 +33,25 @@ function sanitizeAttachment(a: unknown): Attachment | null {
   }
 }
 
-// Кто сейчас онлайн (userId -> число подключений)
-const online = new Map<string, { username: string; count: number }>()
+// Кто сейчас онлайн (userId -> данные + число подключений)
+const online = new Map<string, { username: string; displayName: string; count: number }>()
 
-// Кто в каких голосовых каналах: channelId -> Map<socketId, {userId, username}>
-const voiceRooms = new Map<string, Map<string, { userId: string; username: string }>>()
+// Кто в каких голосовых каналах: channelId -> Map<socketId, {userId, username, displayName}>
+const voiceRooms = new Map<string, Map<string, { userId: string; username: string; displayName: string }>>()
 
 function presenceList() {
-  return Array.from(online.entries()).map(([id, v]) => ({ id, username: v.username }))
+  return Array.from(online.entries()).map(([id, v]) => ({ id, username: v.username, displayName: v.displayName }))
 }
 
-// Состояние голосовых каналов: { channelId: [{socketId, userId, username}] }
+// Состояние голосовых каналов: { channelId: [{socketId, userId, username, displayName}] }
 function voiceStateList() {
-  const obj: Record<string, { socketId: string; userId: string; username: string }[]> = {}
+  const obj: Record<string, { socketId: string; userId: string; username: string; displayName: string }[]> = {}
   for (const [channelId, members] of voiceRooms) {
     obj[channelId] = Array.from(members.entries()).map(([socketId, v]) => ({
       socketId,
       userId: v.userId,
-      username: v.username
+      username: v.username,
+      displayName: v.displayName
     }))
   }
   return obj
@@ -72,23 +73,32 @@ export function setupSocket(io: Server) {
   }
 
   // Аутентификация сокета: клиент передаёт JWT в handshake.auth.token.
-  io.use((socket, next) => {
+  // Заодно достаём ник для отображения из БД (в токене его нет).
+  io.use(async (socket, next) => {
     const token = socket.handshake.auth?.token as string | undefined
     const user = token ? verifyToken(token) : null
     if (!user) return next(new Error('unauthorized'))
     socket.data.user = user
+    const db = await prisma.user.findUnique({ where: { id: user.userId }, select: { displayName: true } })
+    socket.data.displayName = db?.displayName || user.username
     next()
   })
 
   io.on('connection', (socket) => {
     const user = socket.data.user as TokenPayload
+    const displayName = (socket.data.displayName as string) || user.username
 
     // Персональная комната — для личных событий (личка, заявки в друзья)
     socket.join(`user:${user.userId}`)
+    // Комнаты серверов — для уведомлений о новых сообщениях в каналах (индикатор непрочитанного)
+    prisma.membership
+      .findMany({ where: { userId: user.userId }, select: { serverId: true } })
+      .then((ms) => ms.forEach((m) => socket.join(`server:${m.serverId}`)))
+      .catch(() => {})
 
     const entry = online.get(user.userId)
     if (entry) entry.count++
-    else online.set(user.userId, { username: user.username, count: 1 })
+    else online.set(user.userId, { username: user.username, displayName, count: 1 })
     io.emit('presence', presenceList())
     socket.emit('voice_state', voiceStateList())
 
@@ -129,7 +139,7 @@ export function setupSocket(io: Server) {
           attachmentType: attachment?.type ?? null,
           attachmentSize: attachment?.size ?? null
         },
-        include: { author: { select: { id: true, username: true } } }
+        include: { author: { select: { id: true, username: true, displayName: true } } }
       })
 
       io.to(`channel:${channelId}`).emit('new_message', {
@@ -142,6 +152,12 @@ export function setupSocket(io: Server) {
         attachmentType: message.attachmentType,
         attachmentSize: message.attachmentSize,
         author: message.author
+      })
+      // Лёгкое уведомление всем участникам сервера — для индикатора непрочитанного в других каналах
+      io.to(`server:${channel.serverId}`).emit('channel_activity', {
+        channelId,
+        serverId: channel.serverId,
+        authorId: user.userId
       })
     })
 
@@ -184,7 +200,7 @@ export function setupSocket(io: Server) {
 
       const message = await prisma.directMessage.create({
         data: { senderId: user.userId, recipientId, content },
-        include: { sender: { select: { id: true, username: true } } }
+        include: { sender: { select: { id: true, username: true, displayName: true } } }
       })
       const out = {
         id: message.id,
@@ -202,7 +218,7 @@ export function setupSocket(io: Server) {
     socket.on('voice_join', (channelId: string) => {
       removeFromVoice(socket.id) // выйти из предыдущего голосового канала
       if (!voiceRooms.has(channelId)) voiceRooms.set(channelId, new Map())
-      voiceRooms.get(channelId)!.set(socket.id, { userId: user.userId, username: user.username })
+      voiceRooms.get(channelId)!.set(socket.id, { userId: user.userId, username: user.username, displayName })
       io.emit('voice_state', voiceStateList())
     })
 

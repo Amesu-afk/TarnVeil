@@ -1310,3 +1310,78 @@ button.link:hover {
   border-radius: 6px;
   flex-shrink: 0;
 }
+
+/* ===== Непрочитанное + настройки ===== */
+.server-icon {
+  position: relative;
+}
+.rail-unread {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 6px;
+  background: var(--danger);
+  border: 2px solid var(--bg-rail);
+}
+.unread-badge {
+  margin-left: auto;
+  flex-shrink: 0;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--danger);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+.channel.unread,
+.dm-item.unread {
+  color: var(--text-bright);
+  font-weight: 600;
+}
+.settings-label {
+  display: block;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  color: var(--text-muted);
+  margin: 14px 0 6px;
+}
+.settings-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.settings-input {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0 !important;
+}
+.settings-hint {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 6px;
+}
+.settings-select {
+  width: 100%;
+  background: #1e1f22;
+  border: 1px solid #1e1f22;
+  border-radius: 6px;
+  padding: 10px 12px;
+  color: var(--text-bright);
+  font-size: 14px;
+  outline: none;
+}
+.settings-select:focus {
+  border-color: var(--accent);
+}
+.modal {
+  max-height: 85vh;
+  overflow-y: auto;
+}

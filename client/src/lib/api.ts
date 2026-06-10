@@ -24,8 +24,8 @@ async function request(path: string, options: RequestInit = {}, token: string | 
 }
 
 export const api = {
-  register: (username: string, password: string) =>
-    request('/auth/register', { method: 'POST', body: JSON.stringify({ username, password }) }),
+  register: (username: string, password: string, displayName?: string) =>
+    request('/auth/register', { method: 'POST', body: JSON.stringify({ username, password, displayName }) }),
 
   login: (username: string, password: string) =>
     request('/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) }),
@@ -34,6 +34,9 @@ export const api = {
 
   changePassword: (currentPassword: string, newPassword: string, token: string) =>
     request('/auth/change-password', { method: 'POST', body: JSON.stringify({ currentPassword, newPassword }) }, token),
+
+  changeDisplayName: (displayName: string, token: string) =>
+    request('/auth/display-name', { method: 'POST', body: JSON.stringify({ displayName }) }, token),
 
   // Загрузка файла-вложения. Content-Type НЕ ставим вручную — браузер сам пропишет
   // multipart-границу. Возвращает { url, name, type, size }.
@@ -106,5 +109,10 @@ export const api = {
 
   // --- Личные сообщения ---
   listConversations: (token: string) => request('/dm', {}, token),
-  getDmMessages: (userId: string, token: string) => request(`/dm/${userId}/messages`, {}, token)
+  getDmMessages: (userId: string, token: string) => request(`/dm/${userId}/messages`, {}, token),
+
+  // --- Непрочитанное ---
+  getUnread: (token: string) => request('/unread', {}, token),
+  markRead: (kind: 'channel' | 'dm', refId: string, token: string) =>
+    request('/read', { method: 'POST', body: JSON.stringify({ kind, refId }) }, token)
 }

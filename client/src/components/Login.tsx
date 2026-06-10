@@ -4,6 +4,7 @@ import { api } from '../lib/api'
 interface User {
   id: string
   username: string
+  displayName?: string | null
   isAdmin?: boolean
 }
 
@@ -14,6 +15,7 @@ interface Props {
 export default function Login({ onAuth }: Props) {
   const [mode, setMode] = useState<'login' | 'register'>('login')
   const [username, setUsername] = useState('')
+  const [displayName, setDisplayName] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -26,7 +28,7 @@ export default function Login({ onAuth }: Props) {
       const data =
         mode === 'login'
           ? await api.login(username, password)
-          : await api.register(username, password)
+          : await api.register(username, password, displayName)
       onAuth(data.token, data.user)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Что-то пошло не так')
@@ -41,13 +43,24 @@ export default function Login({ onAuth }: Props) {
         <h1 className="logo">RuDiscord</h1>
         <p className="subtitle">{mode === 'login' ? 'С возвращением!' : 'Создай аккаунт'}</p>
 
-        <label>Имя пользователя</label>
+        <label>{mode === 'register' ? 'Логин (для входа)' : 'Имя пользователя'}</label>
         <input
           value={username}
           onChange={(e) => setUsername(e.target.value)}
           placeholder="например, alex"
           autoFocus
         />
+
+        {mode === 'register' && (
+          <>
+            <label>Ник для отображения (необязательно)</label>
+            <input
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+              placeholder="как тебя видят в чатах"
+            />
+          </>
+        )}
 
         <label>Пароль</label>
         <input

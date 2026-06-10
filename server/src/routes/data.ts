@@ -67,7 +67,7 @@ export async function dataRoutes(app: FastifyInstance) {
         attachmentName: true,
         attachmentType: true,
         attachmentSize: true,
-        author: { select: { id: true, username: true } }
+        author: { select: { id: true, username: true, displayName: true } }
       }
     })
 

@@ -5,16 +5,28 @@ import { api } from './api'
 // Голос на LiveKit: подключаемся к «комнате» (= голосовому каналу), публикуем
 // микрофон, слушаем чужие аудио-дорожки. Всю WebRTC-работу берёт на себя
 // LiveKit-сервер (SFU) — клиент общается только с ним, без P2P между участниками.
-export function useVoice(voiceChannelId: string | null, authToken: string) {
+export function useVoice(voiceChannelId: string | null, authToken: string, micId?: string, spkId?: string) {
   const [muted, setMuted] = useState(false)
   const [micError, setMicError] = useState(false)
   const roomRef = useRef<Room | null>(null)
   const audioContainerRef = useRef<HTMLDivElement>(null)
   const mutedRef = useRef(false)
+  const micIdRef = useRef<string | undefined>(micId)
+  const spkIdRef = useRef<string | undefined>(spkId)
 
   useEffect(() => {
     mutedRef.current = muted
   }, [muted])
+
+  // Смена устройств звука: обновляем рефы и применяем к активной комнате на лету
+  useEffect(() => {
+    micIdRef.current = micId
+    spkIdRef.current = spkId
+    const room = roomRef.current
+    if (!room) return
+    if (micId) room.switchActiveDevice('audioinput', micId).catch(() => {})
+    if (spkId) room.switchActiveDevice('audiooutput', spkId).catch(() => {})
+  }, [micId, spkId])
 
   useEffect(() => {
     if (!voiceChannelId) return
@@ -67,6 +79,11 @@ export function useVoice(voiceChannelId: string | null, authToken: string) {
       if (track.kind === Track.Kind.Audio) {
         const el = track.attach()
         el.autoplay = true
+        // Вывод в выбранный динамик (где поддерживается setSinkId — Chromium/Electron)
+        if (spkIdRef.current) {
+          const audioEl = el as HTMLMediaElement & { setSinkId?: (id: string) => Promise<void> }
+          audioEl.setSinkId?.(spkIdRef.current)?.catch(() => {})
+        }
         audioContainerRef.current?.appendChild(el)
       }
     })
@@ -79,6 +96,8 @@ export function useVoice(voiceChannelId: string | null, authToken: string) {
         const { token, url } = await api.livekitToken(voiceChannelId, authToken)
         if (cancelled || !token) return
         await room.connect(url, token)
+        if (micIdRef.current) await room.switchActiveDevice('audioinput', micIdRef.current).catch(() => {})
+        if (spkIdRef.current) await room.switchActiveDevice('audiooutput', spkIdRef.current).catch(() => {})
         await room.localParticipant.setMicrophoneEnabled(!mutedRef.current)
         await acquireWakeLock()
       } catch (err) {

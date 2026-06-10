@@ -13,7 +13,8 @@ datasource db {
 // Пользователь
 model User {
   id           String   @id @default(cuid())
-  username     String   @unique
+  username     String   @unique // логин — уникальный, для входа и добавления в друзья
+  displayName  String? // ник для отображения в чатах (если пусто — показываем username)
   passwordHash String
   createdAt    DateTime @default(now())
 
@@ -27,6 +28,8 @@ model User {
   // Личные сообщения
   dmSent     DirectMessage[] @relation("DMSender")
   dmReceived DirectMessage[] @relation("DMRecipient")
+  // «До куда прочитано» по каналам и личке (для индикатора непрочитанного)
+  readStates ReadState[]
 }
 
 // Сервер (как «гильдия» в Discord) — контейнер для каналов
@@ -122,4 +125,18 @@ model DirectMessage {
   recipient User @relation("DMRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
 
   @@index([senderId, recipientId])
+}
+
+// Отметка «до куда прочитано» в чате — чтобы показывать непрочитанное между заходами.
+// kind: 'channel' (refId = channelId) или 'dm' (refId = id собеседника).
+model ReadState {
+  id         String   @id @default(cuid())
+  userId     String
+  kind       String
+  refId      String
+  lastReadAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, kind, refId])
 }
