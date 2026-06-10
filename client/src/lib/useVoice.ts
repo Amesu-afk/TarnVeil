@@ -25,6 +25,43 @@ export function useVoice(voiceChannelId: string | null, authToken: string) {
     const room = new Room()
     roomRef.current = room
 
+    // --- Wake Lock: не даём экрану гаснуть во время звонка ---
+    // На телефоне при блокировке экрана ОС приостанавливает микрофон: собеседника
+    // перестаёт быть слышно, хотя из голосового канала он не выходил. Пока мы в
+    // канале — держим экран включённым (где API поддерживается).
+    let wakeLock: WakeLockSentinel | null = null
+    async function acquireWakeLock() {
+      if (cancelled || !('wakeLock' in navigator)) return
+      try {
+        wakeLock = await navigator.wakeLock.request('screen')
+        // Систему может снять блокировку сама (например при сворачивании) — обнуляем ссылку
+        wakeLock.addEventListener('release', () => {
+          wakeLock = null
+        })
+      } catch {
+        /* нет поддержки/прав — не критично */
+      }
+    }
+    function releaseWakeLock() {
+      wakeLock?.release().catch(() => {})
+      wakeLock = null
+    }
+
+    // Возврат вкладки на передний план: wake lock авто-снимается при уходе в фон,
+    // поэтому берём заново. Заодно возобновляем воспроизведение звука и
+    // переподтверждаем микрофон — мобильная ОС могла их приглушить за время в фоне.
+    async function onVisibilityChange() {
+      if (cancelled || document.visibilityState !== 'visible') return
+      await acquireWakeLock()
+      try {
+        await room.startAudio()
+        await room.localParticipant.setMicrophoneEnabled(!mutedRef.current)
+      } catch {
+        /* игнорируем */
+      }
+    }
+    document.addEventListener('visibilitychange', onVisibilityChange)
+
     // Появилась чужая аудио-дорожка — подключаем её к скрытому <audio>
     room.on(RoomEvent.TrackSubscribed, (track: RemoteTrack) => {
       if (track.kind === Track.Kind.Audio) {
@@ -43,6 +80,7 @@ export function useVoice(voiceChannelId: string | null, authToken: string) {
         if (cancelled || !token) return
         await room.connect(url, token)
         await room.localParticipant.setMicrophoneEnabled(!mutedRef.current)
+        await acquireWakeLock()
       } catch (err) {
         console.error('Ошибка голоса (LiveKit):', err)
         if (!cancelled) setMicError(true)
@@ -51,6 +89,8 @@ export function useVoice(voiceChannelId: string | null, authToken: string) {
 
     return () => {
       cancelled = true
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+      releaseWakeLock()
       room.disconnect()
       roomRef.current = null
       if (audioContainerRef.current) audioContainerRef.current.innerHTML = ''
