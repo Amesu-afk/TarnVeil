@@ -45,10 +45,12 @@ fastify.register(fastifyStatic, {
   root: UPLOAD_DIR,
   prefix: '/uploads/',
   decorateReply: false,
+  // Имена файлов случайные и не переиспользуются → кэшируем надолго (мгновенный повторный показ).
+  // Задаём через опции плагина, иначе его встроенный cacheControl перебивает ручной заголовок.
+  maxAge: 31536000000, // 365 дней в мс → Cache-Control: max-age=31536000
+  immutable: true,
   setHeaders: (res, filePath) => {
     res.setHeader('X-Content-Type-Options', 'nosniff')
-    // Имена файлов случайные и не переиспользуются → можно кэшировать надолго (мгновенный повторный показ)
-    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
     const isImage = IMAGE_EXTS.some((e) => filePath.toLowerCase().endsWith(e))
     if (!isImage) res.setHeader('Content-Disposition', 'attachment')
   }
