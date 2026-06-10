@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, Fragment, type FormEvent, type ChangeEvent } from 'react'
+import { useEffect, useRef, useState, Fragment, type FormEvent, type ChangeEvent, type ClipboardEvent } from 'react'
 import { api, fileUrl } from '../lib/api'
+import { downscaleImage } from '../lib/image'
 import { connectSocket, getSocket, disconnectSocket } from '../lib/socket'
 import { useVoice } from '../lib/useVoice'
 
@@ -368,20 +369,39 @@ export default function Chat({ token, user, onLogout }: Props) {
     navigator.clipboard.writeText(inviteCode).then(() => setCopied(true))
   }
 
-  // Выбор файла → сразу заливаем на сервер, метаданные кладём в pendingFile
-  async function handleFilePick(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0]
-    e.target.value = '' // позволяем выбрать тот же файл снова
-    if (!file) return
+  // Заливаем файл на сервер (картинки предварительно ужимаем), метаданные кладём в pendingFile
+  async function uploadAttachment(file: File) {
     setUploadError('')
     setUploading(true)
     try {
-      const res = await api.uploadFile(file, token)
+      const prepared = await downscaleImage(file)
+      const res = await api.uploadFile(prepared, token)
       setPendingFile(res)
     } catch (err) {
       setUploadError(err instanceof Error ? err.message : 'Не удалось загрузить файл')
     } finally {
       setUploading(false)
+    }
+  }
+  function handleFilePick(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    e.target.value = '' // позволяем выбрать тот же файл снова
+    if (file) uploadAttachment(file)
+  }
+  // Вставка картинки из буфера (Ctrl+V) — например скриншот
+  function handlePaste(e: ClipboardEvent<HTMLInputElement>) {
+    const items = e.clipboardData?.items
+    if (!items) return
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i]
+      if (it.kind === 'file' && it.type.startsWith('image/')) {
+        const file = it.getAsFile()
+        if (file) {
+          e.preventDefault()
+          uploadAttachment(file)
+        }
+        return
+      }
     }
   }
   function cancelAttachment() {
@@ -654,6 +674,7 @@ export default function Chat({ token, user, onLogout }: Props) {
                             src={fileUrl(m.attachmentUrl)}
                             alt={m.attachmentName ?? ''}
                             loading="lazy"
+                            decoding="async"
                           />
                         </a>
                       ) : (
@@ -723,21 +744,32 @@ export default function Chat({ token, user, onLogout }: Props) {
           >
             📎
           </button>
-          <button
-            type="button"
-            className="emoji-toggle"
-            onClick={() => setEmojiOpen((o) => !o)}
-            disabled={!activeChannel}
-            title="Эмодзи"
-          >
-            😀
-          </button>
-          <input
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder={activeChannel ? `Написать в #${activeChannel.name}` : 'Выбери канал'}
-            disabled={!activeChannel}
-          />
+          <div className="composer-field">
+            <input
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              onPaste={handlePaste}
+              placeholder={activeChannel ? `Написать в #${activeChannel.name}` : 'Выбери канал'}
+              disabled={!activeChannel}
+            />
+            <button
+              type="button"
+              className="emoji-toggle"
+              onClick={() => setEmojiOpen((o) => !o)}
+              disabled={!activeChannel}
+              title="Эмодзи"
+            >
+              😀
+            </button>
+            <button
+              type="submit"
+              className="send-btn"
+              disabled={!activeChannel || uploading || (!text.trim() && !pendingFile)}
+              title="Отправить"
+            >
+              ➤
+            </button>
+          </div>
         </form>
       </main>
 

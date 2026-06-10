@@ -812,6 +812,58 @@ button.link:hover {
   cursor: default;
 }
 
+/* Поле ввода с кнопками внутри (эмодзи + отправка справа) */
+.composer-field {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  background: var(--bg-input);
+  border-radius: 8px;
+  padding-right: 6px;
+}
+.composer-field input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 12px 4px 12px 14px;
+  color: var(--text-bright);
+  font-size: 15px;
+  outline: none;
+}
+.composer-field .emoji-toggle {
+  width: 36px;
+  height: 36px;
+  background: transparent;
+  font-size: 19px;
+}
+.composer-field .emoji-toggle:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+.send-btn {
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  border-radius: 6px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.send-btn:hover {
+  background: var(--accent-hover);
+}
+.send-btn:disabled {
+  background: transparent;
+  color: var(--text-muted);
+  cursor: default;
+}
+
 /* Превью выбранного файла над полем ввода */
 .attachment-preview {
   position: absolute;
