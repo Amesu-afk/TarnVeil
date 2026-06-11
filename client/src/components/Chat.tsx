@@ -146,6 +146,88 @@ function formatLastSeen(iso?: string | null): string {
   return 'был(а) ' + d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })
 }
 
+// Иконки — inline SVG (без сторонних зависимостей)
+function IconPeople() {
+  return (
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
+      <path d="M16 11c1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3 1.34 3 3 3Zm-8 0c1.66 0 3-1.34 3-3S9.66 5 8 5 5 6.34 5 8s1.34 3 3 3Zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5C15 14.17 10.33 13 8 13Zm8 0c-.29 0-.62.02-.97.05C16.19 13.89 17 15.02 17 16.5V19h6v-2.5c0-2.33-4.67-3.5-7-3.5Z" />
+    </svg>
+  )
+}
+function IconPersonAdd() {
+  return (
+    <svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor" aria-hidden="true">
+      <path d="M15 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4Zm-9-1V8H4v3H1v2h3v3h2v-3h3v-2H6Zm9 3c-2.67 0-8 1.34-8 4v3h16v-3c0-2.66-5.33-4-8-4Z" />
+    </svg>
+  )
+}
+function IconChat() {
+  return (
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+      <path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2Zm-3 9H7V9h10v2Zm0-3H7V6h10v2Z" />
+    </svg>
+  )
+}
+function IconPhone() {
+  return (
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+      <path d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.18Z" />
+    </svg>
+  )
+}
+function IconTrash() {
+  return (
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+      <path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12ZM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4Z" />
+    </svg>
+  )
+}
+
+// Пустое состояние списка друзей: иллюстрация + призыв добавить друга
+function FriendsEmpty({ onAdd }: { onAdd: () => void }) {
+  return (
+    <div className="friends-empty">
+      <svg className="friends-empty-art" viewBox="0 0 240 170" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <path d="M120 14l3 8 8 3-8 3-3 8-3-8-8-3 8-3 3-8z" fill="#c4b5fd" />
+        <path d="M44 40l2.4 6 6 2.4-6 2.4-2.4 6-2.4-6-6-2.4 6-2.4 2.4-6z" fill="#8b6dff" opacity="0.85" />
+        <path d="M196 34l2.4 6 6 2.4-6 2.4-2.4 6-2.4-6-6-2.4 6-2.4 2.4-6z" fill="#5b8cff" opacity="0.85" />
+        <circle cx="58" cy="150" r="3" fill="#7c9cff" opacity="0.6" />
+        <circle cx="188" cy="148" r="3.5" fill="#a78bfa" opacity="0.6" />
+        <g transform="translate(40,42)">
+          <path d="M72 44q24-16 12-40" fill="none" stroke="#7c5cff" strokeWidth="12" strokeLinecap="round" />
+          <circle cx="86" cy="6" r="8" fill="#7c5cff" />
+          <path d="M0 86V46a40 40 0 0 1 80 0v40q-10 9-20 0-10-9-20 0-10 9-20 0z" fill="#7c5cff" />
+          <circle cx="29" cy="48" r="6.5" fill="#fff" />
+          <circle cx="53" cy="48" r="6.5" fill="#fff" />
+          <circle cx="30" cy="49" r="2.8" fill="#171722" />
+          <circle cx="54" cy="49" r="2.8" fill="#171722" />
+          <path d="M34 62q7 7 14 0" fill="none" stroke="#171722" strokeWidth="3" strokeLinecap="round" />
+          <circle cx="20" cy="60" r="4.5" fill="#fff" opacity="0.22" />
+          <circle cx="62" cy="60" r="4.5" fill="#fff" opacity="0.22" />
+        </g>
+        <g transform="translate(200,42) scale(-1,1)">
+          <path d="M72 44q24-16 12-40" fill="none" stroke="#5b8cff" strokeWidth="12" strokeLinecap="round" />
+          <circle cx="86" cy="6" r="8" fill="#5b8cff" />
+          <path d="M0 86V46a40 40 0 0 1 80 0v40q-10 9-20 0-10-9-20 0-10 9-20 0z" fill="#5b8cff" />
+          <circle cx="29" cy="48" r="6.5" fill="#fff" />
+          <circle cx="53" cy="48" r="6.5" fill="#fff" />
+          <circle cx="30" cy="49" r="2.8" fill="#171722" />
+          <circle cx="54" cy="49" r="2.8" fill="#171722" />
+          <path d="M34 62q7 7 14 0" fill="none" stroke="#171722" strokeWidth="3" strokeLinecap="round" />
+        </g>
+      </svg>
+      <div className="friends-empty-title">Друзья делают общение лучше!</div>
+      <div className="friends-empty-text">
+        Добавляйте друзей по логину или выбирайте из списка, чтобы начать общаться и вместе проводить время.
+      </div>
+      <button className="primary friends-empty-btn" onClick={onAdd}>
+        <IconPersonAdd />
+        Добавить друга
+      </button>
+    </div>
+  )
+}
+
 export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
   const [servers, setServers] = useState<Server[]>([])
   const [activeServerId, setActiveServerId] = useState<string | null>(null)
@@ -206,7 +288,10 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
   const [outgoing, setOutgoing] = useState<FriendRequest[]>([])
   const [addFriendName, setAddFriendName] = useState('')
   const [addFriendMsg, setAddFriendMsg] = useState('')
+  const [friendsTab, setFriendsTab] = useState<'all' | 'online' | 'requests'>('all') // фильтр на «Друзья»
+  const addFriendInputRef = useRef<HTMLInputElement>(null)
   const [conversations, setConversations] = useState<Conversation[]>([])
+  const [dmSearch, setDmSearch] = useState('') // поиск по диалогам в колонке лички
   const [activeDmUserId, setActiveDmUserId] = useState<string | null>(null)
   const [dmMessages, setDmMessages] = useState<DMMessage[]>([])
   const [dmText, setDmText] = useState('')
@@ -244,6 +329,12 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
   const serverMembers = activeServer?.members ?? []
   const onlineMembers = serverMembers.filter((m) => onlineIds.has(m.id)).sort(byName)
   const offlineMembers = serverMembers.filter((m) => !onlineIds.has(m.id)).sort(byName)
+  // Друзья с учётом вкладки (Все / только в сети) и поиск по диалогам лички
+  const shownFriends = friendsTab === 'online' ? friends.filter((f) => onlineIds.has(f.id)) : friends
+  const dmQuery = dmSearch.trim().toLowerCase()
+  const shownConversations = dmQuery
+    ? conversations.filter((c) => displayOf(c.user).toLowerCase().includes(dmQuery))
+    : conversations
   const activeDmUser = activeDmUserId
     ? friends.find((f) => f.id === activeDmUserId) ??
       conversations.find((c) => c.user.id === activeDmUserId)?.user ??
@@ -1047,6 +1138,16 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
               <span className="server-name-text">Личные сообщения</span>
             </div>
             <div className="channel-list">
+              <div className="dm-search">
+                <svg className="dm-search-icon" viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+                  <path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5Zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14Z" />
+                </svg>
+                <input
+                  value={dmSearch}
+                  onChange={(e) => setDmSearch(e.target.value)}
+                  placeholder="Поиск сообщений"
+                />
+              </div>
               <button
                 className={'dm-home-btn' + (activeDmUserId === null ? ' active' : '')}
                 onClick={() => {
@@ -1058,7 +1159,10 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
               </button>
               <div className="dm-section">Личные сообщения</div>
               {conversations.length === 0 && <div className="dm-empty">Здесь появятся чаты</div>}
-              {conversations.map((c) => {
+              {dmQuery && shownConversations.length === 0 && conversations.length > 0 && (
+                <div className="dm-empty">Ничего не найдено</div>
+              )}
+              {shownConversations.map((c) => {
                 const unread = unreadDms[c.user.id]
                 return (
                   <button
@@ -1068,7 +1172,7 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                   >
                     <div className="avatar small" style={{ background: avatarColor(displayOf(c.user)) }}>
                       {initial(displayOf(c.user))}
-                      {onlineIds.has(c.user.id) && <span className="online-dot" />}
+                      <span className={onlineIds.has(c.user.id) ? 'online-dot' : 'offline-dot'} />
                     </div>
                     <span className="dm-item-name">{displayOf(c.user)}</span>
                     {unread ? <span className="unread-badge">{unread}</span> : null}
@@ -1471,84 +1575,148 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
               <button className="menu-btn" onClick={() => setSidebarOpen(true)} title="Меню">
                 ☰
               </button>
-              <span className="friends-title">👋 Друзья</span>
+              <span className="friends-title">
+                <IconPeople />
+                Друзья
+              </span>
             </header>
             <div className="friends-body">
-              <form className="add-friend" onSubmit={addFriend}>
-                <input
-                  value={addFriendName}
-                  onChange={(e) => setAddFriendName(e.target.value)}
-                  placeholder="Добавить друга по логину"
-                />
-                <button type="submit" className="primary" disabled={!addFriendName.trim()}>
-                  Добавить
+              {/* Вкладки-фильтры */}
+              <div className="friends-tabs">
+                <button
+                  className={'friends-tab' + (friendsTab === 'all' ? ' active' : '')}
+                  onClick={() => setFriendsTab('all')}
+                >
+                  Все
                 </button>
-              </form>
-              {addFriendMsg && <div className="add-friend-msg">{addFriendMsg}</div>}
-
-              {incoming.length > 0 && (
-                <div className="friends-section">
-                  <div className="friends-section-title">Входящие заявки — {incoming.length}</div>
-                  {incoming.map((r) => (
-                    <div className="friend-row" key={r.id}>
-                      <div className="avatar small" style={{ background: avatarColor(displayOf(r.user)) }}>
-                        {initial(displayOf(r.user))}
-                      </div>
-                      <span className="friend-name">{displayOf(r.user)}</span>
-                      <button className="primary small" onClick={() => acceptRequest(r.id)}>
-                        Принять
-                      </button>
-                      <button className="link" onClick={() => declineRequest(r.id)}>
-                        Отклонить
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {outgoing.length > 0 && (
-                <div className="friends-section">
-                  <div className="friends-section-title">Исходящие — {outgoing.length}</div>
-                  {outgoing.map((r) => (
-                    <div className="friend-row" key={r.id}>
-                      <div className="avatar small" style={{ background: avatarColor(displayOf(r.user)) }}>
-                        {initial(displayOf(r.user))}
-                      </div>
-                      <span className="friend-name">{displayOf(r.user)}</span>
-                      <span className="friend-pending">ожидает</span>
-                      <button className="link" onClick={() => declineRequest(r.id)}>
-                        Отменить
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              <div className="friends-section">
-                <div className="friends-section-title">Друзья — {friends.length}</div>
-                {friends.length === 0 && <div className="dm-empty">Пока никого. Добавь друга по логину выше.</div>}
-                {friends.map((f) => (
-                  <div className="friend-row" key={f.id}>
-                    <div className="avatar small" style={{ background: avatarColor(displayOf(f)) }}>
-                      {initial(displayOf(f))}
-                      {onlineIds.has(f.id) && <span className="online-dot" />}
-                    </div>
-                    <span className="friend-name">{displayOf(f)}</span>
-                    <span className={'friend-status' + (onlineIds.has(f.id) ? ' online' : '')}>
-                      {onlineIds.has(f.id) ? 'в сети' : formatLastSeen(f.lastSeenAt)}
-                    </span>
-                    <button className="primary small" onClick={() => openDm(f.id)}>
-                      Написать
-                    </button>
-                    <button className="friend-call" onClick={() => startCall(f)} title="Позвонить">
-                      📞
-                    </button>
-                    <button className="friend-remove" onClick={() => removeFriendFn(f.id)} title="Удалить из друзей">
-                      ✕
-                    </button>
-                  </div>
-                ))}
+                <button
+                  className={'friends-tab' + (friendsTab === 'online' ? ' active' : '')}
+                  onClick={() => setFriendsTab('online')}
+                >
+                  Онлайн
+                </button>
+                <button
+                  className={'friends-tab' + (friendsTab === 'requests' ? ' active' : '')}
+                  onClick={() => setFriendsTab('requests')}
+                >
+                  Запросы
+                  {incoming.length > 0 && <span className="tab-badge">{incoming.length}</span>}
+                </button>
               </div>
+
+              {/* Карточка «Добавить друга» */}
+              <div className="add-friend-card">
+                <div className="add-friend-icon">
+                  <IconPersonAdd />
+                </div>
+                <div className="add-friend-main">
+                  <div className="add-friend-heading">Добавить друга</div>
+                  <div className="add-friend-sub">Введите логин пользователя, чтобы отправить запрос дружбы.</div>
+                  <form className="add-friend" onSubmit={addFriend}>
+                    <input
+                      ref={addFriendInputRef}
+                      value={addFriendName}
+                      onChange={(e) => setAddFriendName(e.target.value)}
+                      placeholder="Введите логин (например, Temchik125)"
+                    />
+                    <button type="submit" className="primary" disabled={!addFriendName.trim()}>
+                      Добавить друга
+                    </button>
+                  </form>
+                  {addFriendMsg && <div className="add-friend-msg">{addFriendMsg}</div>}
+                </div>
+              </div>
+
+              {/* Содержимое выбранной вкладки */}
+              {friendsTab === 'requests' ? (
+                incoming.length === 0 && outgoing.length === 0 ? (
+                  <FriendsEmpty onAdd={() => addFriendInputRef.current?.focus()} />
+                ) : (
+                  <>
+                    {incoming.length > 0 && (
+                      <div className="friends-section">
+                        <div className="friends-section-title">Входящие заявки — {incoming.length}</div>
+                        {incoming.map((r) => (
+                          <div className="friend-row" key={r.id}>
+                            <div className="avatar small" style={{ background: avatarColor(displayOf(r.user)) }}>
+                              {initial(displayOf(r.user))}
+                            </div>
+                            <div className="friend-meta">
+                              <span className="friend-name">{displayOf(r.user)}</span>
+                              <span className="friend-status">Хочет добавить вас в друзья</span>
+                            </div>
+                            <button className="primary small" onClick={() => acceptRequest(r.id)}>
+                              Принять
+                            </button>
+                            <button className="ghost-btn" onClick={() => declineRequest(r.id)}>
+                              Отклонить
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {outgoing.length > 0 && (
+                      <div className="friends-section">
+                        <div className="friends-section-title">Исходящие — {outgoing.length}</div>
+                        {outgoing.map((r) => (
+                          <div className="friend-row" key={r.id}>
+                            <div className="avatar small" style={{ background: avatarColor(displayOf(r.user)) }}>
+                              {initial(displayOf(r.user))}
+                            </div>
+                            <div className="friend-meta">
+                              <span className="friend-name">{displayOf(r.user)}</span>
+                              <span className="friend-status">Заявка отправлена</span>
+                            </div>
+                            <span className="friend-pending">ожидает</span>
+                            <button className="ghost-btn" onClick={() => declineRequest(r.id)}>
+                              Отменить
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                )
+              ) : shownFriends.length === 0 ? (
+                <FriendsEmpty onAdd={() => addFriendInputRef.current?.focus()} />
+              ) : (
+                <div className="friends-section">
+                  <div className="friends-section-title">
+                    {friendsTab === 'online' ? 'В сети' : 'Ваши друзья'} — {shownFriends.length}
+                  </div>
+                  {shownFriends.map((f) => {
+                    const on = onlineIds.has(f.id)
+                    return (
+                      <div className="friend-row" key={f.id}>
+                        <div className="avatar small" style={{ background: avatarColor(displayOf(f)) }}>
+                          {initial(displayOf(f))}
+                          <span className={on ? 'online-dot' : 'offline-dot'} />
+                        </div>
+                        <div className="friend-meta">
+                          <span className="friend-name">{displayOf(f)}</span>
+                          <span className={'friend-status' + (on ? ' online' : '')}>
+                            {on ? 'в сети' : formatLastSeen(f.lastSeenAt)}
+                          </span>
+                        </div>
+                        <button className="friend-action write" onClick={() => openDm(f.id)} title="Написать">
+                          <IconChat />
+                          <span>Написать</span>
+                        </button>
+                        <button className="friend-action call" onClick={() => startCall(f)} title="Позвонить">
+                          <IconPhone />
+                        </button>
+                        <button
+                          className="friend-action danger"
+                          onClick={() => removeFriendFn(f.id)}
+                          title="Удалить из друзей"
+                        >
+                          <IconTrash />
+                        </button>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
             </div>
           </div>
         )}

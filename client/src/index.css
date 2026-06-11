@@ -5,17 +5,22 @@
 }
 
 :root {
-  --bg-rail: #1e1f22;
-  --bg-channels: #2b2d31;
-  --bg-main: #313338;
-  --bg-input: #383a40;
-  --text: #dbdee1;
-  --text-muted: #949ba4;
-  --text-bright: #f2f3f5;
-  --accent: #5865f2;
-  --accent-hover: #4752c4;
-  --active: #404249;
-  --danger: #f23f43;
+  --bg-rail: #0a0a0f;
+  --bg-channels: #0f0f15;
+  --bg-main: #0c0c12;
+  --bg-input: #1a1a23;
+  --card: #16161f;
+  --card-hover: #1d1d28;
+  --border: rgba(255, 255, 255, 0.07);
+  --text: #c9ccd6;
+  --text-muted: #8a8d99;
+  --text-bright: #f3f4f8;
+  --accent: #7c5cff;
+  --accent-hover: #6a4af0;
+  --accent-soft: rgba(124, 92, 255, 0.14);
+  --active: #20202b;
+  --danger: #f0436a;
+  --online: #2dd46f;
 }
 
 body {
@@ -103,16 +108,16 @@ input {
   margin-bottom: 16px;
 }
 button.primary {
-  background: var(--accent);
+  background: linear-gradient(135deg, var(--accent), #9d6bff);
   color: #fff;
   padding: 11px;
   border-radius: 6px;
   font-size: 15px;
   font-weight: 600;
-  transition: background 0.15s;
+  transition: filter 0.15s, opacity 0.15s;
 }
 button.primary:hover {
-  background: var(--accent-hover);
+  filter: brightness(1.08);
 }
 button.primary:disabled {
   opacity: 0.6;
@@ -558,8 +563,8 @@ button.link:hover {
   width: 11px;
   height: 11px;
   border-radius: 50%;
-  background: #23a55a;
-  border: 3px solid var(--bg-channels);
+  background: var(--online);
+  border: 2.5px solid var(--bg-channels);
 }
 
 /* Разделитель по датам */
@@ -1629,4 +1634,376 @@ button.link:hover {
 }
 .call-ctrl.hangup:hover {
   background: #c93b3e;
+}
+
+/* =====================================================================
+   Редизайн «Друзья» + личка (тёмная фиолетовая тема)
+   ===================================================================== */
+
+/* --- Поиск в колонке лички --- */
+.dm-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+}
+.dm-search-icon {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+.dm-search input {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: none;
+  outline: none;
+  color: var(--text-bright);
+  font-size: 14px;
+}
+.dm-search input::placeholder {
+  color: var(--text-muted);
+}
+
+/* --- Индикатор «не в сети»: серое кольцо --- */
+.offline-dot {
+  position: absolute;
+  bottom: -2px;
+  right: -2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--bg-rail);
+  border: 2.5px solid #5d6069;
+}
+
+/* --- Заголовок «Друзья» --- */
+.friends-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--text-bright);
+}
+.friends-title svg {
+  color: var(--accent);
+}
+.friends-body {
+  padding: 18px 24px 28px;
+}
+
+/* --- Вкладки-фильтры --- */
+.friends-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+.friends-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 16px;
+  border-radius: 20px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: var(--card);
+  border: 1px solid var(--border);
+  transition: background 0.15s, color 0.15s;
+}
+.friends-tab:hover {
+  color: var(--text-bright);
+  background: var(--card-hover);
+}
+.friends-tab.active {
+  color: #fff;
+  background: linear-gradient(135deg, var(--accent), #9d6bff);
+  border-color: transparent;
+}
+.tab-badge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--danger);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+.friends-tab.active .tab-badge {
+  background: rgba(0, 0, 0, 0.28);
+}
+
+/* --- Карточка «Добавить друга» --- */
+.add-friend-card {
+  display: flex;
+  gap: 18px;
+  align-items: flex-start;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 22px 24px;
+  margin-bottom: 26px;
+}
+.add-friend-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.add-friend-main {
+  flex: 1;
+  min-width: 0;
+}
+.add-friend-heading {
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--text-bright);
+  margin-bottom: 4px;
+}
+.add-friend-sub {
+  font-size: 14px;
+  color: var(--text-muted);
+  margin-bottom: 16px;
+}
+.add-friend {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 0;
+}
+.add-friend input {
+  flex: 1;
+  min-width: 0;
+  height: 48px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0 16px;
+  color: var(--text-bright);
+  font-size: 15px;
+  outline: none;
+}
+.add-friend input:focus {
+  border-color: var(--accent);
+}
+.add-friend input::placeholder {
+  color: var(--text-muted);
+}
+.add-friend .primary {
+  height: 48px;
+  padding: 0 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.add-friend-msg {
+  font-size: 13px;
+  color: var(--text-muted);
+  margin-top: 10px;
+}
+
+/* --- Секции --- */
+.friends-section {
+  margin-top: 22px;
+}
+.friends-section-title {
+  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-muted);
+  letter-spacing: 0.5px;
+  margin-bottom: 10px;
+}
+
+/* --- Карточка друга --- */
+.friend-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  margin-bottom: 10px;
+}
+.friend-row:hover {
+  background: var(--card-hover);
+}
+.friend-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.friend-name {
+  flex: 0 1 auto;
+  font-weight: 700;
+  font-size: 15px;
+  color: var(--text-bright);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.friend-status {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.friend-status.online {
+  color: var(--online);
+  font-weight: 600;
+}
+.friend-pending {
+  font-size: 13px;
+  color: var(--text-muted);
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  padding: 7px 12px;
+  border-radius: 8px;
+  flex-shrink: 0;
+}
+
+/* --- Кнопки действий в карточке друга --- */
+.friend-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  flex-shrink: 0;
+  transition: background 0.15s, color 0.15s, filter 0.15s;
+}
+.friend-action.write {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.friend-action.write:hover {
+  background: rgba(124, 92, 255, 0.24);
+}
+.friend-action.call {
+  width: 38px;
+  padding: 0;
+  justify-content: center;
+  color: #fff;
+  background: linear-gradient(135deg, var(--accent), #9d6bff);
+}
+.friend-action.call:hover {
+  filter: brightness(1.1);
+}
+.friend-action.danger {
+  width: 38px;
+  padding: 0;
+  justify-content: center;
+  color: var(--danger);
+  background: rgba(240, 67, 106, 0.12);
+}
+.friend-action.danger:hover {
+  background: var(--danger);
+  color: #fff;
+}
+.friend-row .primary.small {
+  height: 38px;
+  padding: 0 16px;
+  font-size: 14px;
+  border-radius: 10px;
+}
+
+/* --- Тонкая кнопка (Отклонить / Отменить) --- */
+.ghost-btn {
+  height: 38px;
+  padding: 0 16px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+  transition: background 0.15s, color 0.15s;
+}
+.ghost-btn:hover {
+  color: var(--text-bright);
+  background: var(--card-hover);
+}
+
+/* --- Пустое состояние с иллюстрацией --- */
+.friends-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 40px 20px 28px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  margin-top: 22px;
+}
+.friends-empty-art {
+  width: 220px;
+  max-width: 70%;
+  height: auto;
+  margin-bottom: 18px;
+}
+.friends-empty-title {
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--text-bright);
+  margin-bottom: 8px;
+}
+.friends-empty-text {
+  font-size: 14px;
+  color: var(--text-muted);
+  max-width: 430px;
+  line-height: 1.5;
+  margin-bottom: 20px;
+}
+.friends-empty-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 22px;
+}
+
+/* --- Адаптив для редизайна «Друзья» --- */
+@media (max-width: 768px) {
+  .friends-body {
+    padding: 14px 14px 24px;
+  }
+  .add-friend-card {
+    flex-direction: column;
+    gap: 14px;
+    padding: 16px;
+  }
+  .add-friend {
+    flex-direction: column;
+  }
+  .add-friend .primary {
+    width: 100%;
+  }
+  /* «Написать» — только иконка, чтобы кнопки помещались */
+  .friend-action.write {
+    width: 38px;
+    padding: 0;
+    justify-content: center;
+  }
+  .friend-action.write span {
+    display: none;
+  }
 }
