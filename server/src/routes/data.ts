@@ -20,10 +20,22 @@ export async function dataRoutes(app: FastifyInstance) {
           channels: {
             select: { id: true, name: true, type: true },
             orderBy: { createdAt: 'asc' }
+          },
+          memberships: {
+            orderBy: { joinedAt: 'asc' },
+            select: { user: { select: { id: true, username: true, displayName: true, lastSeenAt: true } } }
           }
         }
       })
-      return reply.send({ servers })
+      return reply.send({
+        servers: servers.map((s) => ({
+          id: s.id,
+          name: s.name,
+          ownerId: s.ownerId,
+          channels: s.channels,
+          members: s.memberships.map((m) => m.user)
+        }))
+      })
     }
 
     const memberships = await prisma.membership.findMany({
@@ -38,13 +50,25 @@ export async function dataRoutes(app: FastifyInstance) {
             channels: {
               select: { id: true, name: true, type: true },
               orderBy: { createdAt: 'asc' }
+            },
+            memberships: {
+              orderBy: { joinedAt: 'asc' },
+              select: { user: { select: { id: true, username: true, displayName: true, lastSeenAt: true } } }
             }
           }
         }
       }
     })
 
-    return reply.send({ servers: memberships.map((m) => m.server) })
+    return reply.send({
+      servers: memberships.map((m) => ({
+        id: m.server.id,
+        name: m.server.name,
+        ownerId: m.server.ownerId,
+        channels: m.server.channels,
+        members: m.server.memberships.map((mm) => mm.user)
+      }))
+    })
   })
 
   // История сообщений канала (последние 50)

@@ -26,6 +26,7 @@ interface Server {
   name: string
   ownerId: string
   channels: Channel[]
+  members: NamedUser[]
 }
 interface Attachment {
   url: string
@@ -236,6 +237,12 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
   const canManage = isOwner || isAdmin // владелец сервера или глобальный админ
 
   const onlineIds = new Set(onlineUsers.map((u) => u.id))
+  // Участники активного сервера, разбитые на «в сети» / «не в сети» (по глобальному presence).
+  // Так в панели справа видны только члены ЭТОГО сервера, а не все онлайн подряд.
+  const byName = (a: NamedUser, b: NamedUser) => displayOf(a).localeCompare(displayOf(b), 'ru')
+  const serverMembers = activeServer?.members ?? []
+  const onlineMembers = serverMembers.filter((m) => onlineIds.has(m.id)).sort(byName)
+  const offlineMembers = serverMembers.filter((m) => !onlineIds.has(m.id)).sort(byName)
   const activeDmUser = activeDmUserId
     ? friends.find((f) => f.id === activeDmUserId) ??
       conversations.find((c) => c.user.id === activeDmUserId)?.user ??
@@ -1517,11 +1524,11 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
         )}
       </main>
 
-      {/* Колонка «в сети» (только на сервере) */}
+      {/* Колонка участников сервера: «в сети» / «не в сети» (только члены этого сервера) */}
       {view === 'server' && (
       <aside className="members">
-        <div className="members-title">В сети — {onlineUsers.length}</div>
-        {onlineUsers.map((u) => (
+        <div className="members-title">В сети — {onlineMembers.length}</div>
+        {onlineMembers.map((u) => (
           <div className="member" key={u.id}>
             <div className="avatar small" style={{ background: avatarColor(displayOf(u)) }}>
               {initial(displayOf(u))}
@@ -1533,6 +1540,22 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
             </span>
           </div>
         ))}
+        {offlineMembers.length > 0 && (
+          <>
+            <div className="members-title">Не в сети — {offlineMembers.length}</div>
+            {offlineMembers.map((u) => (
+              <div className="member offline" key={u.id} title={formatLastSeen(u.lastSeenAt)}>
+                <div className="avatar small" style={{ background: avatarColor(displayOf(u)) }}>
+                  {initial(displayOf(u))}
+                </div>
+                <span className="member-name">
+                  {displayOf(u)}
+                  {u.id === user.id ? ' (ты)' : ''}
+                </span>
+              </div>
+            ))}
+          </>
+        )}
       </aside>
       )}
 

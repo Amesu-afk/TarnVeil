@@ -524,6 +524,10 @@ button.link:hover {
   color: var(--text-muted);
   padding: 0 8px 8px;
 }
+/* Отступ перед заголовком «Не в сети» (первый заголовок — без отступа) */
+.members-title:not(:first-child) {
+  margin-top: 16px;
+}
 .member {
   display: flex;
   align-items: center;
@@ -533,6 +537,11 @@ button.link:hover {
 }
 .member:hover {
   background: rgba(255, 255, 255, 0.04);
+}
+/* Участники не в сети — приглушены */
+.member.offline .avatar,
+.member.offline .member-name {
+  opacity: 0.4;
 }
 .member-name {
   font-size: 14px;
