@@ -167,7 +167,7 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
   const [voiceChannelId, setVoiceChannelId] = useState<string | null>(null)
   const [micId, setMicId] = useState<string>(() => localStorage.getItem('micId') || '')
   const [spkId, setSpkId] = useState<string>(() => localStorage.getItem('spkId') || '')
-  const { muted, toggleMute, micError, audioContainerRef } = useVoice(
+  const { muted, toggleMute, micError, audioContainerRef, speaking } = useVoice(
     voiceChannelId,
     token,
     micId || undefined,
@@ -179,6 +179,11 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
   const [callStatus, setCallStatus] = useState<'outgoing' | 'active' | null>(null)
   const [incomingCall, setIncomingCall] = useState<{ from: NamedUser; room: string } | null>(null)
   const [callNote, setCallNote] = useState('')
+
+  // «Печатает…»: scope ('channel:<id>' | 'dm:<userId>') -> { userId: имя }
+  const [typing, setTyping] = useState<Record<string, Record<string, string>>>({})
+  const typingTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
+  const typingSentRef = useRef(0)
 
   // Модальные окна
   const [modal, setModal] = useState<ModalType | null>(null)
@@ -290,6 +295,14 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
     socket.on('incoming_call', (payload: { from: NamedUser; room: string }) => setIncomingCall(payload))
     socket.on('call_canceled', () => setIncomingCall(null))
     socket.on('call_ended', () => endCallLocal())
+
+    // «Печатает…»
+    socket.on('typing', ({ channelId, userId, name }: { channelId: string; userId: string; name: string }) =>
+      addTyping('channel:' + channelId, userId, name)
+    )
+    socket.on('dm_typing', ({ fromUserId, name }: { fromUserId: string; name: string }) =>
+      addTyping('dm:' + fromUserId, fromUserId, name)
+    )
 
     api.getServers(token).then((data) => {
       const list: Server[] = data.servers
@@ -503,6 +516,38 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
     getSocket()?.emit('dm_send', { recipientId: activeDmUserId, content })
     setDmText('')
     setEmojiOpen(false)
+  }
+
+  // «Печатает…»: добавить/обновить запись + автоудаление через 4с
+  function addTyping(scope: string, userId: string, name: string) {
+    if (userId === user.id) return
+    setTyping((prev) => ({ ...prev, [scope]: { ...(prev[scope] || {}), [userId]: name } }))
+    const key = scope + '|' + userId
+    clearTimeout(typingTimers.current[key])
+    typingTimers.current[key] = setTimeout(() => {
+      setTyping((prev) => {
+        const s = { ...(prev[scope] || {}) }
+        delete s[userId]
+        return { ...prev, [scope]: s }
+      })
+    }, 4000)
+  }
+  // Сообщить «я печатаю» (не чаще раза в 2.5с)
+  function notifyTyping(kind: 'channel' | 'dm') {
+    const now = Date.now()
+    if (now - typingSentRef.current < 2500) return
+    typingSentRef.current = now
+    const s = getSocket()
+    if (kind === 'channel' && activeChannelId) s?.emit('typing', { channelId: activeChannelId })
+    else if (kind === 'dm' && activeDmUserId) s?.emit('dm_typing', { toUserId: activeDmUserId })
+  }
+  // Текст индикатора «печатает» для области (канал/диалог)
+  function typingText(scope: string): string {
+    const names = Object.values(typing[scope] || {})
+    if (names.length === 0) return ''
+    if (names.length === 1) return `${names[0]} печатает…`
+    if (names.length === 2) return `${names[0]} и ${names[1]} печатают…`
+    return 'Несколько человек печатают…'
   }
 
   // Голос: просто меняем состояние — всю работу (микрофон, WebRTC, join/leave) делает useVoice
@@ -929,7 +974,7 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                     {gear}
                   </div>
                   {members.map((m) => (
-                    <div className="voice-member" key={m.socketId}>
+                    <div className={'voice-member' + (speaking.has(m.username) ? ' speaking' : '')} key={m.socketId}>
                       <span className="vdot" />
                       {displayOf(m)}
                       {m.userId === user.id ? ' (ты)' : ''}
@@ -1020,7 +1065,7 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
 
         {/* Плашка активного/исходящего звонка */}
         {callPeer && (
-          <div className="voice-bar call-bar">
+          <div className={'voice-bar call-bar' + (speaking.has(callPeer.username) ? ' speaking' : '')}>
             <div className="voice-bar-info">
               <span className="voice-bar-status">
                 {micError ? '⚠️ Нет микрофона' : callStatus === 'outgoing' ? '📞 Звоним…' : '🔊 В разговоре'}
@@ -1148,6 +1193,9 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
           <div ref={bottomRef} />
         </div>
 
+        {typingText('channel:' + activeChannelId) && (
+          <div className="typing-indicator">{typingText('channel:' + activeChannelId)}</div>
+        )}
         <form className="composer" onSubmit={send}>
           {emojiOpen && (
             <div className="emoji-popup">
@@ -1195,7 +1243,10 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
           <div className="composer-field">
             <input
               value={text}
-              onChange={(e) => setText(e.target.value)}
+              onChange={(e) => {
+                setText(e.target.value)
+                notifyTyping('channel')
+              }}
               onPaste={handlePaste}
               placeholder={activeChannel ? `Написать в #${activeChannel.name}` : 'Выбери канал'}
               disabled={!activeChannel}
@@ -1283,6 +1334,9 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
               })}
               <div ref={dmBottomRef} />
             </div>
+            {typingText('dm:' + activeDmUserId) && (
+              <div className="typing-indicator">{typingText('dm:' + activeDmUserId)}</div>
+            )}
             <form className="composer" onSubmit={sendDm}>
               {emojiOpen && (
                 <div className="emoji-popup">
@@ -1296,7 +1350,10 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
               <div className="composer-field">
                 <input
                   value={dmText}
-                  onChange={(e) => setDmText(e.target.value)}
+                  onChange={(e) => {
+                    setDmText(e.target.value)
+                    notifyTyping('dm')
+                  }}
                   placeholder={`Написать ${displayOf(activeDmUser)}`}
                   autoFocus
                 />
@@ -1384,8 +1441,11 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                     <button className="primary small" onClick={() => openDm(f.id)}>
                       Написать
                     </button>
-                    <button className="link" onClick={() => removeFriendFn(f.id)}>
-                      Удалить
+                    <button className="friend-call" onClick={() => startCall(f)} title="Позвонить">
+                      📞
+                    </button>
+                    <button className="friend-remove" onClick={() => removeFriendFn(f.id)} title="Удалить из друзей">
+                      ✕
                     </button>
                   </div>
                 ))}

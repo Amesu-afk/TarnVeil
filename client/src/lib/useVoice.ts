@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Room, RoomEvent, Track, type RemoteTrack } from 'livekit-client'
+import { Room, RoomEvent, Track, type RemoteTrack, type Participant } from 'livekit-client'
 import { api } from './api'
 
 // Голос на LiveKit: подключаемся к «комнате» (= голосовому каналу), публикуем
@@ -8,6 +8,7 @@ import { api } from './api'
 export function useVoice(voiceChannelId: string | null, authToken: string, micId?: string, spkId?: string) {
   const [muted, setMuted] = useState(false)
   const [micError, setMicError] = useState(false)
+  const [speaking, setSpeaking] = useState<Set<string>>(new Set()) // username'ы тех, кто сейчас говорит
   const roomRef = useRef<Room | null>(null)
   const audioContainerRef = useRef<HTMLDivElement>(null)
   const mutedRef = useRef(false)
@@ -90,6 +91,10 @@ export function useVoice(voiceChannelId: string | null, authToken: string, micId
     room.on(RoomEvent.TrackUnsubscribed, (track: RemoteTrack) => {
       track.detach().forEach((el) => el.remove())
     })
+    // Кто сейчас говорит — для индикации (identity = "username__rand")
+    room.on(RoomEvent.ActiveSpeakersChanged, (speakers: Participant[]) => {
+      setSpeaking(new Set(speakers.map((p) => p.identity.split('__')[0])))
+    })
 
     ;(async () => {
       try {
@@ -112,6 +117,7 @@ export function useVoice(voiceChannelId: string | null, authToken: string, micId
       releaseWakeLock()
       room.disconnect()
       roomRef.current = null
+      setSpeaking(new Set())
       if (audioContainerRef.current) audioContainerRef.current.innerHTML = ''
     }
   }, [voiceChannelId, authToken])
@@ -128,5 +134,5 @@ export function useVoice(voiceChannelId: string | null, authToken: string, micId
     }
   }
 
-  return { muted, toggleMute, micError, audioContainerRef }
+  return { muted, toggleMute, micError, audioContainerRef, speaking }
 }

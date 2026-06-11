@@ -1470,3 +1470,48 @@ button.link:hover {
   z-index: 50;
   font-size: 14px;
 }
+
+/* Кнопки в строке друга: позвонить + крестик удаления */
+.friend-call {
+  font-size: 15px;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--bg-input);
+  flex-shrink: 0;
+}
+.friend-call:hover {
+  background: #248046;
+}
+.friend-remove {
+  font-size: 16px;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+.friend-remove:hover {
+  color: #fff;
+  background: var(--danger);
+}
+
+/* «Печатает…» над полем ввода */
+.typing-indicator {
+  padding: 2px 18px 4px;
+  font-size: 13px;
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+/* Индикация говорящего */
+.voice-member.speaking {
+  color: #23a55a;
+}
+.voice-member.speaking .vdot {
+  background: #23a55a;
+  box-shadow: 0 0 6px #23a55a;
+}
+.call-bar.speaking {
+  box-shadow: inset 0 0 0 2px #23a55a;
+}

@@ -219,6 +219,17 @@ export function setupSocket(io: Server) {
       io.to(`user:${user.userId}`).emit('dm_message', out)
     })
 
+    // --- «Печатает…» (эфемерно, ничего не храним) ---
+    socket.on('typing', ({ channelId }: { channelId?: string }) => {
+      if (!channelId) return
+      // socket.to(room) — всем в канале, КРОМЕ отправителя
+      socket.to(`channel:${channelId}`).emit('typing', { channelId, userId: user.userId, name: displayName })
+    })
+    socket.on('dm_typing', ({ toUserId }: { toUserId?: string }) => {
+      if (!toUserId) return
+      io.to(`user:${toUserId}`).emit('dm_typing', { fromUserId: user.userId, name: displayName })
+    })
+
     // --- Звонки 1-на-1 (голос). Сигналинг-реле; медиа — в LiveKit-комнате dmcall:* ---
     socket.on('call_invite', async ({ toUserId }: { toUserId?: string }) => {
       if (!toUserId || toUserId === user.userId) return
