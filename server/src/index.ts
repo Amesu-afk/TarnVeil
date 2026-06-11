@@ -19,7 +19,8 @@ import { existsSync, mkdirSync } from 'fs'
 
 const PORT = Number(process.env.PORT) || 3001
 
-const fastify = Fastify({ logger: true })
+// Логи только warn+ (не пишем каждый запрос на диск — на медленном диске это лишняя нагрузка)
+const fastify = Fastify({ logger: { level: 'warn' } })
 
 // CORS — чтобы рендерер Electron (другой origin) мог обращаться к HTTP API
 fastify.register(cors, { origin: true })
