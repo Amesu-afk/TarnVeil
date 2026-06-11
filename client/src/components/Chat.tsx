@@ -153,7 +153,8 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
   const [messages, setMessages] = useState<Message[]>([])
   const [onlineUsers, setOnlineUsers] = useState<User[]>([])
   const [text, setText] = useState('')
-  const [sidebarOpen, setSidebarOpen] = useState(false) // мобильное боковое меню
+  const [sidebarOpen, setSidebarOpen] = useState(false) // мобильное боковое меню (каналы)
+  const [membersOpen, setMembersOpen] = useState(false) // мобильная панель участников (выезжает справа)
   const [emojiOpen, setEmojiOpen] = useState(false)
   const [settingsChannel, setSettingsChannel] = useState<Channel | null>(null)
 
@@ -911,9 +912,21 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
     modal === 'server' ? 'Новый сервер' : modal === 'channel' ? 'Новый канал' : modal === 'join' ? 'Войти по коду' : ''
 
   return (
-    <div className={'chat' + (sidebarOpen ? ' sidebar-open' : '')}>
-      {/* Затемнение позади бокового меню (только на телефоне) */}
-      <div className="mobile-overlay" onClick={() => setSidebarOpen(false)} />
+    <div
+      className={
+        'chat' +
+        (sidebarOpen ? ' sidebar-open' : '') +
+        (membersOpen && view === 'server' ? ' members-open' : '')
+      }
+    >
+      {/* Затемнение позади выезжающих панелей (только на телефоне) */}
+      <div
+        className="mobile-overlay"
+        onClick={() => {
+          setSidebarOpen(false)
+          setMembersOpen(false)
+        }}
+      />
 
       {/* Колонка серверов */}
       <aside className="servers-rail">
@@ -1133,11 +1146,28 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
         {view === 'server' ? (
           <>
         <header className="channel-header">
-          <button className="menu-btn" onClick={() => setSidebarOpen(true)} title="Каналы">
+          <button
+            className="menu-btn"
+            onClick={() => {
+              setSidebarOpen(true)
+              setMembersOpen(false)
+            }}
+            title="Каналы"
+          >
             ☰
           </button>
           <span className="hash">#</span>
           {activeChannel?.name ?? '—'}
+          <button
+            className="members-btn"
+            onClick={() => {
+              setMembersOpen(true)
+              setSidebarOpen(false)
+            }}
+            title="Участники"
+          >
+            👥
+          </button>
         </header>
 
         <div className="messages">

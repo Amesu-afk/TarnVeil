@@ -708,6 +708,9 @@ button.link:hover {
 .menu-btn {
   display: none;
 }
+.members-btn {
+  display: none;
+}
 .mobile-overlay {
   display: none;
 }
@@ -751,16 +754,28 @@ button.link:hover {
     background: rgba(0, 0, 0, 0.5);
     z-index: 40;
   }
-  .chat.sidebar-open .mobile-overlay {
+  .chat.sidebar-open .mobile-overlay,
+  .chat.members-open .mobile-overlay {
     display: block;
   }
 
-  /* Чат — на весь экран; список участников прячем */
+  /* Чат — на весь экран; участники — в выезжающей панели справа */
   .main {
     width: 100%;
   }
   .members {
-    display: none;
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 240px;
+    max-width: 80%;
+    transform: translateX(260px);
+    transition: transform 0.2s ease;
+    z-index: 50;
+  }
+  .chat.members-open .members {
+    transform: translateX(0);
   }
 
   /* Кнопка-гамбургер в шапке канала */
@@ -776,6 +791,22 @@ button.link:hover {
     border-radius: 4px;
   }
   .menu-btn:hover {
+    background: rgba(255, 255, 255, 0.06);
+  }
+
+  /* Кнопка «Участники» — открывает панель справа */
+  .members-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    margin-left: auto;
+    font-size: 18px;
+    color: var(--text);
+    border-radius: 4px;
+  }
+  .members-btn:hover {
     background: rgba(255, 255, 255, 0.06);
   }
 
