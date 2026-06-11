@@ -46,7 +46,7 @@ export async function dmRoutes(app: FastifyInstance) {
           { senderId: userId, recipientId: user.userId }
         ]
       },
-      orderBy: { createdAt: 'asc' },
+      orderBy: { createdAt: 'desc' }, // берём 50 САМЫХ НОВЫХ
       take: 50,
       select: {
         id: true,
@@ -57,6 +57,7 @@ export async function dmRoutes(app: FastifyInstance) {
         sender: { select: { id: true, username: true, displayName: true } }
       }
     })
+    messages.reverse() // отдаём в хронологическом порядке (сначала старые)
     return reply.send({ messages })
   })
 }

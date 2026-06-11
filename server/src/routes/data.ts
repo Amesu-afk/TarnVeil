@@ -56,7 +56,7 @@ export async function dataRoutes(app: FastifyInstance) {
 
     const messages = await prisma.message.findMany({
       where: { channelId },
-      orderBy: { createdAt: 'asc' },
+      orderBy: { createdAt: 'desc' }, // берём 50 САМЫХ НОВЫХ
       take: 50,
       select: {
         id: true,
@@ -71,6 +71,7 @@ export async function dataRoutes(app: FastifyInstance) {
       }
     })
 
+    messages.reverse() // отдаём в хронологическом порядке (сначала старые)
     return reply.send({ messages })
   })
 
