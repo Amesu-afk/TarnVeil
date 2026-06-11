@@ -57,6 +57,11 @@ function voiceStateList() {
   return obj
 }
 
+// Имя LiveKit-комнаты для звонка пары (детерминированно — обе стороны вычисляют одинаково)
+function dmRoom(a: string, b: string): string {
+  return 'dmcall:' + [a, b].sort().join('_')
+}
+
 export function setupSocket(io: Server) {
   setIO(io) // дать REST-роутам возможность слать события через сокет (друзья/личка)
 
@@ -214,6 +219,45 @@ export function setupSocket(io: Server) {
       io.to(`user:${user.userId}`).emit('dm_message', out)
     })
 
+    // --- Звонки 1-на-1 (голос). Сигналинг-реле; медиа — в LiveKit-комнате dmcall:* ---
+    socket.on('call_invite', async ({ toUserId }: { toUserId?: string }) => {
+      if (!toUserId || toUserId === user.userId) return
+      const fr = await prisma.friendship.findFirst({
+        where: {
+          status: 'accepted',
+          OR: [
+            { requesterId: user.userId, addresseeId: toUserId },
+            { requesterId: toUserId, addresseeId: user.userId }
+          ]
+        },
+        select: { id: true }
+      })
+      if (!fr) return // звонить можно только друзьям
+      if (!online.has(toUserId)) {
+        socket.emit('call_unavailable', { toUserId })
+        return
+      }
+      const room = dmRoom(user.userId, toUserId)
+      io.to(`user:${toUserId}`).emit('incoming_call', {
+        from: { id: user.userId, username: user.username, displayName },
+        room
+      })
+      socket.emit('call_ringing', { toUserId, room })
+    })
+    socket.on('call_accept', ({ toUserId }: { toUserId?: string }) => {
+      if (!toUserId) return
+      io.to(`user:${toUserId}`).emit('call_accepted', { from: user.userId, room: dmRoom(user.userId, toUserId) })
+    })
+    socket.on('call_decline', ({ toUserId }: { toUserId?: string }) => {
+      if (toUserId) io.to(`user:${toUserId}`).emit('call_declined', { from: user.userId })
+    })
+    socket.on('call_cancel', ({ toUserId }: { toUserId?: string }) => {
+      if (toUserId) io.to(`user:${toUserId}`).emit('call_canceled', { from: user.userId })
+    })
+    socket.on('call_end', ({ toUserId }: { toUserId?: string }) => {
+      if (toUserId) io.to(`user:${toUserId}`).emit('call_ended', { from: user.userId })
+    })
+
     // --- Голос ---
     socket.on('voice_join', (channelId: string) => {
       removeFromVoice(socket.id) // выйти из предыдущего голосового канала
@@ -230,7 +274,11 @@ export function setupSocket(io: Server) {
       const e = online.get(user.userId)
       if (e) {
         e.count--
-        if (e.count <= 0) online.delete(user.userId)
+        if (e.count <= 0) {
+          online.delete(user.userId)
+          // запоминаем «последний раз в сети»
+          prisma.user.update({ where: { id: user.userId }, data: { lastSeenAt: new Date() } }).catch(() => {})
+        }
       }
       io.emit('presence', presenceList())
 

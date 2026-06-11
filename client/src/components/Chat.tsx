@@ -8,6 +8,7 @@ interface NamedUser {
   id: string
   username: string
   displayName?: string | null
+  lastSeenAt?: string | null
 }
 interface User {
   id: string
@@ -128,6 +129,21 @@ function formatSize(bytes: number): string {
 function displayOf(u: { username: string; displayName?: string | null }): string {
   return u.displayName || u.username
 }
+// «Был(а) в сети» — относительное время
+function formatLastSeen(iso?: string | null): string {
+  if (!iso) return 'не в сети'
+  const sec = Math.floor((Date.now() - new Date(iso).getTime()) / 1000)
+  if (sec < 60) return 'был(а) только что'
+  const min = Math.floor(sec / 60)
+  if (min < 60) return `был(а) ${min} мин назад`
+  const hr = Math.floor(min / 60)
+  if (hr < 24) return `был(а) ${hr} ч назад`
+  const d = new Date(iso)
+  const yest = new Date()
+  yest.setDate(yest.getDate() - 1)
+  if (d.toDateString() === yest.toDateString()) return 'был(а) вчера'
+  return 'был(а) ' + d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })
+}
 
 export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
   const [servers, setServers] = useState<Server[]>([])
@@ -157,6 +173,12 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
     micId || undefined,
     spkId || undefined
   )
+
+  // Звонки 1-на-1 (голос): callPeer — с кем звонок; статус; входящий звонок; короткая заметка
+  const [callPeer, setCallPeer] = useState<Friend | null>(null)
+  const [callStatus, setCallStatus] = useState<'outgoing' | 'active' | null>(null)
+  const [incomingCall, setIncomingCall] = useState<{ from: NamedUser; room: string } | null>(null)
+  const [callNote, setCallNote] = useState('')
 
   // Модальные окна
   const [modal, setModal] = useState<ModalType | null>(null)
@@ -214,6 +236,7 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
       conversations.find((c) => c.user.id === activeDmUserId)?.user ??
       null
     : null
+  const activeDmIsFriend = !!activeDmUserId && friends.some((f) => f.id === activeDmUserId)
 
   // 1) Сокет: онлайн + голос + личка/друзья; грузим серверы и данные «Друзья»
   useEffect(() => {
@@ -253,6 +276,21 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
       loadConversations()
     })
 
+    // --- Звонки ---
+    socket.on('call_ringing', ({ room }: { room: string }) => setVoiceChannelId(room)) // зашли в комнату, ждём ответа
+    socket.on('call_accepted', () => setCallStatus('active'))
+    socket.on('call_declined', () => {
+      endCallLocal()
+      setCallNote('Звонок отклонён')
+    })
+    socket.on('call_unavailable', () => {
+      endCallLocal()
+      setCallNote('Пользователь не в сети')
+    })
+    socket.on('incoming_call', (payload: { from: NamedUser; room: string }) => setIncomingCall(payload))
+    socket.on('call_canceled', () => setIncomingCall(null))
+    socket.on('call_ended', () => endCallLocal())
+
     api.getServers(token).then((data) => {
       const list: Server[] = data.servers
       setServers(list)
@@ -280,6 +318,13 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
   useEffect(() => {
     focusRef.current = { view, channelId: activeChannelId, dmId: activeDmUserId }
   }, [view, activeChannelId, activeDmUserId])
+
+  // Короткая заметка о звонке («отклонён»/«не в сети») гаснет сама
+  useEffect(() => {
+    if (!callNote) return
+    const t = setTimeout(() => setCallNote(''), 4000)
+    return () => clearTimeout(t)
+  }, [callNote])
 
   // История лички + отметка «прочитано» при выборе диалога
   useEffect(() => {
@@ -468,6 +513,40 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
   function leaveVoice() {
     getSocket()?.emit('voice_leave')
     setVoiceChannelId(null)
+  }
+
+  // --- Звонки друзьям (голос) ---
+  function endCallLocal() {
+    setVoiceChannelId(null)
+    setCallPeer(null)
+    setCallStatus(null)
+  }
+  function startCall(peer: Friend) {
+    if (voiceChannelId) leaveVoice() // выйти из голосового канала/звонка, если был
+    getSocket()?.emit('call_invite', { toUserId: peer.id })
+    setCallPeer(peer)
+    setCallStatus('outgoing')
+    setCallNote('')
+  }
+  function acceptCall() {
+    if (!incomingCall) return
+    const { from, room } = incomingCall
+    setVoiceChannelId(room)
+    setCallPeer(from)
+    setCallStatus('active')
+    getSocket()?.emit('call_accept', { toUserId: from.id })
+    setIncomingCall(null)
+    setView('home')
+    setActiveDmUserId(from.id) // открыть диалог со звонящим
+  }
+  function declineCall() {
+    if (!incomingCall) return
+    getSocket()?.emit('call_decline', { toUserId: incomingCall.from.id })
+    setIncomingCall(null)
+  }
+  function hangUp() {
+    if (callPeer) getSocket()?.emit(callStatus === 'outgoing' ? 'call_cancel' : 'call_end', { toUserId: callPeer.id })
+    endCallLocal()
   }
 
   async function deleteServer() {
@@ -918,7 +997,7 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
         )}
 
         {/* Панель голосового статуса */}
-        {voiceChannelId && (
+        {voiceChannelId && !callPeer && (
           <div className="voice-bar">
             <div className="voice-bar-info">
               <span className="voice-bar-status">{micError ? '⚠️ Нет микрофона' : '🔊 Голос подключён'}</span>
@@ -935,6 +1014,30 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
             )}
             <button className="voice-leave" onClick={leaveVoice} title="Выйти из голоса">
               Выйти
+            </button>
+          </div>
+        )}
+
+        {/* Плашка активного/исходящего звонка */}
+        {callPeer && (
+          <div className="voice-bar call-bar">
+            <div className="voice-bar-info">
+              <span className="voice-bar-status">
+                {micError ? '⚠️ Нет микрофона' : callStatus === 'outgoing' ? '📞 Звоним…' : '🔊 В разговоре'}
+              </span>
+              <span className="voice-bar-channel">{displayOf(callPeer)}</span>
+            </div>
+            {!micError && callStatus === 'active' && (
+              <button
+                className={'voice-mute' + (muted ? ' muted' : '')}
+                onClick={toggleMute}
+                title={muted ? 'Включить микрофон' : 'Выключить микрофон'}
+              >
+                {muted ? '🔇' : '🎤'}
+              </button>
+            )}
+            <button className="voice-leave" onClick={hangUp} title="Положить трубку">
+              📵
             </button>
           </div>
         )}
@@ -1127,7 +1230,14 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                 {initial(displayOf(activeDmUser))}
               </div>
               <span className="dm-head-name">{displayOf(activeDmUser)}</span>
-              {onlineIds.has(activeDmUser.id) && <span className="dm-head-status">в сети</span>}
+              <span className={'dm-head-status' + (onlineIds.has(activeDmUser.id) ? '' : ' offline')}>
+                {onlineIds.has(activeDmUser.id) ? 'в сети' : formatLastSeen(activeDmUser.lastSeenAt)}
+              </span>
+              {activeDmIsFriend && !(callPeer && callPeer.id === activeDmUser.id) && (
+                <button className="dm-call-btn" onClick={() => startCall(activeDmUser)} title="Позвонить">
+                  📞
+                </button>
+              )}
             </header>
             <div className="messages">
               {dmMessages.length === 0 && <div className="empty">Начни переписку с {displayOf(activeDmUser)} 👋</div>}
@@ -1268,7 +1378,9 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                       {onlineIds.has(f.id) && <span className="online-dot" />}
                     </div>
                     <span className="friend-name">{displayOf(f)}</span>
-                    <span className="friend-status">{onlineIds.has(f.id) ? 'в сети' : 'не в сети'}</span>
+                    <span className={'friend-status' + (onlineIds.has(f.id) ? ' online' : '')}>
+                      {onlineIds.has(f.id) ? 'в сети' : formatLastSeen(f.lastSeenAt)}
+                    </span>
                     <button className="primary small" onClick={() => openDm(f.id)}>
                       Написать
                     </button>
@@ -1587,6 +1699,30 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
           </div>
         </div>
       )}
+
+      {/* Входящий звонок */}
+      {incomingCall && (
+        <div className="modal-overlay">
+          <div className="modal call-incoming">
+            <div className="avatar call-avatar" style={{ background: avatarColor(displayOf(incomingCall.from)) }}>
+              {initial(displayOf(incomingCall.from))}
+            </div>
+            <h2>{displayOf(incomingCall.from)}</h2>
+            <p className="hint-text">Входящий звонок…</p>
+            <div className="call-actions">
+              <button className="call-accept" onClick={acceptCall}>
+                📞 Принять
+              </button>
+              <button className="call-decline" onClick={declineCall}>
+                📵 Отклонить
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Короткая заметка о звонке («отклонён» / «не в сети») */}
+      {callNote && <div className="call-note">{callNote}</div>}
 
       {/* Сюда LiveKit добавляет невидимые аудио-элементы собеседников */}
       <div ref={audioContainerRef} style={{ display: 'none' }} />

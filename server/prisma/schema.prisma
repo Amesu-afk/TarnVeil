@@ -17,6 +17,7 @@ model User {
   displayName  String? // ник для отображения в чатах (если пусто — показываем username)
   passwordHash String
   createdAt    DateTime @default(now())
+  lastSeenAt   DateTime? // когда последний раз был онлайн (обновляем при отключении сокета)
 
   ownedServers Server[]     @relation("ServerOwner")
   memberships  Membership[]

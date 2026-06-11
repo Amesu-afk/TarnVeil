@@ -1385,3 +1385,88 @@ button.link:hover {
   max-height: 85vh;
   overflow-y: auto;
 }
+
+/* ===== Звонки + «был в сети» ===== */
+.call-bar {
+  background: #16341f; /* зеленоватый оттенок для звонка */
+}
+.dm-call-btn {
+  margin-left: auto;
+  font-size: 17px;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  background: var(--bg-input);
+  flex-shrink: 0;
+}
+.dm-call-btn:hover {
+  background: #248046;
+}
+.dm-head-status.offline {
+  color: var(--text-muted);
+}
+.friend-status.online {
+  color: #23a55a;
+}
+.call-incoming {
+  align-items: center;
+  text-align: center;
+  width: 320px;
+}
+.call-avatar {
+  width: 72px;
+  height: 72px;
+  border-radius: 36px;
+  font-size: 28px;
+  margin: 4px auto 12px;
+  animation: callpulse 1.2s ease-in-out infinite;
+}
+@keyframes callpulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(35, 165, 90, 0.5);
+  }
+  50% {
+    box-shadow: 0 0 0 12px rgba(35, 165, 90, 0);
+  }
+}
+.call-actions {
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+  margin-top: 16px;
+}
+.call-accept,
+.call-decline {
+  padding: 10px 18px;
+  border-radius: 8px;
+  font-weight: 600;
+  font-size: 14px;
+}
+.call-accept {
+  background: #248046;
+  color: #fff;
+}
+.call-accept:hover {
+  background: #1a6334;
+}
+.call-decline {
+  background: var(--danger);
+  color: #fff;
+}
+.call-decline:hover {
+  background: #c93b3e;
+}
+.call-note {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--bg-channels);
+  color: var(--text-bright);
+  padding: 10px 18px;
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  z-index: 50;
+  font-size: 14px;
+}
