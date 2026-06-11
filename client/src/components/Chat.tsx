@@ -261,6 +261,14 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
       } else if (m.senderId !== user.id) {
         setUnreadDms((prev) => ({ ...prev, [otherId]: (prev[otherId] || 0) + 1 }))
       }
+      // Сразу поднимаем/добавляем диалог в список (не ждём перезагрузки страницы).
+      // При входящем m.sender — это и есть собеседник.
+      if (m.senderId !== user.id) {
+        setConversations((prev) => [
+          { user: m.sender, lastContent: m.content, lastAt: m.createdAt },
+          ...prev.filter((c) => c.user.id !== m.sender.id)
+        ])
+      }
       loadConversations()
     })
     // Активность в каналах сервера — для индикатора непрочитанного в неоткрытых каналах
@@ -514,6 +522,14 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
     const content = dmText.trim()
     if (!content || !activeDmUserId) return
     getSocket()?.emit('dm_send', { recipientId: activeDmUserId, content })
+    // Сразу показываем диалог в списке слева (даже если это первое сообщение)
+    if (activeDmUser) {
+      const peer = activeDmUser
+      setConversations((prev) => [
+        { user: peer, lastContent: content, lastAt: new Date().toISOString() },
+        ...prev.filter((c) => c.user.id !== peer.id)
+      ])
+    }
     setDmText('')
     setEmojiOpen(false)
   }
@@ -572,6 +588,8 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
     setCallPeer(peer)
     setCallStatus('outgoing')
     setCallNote('')
+    setView('home')
+    setActiveDmUserId(peer.id) // открыть диалог — там покажется большое окно звонка
   }
   function acceptCall() {
     if (!incomingCall) return
@@ -1063,8 +1081,8 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
           </div>
         )}
 
-        {/* Плашка активного/исходящего звонка */}
-        {callPeer && (
+        {/* Плашка звонка в сайдбаре — только когда большое окно звонка НЕ открыто */}
+        {callPeer && !(view === 'home' && activeDmUserId === callPeer.id) && (
           <div className={'voice-bar call-bar' + (speaking.has(callPeer.username) ? ' speaking' : '')}>
             <div className="voice-bar-info">
               <span className="voice-bar-status">
@@ -1290,6 +1308,48 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                 </button>
               )}
             </header>
+            {callPeer && callPeer.id === activeDmUser.id ? (
+              <div className="call-screen">
+                <div className="call-participants">
+                  <div className="call-participant">
+                    <div
+                      className={'call-avatar-big' + (speaking.has(activeDmUser.username) ? ' speaking' : '')}
+                      style={{ background: avatarColor(displayOf(activeDmUser)) }}
+                    >
+                      {initial(displayOf(activeDmUser))}
+                    </div>
+                    <span className="call-participant-name">{displayOf(activeDmUser)}</span>
+                  </div>
+                  <div className="call-participant">
+                    <div
+                      className={'call-avatar-big' + (speaking.has(user.username) ? ' speaking' : '')}
+                      style={{ background: avatarColor(displayOf(user)) }}
+                    >
+                      {initial(displayOf(user))}
+                    </div>
+                    <span className="call-participant-name">Ты</span>
+                  </div>
+                </div>
+                <div className="call-screen-status">
+                  {micError ? '⚠️ Нет доступа к микрофону' : callStatus === 'outgoing' ? 'Звоним…' : 'В разговоре'}
+                </div>
+                <div className="call-screen-controls">
+                  {!micError && callStatus === 'active' && (
+                    <button
+                      className={'call-ctrl' + (muted ? ' muted' : '')}
+                      onClick={toggleMute}
+                      title={muted ? 'Включить микрофон' : 'Выключить микрофон'}
+                    >
+                      {muted ? '🔇' : '🎤'}
+                    </button>
+                  )}
+                  <button className="call-ctrl hangup" onClick={hangUp} title="Положить трубку">
+                    📵
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
             <div className="messages">
               {dmMessages.length === 0 && <div className="empty">Начни переписку с {displayOf(activeDmUser)} 👋</div>}
               {dmMessages.map((m, i) => {
@@ -1365,6 +1425,8 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                 </button>
               </div>
             </form>
+              </>
+            )}
           </>
         ) : (
           <div className="friends-panel">
