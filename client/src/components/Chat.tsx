@@ -148,6 +148,24 @@ function formatLastSeen(iso?: string | null): string {
 }
 
 // Иконки — inline SVG (без сторонних зависимостей)
+function IconHome() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="23"
+      height="23"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M4 10.5 12 4l8 6.5" />
+      <path d="M6 9.8V20h4v-5.5h4V20h4V9.8" />
+    </svg>
+  )
+}
 function IconPeople() {
   return (
     <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
@@ -322,18 +340,18 @@ function CallVideo({ track, mirror, className }: { track: Track; mirror?: boolea
 }
 
 // Качество связи LiveKit → подпись и цвет
-function qualityLabel(q: string | null): { text: string; cls: string } {
+function qualityLabel(q: string | null): { text: string; sub: string; cls: string } {
   switch (q) {
     case 'excellent':
-      return { text: 'Отличное', cls: 'good' }
+      return { text: 'Отличное', sub: 'Стабильное соединение', cls: 'good' }
     case 'good':
-      return { text: 'Хорошее', cls: 'good' }
+      return { text: 'Хорошее', sub: 'Стабильное соединение', cls: 'good' }
     case 'poor':
-      return { text: 'Слабое', cls: 'poor' }
+      return { text: 'Слабое', sub: 'Возможны помехи', cls: 'poor' }
     case 'lost':
-      return { text: 'Потеряно', cls: 'lost' }
+      return { text: 'Потеряно', sub: 'Связь потеряна', cls: 'lost' }
     default:
-      return { text: 'Соединение…', cls: '' }
+      return { text: 'Соединение…', sub: 'Подключаемся', cls: '' }
   }
 }
 
@@ -384,6 +402,7 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
   const [callNote, setCallNote] = useState('')
   // Правая панель в окне звонка: на десктопе открыта, на телефоне закрыта (чтобы не теснить кнопки)
   const [callChatOpen, setCallChatOpen] = useState(() => (typeof window !== 'undefined' ? window.innerWidth > 768 : true))
+  const [qualityOpen, setQualityOpen] = useState(true) // секция «Качество звука» в окне звонка
   const [callSeconds, setCallSeconds] = useState(0) // длительность активного разговора
 
   // «Печатает…»: scope ('channel:<id>' | 'dm:<userId>') -> { userId: имя }
@@ -1173,7 +1192,7 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
           title="Друзья и личные сообщения"
           onClick={openHome}
         >
-          🏠
+          <IconHome />
           {Object.keys(unreadDms).length > 0 && <span className="rail-unread" />}
         </button>
         <div className="rail-divider" />
@@ -1827,14 +1846,6 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                       </span>
                     </div>
 
-                    <div className={'call-quality q-' + qualityLabel(quality).cls}>
-                      <span className="call-quality-dot" />
-                      <span className="call-quality-text">
-                        {callStatus === 'active' ? qualityLabel(quality).text : 'Соединение…'}
-                      </span>
-                      {ping != null && <span className="call-quality-ping">{ping} мс</span>}
-                    </div>
-
                     <div className="call-side-head call-chat-head">Чат звонка</div>
                     <div className="call-chat-msgs">
                       {dmMessages.length === 0 && <div className="call-chat-empty">Сообщений пока нет</div>}
@@ -1862,6 +1873,29 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                         ➤
                       </button>
                     </form>
+
+                    <button className="call-side-head call-quality-head" onClick={() => setQualityOpen((o) => !o)}>
+                      <span>Качество звука</span>
+                      <span className={'cat-chevron' + (qualityOpen ? '' : ' collapsed')}>⌄</span>
+                    </button>
+                    {qualityOpen && (
+                      <div className={'call-quality-card q-' + qualityLabel(quality).cls}>
+                        <span className="cqc-bars">
+                          <i />
+                          <i />
+                          <i />
+                        </span>
+                        <div className="cqc-meta">
+                          <span className="cqc-title">
+                            {callStatus === 'active' ? qualityLabel(quality).text : 'Соединение…'}
+                          </span>
+                          <span className="cqc-sub">
+                            {qualityLabel(quality).sub}
+                            {ping != null ? ` · ${ping} мс` : ''}
+                          </span>
+                        </div>
+                      </div>
+                    )}
                   </aside>
                 </div>
 

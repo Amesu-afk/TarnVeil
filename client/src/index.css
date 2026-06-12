@@ -1194,11 +1194,13 @@ button.link:hover {
 .server-icon.home {
   font-size: 20px;
   background: var(--bg-channels);
+  color: var(--text);
 }
 .server-icon.home.active,
 .server-icon.home:hover {
   background: var(--accent);
   border-radius: 16px;
+  color: #fff;
 }
 .rail-divider {
   width: 32px;
@@ -2807,41 +2809,76 @@ button.link:hover {
   background: #000;
 }
 
-/* --- Качество связи + пинг --- */
-.call-quality {
+/* --- Качество связи + пинг (карточка внизу панели звонка) --- */
+.call-quality-head {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin: 6px 0 2px;
-  padding: 8px 10px;
-  border-radius: 10px;
+  justify-content: space-between;
+  width: 100%;
+  margin-top: 8px;
+}
+.call-quality-head .cat-chevron {
+  color: var(--text-muted);
+  font-size: 14px;
+}
+.call-quality-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
   background: var(--bg-input);
   border: 1px solid var(--border);
-  font-size: 13px;
-  color: var(--text);
 }
-.call-quality-dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--text-muted);
+.cqc-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 22px;
   flex-shrink: 0;
-}
-.call-quality.q-good .call-quality-dot {
-  background: var(--online);
-}
-.call-quality.q-poor .call-quality-dot {
-  background: #f0a83c;
-}
-.call-quality.q-lost .call-quality-dot {
-  background: var(--danger);
-}
-.call-quality-text {
-  flex: 1;
-  min-width: 0;
-  font-weight: 600;
-}
-.call-quality-ping {
   color: var(--text-muted);
+}
+.cqc-bars i {
+  width: 4px;
+  border-radius: 2px;
+  background: currentColor;
+}
+.cqc-bars i:nth-child(1) {
+  height: 40%;
+}
+.cqc-bars i:nth-child(2) {
+  height: 70%;
+}
+.cqc-bars i:nth-child(3) {
+  height: 100%;
+}
+.call-quality-card.q-good .cqc-bars,
+.call-quality-card.q-good .cqc-title {
+  color: var(--online);
+}
+.call-quality-card.q-poor .cqc-bars,
+.call-quality-card.q-poor .cqc-title {
+  color: #f0a83c;
+}
+.call-quality-card.q-lost .cqc-bars,
+.call-quality-card.q-lost .cqc-title {
+  color: var(--danger);
+}
+.cqc-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.cqc-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-bright);
+}
+.cqc-sub {
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-variant-numeric: tabular-nums;
 }
