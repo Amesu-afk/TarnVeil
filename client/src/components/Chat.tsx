@@ -190,6 +190,52 @@ function IconSettings() {
   )
 }
 
+function IconMic() {
+  return (
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
+      <path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2Z" />
+    </svg>
+  )
+}
+function IconMicOff() {
+  return (
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
+      <path d="M15 11V5a3 3 0 0 0-5.94-.6L15 10.34V11ZM4.27 3 3 4.27l6 6V11a3 3 0 0 0 3.69 2.92l1.79 1.79c-.43.18-.89.29-1.48.29a5 5 0 0 1-5-5H5a7 7 0 0 0 6 6.92V21h2v-3.08c.64-.09 1.25-.27 1.81-.54L19.73 21 21 19.73 4.27 3Z" />
+    </svg>
+  )
+}
+function IconHeadphones() {
+  return (
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
+      <path d="M12 3a9 9 0 0 0-9 9v6a3 3 0 0 0 3 3h1v-8H5v-1a7 7 0 0 1 14 0v1h-2v8h1a3 3 0 0 0 3-3v-6a9 9 0 0 0-9-9Z" />
+    </svg>
+  )
+}
+function IconVideo() {
+  return (
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
+      <path d="M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11l-4 4Z" />
+    </svg>
+  )
+}
+function IconScreenShare() {
+  return (
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
+      <path d="M20 3H4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h6v2H8v2h8v-2h-2v-2h6a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2Zm0 13H4V5h16v11Zm-9-3 4-3-4-3v6Z" />
+    </svg>
+  )
+}
+
+// Длительность разговора: мм:сс (или ч:мм:сс после часа)
+function formatDuration(sec: number): string {
+  const h = Math.floor(sec / 3600)
+  const m = Math.floor((sec % 3600) / 60)
+  const s = sec % 60
+  const mm = String(m).padStart(2, '0')
+  const ss = String(s).padStart(2, '0')
+  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`
+}
+
 // Маскот сервера — машущий «призрак»
 function MascotWave() {
   return (
@@ -301,6 +347,8 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
   const [callStatus, setCallStatus] = useState<'outgoing' | 'active' | null>(null)
   const [incomingCall, setIncomingCall] = useState<{ from: NamedUser; room: string } | null>(null)
   const [callNote, setCallNote] = useState('')
+  const [callChatOpen, setCallChatOpen] = useState(true) // правая панель в окне звонка
+  const [callSeconds, setCallSeconds] = useState(0) // длительность активного разговора
 
   // «Печатает…»: scope ('channel:<id>' | 'dm:<userId>') -> { userId: имя }
   const [typing, setTyping] = useState<Record<string, Record<string, string>>>({})
@@ -498,6 +546,16 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
     const t = setTimeout(() => setCallNote(''), 4000)
     return () => clearTimeout(t)
   }, [callNote])
+
+  // Таймер длительности разговора (идёт, пока звонок активен)
+  useEffect(() => {
+    if (callStatus !== 'active') {
+      setCallSeconds(0)
+      return
+    }
+    const t = setInterval(() => setCallSeconds((s) => s + 1), 1000)
+    return () => clearInterval(t)
+  }, [callStatus])
 
   // История лички + отметка «прочитано» при выборе диалога
   useEffect(() => {
@@ -1587,60 +1645,215 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
           </>
         ) : activeDmUser ? (
           <>
-            <header className="channel-header">
-              <button className="menu-btn" onClick={() => setSidebarOpen(true)} title="Чаты">
-                ☰
-              </button>
-              <div className="avatar small dm-head-avatar" style={{ background: avatarColor(displayOf(activeDmUser)) }}>
-                {initial(displayOf(activeDmUser))}
-              </div>
-              <span className="dm-head-name">{displayOf(activeDmUser)}</span>
-              <span className={'dm-head-status' + (onlineIds.has(activeDmUser.id) ? '' : ' offline')}>
-                {onlineIds.has(activeDmUser.id) ? 'в сети' : formatLastSeen(activeDmUser.lastSeenAt)}
-              </span>
-              {activeDmIsFriend && !(callPeer && callPeer.id === activeDmUser.id) && (
-                <button className="dm-call-btn" onClick={() => startCall(activeDmUser)} title="Позвонить">
-                  📞
+            {!(callPeer && callPeer.id === activeDmUser.id) && (
+              <header className="channel-header">
+                <button className="menu-btn" onClick={() => setSidebarOpen(true)} title="Чаты">
+                  ☰
                 </button>
-              )}
-            </header>
+                <div className="avatar small dm-head-avatar" style={{ background: avatarColor(displayOf(activeDmUser)) }}>
+                  {initial(displayOf(activeDmUser))}
+                </div>
+                <span className="dm-head-name">{displayOf(activeDmUser)}</span>
+                <span className={'dm-head-status' + (onlineIds.has(activeDmUser.id) ? '' : ' offline')}>
+                  {onlineIds.has(activeDmUser.id) ? 'в сети' : formatLastSeen(activeDmUser.lastSeenAt)}
+                </span>
+                {activeDmIsFriend && (
+                  <button className="dm-call-btn" onClick={() => startCall(activeDmUser)} title="Позвонить">
+                    📞
+                  </button>
+                )}
+              </header>
+            )}
             {callPeer && callPeer.id === activeDmUser.id ? (
               <div className="call-screen">
-                <div className="call-participants">
-                  <div className="call-participant">
-                    <div
-                      className={'call-avatar-big' + (speaking.has(activeDmUser.username) ? ' speaking' : '')}
-                      style={{ background: avatarColor(displayOf(activeDmUser)) }}
-                    >
-                      {initial(displayOf(activeDmUser))}
+                {/* Шапка звонка */}
+                <header className="call-top">
+                  <button className="menu-btn" onClick={() => setSidebarOpen(true)} title="Меню">
+                    ☰
+                  </button>
+                  <span className="call-top-icon">
+                    <IconPhone />
+                  </span>
+                  <div className="call-top-info">
+                    <div className="call-top-title">Звонок с {displayOf(activeDmUser)}</div>
+                    <div className="call-top-sub">
+                      {micError
+                        ? '⚠️ нет доступа к микрофону'
+                        : callStatus === 'active'
+                        ? formatDuration(callSeconds)
+                        : 'Соединение…'}
                     </div>
-                    <span className="call-participant-name">{displayOf(activeDmUser)}</span>
                   </div>
-                  <div className="call-participant">
-                    <div
-                      className={'call-avatar-big' + (speaking.has(user.username) ? ' speaking' : '')}
-                      style={{ background: avatarColor(displayOf(user)) }}
-                    >
-                      {initial(displayOf(user))}
+                </header>
+
+                <div className="call-body">
+                  {/* Сцена: собеседник + своё мини-окно */}
+                  <div className="call-stage">
+                    <div className={'call-viz' + (speaking.has(activeDmUser.username) ? ' speaking' : '')}>
+                      <div className="call-avatar-xl" style={{ background: avatarColor(displayOf(activeDmUser)) }}>
+                        {initial(displayOf(activeDmUser))}
+                      </div>
                     </div>
-                    <span className="call-participant-name">Ты</span>
+                    <div className="call-stage-name">{displayOf(activeDmUser)}</div>
+                    <div className="call-stage-status">{callStatus === 'active' ? 'В разговоре' : 'Звоним…'}</div>
+                    <div className={'call-speaking' + (speaking.has(activeDmUser.username) ? ' on' : '')}>
+                      <span className="eq">
+                        <i />
+                        <i />
+                        <i />
+                        <i />
+                      </span>
+                      Говорит
+                    </div>
+
+                    <div className="call-self">
+                      <div
+                        className={'call-self-avatar' + (speaking.has(user.username) ? ' speaking' : '')}
+                        style={{ background: avatarColor(displayOf(user)) }}
+                      >
+                        {initial(displayOf(user))}
+                      </div>
+                      <span className="call-self-name">{displayOf(user)} (ты)</span>
+                      {muted && (
+                        <span className="call-self-mute" title="Микрофон выключен">
+                          <IconMicOff />
+                        </span>
+                      )}
+                    </div>
                   </div>
+
+                  {/* Правая панель: участники + чат звонка */}
+                  <aside className={'call-side' + (callChatOpen ? ' open' : '')}>
+                    <div className="call-side-head">Участники — 2</div>
+                    <div className="call-part">
+                      <div className="avatar small" style={{ background: avatarColor(displayOf(activeDmUser)) }}>
+                        {initial(displayOf(activeDmUser))}
+                        <span className={callStatus === 'active' ? 'online-dot' : 'offline-dot'} />
+                      </div>
+                      <div className="member-meta">
+                        <span className="member-name">{displayOf(activeDmUser)}</span>
+                        <span className="member-status online">
+                          {callStatus === 'active' ? 'В разговоре' : 'Звоним…'}
+                        </span>
+                      </div>
+                      <span className="call-mic">
+                        {speaking.has(activeDmUser.username) ? (
+                          <span className="eq">
+                            <i />
+                            <i />
+                            <i />
+                            <i />
+                          </span>
+                        ) : (
+                          <IconMic />
+                        )}
+                      </span>
+                    </div>
+                    <div className="call-part">
+                      <div className="avatar small" style={{ background: avatarColor(displayOf(user)) }}>
+                        {initial(displayOf(user))}
+                        <span className="online-dot" />
+                      </div>
+                      <div className="member-meta">
+                        <span className="member-name">{displayOf(user)} (ты)</span>
+                        <span className="member-status online">В разговоре</span>
+                      </div>
+                      <span className={'call-mic' + (muted ? ' off' : '')}>
+                        {muted ? (
+                          <IconMicOff />
+                        ) : speaking.has(user.username) ? (
+                          <span className="eq">
+                            <i />
+                            <i />
+                            <i />
+                            <i />
+                          </span>
+                        ) : (
+                          <IconMic />
+                        )}
+                      </span>
+                    </div>
+
+                    <div className="call-side-head call-chat-head">Чат звонка</div>
+                    <div className="call-chat-msgs">
+                      {dmMessages.length === 0 && <div className="call-chat-empty">Сообщений пока нет</div>}
+                      {dmMessages.map((m) => (
+                        <div className={'call-msg' + (m.senderId === user.id ? ' me' : '')} key={m.id}>
+                          <div className="call-msg-head">
+                            <span className="call-msg-name">{displayOf(m.sender)}</span>
+                            <span className="call-msg-time">{formatTime(m.createdAt)}</span>
+                          </div>
+                          <div className="call-msg-text">{m.content}</div>
+                        </div>
+                      ))}
+                      <div ref={dmBottomRef} />
+                    </div>
+                    <form className="call-chat-form" onSubmit={sendDm}>
+                      <input
+                        value={dmText}
+                        onChange={(e) => {
+                          setDmText(e.target.value)
+                          notifyTyping('dm')
+                        }}
+                        placeholder="Написать сообщение…"
+                      />
+                      <button type="submit" className="call-chat-send" disabled={!dmText.trim()} title="Отправить">
+                        ➤
+                      </button>
+                    </form>
+                  </aside>
                 </div>
-                <div className="call-screen-status">
-                  {micError ? '⚠️ Нет доступа к микрофону' : callStatus === 'outgoing' ? 'Звоним…' : 'В разговоре'}
-                </div>
-                <div className="call-screen-controls">
-                  {!micError && callStatus === 'active' && (
-                    <button
-                      className={'call-ctrl' + (muted ? ' muted' : '')}
-                      onClick={toggleMute}
-                      title={muted ? 'Включить микрофон' : 'Выключить микрофон'}
-                    >
-                      {muted ? '🔇' : '🎤'}
-                    </button>
-                  )}
-                  <button className="call-ctrl hangup" onClick={hangUp} title="Положить трубку">
-                    📵
+
+                {/* Нижняя панель управления */}
+                <div className="call-dock">
+                  <button
+                    className={'call-dock-btn' + (muted ? ' off' : '')}
+                    onClick={toggleMute}
+                    disabled={micError}
+                    title={muted ? 'Включить микрофон' : 'Выключить микрофон'}
+                  >
+                    <span className="call-dock-ic">{muted ? <IconMicOff /> : <IconMic />}</span>
+                    <span className="call-dock-lbl">Микрофон</span>
+                  </button>
+                  <button className="call-dock-btn" onClick={() => openModal('settings')} title="Устройства звука">
+                    <span className="call-dock-ic">
+                      <IconHeadphones />
+                    </span>
+                    <span className="call-dock-lbl">Звук</span>
+                  </button>
+                  <button className="call-dock-btn soon" disabled title="Скоро">
+                    <span className="call-dock-ic">
+                      <IconVideo />
+                    </span>
+                    <span className="call-dock-lbl">Видео</span>
+                  </button>
+                  <button className="call-dock-btn soon" disabled title="Скоро">
+                    <span className="call-dock-ic">
+                      <IconScreenShare />
+                    </span>
+                    <span className="call-dock-lbl">Демонстрация</span>
+                  </button>
+                  <button
+                    className={'call-dock-btn' + (callChatOpen ? ' active' : '')}
+                    onClick={() => setCallChatOpen((o) => !o)}
+                    title="Чат звонка"
+                  >
+                    <span className="call-dock-ic">
+                      <IconChat />
+                    </span>
+                    <span className="call-dock-lbl">Чат</span>
+                  </button>
+                  <button className="call-dock-btn" onClick={() => openModal('settings')} title="Настройки">
+                    <span className="call-dock-ic">
+                      <IconSettings />
+                    </span>
+                    <span className="call-dock-lbl">Настройки</span>
+                  </button>
+                  <button className="call-dock-btn hangup" onClick={hangUp} title="Завершить звонок">
+                    <span className="call-dock-ic">
+                      <IconPhone />
+                    </span>
+                    <span className="call-dock-lbl">Завершить</span>
                   </button>
                 </div>
               </div>
