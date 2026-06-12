@@ -22,21 +22,23 @@ export interface CallVideo {
 // Голос на LiveKit: подключаемся к «комнате» (= голосовому каналу), публикуем
 // микрофон, слушаем чужие аудио-дорожки. Всю WebRTC-работу берёт на себя
 // LiveKit-сервер (SFU) — клиент общается только с ним, без P2P между участниками.
-// Дополнительно: камера, демонстрация экрана, пинг (RTT) и качество связи.
+// Дополнительно: камера, демонстрация экрана, «оглушение», пинг (RTT) и качество связи.
 export function useVoice(voiceChannelId: string | null, authToken: string, micId?: string, spkId?: string) {
   const [muted, setMuted] = useState(false)
   const [micError, setMicError] = useState(false)
   const [speaking, setSpeaking] = useState<Set<string>>(new Set()) // username'ы тех, кто сейчас говорит
   const [cameraOn, setCameraOn] = useState(false)
   const [screenOn, setScreenOn] = useState(false)
+  const [deafened, setDeafened] = useState(false) // «оглушить»: глушим и входящий звук, и микрофон
   const [videos, setVideos] = useState<CallVideo[]>([]) // активные видео-дорожки (камера/экран)
-  const [ping, setPing] = useState<number | null>(null) // RTT в мс
+  const [ping, setPing] = useState<number | null>(null) // RTT в мс (сглаженный)
   const [quality, setQuality] = useState<ConnectionQuality | null>(null) // качество связи (наш участник)
   const roomRef = useRef<Room | null>(null)
   const audioContainerRef = useRef<HTMLDivElement>(null)
   const mutedRef = useRef(false)
   const cameraOnRef = useRef(false)
   const screenOnRef = useRef(false)
+  const deafenedRef = useRef(false)
   const micIdRef = useRef<string | undefined>(micId)
   const spkIdRef = useRef<string | undefined>(spkId)
 
@@ -49,6 +51,18 @@ export function useVoice(voiceChannelId: string | null, authToken: string, micId
   useEffect(() => {
     screenOnRef.current = screenOn
   }, [screenOn])
+  useEffect(() => {
+    deafenedRef.current = deafened
+  }, [deafened])
+
+  // Заглушить/включить весь входящий звук (мьютим скрытые <audio>)
+  function setOutputMuted(mute: boolean) {
+    const c = audioContainerRef.current
+    if (!c) return
+    c.querySelectorAll('audio').forEach((el) => {
+      ;(el as HTMLAudioElement).muted = mute
+    })
+  }
 
   // Смена устройств звука: обновляем рефы и применяем к активной комнате на лету
   useEffect(() => {
@@ -67,6 +81,7 @@ export function useVoice(voiceChannelId: string | null, authToken: string, micId
     setMicError(false)
     setCameraOn(false)
     setScreenOn(false)
+    setDeafened(false)
     setVideos([])
     setPing(null)
     setQuality(null)
@@ -133,6 +148,7 @@ export function useVoice(voiceChannelId: string | null, authToken: string, micId
       if (track.kind === Track.Kind.Audio) {
         const el = track.attach()
         el.autoplay = true
+        el.muted = deafenedRef.current // при «оглушении» новые дорожки тоже молчат
         // Вывод в выбранный динамик (где поддерживается setSinkId — Chromium/Electron)
         if (spkIdRef.current) {
           const audioEl = el as HTMLMediaElement & { setSinkId?: (id: string) => Promise<void> }
@@ -164,13 +180,25 @@ export function useVoice(voiceChannelId: string | null, authToken: string, micId
     room.on(RoomEvent.ActiveSpeakersChanged, (speakers: Participant[]) => {
       setSpeaking(new Set(speakers.map((p) => p.identity.split('__')[0])))
     })
-    // Качество связи нашего участника (наш канал до сервера)
+    // Качество связи нашего участника. Троттлим (не чаще раза в ~5с), чтобы подпись
+    // не «скакала» при пограничном качестве — показываем последнее значение на границе окна.
+    let lastQualityAt = 0
+    let qualityTimer: ReturnType<typeof setTimeout> | undefined
     room.on(RoomEvent.ConnectionQualityChanged, (q: ConnectionQuality, participant: Participant) => {
-      if (participant.identity === room.localParticipant.identity) setQuality(q)
+      if (participant.identity !== room.localParticipant.identity) return
+      const apply = () => {
+        lastQualityAt = Date.now()
+        if (!cancelled) setQuality(q)
+      }
+      const since = Date.now() - lastQualityAt
+      clearTimeout(qualityTimer)
+      if (since >= 5000) apply()
+      else qualityTimer = setTimeout(apply, 5000 - since)
     })
 
-    // Пинг (RTT) — раз в 2с из статистики WebRTC исходящего аудио.
-    // remote-inbound-rtp.roundTripTime — наиболее точный RTT; запасной вариант — candidate-pair.
+    // Пинг (RTT) — раз в 2с из статистики WebRTC исходящего аудио, сглаживаем средним
+    // по последним замерам, чтобы число не дёргалось.
+    const pingSamples: number[] = []
     const statsTimer = setInterval(async () => {
       const r = roomRef.current
       if (!r) return
@@ -188,7 +216,12 @@ export function useVoice(voiceChannelId: string | null, authToken: string, micId
               rtt = s.currentRoundTripTime
           })
         }
-        if (rtt !== undefined && !cancelled) setPing(Math.round(rtt * 1000))
+        if (rtt !== undefined && !cancelled) {
+          pingSamples.push(rtt * 1000)
+          if (pingSamples.length > 4) pingSamples.shift()
+          const avg = pingSamples.reduce((a, b) => a + b, 0) / pingSamples.length
+          setPing(Math.round(avg))
+        }
       } catch {
         /* статистика недоступна — пропускаем тик */
       }
@@ -212,6 +245,7 @@ export function useVoice(voiceChannelId: string | null, authToken: string, micId
     return () => {
       cancelled = true
       clearInterval(statsTimer)
+      clearTimeout(qualityTimer)
       document.removeEventListener('visibilitychange', onVisibilityChange)
       releaseWakeLock()
       room.disconnect()
@@ -222,6 +256,7 @@ export function useVoice(voiceChannelId: string | null, authToken: string, micId
       setQuality(null)
       setCameraOn(false)
       setScreenOn(false)
+      setDeafened(false)
       if (audioContainerRef.current) audioContainerRef.current.innerHTML = ''
     }
   }, [voiceChannelId, authToken])
@@ -230,6 +265,26 @@ export function useVoice(voiceChannelId: string | null, authToken: string, micId
     const room = roomRef.current
     if (!room) return
     const next = !mutedRef.current
+    try {
+      await room.localParticipant.setMicrophoneEnabled(!next)
+      setMuted(next)
+      // включаем микрофон, будучи «оглушённым» → снимаем оглушение (возвращаем звук)
+      if (!next && deafenedRef.current) {
+        setOutputMuted(false)
+        setDeafened(false)
+      }
+    } catch {
+      /* игнорируем */
+    }
+  }
+
+  // «Оглушить»: выключить входящий звук и микрофон разом (как кнопка наушников в Discord)
+  async function toggleDeafen() {
+    const room = roomRef.current
+    if (!room) return
+    const next = !deafenedRef.current
+    setOutputMuted(next)
+    setDeafened(next)
     try {
       await room.localParticipant.setMicrophoneEnabled(!next)
       setMuted(next)
@@ -270,6 +325,8 @@ export function useVoice(voiceChannelId: string | null, authToken: string, micId
     toggleCamera,
     screenOn,
     toggleScreen,
+    deafened,
+    toggleDeafen,
     videos,
     ping,
     quality

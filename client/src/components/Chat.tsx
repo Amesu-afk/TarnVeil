@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, Fragment, type FormEvent, type ChangeEvent, type ClipboardEvent } from 'react'
+import { useEffect, useRef, useState, Fragment, type FormEvent, type ChangeEvent, type ClipboardEvent, type ReactNode } from 'react'
 import { api, fileUrl } from '../lib/api'
 import { downscaleImage } from '../lib/image'
 import { connectSocket, getSocket, disconnectSocket } from '../lib/socket'
@@ -230,6 +230,14 @@ function IconHeadphones() {
     </svg>
   )
 }
+function IconDeafen() {
+  return (
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
+      <path d="M12 3a9 9 0 0 0-9 9v6a3 3 0 0 0 3 3h1v-8H5v-1a7 7 0 0 1 14 0v1h-2v8h1a3 3 0 0 0 3-3v-6a9 9 0 0 0-9-9Z" />
+      <path d="M3.3 2 21 19.7l-1.4 1.4L1.9 3.4 3.3 2Z" />
+    </svg>
+  )
+}
 function IconVideo() {
   return (
     <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
@@ -355,6 +363,26 @@ function qualityLabel(q: string | null): { text: string; sub: string; cls: strin
   }
 }
 
+// Текст сообщения с кликабельными ссылками: URL → <a>, остальное — обычный текст
+function linkify(text: string): ReactNode[] {
+  return text.split(/(https?:\/\/[^\s]+)/g).map((part, i) =>
+    i % 2 === 1 ? (
+      <a
+        key={i}
+        href={part}
+        target="_blank"
+        rel="noreferrer noopener"
+        className="msg-link"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {part}
+      </a>
+    ) : (
+      <Fragment key={i}>{part}</Fragment>
+    )
+  )
+}
+
 export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
   const [servers, setServers] = useState<Server[]>([])
   const [activeServerId, setActiveServerId] = useState<string | null>(null)
@@ -386,7 +414,7 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
   const [voiceChannelId, setVoiceChannelId] = useState<string | null>(null)
   const [micId, setMicId] = useState<string>(() => localStorage.getItem('micId') || '')
   const [spkId, setSpkId] = useState<string>(() => localStorage.getItem('spkId') || '')
-  const { muted, toggleMute, micError, audioContainerRef, speaking, cameraOn, toggleCamera, screenOn, toggleScreen, videos, ping, quality } =
+  const { muted, toggleMute, micError, audioContainerRef, speaking, cameraOn, toggleCamera, screenOn, toggleScreen, deafened, toggleDeafen, videos, ping, quality } =
     useVoice(voiceChannelId, token, micId || undefined, spkId || undefined)
   // Видео-дорожки звонка: своя камера/экран и собеседника. Главный экран — приоритет демонстрации.
   const localCamTrack = videos.find((v) => v.isLocal && v.source === 'camera')
@@ -1580,7 +1608,7 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                         <span className="time">{formatTime(m.createdAt)}</span>
                       </div>
                     )}
-                    {m.content && <div className="content">{m.content}</div>}
+                    {m.content && <div className="content">{linkify(m.content)}</div>}
                     {m.attachmentUrl &&
                       (m.attachmentType?.startsWith('image/') ? (
                         <a
@@ -1855,7 +1883,7 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                             <span className="call-msg-name">{displayOf(m.sender)}</span>
                             <span className="call-msg-time">{formatTime(m.createdAt)}</span>
                           </div>
-                          <div className="call-msg-text">{m.content}</div>
+                          <div className="call-msg-text">{linkify(m.content)}</div>
                         </div>
                       ))}
                       <div ref={dmBottomRef} />
@@ -1910,10 +1938,12 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                     <span className="call-dock-ic">{muted ? <IconMicOff /> : <IconMic />}</span>
                     <span className="call-dock-lbl">Микрофон</span>
                   </button>
-                  <button className="call-dock-btn" onClick={() => openModal('settings')} title="Устройства звука">
-                    <span className="call-dock-ic">
-                      <IconHeadphones />
-                    </span>
+                  <button
+                    className={'call-dock-btn' + (deafened ? ' off' : '')}
+                    onClick={toggleDeafen}
+                    title={deafened ? 'Включить звук и микрофон' : 'Заглушить звук и микрофон'}
+                  >
+                    <span className="call-dock-ic">{deafened ? <IconDeafen /> : <IconHeadphones />}</span>
                     <span className="call-dock-lbl">Звук</span>
                   </button>
                   <button
@@ -1998,7 +2028,7 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                             <span className="time">{formatTime(m.createdAt)}</span>
                           </div>
                         )}
-                        <div className="content">{m.content}</div>
+                        <div className="content">{linkify(m.content)}</div>
                       </div>
                     </div>
                   </Fragment>

@@ -2918,3 +2918,21 @@ button.link:hover {
 .reconnect .link {
   margin-top: 8px;
 }
+
+/* --- Выделение текста сообщений (в приложении глобально user-select:none) + ссылки --- */
+.messages,
+.call-chat-msgs,
+.dm-head-name,
+.content,
+.call-msg-text {
+  user-select: text;
+  -webkit-user-select: text;
+}
+.msg-link {
+  color: #7ca8ff;
+  text-decoration: none;
+  word-break: break-all;
+}
+.msg-link:hover {
+  text-decoration: underline;
+}
