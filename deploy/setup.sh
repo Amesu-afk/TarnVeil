@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Развёртывание RuDiscord на сервере. Предполагает: код в /opt/rudiscord, Node установлен.
+# Развёртывание Voxgrid на сервере. Предполагает: код в /opt/rudiscord, Node установлен.
 set -e
 export DEBIAN_FRONTEND=noninteractive
 APP=/opt/rudiscord

@@ -1,4 +1,4 @@
-# RuDiscord
+# Voxgrid
 
 Учебное desktop-приложение типа Discord.
 

@@ -33,7 +33,7 @@ fastify.register(multipart, {
 })
 
 // HTTP-роуты
-fastify.get('/health', async () => ({ status: 'ok', service: 'rudiscord-server' }))
+fastify.get('/health', async () => ({ status: 'ok', service: 'voxgrid-server' }))
 fastify.register(authRoutes) // /auth/register, /auth/login, /auth/me
 fastify.register(dataRoutes) // /servers, /channels/:id/messages
 fastify.register(livekitRoutes) // /livekit/token
@@ -80,7 +80,7 @@ setupSocket(io)
 const start = async () => {
   try {
     await fastify.listen({ port: PORT, host: '127.0.0.1' })
-    fastify.log.info(`🚀 RuDiscord server слушает на http://localhost:${PORT}`)
+    fastify.log.info(`🚀 Voxgrid server слушает на http://localhost:${PORT}`)
   } catch (err) {
     fastify.log.error(err)
     process.exit(1)

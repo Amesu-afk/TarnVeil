@@ -40,7 +40,7 @@ export default function Login({ onAuth }: Props) {
   return (
     <div className="center">
       <form className="auth-card" onSubmit={submit}>
-        <h1 className="logo">RuDiscord</h1>
+        <h1 className="logo">Voxgrid</h1>
         <p className="subtitle">{mode === 'login' ? 'С возвращением!' : 'Создай аккаунт'}</p>
 
         <label>{mode === 'register' ? 'Логин (для входа)' : 'Имя пользователя'}</label>
