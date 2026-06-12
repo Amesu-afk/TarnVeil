@@ -382,7 +382,8 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
   const [callStatus, setCallStatus] = useState<'outgoing' | 'active' | null>(null)
   const [incomingCall, setIncomingCall] = useState<{ from: NamedUser; room: string } | null>(null)
   const [callNote, setCallNote] = useState('')
-  const [callChatOpen, setCallChatOpen] = useState(true) // правая панель в окне звонка
+  // Правая панель в окне звонка: на десктопе открыта, на телефоне закрыта (чтобы не теснить кнопки)
+  const [callChatOpen, setCallChatOpen] = useState(() => (typeof window !== 'undefined' ? window.innerWidth > 768 : true))
   const [callSeconds, setCallSeconds] = useState(0) // длительность активного разговора
 
   // «Печатает…»: scope ('channel:<id>' | 'dm:<userId>') -> { userId: имя }

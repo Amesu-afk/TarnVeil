@@ -2714,18 +2714,21 @@ button.link:hover {
     flex-direction: column;
     padding: 10px;
     gap: 10px;
+    position: relative;
   }
   .call-stage {
     min-height: 230px;
   }
+  /* Чат на телефоне — выезжает поверх сцены, чтобы не теснить нижние кнопки */
   .call-side {
     width: auto;
     display: none;
   }
   .call-side.open {
     display: flex;
-    flex: 1;
-    min-height: 150px;
+    position: absolute;
+    inset: 0;
+    z-index: 5;
   }
   .call-avatar-xl {
     width: 104px;
