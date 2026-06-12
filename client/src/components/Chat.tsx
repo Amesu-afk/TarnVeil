@@ -182,6 +182,36 @@ function IconTrash() {
     </svg>
   )
 }
+function IconSettings() {
+  return (
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
+      <path d="M19.14 12.94a7.49 7.49 0 0 0 0-1.88l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.61-.22l-2.39.96a7 7 0 0 0-1.62-.94l-.36-2.54a.5.5 0 0 0-.5-.42h-3.84a.5.5 0 0 0-.5.42l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96a.5.5 0 0 0-.61.22L2.69 8.84a.5.5 0 0 0 .12.64l2.03 1.58a7.49 7.49 0 0 0 0 1.88l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.14.24.43.32.68.22l2.39-.96c.49.38 1.03.7 1.62.94l.36 2.54c.04.24.25.42.5.42h3.84c.25 0 .46-.18.5-.42l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.25.1.54.02.68-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58ZM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Z" />
+    </svg>
+  )
+}
+
+// Маскот сервера — машущий «призрак»
+function MascotWave() {
+  return (
+    <svg className="welcome-mascot" viewBox="0 0 150 150" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M118 18l2.6 7 7 2.6-7 2.6-2.6 7-2.6-7-7-2.6 7-2.6 2.6-7z" fill="#c4b5fd" opacity="0.9" />
+      <circle cx="24" cy="48" r="3.5" fill="#a78bfa" opacity="0.7" />
+      <circle cx="134" cy="74" r="3" fill="#7c9cff" opacity="0.6" />
+      <g transform="translate(26,40)">
+        <path d="M74 40q26-10 22-44" fill="none" stroke="#8b6dff" strokeWidth="13" strokeLinecap="round" />
+        <circle cx="95" cy="-6" r="9" fill="#8b6dff" />
+        <path d="M0 86V46a40 40 0 0 1 80 0v40q-10 9-20 0-10-9-20 0-10 9-20 0z" fill="#8b6dff" />
+        <circle cx="29" cy="48" r="7" fill="#fff" />
+        <circle cx="53" cy="48" r="7" fill="#fff" />
+        <circle cx="30" cy="50" r="3" fill="#1a1228" />
+        <circle cx="54" cy="50" r="3" fill="#1a1228" />
+        <path d="M33 63q8 8 16 0" fill="none" stroke="#1a1228" strokeWidth="3.2" strokeLinecap="round" />
+        <circle cx="19" cy="62" r="5" fill="#fff" opacity="0.22" />
+        <circle cx="63" cy="62" r="5" fill="#fff" opacity="0.22" />
+      </g>
+    </svg>
+  )
+}
 
 // Пустое состояние списка друзей: иллюстрация + призыв добавить друга
 function FriendsEmpty({ onAdd }: { onAdd: () => void }) {
@@ -237,6 +267,14 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
   const [text, setText] = useState('')
   const [sidebarOpen, setSidebarOpen] = useState(false) // мобильное боковое меню (каналы)
   const [membersOpen, setMembersOpen] = useState(false) // мобильная панель участников (выезжает справа)
+  const [collapsedCats, setCollapsedCats] = useState<{ text: boolean; voice: boolean }>({ text: false, voice: false })
+  const [bannerClosed, setBannerClosed] = useState<Record<string, boolean>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('bannerClosed') || '{}')
+    } catch {
+      return {}
+    }
+  })
   const [emojiOpen, setEmojiOpen] = useState(false)
   const [settingsChannel, setSettingsChannel] = useState<Channel | null>(null)
 
@@ -321,6 +359,21 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
   const isOwner = !!activeServer && activeServer.ownerId === user.id
   const isAdmin = !!user.isAdmin
   const canManage = isOwner || isAdmin // владелец сервера или глобальный админ
+  const textChannels = activeServer?.channels.filter((c) => c.type !== 'voice') ?? []
+  const voiceChannels = activeServer?.channels.filter((c) => c.type === 'voice') ?? []
+  // Значок роли участника: ADMIN (себе, если глобальный админ) или «владелец» (владельцу сервера)
+  function memberBadge(id: string) {
+    if (id === user.id && isAdmin) return <span className="member-badge admin">admin</span>
+    if (activeServer && id === activeServer.ownerId) return <span className="member-badge owner">владелец</span>
+    return null
+  }
+  function closeBanner(serverId: string) {
+    setBannerClosed((p) => {
+      const n = { ...p, [serverId]: true }
+      localStorage.setItem('bannerClosed', JSON.stringify(n))
+      return n
+    })
+  }
 
   const onlineIds = new Set(onlineUsers.map((u) => u.id))
   // Участники активного сервера, разбитые на «в сети» / «не в сети» (по глобальному presence).
@@ -1078,13 +1131,67 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
         </div>
 
         <div className="channel-list">
-          {activeServer?.channels.map((c) => {
-            const gear = canManage ? (
-              <button className="channel-gear" title="Настройки канала" onClick={() => openChannelSettings(c)}>
-                ⚙
+          {/* Текстовые каналы */}
+          <div className="channel-category">
+            <button
+              className="channel-category-label"
+              onClick={() => setCollapsedCats((s) => ({ ...s, text: !s.text }))}
+            >
+              <span className={'cat-chevron' + (collapsedCats.text ? ' collapsed' : '')}>⌄</span>
+              Текстовые каналы
+            </button>
+            <button className="channel-category-add" title="Создать канал" onClick={() => openModal('channel')}>
+              +
+            </button>
+          </div>
+          {!collapsedCats.text &&
+            textChannels.map((c) => {
+              const gear = canManage ? (
+                <button className="channel-gear" title="Настройки канала" onClick={() => openChannelSettings(c)}>
+                  ⚙
+                </button>
+              ) : null
+              const unread = unreadChannels[c.id]
+              return (
+                <div key={c.id} className="channel-row">
+                  <button
+                    className={'channel' + (c.id === activeChannelId ? ' active' : '') + (unread ? ' unread' : '')}
+                    onClick={() => {
+                      setActiveChannelId(c.id)
+                      setSidebarOpen(false)
+                    }}
+                  >
+                    <span className="hash">#</span>
+                    {c.name}
+                    {unread ? <span className="unread-badge">{unread}</span> : null}
+                  </button>
+                  {gear}
+                </div>
+              )
+            })}
+
+          {/* Голосовые каналы */}
+          {voiceChannels.length > 0 && (
+            <div className="channel-category">
+              <button
+                className="channel-category-label"
+                onClick={() => setCollapsedCats((s) => ({ ...s, voice: !s.voice }))}
+              >
+                <span className={'cat-chevron' + (collapsedCats.voice ? ' collapsed' : '')}>⌄</span>
+                Голосовые каналы
               </button>
-            ) : null
-            if (c.type === 'voice') {
+              <button className="channel-category-add" title="Создать канал" onClick={() => openModal('channel')}>
+                +
+              </button>
+            </div>
+          )}
+          {!collapsedCats.voice &&
+            voiceChannels.map((c) => {
+              const gear = canManage ? (
+                <button className="channel-gear" title="Настройки канала" onClick={() => openChannelSettings(c)}>
+                  ⚙
+                </button>
+              ) : null
               const members = voiceState[c.id] ?? []
               const here = c.id === voiceChannelId
               return (
@@ -1111,26 +1218,22 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                   ))}
                 </div>
               )
-            }
-            const unread = unreadChannels[c.id]
-            return (
-              <div key={c.id} className="channel-row">
-                <button
-                  className={'channel' + (c.id === activeChannelId ? ' active' : '') + (unread ? ' unread' : '')}
-                  onClick={() => {
-                    setActiveChannelId(c.id)
-                    setSidebarOpen(false)
-                  }}
-                >
-                  <span className="hash">#</span>
-                  {c.name}
-                  {unread ? <span className="unread-badge">{unread}</span> : null}
-                </button>
-                {gear}
-              </div>
-            )
-          })}
+            })}
         </div>
+
+        {/* Карточка приглашения внизу сайдбара */}
+        {activeServer && (
+          <button className="side-invite" onClick={() => openModal('invite')}>
+            <span className="side-invite-icon">
+              <IconPersonAdd />
+            </span>
+            <span className="side-invite-text">
+              <span className="side-invite-title">Пригласите друзей</span>
+              <span className="side-invite-sub">Больше друзей — больше веселья!</span>
+            </span>
+            <span className="side-invite-arrow">›</span>
+          </button>
+        )}
           </>
         ) : (
           <>
@@ -1272,9 +1375,61 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
           >
             👥
           </button>
+          {activeServer && (
+            <button className="header-invite" onClick={() => openModal('invite')} title="Пригласить">
+              <IconPersonAdd />
+              <span>Пригласить</span>
+            </button>
+          )}
         </header>
 
         <div className="messages">
+          {activeServer && !bannerClosed[activeServer.id] && (
+            <div className="welcome-banner">
+              <button className="welcome-close" onClick={() => closeBanner(activeServer.id)} title="Скрыть">
+                ✕
+              </button>
+              <div className="welcome-head">
+                <MascotWave />
+                <div className="welcome-headtext">
+                  <div className="welcome-title">Добро пожаловать на сервер {activeServer.name}! 👋</div>
+                  <div className="welcome-sub">Начните общение, пригласите друзей и создайте уютное сообщество.</div>
+                </div>
+              </div>
+              <div className="welcome-actions">
+                <button className="welcome-card" onClick={() => openModal('invite')}>
+                  <span className="welcome-card-icon purple">
+                    <IconPersonAdd />
+                  </span>
+                  <span className="welcome-card-text">
+                    <span className="welcome-card-title">Пригласить друзей</span>
+                    <span className="welcome-card-sub">Позовите друзей на сервер</span>
+                  </span>
+                  <span className="welcome-card-arrow">›</span>
+                </button>
+                <button className="welcome-card" onClick={() => openModal('channel')}>
+                  <span className="welcome-card-icon blue">#</span>
+                  <span className="welcome-card-text">
+                    <span className="welcome-card-title">Создать канал</span>
+                    <span className="welcome-card-sub">Организуйте общение по темам</span>
+                  </span>
+                  <span className="welcome-card-arrow">›</span>
+                </button>
+                {canManage && (
+                  <button className="welcome-card" onClick={openServerRename}>
+                    <span className="welcome-card-icon green">
+                      <IconSettings />
+                    </span>
+                    <span className="welcome-card-text">
+                      <span className="welcome-card-title">Настройки сервера</span>
+                      <span className="welcome-card-sub">Имя и управление</span>
+                    </span>
+                    <span className="welcome-card-arrow">›</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
           {messages.length === 0 && (
             <div className="empty">Здесь пока пусто. Напиши первое сообщение! ✍️</div>
           )}
@@ -1725,6 +1880,7 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
       {/* Колонка участников сервера: «в сети» / «не в сети» (только члены этого сервера) */}
       {view === 'server' && (
       <aside className="members">
+        <div className="members-head">Участники</div>
         <div className="members-title">В сети — {onlineMembers.length}</div>
         {onlineMembers.map((u) => (
           <div className="member" key={u.id}>
@@ -1732,24 +1888,33 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
               {initial(displayOf(u))}
               <span className="online-dot" />
             </div>
-            <span className="member-name">
-              {displayOf(u)}
-              {u.id === user.id ? ' (ты)' : ''}
-            </span>
+            <div className="member-meta">
+              <span className="member-name">
+                {displayOf(u)}
+                {u.id === user.id ? ' (ты)' : ''}
+              </span>
+              <span className="member-status online">В сети</span>
+            </div>
+            {memberBadge(u.id)}
           </div>
         ))}
         {offlineMembers.length > 0 && (
           <>
             <div className="members-title">Не в сети — {offlineMembers.length}</div>
             {offlineMembers.map((u) => (
-              <div className="member offline" key={u.id} title={formatLastSeen(u.lastSeenAt)}>
+              <div className="member offline" key={u.id}>
                 <div className="avatar small" style={{ background: avatarColor(displayOf(u)) }}>
                   {initial(displayOf(u))}
+                  <span className="offline-dot" />
                 </div>
-                <span className="member-name">
-                  {displayOf(u)}
-                  {u.id === user.id ? ' (ты)' : ''}
-                </span>
+                <div className="member-meta">
+                  <span className="member-name">
+                    {displayOf(u)}
+                    {u.id === user.id ? ' (ты)' : ''}
+                  </span>
+                  <span className="member-status">{formatLastSeen(u.lastSeenAt)}</span>
+                </div>
+                {memberBadge(u.id)}
               </div>
             ))}
           </>
