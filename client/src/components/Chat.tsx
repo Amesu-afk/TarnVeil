@@ -3,6 +3,7 @@ import { api, fileUrl } from '../lib/api'
 import { downscaleImage } from '../lib/image'
 import { connectSocket, getSocket, disconnectSocket } from '../lib/socket'
 import { useVoice } from '../lib/useVoice'
+import type { Track } from 'livekit-client'
 
 interface NamedUser {
   id: string
@@ -304,6 +305,38 @@ function FriendsEmpty({ onAdd }: { onAdd: () => void }) {
   )
 }
 
+// Видео-дорожка LiveKit в <video> (камера/демонстрация). Подключаем один раз на дорожку.
+function CallVideo({ track, mirror, className }: { track: Track; mirror?: boolean; className?: string }) {
+  const ref = useRef<HTMLVideoElement>(null)
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    track.attach(el)
+    return () => {
+      track.detach(el)
+    }
+  }, [track])
+  return (
+    <video ref={ref} className={className} autoPlay playsInline muted style={mirror ? { transform: 'scaleX(-1)' } : undefined} />
+  )
+}
+
+// Качество связи LiveKit → подпись и цвет
+function qualityLabel(q: string | null): { text: string; cls: string } {
+  switch (q) {
+    case 'excellent':
+      return { text: 'Отличное', cls: 'good' }
+    case 'good':
+      return { text: 'Хорошее', cls: 'good' }
+    case 'poor':
+      return { text: 'Слабое', cls: 'poor' }
+    case 'lost':
+      return { text: 'Потеряно', cls: 'lost' }
+    default:
+      return { text: 'Соединение…', cls: '' }
+  }
+}
+
 export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
   const [servers, setServers] = useState<Server[]>([])
   const [activeServerId, setActiveServerId] = useState<string | null>(null)
@@ -335,12 +368,14 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
   const [voiceChannelId, setVoiceChannelId] = useState<string | null>(null)
   const [micId, setMicId] = useState<string>(() => localStorage.getItem('micId') || '')
   const [spkId, setSpkId] = useState<string>(() => localStorage.getItem('spkId') || '')
-  const { muted, toggleMute, micError, audioContainerRef, speaking } = useVoice(
-    voiceChannelId,
-    token,
-    micId || undefined,
-    spkId || undefined
-  )
+  const { muted, toggleMute, micError, audioContainerRef, speaking, cameraOn, toggleCamera, screenOn, toggleScreen, videos, ping, quality } =
+    useVoice(voiceChannelId, token, micId || undefined, spkId || undefined)
+  // Видео-дорожки звонка: своя камера/экран и собеседника. Главный экран — приоритет демонстрации.
+  const localCamTrack = videos.find((v) => v.isLocal && v.source === 'camera')
+  const remoteCamTrack = videos.find((v) => !v.isLocal && v.source === 'camera')
+  const remoteScreenTrack = videos.find((v) => !v.isLocal && v.source === 'screen')
+  const localScreenTrack = videos.find((v) => v.isLocal && v.source === 'screen')
+  const callMainVideo = remoteScreenTrack ?? remoteCamTrack ?? localScreenTrack ?? null
 
   // Звонки 1-на-1 (голос): callPeer — с кем звонок; статус; входящий звонок; короткая заметка
   const [callPeer, setCallPeer] = useState<Friend | null>(null)
@@ -1680,7 +1715,7 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                       {micError
                         ? '⚠️ нет доступа к микрофону'
                         : callStatus === 'active'
-                        ? formatDuration(callSeconds)
+                        ? `${formatDuration(callSeconds)}${ping != null ? ` · ${ping} мс` : ''}`
                         : 'Соединение…'}
                     </div>
                   </div>
@@ -1689,30 +1724,47 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                 <div className="call-body">
                   {/* Сцена: собеседник + своё мини-окно */}
                   <div className="call-stage">
-                    <div className={'call-viz' + (speaking.has(activeDmUser.username) ? ' speaking' : '')}>
-                      <div className="call-avatar-xl" style={{ background: avatarColor(displayOf(activeDmUser)) }}>
-                        {initial(displayOf(activeDmUser))}
+                    {callMainVideo ? (
+                      <div className="call-video-main">
+                        <CallVideo track={callMainVideo.track} />
+                        <span className="call-video-label">
+                          {callMainVideo.isLocal
+                            ? 'Твой экран'
+                            : displayOf(activeDmUser) + (callMainVideo.source === 'screen' ? ' — экран' : '')}
+                        </span>
                       </div>
-                    </div>
-                    <div className="call-stage-name">{displayOf(activeDmUser)}</div>
-                    <div className="call-stage-status">{callStatus === 'active' ? 'В разговоре' : 'Звоним…'}</div>
-                    <div className={'call-speaking' + (speaking.has(activeDmUser.username) ? ' on' : '')}>
-                      <span className="eq">
-                        <i />
-                        <i />
-                        <i />
-                        <i />
-                      </span>
-                      Говорит
-                    </div>
+                    ) : (
+                      <>
+                        <div className={'call-viz' + (speaking.has(activeDmUser.username) ? ' speaking' : '')}>
+                          <div className="call-avatar-xl" style={{ background: avatarColor(displayOf(activeDmUser)) }}>
+                            {initial(displayOf(activeDmUser))}
+                          </div>
+                        </div>
+                        <div className="call-stage-name">{displayOf(activeDmUser)}</div>
+                        <div className="call-stage-status">{callStatus === 'active' ? 'В разговоре' : 'Звоним…'}</div>
+                        <div className={'call-speaking' + (speaking.has(activeDmUser.username) ? ' on' : '')}>
+                          <span className="eq">
+                            <i />
+                            <i />
+                            <i />
+                            <i />
+                          </span>
+                          Говорит
+                        </div>
+                      </>
+                    )}
 
                     <div className="call-self">
-                      <div
-                        className={'call-self-avatar' + (speaking.has(user.username) ? ' speaking' : '')}
-                        style={{ background: avatarColor(displayOf(user)) }}
-                      >
-                        {initial(displayOf(user))}
-                      </div>
+                      {localCamTrack ? (
+                        <CallVideo track={localCamTrack.track} mirror className="call-self-video" />
+                      ) : (
+                        <div
+                          className={'call-self-avatar' + (speaking.has(user.username) ? ' speaking' : '')}
+                          style={{ background: avatarColor(displayOf(user)) }}
+                        >
+                          {initial(displayOf(user))}
+                        </div>
+                      )}
                       <span className="call-self-name">{displayOf(user)} (ты)</span>
                       {muted && (
                         <span className="call-self-mute" title="Микрофон выключен">
@@ -1774,6 +1826,14 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                       </span>
                     </div>
 
+                    <div className={'call-quality q-' + qualityLabel(quality).cls}>
+                      <span className="call-quality-dot" />
+                      <span className="call-quality-text">
+                        {callStatus === 'active' ? qualityLabel(quality).text : 'Соединение…'}
+                      </span>
+                      {ping != null && <span className="call-quality-ping">{ping} мс</span>}
+                    </div>
+
                     <div className="call-side-head call-chat-head">Чат звонка</div>
                     <div className="call-chat-msgs">
                       {dmMessages.length === 0 && <div className="call-chat-empty">Сообщений пока нет</div>}
@@ -1821,13 +1881,21 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                     </span>
                     <span className="call-dock-lbl">Звук</span>
                   </button>
-                  <button className="call-dock-btn soon" disabled title="Скоро">
+                  <button
+                    className={'call-dock-btn' + (cameraOn ? ' active' : '')}
+                    onClick={toggleCamera}
+                    title={cameraOn ? 'Выключить камеру' : 'Включить камеру'}
+                  >
                     <span className="call-dock-ic">
                       <IconVideo />
                     </span>
                     <span className="call-dock-lbl">Видео</span>
                   </button>
-                  <button className="call-dock-btn soon" disabled title="Скоро">
+                  <button
+                    className={'call-dock-btn' + (screenOn ? ' active' : '')}
+                    onClick={toggleScreen}
+                    title={screenOn ? 'Остановить показ' : 'Показать экран'}
+                  >
                     <span className="call-dock-ic">
                       <IconScreenShare />
                     </span>
