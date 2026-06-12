@@ -9,6 +9,16 @@ export function fileUrl(path: string): string {
   return `${BASE}${path}`
 }
 
+// Ошибка запроса с HTTP-статусом — чтобы отличать 401 (токен невалиден → на логин)
+// от недоступности/перегрузки сервера (сеть/5xx/таймаут → сессию НЕ рвём).
+export class ApiError extends Error {
+  status: number
+  constructor(message: string, status: number) {
+    super(message)
+    this.status = status
+  }
+}
+
 async function request(path: string, options: RequestInit = {}, token: string | null = null) {
   const headers: Record<string, string> = {
     ...(options.headers as Record<string, string> | undefined)
@@ -17,9 +27,17 @@ async function request(path: string, options: RequestInit = {}, token: string | 
   if (options.body) headers['Content-Type'] = 'application/json'
   if (token) headers.Authorization = `Bearer ${token}`
 
-  const res = await fetch(`${BASE}${path}`, { ...options, headers })
+  // Таймаут, чтобы запрос не висел вечно на перегруженном сервере
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), 20000)
+  let res: Response
+  try {
+    res = await fetch(`${BASE}${path}`, { ...options, headers, signal: ctrl.signal })
+  } finally {
+    clearTimeout(timer)
+  }
   const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(data.error || `Ошибка ${res.status}`)
+  if (!res.ok) throw new ApiError(data.error || `Ошибка ${res.status}`, res.status)
   return data
 }
 
