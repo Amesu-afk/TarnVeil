@@ -1,4 +1,14 @@
-import { useEffect, useRef, useState, Fragment, type FormEvent, type ChangeEvent, type ClipboardEvent, type ReactNode } from 'react'
+import {
+  useEffect,
+  useRef,
+  useState,
+  Fragment,
+  type FormEvent,
+  type ChangeEvent,
+  type ClipboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode
+} from 'react'
 import { api, fileUrl } from '../lib/api'
 import { downscaleImage } from '../lib/image'
 import { connectSocket, getSocket, disconnectSocket } from '../lib/socket'
@@ -9,12 +19,14 @@ interface NamedUser {
   id: string
   username: string
   displayName?: string | null
+  avatarUrl?: string | null
   lastSeenAt?: string | null
 }
 interface User {
   id: string
   username: string
   displayName?: string | null
+  avatarUrl?: string | null
   isAdmin?: boolean
 }
 interface Channel {
@@ -446,6 +458,139 @@ function linkify(text: string): ReactNode[] {
   )
 }
 
+// Аватар: картинка, если задана, иначе цветная буква. children — статус-точка поверх.
+function Avatar({
+  name,
+  url,
+  className,
+  children
+}: {
+  name: string
+  url?: string | null
+  className?: string
+  children?: ReactNode
+}) {
+  return (
+    <div className={className} style={url ? undefined : { background: avatarColor(name) }}>
+      {url ? <img className="avatar-img" src={fileUrl(url)} alt="" /> : initial(name)}
+      {children}
+    </div>
+  )
+}
+
+// Кроп/зум аватарки: перетаскивание + слайдер зума; на выходе квадратный JPEG для круглого аватара.
+function AvatarCropper({
+  src,
+  busy,
+  onCancel,
+  onSave
+}: {
+  src: string
+  busy: boolean
+  onCancel: () => void
+  onSave: (blob: Blob) => void
+}) {
+  const BOX = 240
+  const OUT = 256
+  const imgRef = useRef<HTMLImageElement | null>(null)
+  const [nat, setNat] = useState<{ w: number; h: number } | null>(null)
+  const [zoom, setZoom] = useState(1)
+  const [pos, setPos] = useState({ x: 0, y: 0 })
+  const drag = useRef<{ sx: number; sy: number; px: number; py: number } | null>(null)
+
+  useEffect(() => {
+    const im = new Image()
+    im.onload = () => {
+      imgRef.current = im
+      setNat({ w: im.naturalWidth, h: im.naturalHeight })
+    }
+    im.src = src
+  }, [src])
+
+  const base = nat ? Math.max(BOX / nat.w, BOX / nat.h) : 1
+  const eff = base * zoom
+  const drawW = nat ? nat.w * eff : BOX
+  const drawH = nat ? nat.h * eff : BOX
+  const maxX = Math.max(0, (drawW - BOX) / 2)
+  const maxY = Math.max(0, (drawH - BOX) / 2)
+  const cx = Math.min(maxX, Math.max(-maxX, pos.x))
+  const cy = Math.min(maxY, Math.max(-maxY, pos.y))
+  const left = BOX / 2 - drawW / 2 + cx
+  const top = BOX / 2 - drawH / 2 + cy
+
+  function down(e: ReactPointerEvent) {
+    drag.current = { sx: e.clientX, sy: e.clientY, px: cx, py: cy }
+    e.currentTarget.setPointerCapture(e.pointerId)
+  }
+  function move(e: ReactPointerEvent) {
+    if (!drag.current) return
+    setPos({ x: drag.current.px + (e.clientX - drag.current.sx), y: drag.current.py + (e.clientY - drag.current.sy) })
+  }
+  function up() {
+    if (drag.current) {
+      drag.current = null
+      setPos({ x: cx, y: cy })
+    }
+  }
+
+  function save() {
+    const im = imgRef.current
+    if (!im) return
+    const k = OUT / BOX
+    const canvas = document.createElement('canvas')
+    canvas.width = OUT
+    canvas.height = OUT
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+    ctx.fillStyle = '#0c0c12'
+    ctx.fillRect(0, 0, OUT, OUT)
+    ctx.drawImage(im, left * k, top * k, drawW * k, drawH * k)
+    canvas.toBlob((b) => b && onSave(b), 'image/jpeg', 0.9)
+  }
+
+  return (
+    <div className="modal-overlay" onClick={busy ? undefined : onCancel}>
+      <div className="modal avatar-cropper" onClick={(e) => e.stopPropagation()}>
+        <h2>Аватарка</h2>
+        <p className="hint-text">Перетащите картинку и подберите масштаб под круг.</p>
+        <div
+          className="cropper-stage"
+          style={{ width: BOX, height: BOX }}
+          onPointerDown={down}
+          onPointerMove={move}
+          onPointerUp={up}
+          onPointerLeave={up}
+        >
+          <img
+            src={src}
+            alt=""
+            draggable={false}
+            style={{ position: 'absolute', left, top, width: drawW, height: drawH, maxWidth: 'none' }}
+          />
+          <div className="cropper-mask" />
+        </div>
+        <input
+          className="cropper-zoom"
+          type="range"
+          min={1}
+          max={3}
+          step={0.01}
+          value={zoom}
+          onChange={(e) => setZoom(parseFloat(e.target.value))}
+        />
+        <div className="modal-actions">
+          <button type="button" className="link" onClick={onCancel} disabled={busy}>
+            Отмена
+          </button>
+          <button type="button" className="primary" onClick={save} disabled={busy || !nat}>
+            {busy ? 'Сохранение…' : 'Сохранить'}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
   const [servers, setServers] = useState<Server[]>([])
   const [activeServerId, setActiveServerId] = useState<string | null>(null)
@@ -565,6 +710,48 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
       localStorage.setItem('mutedChats', JSON.stringify(next))
       return next
     })
+  }
+
+  // Аватарка: выбор картинки → кроппер → upload → /auth/avatar
+  const [avatarSrc, setAvatarSrc] = useState<string | null>(null)
+  const [avatarBusy, setAvatarBusy] = useState(false)
+  const avatarInputRef = useRef<HTMLInputElement>(null)
+  function pickAvatarFile(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (file) setAvatarSrc(URL.createObjectURL(file))
+  }
+  function closeCropper() {
+    if (avatarSrc) URL.revokeObjectURL(avatarSrc)
+    setAvatarSrc(null)
+  }
+  async function saveAvatarBlob(blob: Blob) {
+    setAvatarBusy(true)
+    setSettingsMsg('')
+    try {
+      const up = await api.uploadFile(new File([blob], 'avatar.jpg', { type: 'image/jpeg' }), token)
+      const d = await api.setAvatar(up.url, token)
+      onUserUpdate(d.user)
+      closeCropper()
+      setSettingsMsg('Аватарка обновлена ✓')
+    } catch (err) {
+      setSettingsMsg(err instanceof Error ? err.message : 'Не удалось сохранить аватарку')
+    } finally {
+      setAvatarBusy(false)
+    }
+  }
+  async function removeAvatar() {
+    setAvatarBusy(true)
+    setSettingsMsg('')
+    try {
+      const d = await api.setAvatar(null, token)
+      onUserUpdate(d.user)
+      setSettingsMsg('Аватарка убрана')
+    } catch (err) {
+      setSettingsMsg(err instanceof Error ? err.message : 'Не удалось убрать аватарку')
+    } finally {
+      setAvatarBusy(false)
+    }
   }
 
   // Настройки: устройства звука + смена ника
@@ -1548,10 +1735,9 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                     className={'dm-item' + (activeDmUserId === c.user.id ? ' active' : '') + (unread ? ' unread' : '')}
                     onClick={() => openDm(c.user.id)}
                   >
-                    <div className="avatar small" style={{ background: avatarColor(displayOf(c.user)) }}>
-                      {initial(displayOf(c.user))}
+                    <Avatar name={displayOf(c.user)} url={c.user.avatarUrl} className="avatar small">
                       <span className={onlineIds.has(c.user.id) ? 'online-dot' : 'offline-dot'} />
-                    </div>
+                    </Avatar>
                     <span className="dm-item-name">{displayOf(c.user)}</span>
                     {unread ? <span className="unread-badge">{unread}</span> : null}
                   </button>
@@ -1608,9 +1794,7 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
         )}
 
         <div className="user-bar">
-          <div className="avatar small" style={{ background: avatarColor(displayOf(user)) }}>
-            {initial(displayOf(user))}
-          </div>
+          <Avatar name={displayOf(user)} url={user.avatarUrl} className="avatar small" />
           <span className="me">{displayOf(user)}</span>
           {isAdmin && (
             <span className="admin-badge" title="Глобальный администратор">
@@ -1796,9 +1980,7 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                       <span className="hover-time">{formatTime(m.createdAt)}</span>
                     </div>
                   ) : (
-                    <div className="avatar" style={{ background: avatarColor(displayOf(m.author)) }}>
-                      {initial(displayOf(m.author))}
-                    </div>
+                    <Avatar name={displayOf(m.author)} url={m.author.avatarUrl} className="avatar" />
                   )}
                   <div className="message-body">
                     {!grouped && (
@@ -1895,15 +2077,6 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
             >
               <IconPlusCircle />
             </button>
-            <button
-              type="button"
-              className="comp-ic"
-              onClick={() => setText((t) => t + '🎁')}
-              disabled={!activeChannel}
-              title="Подарок"
-            >
-              <IconGift />
-            </button>
             <input
               value={text}
               onChange={(e) => {
@@ -1914,9 +2087,6 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
               placeholder={activeChannel ? `Написать в #${activeChannel.name}` : 'Выбери канал'}
               disabled={!activeChannel}
             />
-            <button type="button" className="comp-gif" disabled={!activeChannel} title="GIF — нужен ключ Tenor (позже)">
-              GIF
-            </button>
             <button
               type="button"
               className="comp-ic emoji-toggle"
@@ -1944,10 +2114,13 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                 <button className="menu-btn" onClick={() => setSidebarOpen(true)} title="Чаты">
                   ☰
                 </button>
-                <div className="avatar small dm-head-avatar" style={{ background: avatarColor(displayOf(activeDmUser)) }}>
-                  {initial(displayOf(activeDmUser))}
+                <Avatar
+                  name={displayOf(activeDmUser)}
+                  url={activeDmUser.avatarUrl}
+                  className="avatar small dm-head-avatar"
+                >
                   <span className={onlineIds.has(activeDmUser.id) ? 'online-dot' : 'offline-dot'} />
-                </div>
+                </Avatar>
                 <div className="dm-head-meta">
                   <span className="dm-head-name">{displayOf(activeDmUser)}</span>
                   <span className={'dm-head-status' + (onlineIds.has(activeDmUser.id) ? '' : ' offline')}>
@@ -2020,9 +2193,11 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                     ) : (
                       <>
                         <div className={'call-viz' + (speaking.has(activeDmUser.username) ? ' speaking' : '')}>
-                          <div className="call-avatar-xl" style={{ background: avatarColor(displayOf(activeDmUser)) }}>
-                            {initial(displayOf(activeDmUser))}
-                          </div>
+                          <Avatar
+                            name={displayOf(activeDmUser)}
+                            url={activeDmUser.avatarUrl}
+                            className="call-avatar-xl"
+                          />
                         </div>
                         <div className="call-stage-name">{displayOf(activeDmUser)}</div>
                         <div className="call-stage-status">{callStatus === 'active' ? 'В разговоре' : 'Звоним…'}</div>
@@ -2042,12 +2217,11 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                       {localCamTrack ? (
                         <CallVideo track={localCamTrack.track} mirror className="call-self-video" />
                       ) : (
-                        <div
+                        <Avatar
+                          name={displayOf(user)}
+                          url={user.avatarUrl}
                           className={'call-self-avatar' + (speaking.has(user.username) ? ' speaking' : '')}
-                          style={{ background: avatarColor(displayOf(user)) }}
-                        >
-                          {initial(displayOf(user))}
-                        </div>
+                        />
                       )}
                       <span className="call-self-name">{displayOf(user)} (ты)</span>
                       {muted && (
@@ -2062,10 +2236,9 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                   <aside className={'call-side' + (callChatOpen ? ' open' : '')}>
                     <div className="call-side-head">Участники — 2</div>
                     <div className="call-part">
-                      <div className="avatar small" style={{ background: avatarColor(displayOf(activeDmUser)) }}>
-                        {initial(displayOf(activeDmUser))}
+                      <Avatar name={displayOf(activeDmUser)} url={activeDmUser.avatarUrl} className="avatar small">
                         <span className={callStatus === 'active' ? 'online-dot' : 'offline-dot'} />
-                      </div>
+                      </Avatar>
                       <div className="member-meta">
                         <span className="member-name">{displayOf(activeDmUser)}</span>
                         <span className="member-status online">
@@ -2086,10 +2259,9 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                       </span>
                     </div>
                     <div className="call-part">
-                      <div className="avatar small" style={{ background: avatarColor(displayOf(user)) }}>
-                        {initial(displayOf(user))}
+                      <Avatar name={displayOf(user)} url={user.avatarUrl} className="avatar small">
                         <span className="online-dot" />
-                      </div>
+                      </Avatar>
                       <div className="member-meta">
                         <span className="member-name">{displayOf(user)} (ты)</span>
                         <span className="member-status online">В разговоре</span>
@@ -2282,9 +2454,7 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                           <span className="hover-time">{formatTime(m.createdAt)}</span>
                         </div>
                       ) : (
-                        <div className="avatar" style={{ background: avatarColor(displayOf(m.sender)) }}>
-                          {initial(displayOf(m.sender))}
-                        </div>
+                        <Avatar name={displayOf(m.sender)} url={m.sender.avatarUrl} className="avatar" />
                       )}
                       <div className="message-body">
                         {!grouped && (
@@ -2379,9 +2549,6 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                 >
                   <IconPlusCircle />
                 </button>
-                <button type="button" className="comp-ic" onClick={() => setDmText((t) => t + '🎁')} title="Подарок">
-                  <IconGift />
-                </button>
                 <input
                   value={dmText}
                   onChange={(e) => {
@@ -2392,9 +2559,6 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                   placeholder={`Написать ${displayOf(activeDmUser)}`}
                   autoFocus
                 />
-                <button type="button" className="comp-gif" title="GIF — нужен ключ Tenor (позже)">
-                  GIF
-                </button>
                 <button type="button" className="comp-ic emoji-toggle" onClick={() => setEmojiOpen((o) => !o)} title="Эмодзи">
                   <IconSmiley />
                 </button>
@@ -2480,9 +2644,7 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                         <div className="friends-section-title">Входящие заявки — {incoming.length}</div>
                         {incoming.map((r) => (
                           <div className="friend-row" key={r.id}>
-                            <div className="avatar small" style={{ background: avatarColor(displayOf(r.user)) }}>
-                              {initial(displayOf(r.user))}
-                            </div>
+                            <Avatar name={displayOf(r.user)} url={r.user.avatarUrl} className="avatar small" />
                             <div className="friend-meta">
                               <span className="friend-name">{displayOf(r.user)}</span>
                               <span className="friend-status">Хочет добавить вас в друзья</span>
@@ -2502,9 +2664,7 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                         <div className="friends-section-title">Исходящие — {outgoing.length}</div>
                         {outgoing.map((r) => (
                           <div className="friend-row" key={r.id}>
-                            <div className="avatar small" style={{ background: avatarColor(displayOf(r.user)) }}>
-                              {initial(displayOf(r.user))}
-                            </div>
+                            <Avatar name={displayOf(r.user)} url={r.user.avatarUrl} className="avatar small" />
                             <div className="friend-meta">
                               <span className="friend-name">{displayOf(r.user)}</span>
                               <span className="friend-status">Заявка отправлена</span>
@@ -2530,10 +2690,9 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                     const on = onlineIds.has(f.id)
                     return (
                       <div className="friend-row" key={f.id}>
-                        <div className="avatar small" style={{ background: avatarColor(displayOf(f)) }}>
-                          {initial(displayOf(f))}
+                        <Avatar name={displayOf(f)} url={f.avatarUrl} className="avatar small">
                           <span className={on ? 'online-dot' : 'offline-dot'} />
-                        </div>
+                        </Avatar>
                         <div className="friend-meta">
                           <span className="friend-name">{displayOf(f)}</span>
                           <span className={'friend-status' + (on ? ' online' : '')}>
@@ -2568,10 +2727,9 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
       {view === 'home' && activeDmUser && infoOpen && !(callPeer && callPeer.id === activeDmUser.id) && (
         <aside className="info-panel">
           <div className="info-profile">
-            <div className="info-avatar" style={{ background: avatarColor(displayOf(activeDmUser)) }}>
-              {initial(displayOf(activeDmUser))}
+            <Avatar name={displayOf(activeDmUser)} url={activeDmUser.avatarUrl} className="info-avatar">
               <span className={(onlineIds.has(activeDmUser.id) ? 'online-dot' : 'offline-dot') + ' big'} />
-            </div>
+            </Avatar>
             <div className="info-name">{displayOf(activeDmUser)}</div>
             <div className={'info-status' + (onlineIds.has(activeDmUser.id) ? ' online' : '')}>
               {onlineIds.has(activeDmUser.id) ? 'в сети' : formatLastSeen(activeDmUser.lastSeenAt)}
@@ -2680,10 +2838,9 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
         <div className="members-title">В сети — {onlineMembers.length}</div>
         {onlineMembers.map((u) => (
           <div className="member" key={u.id}>
-            <div className="avatar small" style={{ background: avatarColor(displayOf(u)) }}>
-              {initial(displayOf(u))}
+            <Avatar name={displayOf(u)} url={u.avatarUrl} className="avatar small">
               <span className="online-dot" />
-            </div>
+            </Avatar>
             <div className="member-meta">
               <span className="member-name">
                 {displayOf(u)}
@@ -2699,10 +2856,9 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
             <div className="members-title">Не в сети — {offlineMembers.length}</div>
             {offlineMembers.map((u) => (
               <div className="member offline" key={u.id}>
-                <div className="avatar small" style={{ background: avatarColor(displayOf(u)) }}>
-                  {initial(displayOf(u))}
+                <Avatar name={displayOf(u)} url={u.avatarUrl} className="avatar small">
                   <span className="offline-dot" />
-                </div>
+                </Avatar>
                 <div className="member-meta">
                   <span className="member-name">
                     {displayOf(u)}
@@ -2850,6 +3006,33 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
             ) : modal === 'settings' ? (
               <>
                 <h2>Настройки</h2>
+
+                <label className="settings-label">Аватар</label>
+                <div className="settings-avatar">
+                  <Avatar name={displayOf(user)} url={user.avatarUrl} className="settings-av" />
+                  <div className="settings-avatar-actions">
+                    <input
+                      ref={avatarInputRef}
+                      type="file"
+                      accept="image/*"
+                      style={{ display: 'none' }}
+                      onChange={pickAvatarFile}
+                    />
+                    <button
+                      type="button"
+                      className="primary small"
+                      onClick={() => avatarInputRef.current?.click()}
+                      disabled={avatarBusy}
+                    >
+                      Загрузить картинку
+                    </button>
+                    {user.avatarUrl && (
+                      <button type="button" className="ghost-btn" onClick={removeAvatar} disabled={avatarBusy}>
+                        Убрать
+                      </button>
+                    )}
+                  </div>
+                </div>
 
                 <label className="settings-label">Ник для отображения</label>
                 <div className="settings-row">
@@ -3008,9 +3191,11 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
       {incomingCall && (
         <div className="modal-overlay">
           <div className="modal call-incoming">
-            <div className="avatar call-avatar" style={{ background: avatarColor(displayOf(incomingCall.from)) }}>
-              {initial(displayOf(incomingCall.from))}
-            </div>
+            <Avatar
+              name={displayOf(incomingCall.from)}
+              url={incomingCall.from.avatarUrl}
+              className="avatar call-avatar"
+            />
             <h2>{displayOf(incomingCall.from)}</h2>
             <p className="hint-text">Входящий звонок…</p>
             <div className="call-actions">
@@ -3027,6 +3212,11 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
 
       {/* Короткая заметка о звонке («отклонён» / «не в сети») */}
       {callNote && <div className="call-note">{callNote}</div>}
+
+      {/* Кроп/зум аватарки */}
+      {avatarSrc && (
+        <AvatarCropper src={avatarSrc} busy={avatarBusy} onCancel={closeCropper} onSave={saveAvatarBlob} />
+      )}
 
       {/* Сюда LiveKit добавляет невидимые аудио-элементы собеседников */}
       <div ref={audioContainerRef} style={{ display: 'none' }} />

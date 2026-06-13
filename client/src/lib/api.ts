@@ -1,7 +1,17 @@
+import { Capacitor } from '@capacitor/core'
+
 // Обёртка над fetch для общения с сервером по HTTP.
-// В разработке — локальный сервер; в собранной версии — тот же адрес,
-// откуда открыта страница (это и будет адрес туннеля/хостинга).
-const BASE = import.meta.env.DEV ? 'http://127.0.0.1:3001' : window.location.origin
+// Адрес сервера зависит от того, где запущен клиент:
+//  - разработка                 → локальный сервер 127.0.0.1:3001
+//  - нативная сборка (Android)  → абсолютный прод-адрес: страница внутри Capacitor
+//                                 грузится с https://localhost, и origin указал бы не туда
+//  - веб (сервер сам отдаёт билд) → тот же origin, откуда открыта страница
+const PROD_API = 'https://voxgrid.duckdns.org'
+const BASE = import.meta.env.DEV
+  ? 'http://127.0.0.1:3001'
+  : Capacitor.isNativePlatform()
+    ? PROD_API
+    : window.location.origin
 
 // Абсолютный адрес файла на сервере. В dev страница на :5173, а файлы на :3001 —
 // относительный «/uploads/..» вёл бы не туда, поэтому префиксим BASE.
@@ -55,6 +65,10 @@ export const api = {
 
   changeDisplayName: (displayName: string, token: string) =>
     request('/auth/display-name', { method: 'POST', body: JSON.stringify({ displayName }) }, token),
+
+  // Установить (url из /uploads) или убрать (null) аватарку
+  setAvatar: (url: string | null, token: string) =>
+    request('/auth/avatar', { method: 'POST', body: JSON.stringify({ url }) }, token),
 
   // Загрузка файла-вложения. Content-Type НЕ ставим вручную — браузер сам пропишет
   // multipart-границу. Возвращает { url, name, type, size }.

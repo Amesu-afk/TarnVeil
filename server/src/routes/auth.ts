@@ -31,6 +31,7 @@ export async function authRoutes(app: FastifyInstance) {
         id: user.id,
         username: user.username,
         displayName: user.displayName,
+        avatarUrl: user.avatarUrl,
         isAdmin: isAdmin({ username: user.username })
       }
     })
@@ -53,6 +54,7 @@ export async function authRoutes(app: FastifyInstance) {
         id: user.id,
         username: user.username,
         displayName: user.displayName,
+        avatarUrl: user.avatarUrl,
         isAdmin: isAdmin({ username: user.username })
       }
     })
@@ -64,7 +66,7 @@ export async function authRoutes(app: FastifyInstance) {
     if (!payload) return reply.code(401).send({ error: 'Не авторизован' })
     const u = await prisma.user.findUnique({
       where: { id: payload.userId },
-      select: { id: true, username: true, displayName: true }
+      select: { id: true, username: true, displayName: true, avatarUrl: true}
     })
     if (!u) return reply.code(401).send({ error: 'Не авторизован' })
     return reply.send({ user: { ...u, isAdmin: isAdmin(u) } })
@@ -104,7 +106,25 @@ export async function authRoutes(app: FastifyInstance) {
     const u = await prisma.user.update({
       where: { id: payload.userId },
       data: { displayName: dn },
-      select: { id: true, username: true, displayName: true }
+      select: { id: true, username: true, displayName: true, avatarUrl: true}
+    })
+    return reply.send({ user: { ...u, isAdmin: isAdmin(u) } })
+  })
+
+  // Установить/убрать аватарку — принимает url уже загруженного файла из /uploads (пусто = убрать)
+  app.post('/auth/avatar', async (request, reply) => {
+    const payload = getUserFromHeader(request.headers.authorization)
+    if (!payload) return reply.code(401).send({ error: 'Не авторизован' })
+    const { url } = (request.body ?? {}) as { url?: string | null }
+    let avatarUrl: string | null = null
+    if (typeof url === 'string' && url) {
+      if (!url.startsWith('/uploads/')) return reply.code(400).send({ error: 'Недопустимый адрес картинки' })
+      avatarUrl = url
+    }
+    const u = await prisma.user.update({
+      where: { id: payload.userId },
+      data: { avatarUrl },
+      select: { id: true, username: true, displayName: true, avatarUrl: true }
     })
     return reply.send({ user: { ...u, isAdmin: isAdmin(u) } })
   })

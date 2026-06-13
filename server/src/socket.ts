@@ -84,8 +84,12 @@ export function setupSocket(io: Server) {
     const user = token ? verifyToken(token) : null
     if (!user) return next(new Error('unauthorized'))
     socket.data.user = user
-    const db = await prisma.user.findUnique({ where: { id: user.userId }, select: { displayName: true } })
+    const db = await prisma.user.findUnique({
+      where: { id: user.userId },
+      select: { displayName: true, avatarUrl: true }
+    })
     socket.data.displayName = db?.displayName || user.username
+    socket.data.avatarUrl = db?.avatarUrl ?? null
     next()
   })
 
@@ -144,7 +148,7 @@ export function setupSocket(io: Server) {
           attachmentType: attachment?.type ?? null,
           attachmentSize: attachment?.size ?? null
         },
-        include: { author: { select: { id: true, username: true, displayName: true } } }
+        include: { author: { select: { id: true, username: true, displayName: true, avatarUrl: true} } }
       })
 
       io.to(`channel:${channelId}`).emit('new_message', {
@@ -215,7 +219,7 @@ export function setupSocket(io: Server) {
           attachmentType: attachment?.type ?? null,
           attachmentSize: attachment?.size ?? null
         },
-        include: { sender: { select: { id: true, username: true, displayName: true } } }
+        include: { sender: { select: { id: true, username: true, displayName: true, avatarUrl: true} } }
       })
       const out = {
         id: message.id,
@@ -264,7 +268,7 @@ export function setupSocket(io: Server) {
       }
       const room = dmRoom(user.userId, toUserId)
       io.to(`user:${toUserId}`).emit('incoming_call', {
-        from: { id: user.userId, username: user.username, displayName },
+        from: { id: user.userId, username: user.username, displayName, avatarUrl: socket.data.avatarUrl ?? null },
         room
       })
       socket.emit('call_ringing', { toUserId, room })

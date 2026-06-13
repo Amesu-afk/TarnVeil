@@ -15,6 +15,7 @@ model User {
   id           String   @id @default(cuid())
   username     String   @unique // логин — уникальный, для входа и добавления в друзья
   displayName  String? // ник для отображения в чатах (если пусто — показываем username)
+  avatarUrl    String? // картинка-аватарка (url в /uploads); пусто — цветная буква
   passwordHash String
   createdAt    DateTime @default(now())
   lastSeenAt   DateTime? // когда последний раз был онлайн (обновляем при отключении сокета)

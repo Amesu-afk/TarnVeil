@@ -17,8 +17,8 @@ export async function dmRoutes(app: FastifyInstance) {
         content: true,
         createdAt: true,
         senderId: true,
-        sender: { select: { id: true, username: true, displayName: true } },
-        recipient: { select: { id: true, username: true, displayName: true } }
+        sender: { select: { id: true, username: true, displayName: true, avatarUrl: true } },
+        recipient: { select: { id: true, username: true, displayName: true, avatarUrl: true } }
       }
     })
 
@@ -58,7 +58,7 @@ export async function dmRoutes(app: FastifyInstance) {
         attachmentName: true,
         attachmentType: true,
         attachmentSize: true,
-        sender: { select: { id: true, username: true, displayName: true } }
+        sender: { select: { id: true, username: true, displayName: true, avatarUrl: true } }
       }
     })
     messages.reverse() // отдаём в хронологическом порядке (сначала старые)
