@@ -54,6 +54,10 @@ export async function dmRoutes(app: FastifyInstance) {
         createdAt: true,
         senderId: true,
         recipientId: true,
+        attachmentUrl: true,
+        attachmentName: true,
+        attachmentType: true,
+        attachmentSize: true,
         sender: { select: { id: true, username: true, displayName: true } }
       }
     })

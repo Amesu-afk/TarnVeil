@@ -1996,6 +1996,14 @@ button.link:hover {
   .add-friend {
     flex-direction: column;
   }
+  /* В колонке flex:1 (flex-basis:0) схлопывает высоту инпута до одной строки —
+     возвращаем нормальный размер и удобный для тача шрифт */
+  .add-friend input {
+    flex: none;
+    width: 100%;
+    height: 50px;
+    font-size: 16px;
+  }
   .add-friend .primary {
     width: 100%;
   }
@@ -3290,4 +3298,84 @@ button.link:hover {
     padding: 0 10px;
     margin-left: 4px;
   }
+}
+
+/* ===== Поиск по сообщениям, mute, файлы инфо-панели ===== */
+.chat-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 16px 0;
+  padding: 8px 12px;
+  background: var(--bg-input);
+  border-radius: 10px;
+}
+.chat-search-ic {
+  display: flex;
+  color: var(--text-muted);
+}
+.chat-search-ic svg {
+  width: 18px;
+  height: 18px;
+}
+.chat-search input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--text-bright);
+  font-size: 14px;
+}
+.chat-search input::placeholder {
+  color: var(--text-muted);
+}
+.chat-search-count {
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.chat-search-close {
+  color: var(--text-muted);
+  font-size: 15px;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+.chat-search-close:hover {
+  color: var(--text-bright);
+  background: rgba(255, 255, 255, 0.06);
+}
+/* Заглушённый колокол */
+.head-ic.off {
+  color: #e0566f;
+}
+/* Файлы в инфо-панели «Медиа, ссылки и файлы» */
+.info-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.info-file {
+  width: 56px;
+  height: 56px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--card);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  text-decoration: none;
+}
+.info-file.img img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.info-file.doc:hover {
+  background: var(--card-hover);
 }

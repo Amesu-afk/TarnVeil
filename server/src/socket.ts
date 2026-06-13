@@ -185,11 +185,13 @@ export function setupSocket(io: Server) {
       })
     })
 
-    // Личное сообщение (текст). Только между друзьями. Эхо отправителю — как new_message в каналах.
-    socket.on('dm_send', async (payload: { recipientId?: string; content?: string }) => {
+    // Личное сообщение (текст или вложение). Только между друзьями. Эхо отправителю — как new_message в каналах.
+    socket.on('dm_send', async (payload: { recipientId?: string; content?: string; attachment?: Attachment }) => {
       const content = (payload?.content ?? '').trim()
       const recipientId = payload?.recipientId
-      if (!content || !recipientId || content.length > 2000 || recipientId === user.userId) return
+      const attachment = sanitizeAttachment(payload?.attachment)
+      // Пустой текст допустим, если есть вложение
+      if ((!content && !attachment) || !recipientId || content.length > 2000 || recipientId === user.userId) return
 
       const friendship = await prisma.friendship.findFirst({
         where: {
@@ -204,7 +206,15 @@ export function setupSocket(io: Server) {
       if (!friendship) return
 
       const message = await prisma.directMessage.create({
-        data: { senderId: user.userId, recipientId, content },
+        data: {
+          senderId: user.userId,
+          recipientId,
+          content,
+          attachmentUrl: attachment?.url ?? null,
+          attachmentName: attachment?.name ?? null,
+          attachmentType: attachment?.type ?? null,
+          attachmentSize: attachment?.size ?? null
+        },
         include: { sender: { select: { id: true, username: true, displayName: true } } }
       })
       const out = {
@@ -213,6 +223,10 @@ export function setupSocket(io: Server) {
         createdAt: message.createdAt,
         senderId: message.senderId,
         recipientId: message.recipientId,
+        attachmentUrl: message.attachmentUrl,
+        attachmentName: message.attachmentName,
+        attachmentType: message.attachmentType,
+        attachmentSize: message.attachmentSize,
         sender: message.sender
       }
       io.to(`user:${recipientId}`).emit('dm_message', out)

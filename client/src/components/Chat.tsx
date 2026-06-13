@@ -77,6 +77,10 @@ interface DMMessage {
   createdAt: string
   senderId: string
   recipientId?: string
+  attachmentUrl?: string | null
+  attachmentName?: string | null
+  attachmentType?: string | null
+  attachmentSize?: number | null
   sender: NamedUser
 }
 
@@ -248,6 +252,23 @@ function IconPlusCircle() {
   return (
     <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true">
       <path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm5 11h-4v4h-2v-4H7v-2h4V7h2v4h4Z" />
+    </svg>
+  )
+}
+function IconSmiley() {
+  return (
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" />
+      <circle cx="9" cy="10" r="1.2" fill="currentColor" stroke="none" />
+      <circle cx="15" cy="10" r="1.2" fill="currentColor" stroke="none" />
+      <path d="M8.5 14.5a4.5 4.5 0 0 0 7 0" strokeLinecap="round" />
+    </svg>
+  )
+}
+function IconBellOff() {
+  return (
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
+      <path d="M7 11a5 5 0 0 1 1-3l8.9 8.98H6.41a1 1 0 0 1-.7-1.7L7 14.4V11Zm10 3.4 1.29 1.3a1 1 0 0 1-.06.06L17 14.76V11a5 5 0 0 0-4-4.9V5a1 1 0 0 0-2 0v1.1a5 5 0 0 0-1.6.62L17 14.4ZM12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22ZM3.3 2 2 3.3 20.7 22 22 20.7 3.3 2Z" />
     </svg>
   )
 }
@@ -526,6 +547,26 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
     })
   }
 
+  // Поиск по сообщениям открытого чата
+  const [search, setSearch] = useState('')
+  const [searchOpen, setSearchOpen] = useState(false)
+  // Отключённые уведомления (mute) по чатам: ключи 'c:'+channelId / 'd:'+userId
+  const [mutedChats, setMutedChats] = useState<string[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('mutedChats') || '[]')
+    } catch {
+      return []
+    }
+  })
+  const isChatMuted = (key: string) => mutedChats.includes(key)
+  function toggleChatMute(key: string) {
+    setMutedChats((prev) => {
+      const next = prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
+      localStorage.setItem('mutedChats', JSON.stringify(next))
+      return next
+    })
+  }
+
   // Настройки: устройства звука + смена ника
   const [audioInputs, setAudioInputs] = useState<MediaDeviceInfo[]>([])
   const [audioOutputs, setAudioOutputs] = useState<MediaDeviceInfo[]>([])
@@ -595,6 +636,17 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
         .reverse()
         .slice(0, 12)
     : []
+  // Файлы из переписки — для блока «Медиа, ссылки и файлы»
+  const dmFiles = activeDmUser ? dmMessages.filter((m) => m.attachmentUrl).slice(-12).reverse() : []
+  // Поиск: фильтрация сообщений открытого чата
+  const searchQuery = search.trim().toLowerCase()
+  const searching = searchQuery.length > 0
+  const shownMessages = searching
+    ? messages.filter((m) => (m.content || '').toLowerCase().includes(searchQuery))
+    : messages
+  const shownDms = searching
+    ? dmMessages.filter((m) => (m.content || '').toLowerCase().includes(searchQuery))
+    : dmMessages
 
   // 1) Сокет: онлайн + голос + личка/друзья; грузим серверы и данные «Друзья»
   useEffect(() => {
@@ -692,6 +744,12 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
   useEffect(() => {
     focusRef.current = { view, channelId: activeChannelId, dmId: activeDmUserId }
   }, [view, activeChannelId, activeDmUserId])
+
+  // При смене канала/диалога — сбрасываем поиск
+  useEffect(() => {
+    setSearchOpen(false)
+    setSearch('')
+  }, [activeChannelId, activeDmUserId])
 
   // Короткая заметка о звонке («отклонён»/«не в сети») гаснет сама
   useEffect(() => {
@@ -883,17 +941,23 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
   function sendDm(e: FormEvent) {
     e.preventDefault()
     const content = dmText.trim()
-    if (!content || !activeDmUserId) return
-    getSocket()?.emit('dm_send', { recipientId: activeDmUserId, content })
+    if ((!content && !pendingFile) || !activeDmUserId) return
+    getSocket()?.emit('dm_send', { recipientId: activeDmUserId, content, attachment: pendingFile ?? undefined })
     // Сразу показываем диалог в списке слева (даже если это первое сообщение)
     if (activeDmUser) {
       const peer = activeDmUser
       setConversations((prev) => [
-        { user: peer, lastContent: content, lastAt: new Date().toISOString() },
+        {
+          user: peer,
+          lastContent: content || (pendingFile ? '📎 ' + pendingFile.name : ''),
+          lastAt: new Date().toISOString()
+        },
         ...prev.filter((c) => c.user.id !== peer.id)
       ])
     }
     setDmText('')
+    setPendingFile(null)
+    setUploadError('')
     setEmojiOpen(false)
   }
 
@@ -1295,7 +1359,7 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
         </button>
         <div className="rail-divider" />
         {servers.map((s) => {
-          const unread = s.channels.some((c) => unreadChannels[c.id])
+          const unread = s.channels.some((c) => !isChatMuted('c:' + c.id) && unreadChannels[c.id])
           return (
             <button
               key={s.id}
@@ -1362,7 +1426,7 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                   ⚙
                 </button>
               ) : null
-              const unread = unreadChannels[c.id]
+              const unread = isChatMuted('c:' + c.id) ? 0 : unreadChannels[c.id]
               return (
                 <div key={c.id} className="channel-row">
                   <button
@@ -1579,7 +1643,11 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
             {activeChannel?.name ?? '—'}
           </span>
           <div className="header-icons">
-            <button className="head-ic" title="Поиск">
+            <button
+              className={'head-ic' + (searchOpen ? ' on' : '')}
+              onClick={() => setSearchOpen((o) => !o)}
+              title="Поиск"
+            >
               <IconSearch />
             </button>
             <button className="head-ic" title="Закреплённые сообщения">
@@ -1596,8 +1664,16 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
             >
               <IconPeople />
             </button>
-            <button className="head-ic" title="Уведомления">
-              <IconBell />
+            <button
+              className={'head-ic' + (activeChannelId && isChatMuted('c:' + activeChannelId) ? ' off' : '')}
+              onClick={() => activeChannelId && toggleChatMute('c:' + activeChannelId)}
+              title={
+                activeChannelId && isChatMuted('c:' + activeChannelId)
+                  ? 'Включить уведомления канала'
+                  : 'Отключить уведомления канала'
+              }
+            >
+              {activeChannelId && isChatMuted('c:' + activeChannelId) ? <IconBellOff /> : <IconBell />}
             </button>
             {canManage && activeChannel && (
               <button
@@ -1616,6 +1692,32 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
             )}
           </div>
         </header>
+
+        {searchOpen && (
+          <div className="chat-search">
+            <span className="chat-search-ic">
+              <IconSearch />
+            </span>
+            <input
+              autoFocus
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Поиск по сообщениям канала"
+            />
+            {searching && <span className="chat-search-count">{shownMessages.length} найдено</span>}
+            <button
+              type="button"
+              className="chat-search-close"
+              onClick={() => {
+                setSearchOpen(false)
+                setSearch('')
+              }}
+              title="Закрыть поиск"
+            >
+              ✕
+            </button>
+          </div>
+        )}
 
         <div className="messages">
           {activeServer && !bannerClosed[activeServer.id] && (
@@ -1667,11 +1769,15 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
           {messages.length === 0 && (
             <div className="empty">Здесь пока пусто. Напиши первое сообщение! ✍️</div>
           )}
-          {messages.map((m, i) => {
-            const prev = messages[i - 1]
+          {searching && shownMessages.length === 0 && messages.length > 0 && (
+            <div className="empty">Ничего не найдено</div>
+          )}
+          {shownMessages.map((m, i) => {
+            const prev = shownMessages[i - 1]
             const sameDay = prev && new Date(prev.createdAt).toDateString() === new Date(m.createdAt).toDateString()
-            const showDate = !prev || !sameDay
+            const showDate = !searching && (!prev || !sameDay)
             const grouped =
+              !searching &&
               !!prev &&
               prev.author.id === m.author.id &&
               !!sameDay &&
@@ -1789,7 +1895,13 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
             >
               <IconPlusCircle />
             </button>
-            <button type="button" className="comp-ic" disabled={!activeChannel} title="Подарок — скоро">
+            <button
+              type="button"
+              className="comp-ic"
+              onClick={() => setText((t) => t + '🎁')}
+              disabled={!activeChannel}
+              title="Подарок"
+            >
               <IconGift />
             </button>
             <input
@@ -1802,7 +1914,7 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
               placeholder={activeChannel ? `Написать в #${activeChannel.name}` : 'Выбери канал'}
               disabled={!activeChannel}
             />
-            <button type="button" className="comp-gif" disabled={!activeChannel} title="GIF — скоро">
+            <button type="button" className="comp-gif" disabled={!activeChannel} title="GIF — нужен ключ Tenor (позже)">
               GIF
             </button>
             <button
@@ -1812,7 +1924,7 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
               disabled={!activeChannel}
               title="Эмодзи"
             >
-              😀
+              <IconSmiley />
             </button>
           </div>
           <button
@@ -1843,7 +1955,11 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                   </span>
                 </div>
                 <div className="header-icons">
-                  <button className="head-ic" title="Поиск">
+                  <button
+                    className={'head-ic' + (searchOpen ? ' on' : '')}
+                    onClick={() => setSearchOpen((o) => !o)}
+                    title="Поиск"
+                  >
                     <IconSearch />
                   </button>
                   <button className="head-ic" title="Закреплённые сообщения">
@@ -2112,14 +2228,43 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
               </div>
             ) : (
               <>
+            {searchOpen && (
+              <div className="chat-search">
+                <span className="chat-search-ic">
+                  <IconSearch />
+                </span>
+                <input
+                  autoFocus
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Поиск по переписке"
+                />
+                {searching && <span className="chat-search-count">{shownDms.length} найдено</span>}
+                <button
+                  type="button"
+                  className="chat-search-close"
+                  onClick={() => {
+                    setSearchOpen(false)
+                    setSearch('')
+                  }}
+                  title="Закрыть поиск"
+                >
+                  ✕
+                </button>
+              </div>
+            )}
             <div className="messages">
               {dmMessages.length === 0 && <div className="empty">Начни переписку с {displayOf(activeDmUser)} 👋</div>}
-              {dmMessages.map((m, i) => {
-                const prev = dmMessages[i - 1]
+              {searching && shownDms.length === 0 && dmMessages.length > 0 && (
+                <div className="empty">Ничего не найдено</div>
+              )}
+              {shownDms.map((m, i) => {
+                const prev = shownDms[i - 1]
                 const sameDay =
                   prev && new Date(prev.createdAt).toDateString() === new Date(m.createdAt).toDateString()
-                const showDate = !prev || !sameDay
+                const showDate = !searching && (!prev || !sameDay)
                 const grouped =
+                  !searching &&
                   !!prev &&
                   prev.senderId === m.senderId &&
                   !!sameDay &&
@@ -2148,7 +2293,37 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                             <span className="time">{formatTime(m.createdAt)}</span>
                           </div>
                         )}
-                        <div className="content">{linkify(m.content)}</div>
+                        {m.content && <div className="content">{linkify(m.content)}</div>}
+                        {m.attachmentUrl &&
+                          (m.attachmentType?.startsWith('image/') ? (
+                            <a
+                              className="attachment-image-link"
+                              href={fileUrl(m.attachmentUrl)}
+                              target="_blank"
+                              rel="noreferrer"
+                            >
+                              <img
+                                className="attachment-image"
+                                src={fileUrl(m.attachmentUrl)}
+                                alt={m.attachmentName ?? ''}
+                                loading="lazy"
+                                decoding="async"
+                              />
+                            </a>
+                          ) : (
+                            <a
+                              className="attachment-file"
+                              href={fileUrl(m.attachmentUrl)}
+                              download={m.attachmentName ?? true}
+                            >
+                              <span className="af-icon">📄</span>
+                              <span className="af-meta">
+                                <span className="af-name">{m.attachmentName ?? 'файл'}</span>
+                                <span className="af-size">{formatSize(m.attachmentSize ?? 0)}</span>
+                              </span>
+                              <span className="af-download">⬇</span>
+                            </a>
+                          ))}
                       </div>
                     </div>
                   </Fragment>
@@ -2169,11 +2344,42 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                   ))}
                 </div>
               )}
+              {(pendingFile || uploading || uploadError) && (
+                <div className="attachment-preview">
+                  {uploading ? (
+                    <span className="ap-info">Загрузка файла…</span>
+                  ) : uploadError ? (
+                    <span className="ap-error">⚠️ {uploadError}</span>
+                  ) : pendingFile ? (
+                    <>
+                      {pendingFile.type.startsWith('image/') ? (
+                        <img className="ap-thumb" src={fileUrl(pendingFile.url)} alt="" />
+                      ) : (
+                        <span className="ap-icon">📄</span>
+                      )}
+                      <span className="ap-name">{pendingFile.name}</span>
+                      <span className="ap-size">{formatSize(pendingFile.size)}</span>
+                    </>
+                  ) : null}
+                  {!uploading && (
+                    <button type="button" className="ap-remove" onClick={cancelAttachment} title="Убрать">
+                      ✕
+                    </button>
+                  )}
+                </div>
+              )}
+              <input ref={fileInputRef} type="file" style={{ display: 'none' }} onChange={handleFilePick} />
               <div className="composer-field">
-                <button type="button" className="comp-ic plus" title="Вложения в личке — скоро">
+                <button
+                  type="button"
+                  className="comp-ic plus"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={uploading}
+                  title="Прикрепить файл"
+                >
                   <IconPlusCircle />
                 </button>
-                <button type="button" className="comp-ic" title="Подарок — скоро">
+                <button type="button" className="comp-ic" onClick={() => setDmText((t) => t + '🎁')} title="Подарок">
                   <IconGift />
                 </button>
                 <input
@@ -2182,17 +2388,23 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                     setDmText(e.target.value)
                     notifyTyping('dm')
                   }}
+                  onPaste={handlePaste}
                   placeholder={`Написать ${displayOf(activeDmUser)}`}
                   autoFocus
                 />
-                <button type="button" className="comp-gif" title="GIF — скоро">
+                <button type="button" className="comp-gif" title="GIF — нужен ключ Tenor (позже)">
                   GIF
                 </button>
                 <button type="button" className="comp-ic emoji-toggle" onClick={() => setEmojiOpen((o) => !o)} title="Эмодзи">
-                  😀
+                  <IconSmiley />
                 </button>
               </div>
-              <button type="submit" className="send-btn" disabled={!dmText.trim()} title="Отправить">
+              <button
+                type="submit"
+                className="send-btn"
+                disabled={uploading || (!dmText.trim() && !pendingFile)}
+                title="Отправить"
+              >
                 ➤
               </button>
             </form>
@@ -2411,20 +2623,51 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
               <span>Медиа, ссылки и файлы</span>
               <span className="info-section-arrow">›</span>
             </div>
-            {dmLinks.length === 0 ? (
+            {dmLinks.length === 0 && dmFiles.length === 0 ? (
               <div className="info-media-empty">
                 <span className="info-media-emptytitle">Файлов пока нет</span>
                 <span className="info-media-emptysub">Отправленные файлы и ссылки появятся здесь</span>
               </div>
             ) : (
-              <div className="info-links">
-                {dmLinks.map((l, i) => (
-                  <a key={l.id + ':' + i} className="info-link" href={l.url} target="_blank" rel="noreferrer noopener">
-                    <span className="info-link-ic">🔗</span>
-                    <span className="info-link-url">{l.url.replace(/^https?:\/\//, '')}</span>
-                  </a>
-                ))}
-              </div>
+              <>
+                {dmFiles.length > 0 && (
+                  <div className="info-files">
+                    {dmFiles.map((m) =>
+                      m.attachmentType?.startsWith('image/') ? (
+                        <a
+                          key={m.id}
+                          className="info-file img"
+                          href={fileUrl(m.attachmentUrl!)}
+                          target="_blank"
+                          rel="noreferrer noopener"
+                        >
+                          <img src={fileUrl(m.attachmentUrl!)} alt="" loading="lazy" />
+                        </a>
+                      ) : (
+                        <a
+                          key={m.id}
+                          className="info-file doc"
+                          href={fileUrl(m.attachmentUrl!)}
+                          download={m.attachmentName ?? true}
+                          title={m.attachmentName ?? 'файл'}
+                        >
+                          📄
+                        </a>
+                      )
+                    )}
+                  </div>
+                )}
+                {dmLinks.length > 0 && (
+                  <div className="info-links">
+                    {dmLinks.map((l, i) => (
+                      <a key={l.id + ':' + i} className="info-link" href={l.url} target="_blank" rel="noreferrer noopener">
+                        <span className="info-link-ic">🔗</span>
+                        <span className="info-link-url">{l.url.replace(/^https?:\/\//, '')}</span>
+                      </a>
+                    ))}
+                  </div>
+                )}
+              </>
             )}
           </div>
         </aside>

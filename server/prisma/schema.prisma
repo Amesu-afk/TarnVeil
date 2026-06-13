@@ -122,6 +122,12 @@ model DirectMessage {
   content     String
   createdAt   DateTime @default(now())
 
+  // Необязательное вложение (как у Message): метаданные, сам файл в server/uploads
+  attachmentUrl  String?
+  attachmentName String?
+  attachmentType String?
+  attachmentSize Int?
+
   sender    User @relation("DMSender", fields: [senderId], references: [id], onDelete: Cascade)
   recipient User @relation("DMRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
 
