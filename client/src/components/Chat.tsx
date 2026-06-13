@@ -209,6 +209,48 @@ function IconSettings() {
   )
 }
 
+function IconSearch() {
+  return (
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
+      <path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5Zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14Z" />
+    </svg>
+  )
+}
+function IconPin() {
+  return (
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
+      <path d="M16 9V4h1a1 1 0 0 0 0-2H7a1 1 0 0 0 0 2h1v5a3 3 0 0 1-3 3v2h5.97v7l1 1 1-1v-7H19v-2a3 3 0 0 1-3-3Z" />
+    </svg>
+  )
+}
+function IconBell() {
+  return (
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
+      <path d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22Zm6.29-6.3L17 14.4V11a5 5 0 0 0-4-4.9V5a1 1 0 0 0-2 0v1.1A5 5 0 0 0 7 11v3.4l-1.29 1.3a1 1 0 0 0 .7 1.7h11.18a1 1 0 0 0 .7-1.7Z" />
+    </svg>
+  )
+}
+function IconDots() {
+  return (
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
+      <path d="M6 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm12 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm-6 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z" />
+    </svg>
+  )
+}
+function IconGift() {
+  return (
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
+      <path d="M20 6h-2.18A3 3 0 0 0 12 2.78 3 3 0 0 0 6.18 6H4a1 1 0 0 0-1 1v3a1 1 0 0 0 1 1v8a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-8a1 1 0 0 0 1-1V7a1 1 0 0 0-1-1Zm-9 14H6v-7h5Zm0-9H5V8h6Zm0-4a1 1 0 1 1-1-1 1 1 0 0 1 1 1Zm4 0a1 1 0 1 1 1 1 1 1 0 0 1-1-1Zm3 13h-5v-7h5Zm1-9h-6V8h6Z" />
+    </svg>
+  )
+}
+function IconPlusCircle() {
+  return (
+    <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true">
+      <path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm5 11h-4v4h-2v-4H7v-2h4V7h2v4h4Z" />
+    </svg>
+  )
+}
 function IconMic() {
   return (
     <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
@@ -465,6 +507,25 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
   const [dmMessages, setDmMessages] = useState<DMMessage[]>([])
   const [dmText, setDmText] = useState('')
 
+  // Правая инфо-панель диалога (профиль / общие серверы / закреп / медиа) + видимость участников сервера
+  const [infoOpen, setInfoOpen] = useState(() => (typeof window !== 'undefined' ? window.innerWidth > 1100 : true))
+  const [showMembers, setShowMembers] = useState(true)
+  // Личные заметки о собеседниках (хранятся локально на устройстве)
+  const [notes, setNotes] = useState<Record<string, string>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('peerNotes') || '{}')
+    } catch {
+      return {}
+    }
+  })
+  function saveNote(userId: string, value: string) {
+    setNotes((prev) => {
+      const next = { ...prev, [userId]: value }
+      localStorage.setItem('peerNotes', JSON.stringify(next))
+      return next
+    })
+  }
+
   // Настройки: устройства звука + смена ника
   const [audioInputs, setAudioInputs] = useState<MediaDeviceInfo[]>([])
   const [audioOutputs, setAudioOutputs] = useState<MediaDeviceInfo[]>([])
@@ -525,6 +586,15 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
       null
     : null
   const activeDmIsFriend = !!activeDmUserId && friends.some((f) => f.id === activeDmUserId)
+  // Общие серверы с собеседником — из своих серверов, где он состоит в участниках
+  const mutualServers = activeDmUser ? servers.filter((s) => s.members.some((m) => m.id === activeDmUser!.id)) : []
+  // Ссылки из переписки — для блока «Медиа, ссылки и файлы» (последние сверху)
+  const dmLinks = activeDmUser
+    ? dmMessages
+        .flatMap((m) => (m.content.match(/https?:\/\/[^\s]+/g) || []).map((url) => ({ url, id: m.id })))
+        .reverse()
+        .slice(0, 12)
+    : []
 
   // 1) Сокет: онлайн + голос + личка/друзья; грузим серверы и данные «Друзья»
   useEffect(() => {
@@ -1504,24 +1574,47 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
           >
             ☰
           </button>
-          <span className="hash">#</span>
-          {activeChannel?.name ?? '—'}
-          <button
-            className="members-btn"
-            onClick={() => {
-              setMembersOpen(true)
-              setSidebarOpen(false)
-            }}
-            title="Участники"
-          >
-            👥
-          </button>
-          {activeServer && (
-            <button className="header-invite" onClick={() => openModal('invite')} title="Пригласить">
-              <IconPersonAdd />
-              <span>Пригласить</span>
+          <span className="ch-title">
+            <span className="hash">#</span>
+            {activeChannel?.name ?? '—'}
+          </span>
+          <div className="header-icons">
+            <button className="head-ic" title="Поиск">
+              <IconSearch />
             </button>
-          )}
+            <button className="head-ic" title="Закреплённые сообщения">
+              <IconPin />
+            </button>
+            <button
+              className={'head-ic' + (showMembers ? ' on' : '')}
+              onClick={() => {
+                if (window.innerWidth <= 768) setMembersOpen(true)
+                else setShowMembers((v) => !v)
+                setSidebarOpen(false)
+              }}
+              title="Участники"
+            >
+              <IconPeople />
+            </button>
+            <button className="head-ic" title="Уведомления">
+              <IconBell />
+            </button>
+            {canManage && activeChannel && (
+              <button
+                className="head-ic"
+                onClick={() => openChannelSettings(activeChannel)}
+                title="Настройки канала"
+              >
+                <IconSettings />
+              </button>
+            )}
+            {activeServer && (
+              <button className="header-invite" onClick={() => openModal('invite')} title="Пригласить">
+                <IconPersonAdd />
+                <span>Пригласить</span>
+              </button>
+            )}
+          </div>
         </header>
 
         <div className="messages">
@@ -1686,16 +1779,19 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
             </div>
           )}
           <input ref={fileInputRef} type="file" style={{ display: 'none' }} onChange={handleFilePick} />
-          <button
-            type="button"
-            className="attach-btn"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={!activeChannel || uploading}
-            title="Прикрепить файл"
-          >
-            📎
-          </button>
           <div className="composer-field">
+            <button
+              type="button"
+              className="comp-ic plus"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={!activeChannel || uploading}
+              title="Прикрепить файл"
+            >
+              <IconPlusCircle />
+            </button>
+            <button type="button" className="comp-ic" disabled={!activeChannel} title="Подарок — скоро">
+              <IconGift />
+            </button>
             <input
               value={text}
               onChange={(e) => {
@@ -1706,24 +1802,27 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
               placeholder={activeChannel ? `Написать в #${activeChannel.name}` : 'Выбери канал'}
               disabled={!activeChannel}
             />
+            <button type="button" className="comp-gif" disabled={!activeChannel} title="GIF — скоро">
+              GIF
+            </button>
             <button
               type="button"
-              className="emoji-toggle"
+              className="comp-ic emoji-toggle"
               onClick={() => setEmojiOpen((o) => !o)}
               disabled={!activeChannel}
               title="Эмодзи"
             >
               😀
             </button>
-            <button
-              type="submit"
-              className="send-btn"
-              disabled={!activeChannel || uploading || (!text.trim() && !pendingFile)}
-              title="Отправить"
-            >
-              ➤
-            </button>
           </div>
+          <button
+            type="submit"
+            className="send-btn"
+            disabled={!activeChannel || uploading || (!text.trim() && !pendingFile)}
+            title="Отправить"
+          >
+            ➤
+          </button>
         </form>
           </>
         ) : activeDmUser ? (
@@ -1735,16 +1834,37 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                 </button>
                 <div className="avatar small dm-head-avatar" style={{ background: avatarColor(displayOf(activeDmUser)) }}>
                   {initial(displayOf(activeDmUser))}
+                  <span className={onlineIds.has(activeDmUser.id) ? 'online-dot' : 'offline-dot'} />
                 </div>
-                <span className="dm-head-name">{displayOf(activeDmUser)}</span>
-                <span className={'dm-head-status' + (onlineIds.has(activeDmUser.id) ? '' : ' offline')}>
-                  {onlineIds.has(activeDmUser.id) ? 'в сети' : formatLastSeen(activeDmUser.lastSeenAt)}
-                </span>
-                {activeDmIsFriend && (
-                  <button className="dm-call-btn" onClick={() => startCall(activeDmUser)} title="Позвонить">
-                    📞
+                <div className="dm-head-meta">
+                  <span className="dm-head-name">{displayOf(activeDmUser)}</span>
+                  <span className={'dm-head-status' + (onlineIds.has(activeDmUser.id) ? '' : ' offline')}>
+                    {onlineIds.has(activeDmUser.id) ? 'в сети' : formatLastSeen(activeDmUser.lastSeenAt)}
+                  </span>
+                </div>
+                <div className="header-icons">
+                  <button className="head-ic" title="Поиск">
+                    <IconSearch />
                   </button>
-                )}
+                  <button className="head-ic" title="Закреплённые сообщения">
+                    <IconPin />
+                  </button>
+                  {activeDmIsFriend && (
+                    <button className="head-ic" onClick={() => startCall(activeDmUser)} title="Позвонить">
+                      <IconPhone />
+                    </button>
+                  )}
+                  <button
+                    className={'head-ic' + (infoOpen ? ' on' : '')}
+                    onClick={() => setInfoOpen((v) => !v)}
+                    title="Профиль и сведения"
+                  >
+                    <IconPeople />
+                  </button>
+                  <button className="head-ic" title="Ещё">
+                    <IconDots />
+                  </button>
+                </div>
               </header>
             )}
             {callPeer && callPeer.id === activeDmUser.id ? (
@@ -2050,6 +2170,12 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                 </div>
               )}
               <div className="composer-field">
+                <button type="button" className="comp-ic plus" title="Вложения в личке — скоро">
+                  <IconPlusCircle />
+                </button>
+                <button type="button" className="comp-ic" title="Подарок — скоро">
+                  <IconGift />
+                </button>
                 <input
                   value={dmText}
                   onChange={(e) => {
@@ -2059,13 +2185,16 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                   placeholder={`Написать ${displayOf(activeDmUser)}`}
                   autoFocus
                 />
-                <button type="button" className="emoji-toggle" onClick={() => setEmojiOpen((o) => !o)} title="Эмодзи">
+                <button type="button" className="comp-gif" title="GIF — скоро">
+                  GIF
+                </button>
+                <button type="button" className="comp-ic emoji-toggle" onClick={() => setEmojiOpen((o) => !o)} title="Эмодзи">
                   😀
                 </button>
-                <button type="submit" className="send-btn" disabled={!dmText.trim()} title="Отправить">
-                  ➤
-                </button>
               </div>
+              <button type="submit" className="send-btn" disabled={!dmText.trim()} title="Отправить">
+                ➤
+              </button>
             </form>
               </>
             )}
@@ -2223,8 +2352,86 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
         )}
       </main>
 
+      {/* Правая инфо-панель диалога: профиль, заметка, общие серверы, закреп, медиа */}
+      {view === 'home' && activeDmUser && infoOpen && !(callPeer && callPeer.id === activeDmUser.id) && (
+        <aside className="info-panel">
+          <div className="info-profile">
+            <div className="info-avatar" style={{ background: avatarColor(displayOf(activeDmUser)) }}>
+              {initial(displayOf(activeDmUser))}
+              <span className={(onlineIds.has(activeDmUser.id) ? 'online-dot' : 'offline-dot') + ' big'} />
+            </div>
+            <div className="info-name">{displayOf(activeDmUser)}</div>
+            <div className={'info-status' + (onlineIds.has(activeDmUser.id) ? ' online' : '')}>
+              {onlineIds.has(activeDmUser.id) ? 'в сети' : formatLastSeen(activeDmUser.lastSeenAt)}
+            </div>
+          </div>
+
+          <div className="info-note">
+            <div className="info-note-head">
+              <IconSettings />
+              Добавить заметку
+            </div>
+            <textarea
+              className="info-note-input"
+              value={notes[activeDmUser.id] || ''}
+              onChange={(e) => saveNote(activeDmUser!.id, e.target.value)}
+              placeholder="Нажмите, чтобы добавить заметку для этого пользователя"
+              rows={2}
+            />
+          </div>
+
+          <div className="info-section">
+            <div className="info-section-title">Общие серверы — {mutualServers.length}</div>
+            {mutualServers.length === 0 ? (
+              <div className="info-empty-sm">Нет общих серверов</div>
+            ) : (
+              mutualServers.map((s) => (
+                <button key={s.id} className="info-server" onClick={() => selectServer(s)}>
+                  <span className="info-server-icon">{initial(s.name)}</span>
+                  <span className="info-server-meta">
+                    <span className="info-server-name">{s.name}</span>
+                    <span className="info-server-sub">{s.members.length} участн.</span>
+                  </span>
+                  <span className="info-server-arrow">›</span>
+                </button>
+              ))
+            )}
+          </div>
+
+          <div className="info-section">
+            <div className="info-section-title pin">
+              <span>Закреплённые сообщения</span>
+              <IconPin />
+            </div>
+            <div className="info-empty-sm">Закреплённых сообщений нет</div>
+          </div>
+
+          <div className="info-section">
+            <div className="info-section-title">
+              <span>Медиа, ссылки и файлы</span>
+              <span className="info-section-arrow">›</span>
+            </div>
+            {dmLinks.length === 0 ? (
+              <div className="info-media-empty">
+                <span className="info-media-emptytitle">Файлов пока нет</span>
+                <span className="info-media-emptysub">Отправленные файлы и ссылки появятся здесь</span>
+              </div>
+            ) : (
+              <div className="info-links">
+                {dmLinks.map((l, i) => (
+                  <a key={l.id + ':' + i} className="info-link" href={l.url} target="_blank" rel="noreferrer noopener">
+                    <span className="info-link-ic">🔗</span>
+                    <span className="info-link-url">{l.url.replace(/^https?:\/\//, '')}</span>
+                  </a>
+                ))}
+              </div>
+            )}
+          </div>
+        </aside>
+      )}
+
       {/* Колонка участников сервера: «в сети» / «не в сети» (только члены этого сервера) */}
-      {view === 'server' && (
+      {view === 'server' && showMembers && (
       <aside className="members">
         <div className="members-head">Участники</div>
         <div className="members-title">В сети — {onlineMembers.length}</div>
