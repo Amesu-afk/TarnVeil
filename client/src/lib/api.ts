@@ -148,6 +148,12 @@ export const api = {
   listConversations: (token: string) => request('/dm', {}, token),
   getDmMessages: (userId: string, token: string) => request(`/dm/${userId}/messages`, {}, token),
 
+  // --- Push-уведомления (FCM, нативная сборка) ---
+  registerPush: (token: string, authToken: string) =>
+    request('/push/register', { method: 'POST', body: JSON.stringify({ token, platform: 'android' }) }, authToken),
+  unregisterPush: (token: string, authToken: string) =>
+    request('/push/unregister', { method: 'POST', body: JSON.stringify({ token }) }, authToken),
+
   // --- Непрочитанное ---
   getUnread: (token: string) => request('/unread', {}, token),
   markRead: (kind: 'channel' | 'dm', refId: string, token: string) =>

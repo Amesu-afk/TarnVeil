@@ -10,6 +10,7 @@ import { adminRoutes } from './routes/admin'
 import { friendsRoutes } from './routes/friends'
 import { dmRoutes } from './routes/dm'
 import { readRoutes } from './routes/read'
+import { pushRoutes } from './routes/push'
 import { setupSocket } from './socket'
 import fastifyStatic from '@fastify/static'
 import multipart from '@fastify/multipart'
@@ -42,6 +43,7 @@ fastify.register(adminRoutes) // /admin/users (только администра
 fastify.register(friendsRoutes) // /friends, /friends/requests
 fastify.register(dmRoutes) // /dm, /dm/:id/messages (личка)
 fastify.register(readRoutes) // /unread, /read (индикатор непрочитанного)
+fastify.register(pushRoutes) // /push/register, /push/unregister (FCM-токены устройств)
 
 // Раздаём загруженные вложения по /uploads/<имя>. Папка должна существовать до регистрации.
 // nosniff + Content-Disposition:attachment для не-картинок — чтобы загруженный HTML/SVG

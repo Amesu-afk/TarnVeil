@@ -12,6 +12,7 @@ import {
 import { api, fileUrl } from '../lib/api'
 import { downscaleImage } from '../lib/image'
 import { connectSocket, getSocket, disconnectSocket } from '../lib/socket'
+import { initPush, stopPush, onPushTap } from '../lib/push'
 import { useVoice, type AudioProcessing } from '../lib/useVoice'
 import type { Track } from 'livekit-client'
 
@@ -965,6 +966,12 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
     loadRequests()
     loadConversations()
     loadNicknames()
+    // Push-уведомления (только нативная Android-сборка): регистрируем токен устройства;
+    // по тапу на уведомление о сообщении открываем нужный диалог (звонок придёт сам через сокет).
+    initPush(token)
+    onPushTap((data) => {
+      if (data.type === 'dm' && typeof data.fromUserId === 'string') openDm(data.fromUserId)
+    })
     api
       .getUnread(token)
       .then((d) => {
@@ -974,6 +981,11 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
       .catch(() => {})
     return () => disconnectSocket()
   }, [token])
+
+  // Выход из аккаунта: сначала снимаем push-токен с этого устройства, потом выходим
+  function handleLogout() {
+    stopPush(token).finally(() => onLogout())
+  }
 
   // Что открыто сейчас — для сокет-слушателей (чтобы не считать открытый чат непрочитанным)
   useEffect(() => {
@@ -3236,7 +3248,7 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                       👥 Пользователи
                     </button>
                   )}
-                  <button type="button" className="btn-danger" onClick={onLogout}>
+                  <button type="button" className="btn-danger" onClick={handleLogout}>
                     ⎋ Выйти из аккаунта
                   </button>
                 </div>

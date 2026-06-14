@@ -35,6 +35,8 @@ model User {
   // Персональные ники: которые поставил я (Owner) и которые поставили мне (Target)
   nicknamesSet  FriendNickname[] @relation("NicknameOwner")
   nicknamesGot  FriendNickname[] @relation("NicknameTarget")
+  // Токены устройств для push-уведомлений (FCM)
+  pushTokens    PushToken[]
 }
 
 // Сервер (как «гильдия» в Discord) — контейнер для каналов
@@ -165,4 +167,18 @@ model FriendNickname {
   target User @relation("NicknameTarget", fields: [targetId], references: [id], onDelete: Cascade)
 
   @@unique([ownerId, targetId])
+}
+
+// Токен устройства для push-уведомлений (FCM). У одного юзера может быть несколько
+// устройств; токен уникален (одно устройство = один токен, при перерегистрации обновляем владельца).
+model PushToken {
+  id        String   @id @default(cuid())
+  userId    String
+  token     String   @unique
+  platform  String   @default("android")
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }

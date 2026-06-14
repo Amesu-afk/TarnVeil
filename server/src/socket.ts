@@ -2,6 +2,7 @@ import type { Server } from 'socket.io'
 import { prisma } from './lib/prisma'
 import { verifyToken, isAdmin, type TokenPayload } from './lib/auth'
 import { setIO } from './lib/realtime'
+import { sendPushToUser, pushEnabled } from './lib/push'
 
 interface Attachment {
   url: string
@@ -38,6 +39,18 @@ const online = new Map<string, { username: string; displayName: string; count: n
 
 // Кто в каких голосовых каналах: channelId -> Map<socketId, {userId, username, displayName}>
 const voiceRooms = new Map<string, Map<string, { userId: string; username: string; displayName: string }>>()
+
+// Ожидающие звонки для тех, кто был офлайн в момент вызова (приложение закрыто).
+// Шлём push и держим звонок, пока вызываемый не откроет приложение (доставим incoming_call
+// при подключении) или не выйдет таймаут. calleeId -> данные звонка.
+interface CallFrom {
+  id: string
+  username: string
+  displayName: string
+  avatarUrl: string | null
+}
+const pendingCalls = new Map<string, { from: CallFrom; room: string; timer: NodeJS.Timeout }>()
+const PENDING_CALL_TTL = 45000 // 45с — сколько ждём, пока вызываемый откроет приложение
 
 function presenceList() {
   return Array.from(online.entries()).map(([id, v]) => ({ id, username: v.username, displayName: v.displayName }))
@@ -112,6 +125,15 @@ export function setupSocket(io: Server) {
     socket.emit('voice_state', voiceStateList())
 
     console.log(`🔌 ${user.username} подключился (${socket.id})`)
+
+    // Если на нас «висит» звонок (звонили push-ом, пока приложение было закрыто) —
+    // доставляем входящий звонок сейчас, когда соединение установлено.
+    const pending = pendingCalls.get(user.userId)
+    if (pending) {
+      clearTimeout(pending.timer)
+      pendingCalls.delete(user.userId)
+      if (online.has(pending.from.id)) socket.emit('incoming_call', { from: pending.from, room: pending.room })
+    }
 
     socket.on('join_channel', (channelId: string) => {
       for (const room of socket.rooms) {
@@ -235,6 +257,14 @@ export function setupSocket(io: Server) {
       }
       io.to(`user:${recipientId}`).emit('dm_message', out)
       io.to(`user:${user.userId}`).emit('dm_message', out)
+      // Push получателю — только если он сейчас не онлайн (в приложении и так увидит через сокет)
+      if (!online.has(recipientId)) {
+        sendPushToUser(
+          recipientId,
+          { title: displayName, body: content || '📎 Вложение', data: { type: 'dm', fromUserId: user.userId } },
+          'messages'
+        )
+      }
     })
 
     // --- «Печатает…» (эфемерно, ничего не храним) ---
@@ -262,15 +292,36 @@ export function setupSocket(io: Server) {
         select: { id: true }
       })
       if (!fr) return // звонить можно только друзьям
+      const room = dmRoom(user.userId, toUserId)
+      const from: CallFrom = {
+        id: user.userId,
+        username: user.username,
+        displayName,
+        avatarUrl: socket.data.avatarUrl ?? null
+      }
       if (!online.has(toUserId)) {
-        socket.emit('call_unavailable', { toUserId })
+        // Вызываемый офлайн (приложение закрыто). Без Firebase — как раньше, «не в сети».
+        // С push — шлём уведомление и держим звонок, пока он не откроет приложение.
+        if (!pushEnabled()) {
+          socket.emit('call_unavailable', { toUserId })
+          return
+        }
+        const prev = pendingCalls.get(toUserId)
+        if (prev) clearTimeout(prev.timer)
+        const timer = setTimeout(() => {
+          pendingCalls.delete(toUserId)
+          io.to(`user:${user.userId}`).emit('call_unavailable', { toUserId })
+        }, PENDING_CALL_TTL)
+        pendingCalls.set(toUserId, { from, room, timer })
+        sendPushToUser(
+          toUserId,
+          { title: 'Входящий звонок', body: `${displayName} звонит вам`, data: { type: 'call', fromUserId: user.userId, room } },
+          'calls'
+        )
+        socket.emit('call_ringing', { toUserId, room })
         return
       }
-      const room = dmRoom(user.userId, toUserId)
-      io.to(`user:${toUserId}`).emit('incoming_call', {
-        from: { id: user.userId, username: user.username, displayName, avatarUrl: socket.data.avatarUrl ?? null },
-        room
-      })
+      io.to(`user:${toUserId}`).emit('incoming_call', { from, room })
       socket.emit('call_ringing', { toUserId, room })
     })
     socket.on('call_accept', ({ toUserId }: { toUserId?: string }) => {
@@ -281,7 +332,13 @@ export function setupSocket(io: Server) {
       if (toUserId) io.to(`user:${toUserId}`).emit('call_declined', { from: user.userId })
     })
     socket.on('call_cancel', ({ toUserId }: { toUserId?: string }) => {
-      if (toUserId) io.to(`user:${toUserId}`).emit('call_canceled', { from: user.userId })
+      if (!toUserId) return
+      const p = pendingCalls.get(toUserId)
+      if (p) {
+        clearTimeout(p.timer)
+        pendingCalls.delete(toUserId)
+      }
+      io.to(`user:${toUserId}`).emit('call_canceled', { from: user.userId })
     })
     socket.on('call_end', ({ toUserId }: { toUserId?: string }) => {
       if (toUserId) io.to(`user:${toUserId}`).emit('call_ended', { from: user.userId })
