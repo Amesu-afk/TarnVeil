@@ -118,6 +118,53 @@ export async function friendsRoutes(app: FastifyInstance) {
     return reply.send({ ok: true })
   })
 
+  // Мои персональные ники для друзей: { [targetId]: nickname } — видны только мне
+  app.get('/friends/nicknames', async (request, reply) => {
+    const user = getUserFromHeader(request.headers.authorization)
+    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const rows = await prisma.friendNickname.findMany({
+      where: { ownerId: user.userId },
+      select: { targetId: true, nickname: true }
+    })
+    const nicknames: Record<string, string> = {}
+    for (const r of rows) nicknames[r.targetId] = r.nickname
+    return reply.send({ nicknames })
+  })
+
+  // Поставить/сменить/убрать (пустая строка = убрать) персональный ник другу
+  app.post('/friends/nickname', async (request, reply) => {
+    const user = getUserFromHeader(request.headers.authorization)
+    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const { userId, nickname } = (request.body ?? {}) as { userId?: string; nickname?: string }
+    const targetId = (userId ?? '').trim()
+    if (!targetId) return reply.code(400).send({ error: 'Не указан пользователь' })
+    if (targetId === user.userId) return reply.code(400).send({ error: 'Нельзя задать ник себе' })
+    const nick = (nickname ?? '').trim().slice(0, 32)
+
+    // Ник можно ставить только друзьям (приватная подпись собеседника)
+    const friendship = await prisma.friendship.findFirst({
+      where: {
+        status: 'accepted',
+        OR: [
+          { requesterId: user.userId, addresseeId: targetId },
+          { requesterId: targetId, addresseeId: user.userId }
+        ]
+      }
+    })
+    if (!friendship) return reply.code(404).send({ error: 'Это не ваш друг' })
+
+    if (!nick) {
+      await prisma.friendNickname.deleteMany({ where: { ownerId: user.userId, targetId } })
+      return reply.send({ ok: true, nickname: null })
+    }
+    await prisma.friendNickname.upsert({
+      where: { ownerId_targetId: { ownerId: user.userId, targetId } },
+      create: { ownerId: user.userId, targetId, nickname: nick },
+      update: { nickname: nick }
+    })
+    return reply.send({ ok: true, nickname: nick })
+  })
+
   // Удалить друга
   app.delete('/friends/:userId', async (request, reply) => {
     const user = getUserFromHeader(request.headers.authorization)

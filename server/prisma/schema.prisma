@@ -32,6 +32,9 @@ model User {
   dmReceived DirectMessage[] @relation("DMRecipient")
   // «До куда прочитано» по каналам и личке (для индикатора непрочитанного)
   readStates ReadState[]
+  // Персональные ники: которые поставил я (Owner) и которые поставили мне (Target)
+  nicknamesSet  FriendNickname[] @relation("NicknameOwner")
+  nicknamesGot  FriendNickname[] @relation("NicknameTarget")
 }
 
 // Сервер (как «гильдия» в Discord) — контейнер для каналов
@@ -147,4 +150,19 @@ model ReadState {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, kind, refId])
+}
+
+// Персональный ник, который пользователь (owner) даёт другому (target).
+// Виден только владельцу — это его приватная подпись для собеседника.
+model FriendNickname {
+  id        String   @id @default(cuid())
+  ownerId   String
+  targetId  String
+  nickname  String
+  updatedAt DateTime @updatedAt
+
+  owner  User @relation("NicknameOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  target User @relation("NicknameTarget", fields: [targetId], references: [id], onDelete: Cascade)
+
+  @@unique([ownerId, targetId])
 }

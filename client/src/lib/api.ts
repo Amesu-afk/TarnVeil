@@ -139,6 +139,11 @@ export const api = {
   removeFriend: (userId: string, token: string) =>
     request(`/friends/${userId}`, { method: 'DELETE' }, token),
 
+  // Персональные ники для друзей (видны только мне)
+  getNicknames: (token: string) => request('/friends/nicknames', {}, token),
+  setNickname: (userId: string, nickname: string, token: string) =>
+    request('/friends/nickname', { method: 'POST', body: JSON.stringify({ userId, nickname }) }, token),
+
   // --- Личные сообщения ---
   listConversations: (token: string) => request('/dm', {}, token),
   getDmMessages: (userId: string, token: string) => request(`/dm/${userId}/messages`, {}, token),

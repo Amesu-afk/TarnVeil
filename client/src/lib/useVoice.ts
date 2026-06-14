@@ -5,6 +5,7 @@ import {
   Track,
   ConnectionQuality,
   type RemoteTrack,
+  type RemoteParticipant,
   type Participant,
   type LocalTrackPublication
 } from 'livekit-client'
@@ -23,7 +24,23 @@ export interface CallVideo {
 // микрофон, слушаем чужие аудио-дорожки. Всю WebRTC-работу берёт на себя
 // LiveKit-сервер (SFU) — клиент общается только с ним, без P2P между участниками.
 // Дополнительно: камера, демонстрация экрана, «оглушение», пинг (RTT) и качество связи.
-export function useVoice(voiceChannelId: string | null, authToken: string, micId?: string, spkId?: string) {
+export interface AudioProcessing {
+  echoCancellation: boolean // эходав: подавление эха собственного динамика
+  noiseSuppression: boolean // шумодав: подавление фонового шума
+  autoGainControl: boolean // автоусиление громкости микрофона
+}
+
+export function useVoice(
+  voiceChannelId: string | null,
+  authToken: string,
+  micId?: string,
+  spkId?: string,
+  audioProcessing?: AudioProcessing
+) {
+  // Флаги обработки микрофона (по умолчанию всё включено — как в браузере по дефолту)
+  const ec = audioProcessing?.echoCancellation ?? true
+  const ns = audioProcessing?.noiseSuppression ?? true
+  const agc = audioProcessing?.autoGainControl ?? true
   const [muted, setMuted] = useState(false)
   const [micError, setMicError] = useState(false)
   const [speaking, setSpeaking] = useState<Set<string>>(new Set()) // username'ы тех, кто сейчас говорит
@@ -33,6 +50,15 @@ export function useVoice(voiceChannelId: string | null, authToken: string, micId
   const [videos, setVideos] = useState<CallVideo[]>([]) // активные видео-дорожки (камера/экран)
   const [ping, setPing] = useState<number | null>(null) // RTT в мс (сглаженный)
   const [quality, setQuality] = useState<ConnectionQuality | null>(null) // качество связи (наш участник)
+  // Индивидуальная громкость на каждого собеседника (1 = 100%). Ключ — username.
+  const [volumes, setVolumes] = useState<Record<string, number>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('userVolumes') || '{}')
+    } catch {
+      return {}
+    }
+  })
+  const volumesRef = useRef<Record<string, number>>(volumes)
   const roomRef = useRef<Room | null>(null)
   const audioContainerRef = useRef<HTMLDivElement>(null)
   const mutedRef = useRef(false)
@@ -41,7 +67,11 @@ export function useVoice(voiceChannelId: string | null, authToken: string, micId
   const deafenedRef = useRef(false)
   const micIdRef = useRef<string | undefined>(micId)
   const spkIdRef = useRef<string | undefined>(spkId)
+  const audioProcRef = useRef<AudioProcessing>({ echoCancellation: ec, noiseSuppression: ns, autoGainControl: agc })
 
+  useEffect(() => {
+    audioProcRef.current = { echoCancellation: ec, noiseSuppression: ns, autoGainControl: agc }
+  }, [ec, ns, agc])
   useEffect(() => {
     mutedRef.current = muted
   }, [muted])
@@ -64,6 +94,29 @@ export function useVoice(voiceChannelId: string | null, authToken: string, micId
     })
   }
 
+  // Вернуть участнику его сохранённую индивидуальную громкость (по username из identity)
+  function applyVolume(p: RemoteParticipant) {
+    const vol = volumesRef.current[p.identity.split('__')[0]]
+    if (vol !== undefined) p.setVolume(vol)
+  }
+
+  // Поставить громкость собеседнику (1 = 100%, до 2 = 200%). Сохраняем и применяем сразу.
+  function setUserVolume(username: string, volume: number) {
+    setVolumes((prev) => {
+      const next = { ...prev, [username]: volume }
+      volumesRef.current = next
+      try {
+        localStorage.setItem('userVolumes', JSON.stringify(next))
+      } catch {
+        /* приватный режим — игнорируем */
+      }
+      return next
+    })
+    roomRef.current?.remoteParticipants.forEach((p) => {
+      if (p.identity.split('__')[0] === username) p.setVolume(volume)
+    })
+  }
+
   // Смена устройств звука: обновляем рефы и применяем к активной комнате на лету
   useEffect(() => {
     micIdRef.current = micId
@@ -73,6 +126,22 @@ export function useVoice(voiceChannelId: string | null, authToken: string, micId
     if (micId) room.switchActiveDevice('audioinput', micId).catch(() => {})
     if (spkId) room.switchActiveDevice('audiooutput', spkId).catch(() => {})
   }, [micId, spkId])
+
+  // Смена шумодава/эходава во время разговора: перезапускаем микрофонную дорожку
+  // с новыми ограничениями (на первом рендере комнаты ещё нет — тихо выходим).
+  useEffect(() => {
+    const room = roomRef.current
+    if (!room) return
+    const track = room.localParticipant.getTrackPublication(Track.Source.Microphone)?.audioTrack
+    track
+      ?.restartTrack({
+        echoCancellation: ec,
+        noiseSuppression: ns,
+        autoGainControl: agc,
+        ...(micIdRef.current ? { deviceId: micIdRef.current } : {})
+      })
+      .catch(() => {})
+  }, [ec, ns, agc])
 
   useEffect(() => {
     if (!voiceChannelId) return
@@ -86,7 +155,15 @@ export function useVoice(voiceChannelId: string | null, authToken: string, micId
     setPing(null)
     setQuality(null)
 
-    const room = new Room()
+    const room = new Room({
+      // Начальные ограничения захвата микрофона (шумодав/эходав/автоусиление)
+      audioCaptureDefaults: {
+        echoCancellation: audioProcRef.current.echoCancellation,
+        noiseSuppression: audioProcRef.current.noiseSuppression,
+        autoGainControl: audioProcRef.current.autoGainControl,
+        ...(micIdRef.current ? { deviceId: micIdRef.current } : {})
+      }
+    })
     roomRef.current = room
 
     // Пересобрать список видео-дорожек (камеры/экраны) со всех участников
@@ -143,8 +220,20 @@ export function useVoice(voiceChannelId: string | null, authToken: string, micId
     }
     document.addEventListener('visibilitychange', onVisibilityChange)
 
-    // Появилась чужая аудио-дорожка — подключаем её к скрытому <audio>; видео — в список
-    room.on(RoomEvent.TrackSubscribed, (track: RemoteTrack) => {
+    // Мобильный WebView блокирует автоплей входящего звука до жеста пользователя.
+    // startAudio() требует пользовательского жеста — добиваем по первому касанию.
+    const resumeAudioOnGesture = () => {
+      roomRef.current?.startAudio().catch(() => {})
+    }
+    document.addEventListener('pointerdown', resumeAudioOnGesture)
+    document.addEventListener('touchstart', resumeAudioOnGesture)
+
+    // Появилась чужая аудио-дорожка — подключаем её к скрытому <audio>; видео — в список.
+    // ВАЖНО: тут же возвращаем участнику его сохранённую громкость. Это событие
+    // срабатывает при каждом появлении аудио — переподключился участник, мы перезашли
+    // в комнату, LiveKit пересоздал элемент, обновили страницу, участник сменил дорожку —
+    // поэтому громкость не «слетает» к 100%, а каждый раз восстанавливается.
+    room.on(RoomEvent.TrackSubscribed, (track, _pub, participant) => {
       if (track.kind === Track.Kind.Audio) {
         const el = track.attach()
         el.autoplay = true
@@ -155,6 +244,7 @@ export function useVoice(voiceChannelId: string | null, authToken: string, micId
           audioEl.setSinkId?.(spkIdRef.current)?.catch(() => {})
         }
         audioContainerRef.current?.appendChild(el)
+        applyVolume(participant)
       } else {
         refreshVideos()
       }
@@ -236,6 +326,9 @@ export function useVoice(voiceChannelId: string | null, authToken: string, micId
         if (spkIdRef.current) await room.switchActiveDevice('audiooutput', spkIdRef.current).catch(() => {})
         await room.localParticipant.setMicrophoneEnabled(!mutedRef.current)
         await acquireWakeLock()
+        // Пробуем запустить воспроизведение входящего звука сразу (на десктопе
+        // сработает; в мобильном WebView добьём по касанию — см. resumeAudioOnGesture).
+        room.startAudio().catch(() => {})
       } catch (err) {
         console.error('Ошибка голоса (LiveKit):', err)
         if (!cancelled) setMicError(true)
@@ -247,6 +340,8 @@ export function useVoice(voiceChannelId: string | null, authToken: string, micId
       clearInterval(statsTimer)
       clearTimeout(qualityTimer)
       document.removeEventListener('visibilitychange', onVisibilityChange)
+      document.removeEventListener('pointerdown', resumeAudioOnGesture)
+      document.removeEventListener('touchstart', resumeAudioOnGesture)
       releaseWakeLock()
       room.disconnect()
       roomRef.current = null
@@ -329,6 +424,8 @@ export function useVoice(voiceChannelId: string | null, authToken: string, micId
     toggleDeafen,
     videos,
     ping,
-    quality
+    quality,
+    volumes,
+    setUserVolume
   }
 }

@@ -12,7 +12,7 @@ import {
 import { api, fileUrl } from '../lib/api'
 import { downscaleImage } from '../lib/image'
 import { connectSocket, getSocket, disconnectSocket } from '../lib/socket'
-import { useVoice } from '../lib/useVoice'
+import { useVoice, type AudioProcessing } from '../lib/useVoice'
 import type { Track } from 'livekit-client'
 
 interface NamedUser {
@@ -622,8 +622,30 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
   const [voiceChannelId, setVoiceChannelId] = useState<string | null>(null)
   const [micId, setMicId] = useState<string>(() => localStorage.getItem('micId') || '')
   const [spkId, setSpkId] = useState<string>(() => localStorage.getItem('spkId') || '')
-  const { muted, toggleMute, micError, audioContainerRef, speaking, cameraOn, toggleCamera, screenOn, toggleScreen, deafened, toggleDeafen, videos, ping, quality } =
-    useVoice(voiceChannelId, token, micId || undefined, spkId || undefined)
+  // Обработка микрофона (шумодав/эходав/автоусиление) — храним в localStorage, по умолчанию всё вкл.
+  const [audioProcessing, setAudioProcessing] = useState<AudioProcessing>(() => {
+    try {
+      const s = JSON.parse(localStorage.getItem('audioProcessing') || '{}')
+      return {
+        echoCancellation: s.echoCancellation ?? true,
+        noiseSuppression: s.noiseSuppression ?? true,
+        autoGainControl: s.autoGainControl ?? true
+      }
+    } catch {
+      return { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+    }
+  })
+  function toggleAudioProc(key: keyof AudioProcessing) {
+    setAudioProcessing((prev) => {
+      const next = { ...prev, [key]: !prev[key] }
+      localStorage.setItem('audioProcessing', JSON.stringify(next))
+      return next
+    })
+  }
+  const { muted, toggleMute, micError, audioContainerRef, speaking, cameraOn, toggleCamera, screenOn, toggleScreen, deafened, toggleDeafen, videos, ping, quality, volumes, setUserVolume } =
+    useVoice(voiceChannelId, token, micId || undefined, spkId || undefined, audioProcessing)
+  // Чей ползунок громкости сейчас раскрыт (username), null — все свёрнуты
+  const [openVolume, setOpenVolume] = useState<string | null>(null)
   // Видео-дорожки звонка: своя камера/экран и собеседника. Главный экран — приоритет демонстрации.
   const localCamTrack = videos.find((v) => v.isLocal && v.source === 'camera')
   const remoteCamTrack = videos.find((v) => !v.isLocal && v.source === 'camera')
@@ -690,6 +712,24 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
       localStorage.setItem('peerNotes', JSON.stringify(next))
       return next
     })
+  }
+
+  // Персональные ники для друзей (на сервере, видны только мне). Меняем оптимистично —
+  // имя обновляется везде сразу, а запись на сервер шлём с задержкой (дебаунс).
+  const [nicknames, setNicknames] = useState<Record<string, string>>({})
+  const nickSaveTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
+  function changeNickname(userId: string, value: string) {
+    const v = value.slice(0, 32)
+    setNicknames((prev) => {
+      const next = { ...prev }
+      if (v.trim()) next[userId] = v
+      else delete next[userId]
+      return next
+    })
+    clearTimeout(nickSaveTimers.current[userId])
+    nickSaveTimers.current[userId] = setTimeout(() => {
+      api.setNickname(userId, v.trim(), token).catch(() => {})
+    }, 500)
   }
 
   // Поиск по сообщениям открытого чата
@@ -795,10 +835,17 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
     })
   }
 
+  // Имя собеседника с учётом моего персонального ника (если задан) → displayName → логин.
+  // Принимает и обычных юзеров (id), и участников голоса (userId).
+  const nameOf = (u: { id?: string; userId?: string; username: string; displayName?: string | null }): string => {
+    const id = u.id ?? u.userId
+    return (id ? nicknames[id] : undefined) || displayOf(u)
+  }
+
   const onlineIds = new Set(onlineUsers.map((u) => u.id))
   // Участники активного сервера, разбитые на «в сети» / «не в сети» (по глобальному presence).
   // Так в панели справа видны только члены ЭТОГО сервера, а не все онлайн подряд.
-  const byName = (a: NamedUser, b: NamedUser) => displayOf(a).localeCompare(displayOf(b), 'ru')
+  const byName = (a: NamedUser, b: NamedUser) => nameOf(a).localeCompare(nameOf(b), 'ru')
   const serverMembers = activeServer?.members ?? []
   const onlineMembers = serverMembers.filter((m) => onlineIds.has(m.id)).sort(byName)
   const offlineMembers = serverMembers.filter((m) => !onlineIds.has(m.id)).sort(byName)
@@ -806,7 +853,7 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
   const shownFriends = friendsTab === 'online' ? friends.filter((f) => onlineIds.has(f.id)) : friends
   const dmQuery = dmSearch.trim().toLowerCase()
   const shownConversations = dmQuery
-    ? conversations.filter((c) => displayOf(c.user).toLowerCase().includes(dmQuery))
+    ? conversations.filter((c) => nameOf(c.user).toLowerCase().includes(dmQuery))
     : conversations
   const activeDmUser = activeDmUserId
     ? friends.find((f) => f.id === activeDmUserId) ??
@@ -917,6 +964,7 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
     loadFriends()
     loadRequests()
     loadConversations()
+    loadNicknames()
     api
       .getUnread(token)
       .then((d) => {
@@ -1067,6 +1115,14 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
     try {
       const d = await api.listConversations(token)
       setConversations(d.conversations)
+    } catch {
+      /* игнор */
+    }
+  }
+  async function loadNicknames() {
+    try {
+      const d = await api.getNicknames(token)
+      setNicknames(d.nicknames || {})
     } catch {
       /* игнор */
     }
@@ -1671,13 +1727,43 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                     </button>
                     {gear}
                   </div>
-                  {members.map((m) => (
-                    <div className={'voice-member' + (speaking.has(m.username) ? ' speaking' : '')} key={m.socketId}>
-                      <span className="vdot" />
-                      {displayOf(m)}
-                      {m.userId === user.id ? ' (ты)' : ''}
-                    </div>
-                  ))}
+                  {members.map((m) => {
+                    const isSelf = m.userId === user.id
+                    const canVol = here && !isSelf // громкость можно крутить только тем, кого реально слышим
+                    const vol = Math.round((volumes[m.username] ?? 1) * 100)
+                    return (
+                      <div className="voice-member-wrap" key={m.socketId}>
+                        <div className={'voice-member' + (speaking.has(m.username) ? ' speaking' : '')}>
+                          <span className="vdot" />
+                          <span className="vm-name">
+                            {nameOf(m)}
+                            {isSelf ? ' (ты)' : ''}
+                          </span>
+                          {canVol && (
+                            <button
+                              className={'vm-vol-btn' + (openVolume === m.username ? ' on' : '')}
+                              title="Громкость"
+                              onClick={() => setOpenVolume(openVolume === m.username ? null : m.username)}
+                            >
+                              {vol === 0 ? '🔇' : '🔊'}
+                            </button>
+                          )}
+                        </div>
+                        {canVol && openVolume === m.username && (
+                          <div className="vm-vol">
+                            <input
+                              type="range"
+                              min={0}
+                              max={200}
+                              value={vol}
+                              onChange={(e) => setUserVolume(m.username, Number(e.target.value) / 100)}
+                            />
+                            <span className="vm-vol-val">{vol}%</span>
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })}
                 </div>
               )
             })}
@@ -1735,10 +1821,10 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                     className={'dm-item' + (activeDmUserId === c.user.id ? ' active' : '') + (unread ? ' unread' : '')}
                     onClick={() => openDm(c.user.id)}
                   >
-                    <Avatar name={displayOf(c.user)} url={c.user.avatarUrl} className="avatar small">
+                    <Avatar name={nameOf(c.user)} url={c.user.avatarUrl} className="avatar small">
                       <span className={onlineIds.has(c.user.id) ? 'online-dot' : 'offline-dot'} />
                     </Avatar>
-                    <span className="dm-item-name">{displayOf(c.user)}</span>
+                    <span className="dm-item-name">{nameOf(c.user)}</span>
                     {unread ? <span className="unread-badge">{unread}</span> : null}
                   </button>
                 )
@@ -1776,7 +1862,7 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
               <span className="voice-bar-status">
                 {micError ? '⚠️ Нет микрофона' : callStatus === 'outgoing' ? '📞 Звоним…' : '🔊 В разговоре'}
               </span>
-              <span className="voice-bar-channel">{displayOf(callPeer)}</span>
+              <span className="voice-bar-channel">{nameOf(callPeer)}</span>
             </div>
             {!micError && callStatus === 'active' && (
               <button
@@ -1980,12 +2066,12 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                       <span className="hover-time">{formatTime(m.createdAt)}</span>
                     </div>
                   ) : (
-                    <Avatar name={displayOf(m.author)} url={m.author.avatarUrl} className="avatar" />
+                    <Avatar name={nameOf(m.author)} url={m.author.avatarUrl} className="avatar" />
                   )}
                   <div className="message-body">
                     {!grouped && (
                       <div className="message-head">
-                        <span className="author">{displayOf(m.author)}</span>
+                        <span className="author">{nameOf(m.author)}</span>
                         <span className="time">{formatTime(m.createdAt)}</span>
                       </div>
                     )}
@@ -2115,14 +2201,14 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                   ☰
                 </button>
                 <Avatar
-                  name={displayOf(activeDmUser)}
+                  name={nameOf(activeDmUser)}
                   url={activeDmUser.avatarUrl}
                   className="avatar small dm-head-avatar"
                 >
                   <span className={onlineIds.has(activeDmUser.id) ? 'online-dot' : 'offline-dot'} />
                 </Avatar>
                 <div className="dm-head-meta">
-                  <span className="dm-head-name">{displayOf(activeDmUser)}</span>
+                  <span className="dm-head-name">{nameOf(activeDmUser)}</span>
                   <span className={'dm-head-status' + (onlineIds.has(activeDmUser.id) ? '' : ' offline')}>
                     {onlineIds.has(activeDmUser.id) ? 'в сети' : formatLastSeen(activeDmUser.lastSeenAt)}
                   </span>
@@ -2167,7 +2253,7 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                     <IconPhone />
                   </span>
                   <div className="call-top-info">
-                    <div className="call-top-title">Звонок с {displayOf(activeDmUser)}</div>
+                    <div className="call-top-title">Звонок с {nameOf(activeDmUser)}</div>
                     <div className="call-top-sub">
                       {micError
                         ? '⚠️ нет доступа к микрофону'
@@ -2187,19 +2273,19 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                         <span className="call-video-label">
                           {callMainVideo.isLocal
                             ? 'Твой экран'
-                            : displayOf(activeDmUser) + (callMainVideo.source === 'screen' ? ' — экран' : '')}
+                            : nameOf(activeDmUser) + (callMainVideo.source === 'screen' ? ' — экран' : '')}
                         </span>
                       </div>
                     ) : (
                       <>
                         <div className={'call-viz' + (speaking.has(activeDmUser.username) ? ' speaking' : '')}>
                           <Avatar
-                            name={displayOf(activeDmUser)}
+                            name={nameOf(activeDmUser)}
                             url={activeDmUser.avatarUrl}
                             className="call-avatar-xl"
                           />
                         </div>
-                        <div className="call-stage-name">{displayOf(activeDmUser)}</div>
+                        <div className="call-stage-name">{nameOf(activeDmUser)}</div>
                         <div className="call-stage-status">{callStatus === 'active' ? 'В разговоре' : 'Звоним…'}</div>
                         <div className={'call-speaking' + (speaking.has(activeDmUser.username) ? ' on' : '')}>
                           <span className="eq">
@@ -2236,11 +2322,11 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                   <aside className={'call-side' + (callChatOpen ? ' open' : '')}>
                     <div className="call-side-head">Участники — 2</div>
                     <div className="call-part">
-                      <Avatar name={displayOf(activeDmUser)} url={activeDmUser.avatarUrl} className="avatar small">
+                      <Avatar name={nameOf(activeDmUser)} url={activeDmUser.avatarUrl} className="avatar small">
                         <span className={callStatus === 'active' ? 'online-dot' : 'offline-dot'} />
                       </Avatar>
                       <div className="member-meta">
-                        <span className="member-name">{displayOf(activeDmUser)}</span>
+                        <span className="member-name">{nameOf(activeDmUser)}</span>
                         <span className="member-status online">
                           {callStatus === 'active' ? 'В разговоре' : 'Звоним…'}
                         </span>
@@ -2257,6 +2343,19 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                           <IconMic />
                         )}
                       </span>
+                    </div>
+                    <div className="call-vol">
+                      <span className="call-vol-icon">
+                        {Math.round((volumes[activeDmUser.username] ?? 1) * 100) === 0 ? '🔇' : '🔊'}
+                      </span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={200}
+                        value={Math.round((volumes[activeDmUser.username] ?? 1) * 100)}
+                        onChange={(e) => setUserVolume(activeDmUser!.username, Number(e.target.value) / 100)}
+                      />
+                      <span className="call-vol-val">{Math.round((volumes[activeDmUser.username] ?? 1) * 100)}%</span>
                     </div>
                     <div className="call-part">
                       <Avatar name={displayOf(user)} url={user.avatarUrl} className="avatar small">
@@ -2288,7 +2387,7 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                       {dmMessages.map((m) => (
                         <div className={'call-msg' + (m.senderId === user.id ? ' me' : '')} key={m.id}>
                           <div className="call-msg-head">
-                            <span className="call-msg-name">{displayOf(m.sender)}</span>
+                            <span className="call-msg-name">{nameOf(m.sender)}</span>
                             <span className="call-msg-time">{formatTime(m.createdAt)}</span>
                           </div>
                           <div className="call-msg-text">{linkify(m.content)}</div>
@@ -2426,7 +2525,7 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
               </div>
             )}
             <div className="messages">
-              {dmMessages.length === 0 && <div className="empty">Начни переписку с {displayOf(activeDmUser)} 👋</div>}
+              {dmMessages.length === 0 && <div className="empty">Начни переписку с {nameOf(activeDmUser)} 👋</div>}
               {searching && shownDms.length === 0 && dmMessages.length > 0 && (
                 <div className="empty">Ничего не найдено</div>
               )}
@@ -2454,12 +2553,12 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                           <span className="hover-time">{formatTime(m.createdAt)}</span>
                         </div>
                       ) : (
-                        <Avatar name={displayOf(m.sender)} url={m.sender.avatarUrl} className="avatar" />
+                        <Avatar name={nameOf(m.sender)} url={m.sender.avatarUrl} className="avatar" />
                       )}
                       <div className="message-body">
                         {!grouped && (
                           <div className="message-head">
-                            <span className="author">{displayOf(m.sender)}</span>
+                            <span className="author">{nameOf(m.sender)}</span>
                             <span className="time">{formatTime(m.createdAt)}</span>
                           </div>
                         )}
@@ -2556,7 +2655,7 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                     notifyTyping('dm')
                   }}
                   onPaste={handlePaste}
-                  placeholder={`Написать ${displayOf(activeDmUser)}`}
+                  placeholder={`Написать ${nameOf(activeDmUser)}`}
                   autoFocus
                 />
                 <button type="button" className="comp-ic emoji-toggle" onClick={() => setEmojiOpen((o) => !o)} title="Эмодзи">
@@ -2644,9 +2743,9 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                         <div className="friends-section-title">Входящие заявки — {incoming.length}</div>
                         {incoming.map((r) => (
                           <div className="friend-row" key={r.id}>
-                            <Avatar name={displayOf(r.user)} url={r.user.avatarUrl} className="avatar small" />
+                            <Avatar name={nameOf(r.user)} url={r.user.avatarUrl} className="avatar small" />
                             <div className="friend-meta">
-                              <span className="friend-name">{displayOf(r.user)}</span>
+                              <span className="friend-name">{nameOf(r.user)}</span>
                               <span className="friend-status">Хочет добавить вас в друзья</span>
                             </div>
                             <button className="primary small" onClick={() => acceptRequest(r.id)}>
@@ -2664,9 +2763,9 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                         <div className="friends-section-title">Исходящие — {outgoing.length}</div>
                         {outgoing.map((r) => (
                           <div className="friend-row" key={r.id}>
-                            <Avatar name={displayOf(r.user)} url={r.user.avatarUrl} className="avatar small" />
+                            <Avatar name={nameOf(r.user)} url={r.user.avatarUrl} className="avatar small" />
                             <div className="friend-meta">
-                              <span className="friend-name">{displayOf(r.user)}</span>
+                              <span className="friend-name">{nameOf(r.user)}</span>
                               <span className="friend-status">Заявка отправлена</span>
                             </div>
                             <span className="friend-pending">ожидает</span>
@@ -2690,11 +2789,11 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                     const on = onlineIds.has(f.id)
                     return (
                       <div className="friend-row" key={f.id}>
-                        <Avatar name={displayOf(f)} url={f.avatarUrl} className="avatar small">
+                        <Avatar name={nameOf(f)} url={f.avatarUrl} className="avatar small">
                           <span className={on ? 'online-dot' : 'offline-dot'} />
                         </Avatar>
                         <div className="friend-meta">
-                          <span className="friend-name">{displayOf(f)}</span>
+                          <span className="friend-name">{nameOf(f)}</span>
                           <span className={'friend-status' + (on ? ' online' : '')}>
                             {on ? 'в сети' : formatLastSeen(f.lastSeenAt)}
                           </span>
@@ -2727,14 +2826,30 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
       {view === 'home' && activeDmUser && infoOpen && !(callPeer && callPeer.id === activeDmUser.id) && (
         <aside className="info-panel">
           <div className="info-profile">
-            <Avatar name={displayOf(activeDmUser)} url={activeDmUser.avatarUrl} className="info-avatar">
+            <Avatar name={nameOf(activeDmUser)} url={activeDmUser.avatarUrl} className="info-avatar">
               <span className={(onlineIds.has(activeDmUser.id) ? 'online-dot' : 'offline-dot') + ' big'} />
             </Avatar>
-            <div className="info-name">{displayOf(activeDmUser)}</div>
+            <div className="info-name">{nameOf(activeDmUser)}</div>
             <div className={'info-status' + (onlineIds.has(activeDmUser.id) ? ' online' : '')}>
               {onlineIds.has(activeDmUser.id) ? 'в сети' : formatLastSeen(activeDmUser.lastSeenAt)}
             </div>
           </div>
+
+          {activeDmIsFriend && (
+            <div className="info-note">
+              <div className="info-note-head">
+                ✏️ Ник для друга
+              </div>
+              <input
+                className="info-nick-input"
+                value={nicknames[activeDmUser.id] || ''}
+                onChange={(e) => changeNickname(activeDmUser!.id, e.target.value)}
+                placeholder={nameOf(activeDmUser)}
+                maxLength={32}
+              />
+              <div className="info-nick-hint">Видите только вы</div>
+            </div>
+          )}
 
           <div className="info-note">
             <div className="info-note-head">
@@ -2838,12 +2953,12 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
         <div className="members-title">В сети — {onlineMembers.length}</div>
         {onlineMembers.map((u) => (
           <div className="member" key={u.id}>
-            <Avatar name={displayOf(u)} url={u.avatarUrl} className="avatar small">
+            <Avatar name={nameOf(u)} url={u.avatarUrl} className="avatar small">
               <span className="online-dot" />
             </Avatar>
             <div className="member-meta">
               <span className="member-name">
-                {displayOf(u)}
+                {nameOf(u)}
                 {u.id === user.id ? ' (ты)' : ''}
               </span>
               <span className="member-status online">В сети</span>
@@ -2856,12 +2971,12 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
             <div className="members-title">Не в сети — {offlineMembers.length}</div>
             {offlineMembers.map((u) => (
               <div className="member offline" key={u.id}>
-                <Avatar name={displayOf(u)} url={u.avatarUrl} className="avatar small">
+                <Avatar name={nameOf(u)} url={u.avatarUrl} className="avatar small">
                   <span className="offline-dot" />
                 </Avatar>
                 <div className="member-meta">
                   <span className="member-name">
-                    {displayOf(u)}
+                    {nameOf(u)}
                     {u.id === user.id ? ' (ты)' : ''}
                   </span>
                   <span className="member-status">{formatLastSeen(u.lastSeenAt)}</span>
@@ -3069,6 +3184,47 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                   ))}
                 </select>
 
+                <label className="settings-label">Обработка микрофона</label>
+                <div className="settings-toggles">
+                  <label className="toggle-row">
+                    <span className="toggle-text">
+                      <span className="toggle-title">Шумоподавление</span>
+                      <span className="toggle-sub">Убирает фоновый шум: клавиатуру, вентилятор, гул</span>
+                    </span>
+                    <input
+                      type="checkbox"
+                      className="toggle-switch"
+                      checked={audioProcessing.noiseSuppression}
+                      onChange={() => toggleAudioProc('noiseSuppression')}
+                    />
+                  </label>
+                  <label className="toggle-row">
+                    <span className="toggle-text">
+                      <span className="toggle-title">Эхоподавление</span>
+                      <span className="toggle-sub">Убирает эхо от динамиков, попавшее в микрофон</span>
+                    </span>
+                    <input
+                      type="checkbox"
+                      className="toggle-switch"
+                      checked={audioProcessing.echoCancellation}
+                      onChange={() => toggleAudioProc('echoCancellation')}
+                    />
+                  </label>
+                  <label className="toggle-row">
+                    <span className="toggle-text">
+                      <span className="toggle-title">Автоусиление громкости</span>
+                      <span className="toggle-sub">Выравнивает громкость, если говоришь тихо или громко</span>
+                    </span>
+                    <input
+                      type="checkbox"
+                      className="toggle-switch"
+                      checked={audioProcessing.autoGainControl}
+                      onChange={() => toggleAudioProc('autoGainControl')}
+                    />
+                  </label>
+                </div>
+                <div className="settings-hint">Применяется сразу, даже во время разговора</div>
+
                 {settingsMsg && <div className="add-friend-msg">{settingsMsg}</div>}
 
                 <div className="settings-actions">
@@ -3192,11 +3348,11 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
         <div className="modal-overlay">
           <div className="modal call-incoming">
             <Avatar
-              name={displayOf(incomingCall.from)}
+              name={nameOf(incomingCall.from)}
               url={incomingCall.from.avatarUrl}
               className="avatar call-avatar"
             />
-            <h2>{displayOf(incomingCall.from)}</h2>
+            <h2>{nameOf(incomingCall.from)}</h2>
             <p className="hint-text">Входящий звонок…</p>
             <div className="call-actions">
               <button className="call-accept" onClick={acceptCall}>
