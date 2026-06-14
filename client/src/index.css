@@ -336,6 +336,7 @@ button.link:hover {
   gap: 12px;
   margin-top: 17px;
   position: relative;
+  animation: msgIn 0.22s ease;
 }
 .message-body {
   min-width: 0;
@@ -437,6 +438,7 @@ button.link:hover {
   align-items: center;
   justify-content: center;
   z-index: 100;
+  animation: overlayIn 0.18s ease;
 }
 .modal {
   background: var(--bg-channels);
@@ -446,6 +448,32 @@ button.link:hover {
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
   display: flex;
   flex-direction: column;
+  animation: modalIn 0.22s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+
+/* Плавные появления (модалки, сообщения). Только transform/opacity — без дёрганья лейаута. */
+@keyframes overlayIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes modalIn {
+  from { opacity: 0; transform: translateY(8px) scale(0.97); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes msgIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Уважаем системную настройку «уменьшить движение» */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
 }
 .modal h2 {
   font-size: 20px;

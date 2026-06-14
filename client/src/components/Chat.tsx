@@ -255,13 +255,6 @@ function IconDots() {
     </svg>
   )
 }
-function IconGift() {
-  return (
-    <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
-      <path d="M20 6h-2.18A3 3 0 0 0 12 2.78 3 3 0 0 0 6.18 6H4a1 1 0 0 0-1 1v3a1 1 0 0 0 1 1v8a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-8a1 1 0 0 0 1-1V7a1 1 0 0 0-1-1Zm-9 14H6v-7h5Zm0-9H5V8h6Zm0-4a1 1 0 1 1-1-1 1 1 0 0 1 1 1Zm4 0a1 1 0 1 1 1 1 1 1 0 0 1-1-1Zm3 13h-5v-7h5Zm1-9h-6V8h6Z" />
-    </svg>
-  )
-}
 function IconPlusCircle() {
   return (
     <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true">

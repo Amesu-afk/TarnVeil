@@ -84,7 +84,19 @@ fastify.register(fastifyStatic, {
 // тогда всё приложение доступно по одному адресу (удобно для туннеля/хостинга).
 const clientDist = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'client', 'dist')
 if (existsSync(clientDist)) {
-  fastify.register(fastifyStatic, { root: clientDist })
+  fastify.register(fastifyStatic, {
+    root: clientDist,
+    cacheControl: false,
+    setHeaders: (res, filePath) => {
+      // Хешированные ассеты (/assets/index-<hash>.js|css) неизменяемы → кэшируем навсегда.
+      // index.html и остальное — no-cache, чтобы после деплоя сразу подхватывался свежий билд.
+      if (/[\\/]assets[\\/]/.test(filePath)) {
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
+      } else {
+        res.setHeader('Cache-Control', 'no-cache')
+      }
+    }
+  })
   fastify.log.info(`📦 отдаю веб-клиент из ${clientDist}`)
 }
 
