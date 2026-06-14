@@ -169,6 +169,38 @@ button.link:hover {
   border-radius: 16px;
   background: var(--accent);
 }
+/* Иконка «Скачать приложение» — прижата к низу рейла, зелёная */
+.server-icon.download {
+  margin-top: auto;
+  color: #23a55a;
+  text-decoration: none;
+  cursor: pointer;
+}
+.server-icon.download:hover {
+  border-radius: 16px;
+  background: #23a55a;
+  color: #fff;
+}
+/* Кнопка скачивания приложения на экране входа */
+.download-app {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 8px;
+  padding: 11px 14px;
+  border-radius: 8px;
+  background: #23a55a;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.download-app:hover {
+  background: #1e9150;
+}
 
 /* Колонка каналов */
 .channels {

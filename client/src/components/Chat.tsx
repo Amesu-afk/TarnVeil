@@ -10,6 +10,7 @@ import {
   type ReactNode
 } from 'react'
 import { api, fileUrl } from '../lib/api'
+import { Capacitor } from '@capacitor/core'
 import { downscaleImage } from '../lib/image'
 import { connectSocket, getSocket, disconnectSocket } from '../lib/socket'
 import { initPush, stopPush, onPushTap } from '../lib/push'
@@ -1630,6 +1631,20 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
         <button className="server-icon add" title="Создать или войти в сервер" onClick={() => openModal('server')}>
           +
         </button>
+        {/* Скачать Android-приложение — только в вебе (внутри самого приложения не нужно) */}
+        {!Capacitor.isNativePlatform() && (
+          <a
+            className="server-icon download"
+            href={fileUrl('/download/voxgrid.apk')}
+            title="Скачать приложение для Android"
+            download
+          >
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
+              <path d="M12 3a1 1 0 0 1 1 1v9.59l3.3-3.3a1 1 0 1 1 1.4 1.42l-5 5a1 1 0 0 1-1.4 0l-5-5a1 1 0 1 1 1.4-1.42l3.3 3.3V4a1 1 0 0 1 1-1Z" />
+              <path d="M5 19a1 1 0 0 1 1-1h12a1 1 0 1 1 0 2H6a1 1 0 0 1-1-1Z" />
+            </svg>
+          </a>
+        )}
       </aside>
 
       {/* Колонка каналов */}

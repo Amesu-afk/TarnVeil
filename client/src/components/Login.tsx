@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
-import { api } from '../lib/api'
+import { api, fileUrl } from '../lib/api'
+import { Capacitor } from '@capacitor/core'
 
 interface User {
   id: string
@@ -86,6 +87,16 @@ export default function Login({ onAuth }: Props) {
         >
           {mode === 'login' ? 'Нет аккаунта? Создать' : 'Уже есть аккаунт? Войти'}
         </button>
+
+        {!Capacitor.isNativePlatform() && (
+          <a className="download-app" href={fileUrl('/download/voxgrid.apk')} download>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+              <path d="M12 3a1 1 0 0 1 1 1v9.59l3.3-3.3a1 1 0 1 1 1.4 1.42l-5 5a1 1 0 0 1-1.4 0l-5-5a1 1 0 1 1 1.4-1.42l3.3 3.3V4a1 1 0 0 1 1-1Z" />
+              <path d="M5 19a1 1 0 0 1 1-1h12a1 1 0 1 1 0 2H6a1 1 0 0 1-1-1Z" />
+            </svg>
+            Скачать приложение для Android
+          </a>
+        )}
       </form>
     </div>
   )

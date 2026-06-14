@@ -65,6 +65,21 @@ fastify.register(fastifyStatic, {
   }
 })
 
+// Раздача Android-APK для скачивания прямо с сайта (кнопка в клиенте → /download/voxgrid.apk).
+// Папка downloads/ — как uploads/: вне git, переживает редеплой (git archive её не трогает).
+// no-cache, чтобы пользователи всегда получали свежий APK после пересборки.
+const DOWNLOAD_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'downloads')
+if (!existsSync(DOWNLOAD_DIR)) mkdirSync(DOWNLOAD_DIR, { recursive: true })
+fastify.register(fastifyStatic, {
+  root: DOWNLOAD_DIR,
+  prefix: '/download/',
+  decorateReply: false,
+  cacheControl: false,
+  setHeaders: (res) => {
+    res.setHeader('Cache-Control', 'no-cache')
+  }
+})
+
 // В собранном виде отдаём веб-клиент (client/dist) прямо с сервера —
 // тогда всё приложение доступно по одному адресу (удобно для туннеля/хостинга).
 const clientDist = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'client', 'dist')
