@@ -15,6 +15,8 @@ npm-debug.log*
 # окружение / секреты
 .env
 .env.*
+firebase-service-account.json
+google-services.json
 
 # база данных (появится в Фазе 1)
 *.db
