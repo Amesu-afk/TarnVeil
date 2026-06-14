@@ -10,6 +10,14 @@ import {
   type LocalTrackPublication
 } from 'livekit-client'
 import { api } from './api'
+import { Capacitor } from '@capacitor/core'
+
+// На нативе (Android WebView) HTMLMediaElement.volume для WebRTC-звука игнорируется —
+// громкость уходит в системный поток «звонка». Поэтому на нативе включаем webAudioMix:
+// LiveKit проигрывает звук через Web Audio (AudioContext), а громкость регулируется
+// gain-узлом per-user. На десктопе/вебе оставляем как было (там работают el.volume и
+// выбор устройства вывода через setSinkId, который Web Audio ломает).
+const WEB_AUDIO_MIX = Capacitor.isNativePlatform()
 
 // Видео-дорожка участника (камера или демонстрация экрана) для отрисовки в окне звонка
 export interface CallVideo {
@@ -85,8 +93,17 @@ export function useVoice(
     deafenedRef.current = deafened
   }, [deafened])
 
-  // Заглушить/включить весь входящий звук (мьютим скрытые <audio>)
+  // Заглушить/включить весь входящий звук.
+  // desktop/web — мьютим скрытые <audio>; native (webAudioMix) — звук идёт через Web Audio,
+  // сам <audio> уже заглушён LiveKit'ом, поэтому глушим громкостью (gain → 0 и обратно).
   function setOutputMuted(mute: boolean) {
+    if (WEB_AUDIO_MIX) {
+      roomRef.current?.remoteParticipants.forEach((p) => {
+        const name = p.identity.split('__')[0]
+        p.setVolume(mute ? 0 : (volumesRef.current[name] ?? 1))
+      })
+      return
+    }
     const c = audioContainerRef.current
     if (!c) return
     c.querySelectorAll('audio').forEach((el) => {
@@ -94,9 +111,15 @@ export function useVoice(
     })
   }
 
-  // Вернуть участнику его сохранённую индивидуальную громкость (по username из identity)
+  // Вернуть участнику его громкость (при появлении дорожки и при смене настроек).
+  // На нативе учитываем «оглушение» (если оглушены — 0), т.к. там это единственный путь к тишине.
   function applyVolume(p: RemoteParticipant) {
-    const vol = volumesRef.current[p.identity.split('__')[0]]
+    const name = p.identity.split('__')[0]
+    if (WEB_AUDIO_MIX) {
+      p.setVolume(deafenedRef.current ? 0 : (volumesRef.current[name] ?? 1))
+      return
+    }
+    const vol = volumesRef.current[name]
     if (vol !== undefined) p.setVolume(vol)
   }
 
@@ -112,8 +135,10 @@ export function useVoice(
       }
       return next
     })
+    // на нативе, если сейчас «оглушены», держим 0 — реальная громкость вернётся при снятии оглушения
+    const target = WEB_AUDIO_MIX && deafenedRef.current ? 0 : volume
     roomRef.current?.remoteParticipants.forEach((p) => {
-      if (p.identity.split('__')[0] === username) p.setVolume(volume)
+      if (p.identity.split('__')[0] === username) p.setVolume(target)
     })
   }
 
@@ -156,6 +181,8 @@ export function useVoice(
     setQuality(null)
 
     const room = new Room({
+      // На нативе — проигрывание через Web Audio, чтобы работала per-user громкость (см. WEB_AUDIO_MIX)
+      webAudioMix: WEB_AUDIO_MIX,
       // Начальные ограничения захвата микрофона (шумодав/эходав/автоусиление)
       audioCaptureDefaults: {
         echoCancellation: audioProcRef.current.echoCancellation,
@@ -237,7 +264,9 @@ export function useVoice(
       if (track.kind === Track.Kind.Audio) {
         const el = track.attach()
         el.autoplay = true
-        el.muted = deafenedRef.current // при «оглушении» новые дорожки тоже молчат
+        // на нативе сам элемент глушит LiveKit (звук идёт через Web Audio), оглушение — через gain (applyVolume ниже);
+        // на десктопе/вебе глушим элемент напрямую
+        if (!WEB_AUDIO_MIX) el.muted = deafenedRef.current
         // Вывод в выбранный динамик (где поддерживается setSinkId — Chromium/Electron)
         if (spkIdRef.current) {
           const audioEl = el as HTMLMediaElement & { setSinkId?: (id: string) => Promise<void> }
