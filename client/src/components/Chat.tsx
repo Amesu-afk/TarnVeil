@@ -322,6 +322,14 @@ function IconScreenShare() {
     </svg>
   )
 }
+// «Отключиться» от голоса — стрелка, выходящая из дверного проёма (logout)
+function IconLeave() {
+  return (
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
+      <path d="M16 13v-2H7V8l-5 4 5 4v-3h9Zm3-10H9a2 2 0 0 0-2 2v3h2V5h10v14H9v-3H7v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2Z" />
+    </svg>
+  )
+}
 
 // Длительность разговора: мм:сс (или ч:мм:сс после часа)
 function formatDuration(sec: number): string {
@@ -641,6 +649,18 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
     useVoice(voiceChannelId, token, micId || undefined, spkId || undefined, audioProcessing)
   // Чей ползунок громкости сейчас раскрыт (username), null — все свёрнуты
   const [openVolume, setOpenVolume] = useState<string | null>(null)
+  // Запоминаем громкость до «заглушения», чтобы вернуть её при включении
+  const preMuteVolRef = useRef<Record<string, number>>({})
+  // Заглушить/включить участника лично для себя (мьют = громкость 0)
+  function toggleMutePeer(username: string) {
+    const cur = volumes[username] ?? 1
+    if (cur > 0) {
+      preMuteVolRef.current[username] = cur
+      setUserVolume(username, 0)
+    } else {
+      setUserVolume(username, preMuteVolRef.current[username] || 1)
+    }
+  }
   // Видео-дорожки звонка: своя камера/экран и собеседника. Главный экран — приоритет демонстрации.
   const localCamTrack = videos.find((v) => v.isLocal && v.source === 'camera')
   const remoteCamTrack = videos.find((v) => !v.isLocal && v.source === 'camera')
@@ -653,6 +673,12 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
   const [callStatus, setCallStatus] = useState<'outgoing' | 'active' | null>(null)
   const [incomingCall, setIncomingCall] = useState<{ from: NamedUser; room: string } | null>(null)
   const [callNote, setCallNote] = useState('')
+  // Окно звонка: на ком крупный фокус. false — собеседник/демонстрация (по умолчанию), true — ты сам.
+  // Переключается кликом по мини-плитке. Сбрасывается, когда звонок завершён.
+  const [focusSelf, setFocusSelf] = useState(false)
+  useEffect(() => {
+    if (!callPeer) setFocusSelf(false)
+  }, [callPeer])
   // Правая панель в окне звонка: на десктопе открыта, на телефоне закрыта (чтобы не теснить кнопки)
   const [callChatOpen, setCallChatOpen] = useState(() => (typeof window !== 'undefined' ? window.innerWidth > 768 : true))
   const [qualityOpen, setQualityOpen] = useState(true) // секция «Качество звука» в окне звонка
@@ -1771,14 +1797,22 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                         </div>
                         {canVol && openVolume === m.username && (
                           <div className="vm-vol">
-                            <input
-                              type="range"
-                              min={0}
-                              max={200}
-                              value={vol}
-                              onChange={(e) => setUserVolume(m.username, Number(e.target.value) / 100)}
-                            />
-                            <span className="vm-vol-val">{vol}%</span>
+                            <button
+                              className={'vm-mute' + (vol === 0 ? ' on' : '')}
+                              onClick={() => toggleMutePeer(m.username)}
+                            >
+                              {vol === 0 ? 'Включить звук' : 'Заглушить'}
+                            </button>
+                            <div className="vm-vol-row">
+                              <input
+                                type="range"
+                                min={0}
+                                max={200}
+                                value={vol}
+                                onChange={(e) => setUserVolume(m.username, Number(e.target.value) / 100)}
+                              />
+                              <span className="vm-vol-val">{vol}%</span>
+                            </div>
                           </div>
                         )}
                       </div>
@@ -1857,21 +1891,33 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
         {voiceChannelId && !callPeer && (
           <div className="voice-bar">
             <div className="voice-bar-info">
-              <span className="voice-bar-status">{micError ? '⚠️ Нет микрофона' : '🔊 Голос подключён'}</span>
+              <span className={'voice-bar-status' + (micError ? ' err' : '')}>
+                <span className="vb-signal" aria-hidden="true" />
+                {micError ? 'Нет микрофона' : 'Голос подключён'}
+              </span>
               <span className="voice-bar-channel">{voiceChannelName}</span>
             </div>
-            {!micError && (
+            <div className="voice-bar-actions">
+              {!micError && (
+                <button
+                  className={'vb-ic' + (muted ? ' off' : '')}
+                  onClick={toggleMute}
+                  title={muted ? 'Включить микрофон' : 'Выключить микрофон'}
+                >
+                  {muted ? <IconMicOff /> : <IconMic />}
+                </button>
+              )}
               <button
-                className={'voice-mute' + (muted ? ' muted' : '')}
-                onClick={toggleMute}
-                title={muted ? 'Включить микрофон' : 'Выключить микрофон'}
+                className={'vb-ic' + (deafened ? ' off' : '')}
+                onClick={toggleDeafen}
+                title={deafened ? 'Включить звук' : 'Заглушить звук'}
               >
-                {muted ? '🔇' : '🎤'}
+                {deafened ? <IconDeafen /> : <IconHeadphones />}
               </button>
-            )}
-            <button className="voice-leave" onClick={leaveVoice} title="Выйти из голоса">
-              Выйти
-            </button>
+              <button className="vb-ic leave" onClick={leaveVoice} title="Отключиться от голоса">
+                <IconLeave />
+              </button>
+            </div>
           </div>
         )}
 
@@ -1879,36 +1925,44 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
         {callPeer && !(view === 'home' && activeDmUserId === callPeer.id) && (
           <div className={'voice-bar call-bar' + (speaking.has(callPeer.username) ? ' speaking' : '')}>
             <div className="voice-bar-info">
-              <span className="voice-bar-status">
-                {micError ? '⚠️ Нет микрофона' : callStatus === 'outgoing' ? '📞 Звоним…' : '🔊 В разговоре'}
+              <span className={'voice-bar-status' + (micError ? ' err' : '')}>
+                <span className={'vb-signal' + (callStatus === 'outgoing' ? ' ring' : '')} aria-hidden="true" />
+                {micError ? 'Нет микрофона' : callStatus === 'outgoing' ? 'Звоним…' : 'В разговоре'}
               </span>
               <span className="voice-bar-channel">{nameOf(callPeer)}</span>
             </div>
-            {!micError && callStatus === 'active' && (
-              <button
-                className={'voice-mute' + (muted ? ' muted' : '')}
-                onClick={toggleMute}
-                title={muted ? 'Включить микрофон' : 'Выключить микрофон'}
-              >
-                {muted ? '🔇' : '🎤'}
+            <div className="voice-bar-actions">
+              {!micError && callStatus === 'active' && (
+                <button
+                  className={'vb-ic' + (muted ? ' off' : '')}
+                  onClick={toggleMute}
+                  title={muted ? 'Включить микрофон' : 'Выключить микрофон'}
+                >
+                  {muted ? <IconMicOff /> : <IconMic />}
+                </button>
+              )}
+              <button className="vb-ic leave hangup" onClick={hangUp} title="Положить трубку">
+                <IconPhone />
               </button>
-            )}
-            <button className="voice-leave" onClick={hangUp} title="Положить трубку">
-              📵
-            </button>
+            </div>
           </div>
         )}
 
         <div className="user-bar">
-          <Avatar name={displayOf(user)} url={user.avatarUrl} className="avatar small" />
-          <span className="me">{displayOf(user)}</span>
+          <Avatar name={displayOf(user)} url={user.avatarUrl} className="avatar small">
+            <span className="online-dot" />
+          </Avatar>
+          <div className="user-bar-meta">
+            <span className="me">{displayOf(user)}</span>
+            <span className="user-bar-sub">в сети</span>
+          </div>
           {isAdmin && (
             <span className="admin-badge" title="Глобальный администратор">
               admin
             </span>
           )}
-          <button className="logout" onClick={() => openModal('settings')} title="Настройки">
-            ⚙
+          <button className="user-bar-gear" onClick={() => openModal('settings')} title="Настройки">
+            <IconSettings />
           </button>
         </div>
       </nav>
@@ -2287,7 +2341,22 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                 <div className="call-body">
                   {/* Сцена: собеседник + своё мини-окно */}
                   <div className="call-stage">
-                    {callMainVideo ? (
+                    {focusSelf ? (
+                      localCamTrack ? (
+                        <div className="call-video-main">
+                          <CallVideo track={localCamTrack.track} mirror />
+                          <span className="call-video-label">Твоя камера</span>
+                        </div>
+                      ) : (
+                        <>
+                          <div className={'call-viz' + (speaking.has(user.username) ? ' speaking' : '')}>
+                            <Avatar name={displayOf(user)} url={user.avatarUrl} className="call-avatar-xl" />
+                          </div>
+                          <div className="call-stage-name">{displayOf(user)} (ты)</div>
+                          <div className="call-stage-status">{muted ? 'Микрофон выключен' : 'В разговоре'}</div>
+                        </>
+                      )
+                    ) : callMainVideo ? (
                       <div className="call-video-main">
                         <CallVideo track={callMainVideo.track} />
                         <span className="call-video-label">
@@ -2319,23 +2388,46 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                       </>
                     )}
 
-                    <div className="call-self">
-                      {localCamTrack ? (
-                        <CallVideo track={localCamTrack.track} mirror className="call-self-video" />
+                    {/* Мини-плитка: показывает того, кто НЕ на главной сцене. Клик — поменять фокус. */}
+                    <button
+                      type="button"
+                      className="call-self"
+                      onClick={() => setFocusSelf((v) => !v)}
+                      title={focusSelf ? 'Развернуть собеседника' : 'Развернуть себя'}
+                    >
+                      {focusSelf ? (
+                        <>
+                          {remoteCamTrack ? (
+                            <CallVideo track={remoteCamTrack.track} className="call-self-video" />
+                          ) : (
+                            <Avatar
+                              name={nameOf(activeDmUser)}
+                              url={activeDmUser.avatarUrl}
+                              className={'call-self-avatar' + (speaking.has(activeDmUser.username) ? ' speaking' : '')}
+                            />
+                          )}
+                          <span className="call-self-name">{nameOf(activeDmUser)}</span>
+                        </>
                       ) : (
-                        <Avatar
-                          name={displayOf(user)}
-                          url={user.avatarUrl}
-                          className={'call-self-avatar' + (speaking.has(user.username) ? ' speaking' : '')}
-                        />
+                        <>
+                          {localCamTrack ? (
+                            <CallVideo track={localCamTrack.track} mirror className="call-self-video" />
+                          ) : (
+                            <Avatar
+                              name={displayOf(user)}
+                              url={user.avatarUrl}
+                              className={'call-self-avatar' + (speaking.has(user.username) ? ' speaking' : '')}
+                            />
+                          )}
+                          <span className="call-self-name">{displayOf(user)} (ты)</span>
+                          {muted && (
+                            <span className="call-self-mute" title="Микрофон выключен">
+                              <IconMicOff />
+                            </span>
+                          )}
+                        </>
                       )}
-                      <span className="call-self-name">{displayOf(user)} (ты)</span>
-                      {muted && (
-                        <span className="call-self-mute" title="Микрофон выключен">
-                          <IconMicOff />
-                        </span>
-                      )}
-                    </div>
+                    </button>
                   </div>
 
                   {/* Правая панель: участники + чат звонка */}
@@ -3015,6 +3107,11 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
       {modal && (
         <div className="modal-overlay" onClick={closeModal}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <button className="modal-x" onClick={closeModal} title="Закрыть" aria-label="Закрыть">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true">
+                <path d="M6 6l12 12M18 6L6 18" />
+              </svg>
+            </button>
             {modal === 'invite' ? (
               <>
                 <h2>Код приглашения</h2>
@@ -3260,11 +3357,6 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                   )}
                   <button type="button" className="btn-danger" onClick={handleLogout}>
                     ⎋ Выйти из аккаунта
-                  </button>
-                </div>
-                <div className="modal-actions">
-                  <button type="button" className="link" onClick={closeModal}>
-                    Закрыть
                   </button>
                 </div>
               </>

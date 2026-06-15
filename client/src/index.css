@@ -288,27 +288,56 @@ button.link:hover {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 10px;
-  background: #232428;
+  padding: 8px 8px 8px 10px;
+  background: rgba(0, 0, 0, 0.22);
+  border-top: 1px solid var(--border);
+}
+.user-bar-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
 }
 .user-bar .me {
-  flex: 1;
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--text-bright);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.logout {
-  color: var(--text-muted);
-  font-size: 18px;
-  padding: 4px 8px;
-  border-radius: 4px;
+.user-bar-sub {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--online);
 }
-.logout:hover {
-  color: var(--danger);
-  background: rgba(255, 255, 255, 0.04);
+.user-bar-gear {
+  width: 34px;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+  transition: background 0.15s ease, color 0.15s ease, transform 0.12s ease;
+}
+.user-bar-gear svg {
+  width: 20px;
+  height: 20px;
+  transition: transform 0.25s ease;
+}
+.user-bar-gear:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-bright);
+}
+/* Лёгкое вращение шестерёнки при наведении — «живой» отклик */
+.user-bar-gear:hover svg {
+  transform: rotate(40deg);
+}
+.user-bar-gear:active {
+  transform: scale(0.92);
 }
 
 /* Аватарки */
@@ -478,6 +507,30 @@ button.link:hover {
   display: flex;
   flex-direction: column;
   animation: modalIn 0.22s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+/* Крестик-закрытие в правом верхнем углу. sticky — остаётся на месте при прокрутке
+   длинной модалки (настройки); margin-bottom отрицательный, чтобы не занимать высоту. */
+.modal-x {
+  position: sticky;
+  top: 0;
+  align-self: flex-end;
+  margin: 0 -8px -30px 0;
+  width: 30px;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  color: var(--text-muted);
+  transition: background 0.15s ease, color 0.15s ease, transform 0.1s ease;
+  z-index: 2;
+}
+.modal-x:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-bright);
+}
+.modal-x:active {
+  transform: scale(0.9);
 }
 
 /* Плавные появления (модалки, сообщения). Только transform/opacity — без дёрганья лейаута. */
@@ -750,9 +803,33 @@ button.link:hover {
 }
 .vm-vol {
   display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 2px 10px 8px 30px;
+}
+.vm-vol-row {
+  display: flex;
   align-items: center;
   gap: 8px;
-  padding: 2px 10px 6px 30px;
+}
+/* Кнопка «Заглушить/Включить» участника (локально, только для себя) */
+.vm-mute {
+  align-self: flex-start;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 6px;
+  padding: 4px 10px;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.vm-mute:hover {
+  background: var(--card-hover);
+  color: var(--text-bright);
+}
+.vm-mute.on {
+  color: #f5a3a5;
+  background: rgba(240, 67, 106, 0.14);
 }
 .vm-vol input[type='range'] {
   flex: 1;
@@ -771,9 +848,11 @@ button.link:hover {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 10px;
-  background: #1e1f22;
-  box-shadow: 0 -1px 0 rgba(0, 0, 0, 0.2);
+  margin: 0 8px 8px;
+  padding: 7px 7px 7px 12px;
+  background: linear-gradient(180deg, rgba(45, 212, 111, 0.08), rgba(45, 212, 111, 0)), var(--card);
+  border: 1px solid rgba(45, 212, 111, 0.22);
+  border-radius: 10px;
 }
 .voice-bar-info {
   flex: 1;
@@ -782,9 +861,31 @@ button.link:hover {
   min-width: 0;
 }
 .voice-bar-status {
+  display: flex;
+  align-items: center;
+  gap: 7px;
   font-size: 13px;
-  font-weight: 600;
-  color: #23a55a;
+  font-weight: 700;
+  color: var(--online);
+}
+.voice-bar-status.err {
+  color: var(--danger);
+}
+/* Пульсирующая «точка связи» слева от статуса */
+.vb-signal {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--online);
+  flex-shrink: 0;
+  animation: presencePulse 2.4s ease-in-out infinite;
+}
+.vb-signal.ring {
+  animation: presencePulse 1s ease-in-out infinite;
+}
+.voice-bar-status.err .vb-signal {
+  background: var(--danger);
+  animation: none;
 }
 .voice-bar-channel {
   font-size: 12px;
@@ -793,31 +894,44 @@ button.link:hover {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.voice-leave {
-  background: rgba(242, 63, 67, 0.15);
-  color: #f5a3a5;
-  border-radius: 4px;
-  padding: 6px 10px;
-  font-size: 13px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-.voice-leave:hover {
-  background: var(--danger);
-  color: #fff;
-}
-.voice-mute {
-  background: rgba(255, 255, 255, 0.06);
-  border-radius: 4px;
-  padding: 6px 9px;
-  font-size: 15px;
+.voice-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
   flex-shrink: 0;
 }
-.voice-mute:hover {
-  background: rgba(255, 255, 255, 0.12);
+/* Иконки-кнопки голос-бара — в едином стиле с нижним dock'ом звонка */
+.vb-ic {
+  width: 34px;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  color: var(--text);
+  transition: background 0.15s ease, color 0.15s ease, transform 0.1s ease;
 }
-.voice-mute.muted {
-  background: rgba(242, 63, 67, 0.2);
+.vb-ic svg {
+  width: 20px;
+  height: 20px;
+}
+.vb-ic:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-bright);
+}
+.vb-ic:active {
+  transform: scale(0.9);
+}
+.vb-ic.off {
+  color: var(--danger);
+  background: rgba(240, 67, 106, 0.12);
+}
+.vb-ic.leave {
+  color: var(--text-muted);
+}
+.vb-ic.leave:hover {
+  color: #fff;
+  background: var(--danger);
 }
 
 /* Переключатель типа канала в модалке создания */
@@ -1643,7 +1757,8 @@ button.link:hover {
 
 /* ===== Звонки + «был в сети» ===== */
 .call-bar {
-  background: #16341f; /* зеленоватый оттенок для звонка */
+  /* тот же стиль карточки, что и у голос-бара (см. .voice-bar) */
+  background: linear-gradient(180deg, rgba(45, 212, 111, 0.1), rgba(45, 212, 111, 0)), var(--card);
 }
 .dm-call-btn {
   margin-left: auto;
@@ -2718,6 +2833,15 @@ button.link:hover {
   border-radius: 14px;
   background: rgba(0, 0, 0, 0.4);
   border: 1px solid var(--border);
+  cursor: pointer;
+  transition: border-color 0.15s ease, transform 0.12s ease, box-shadow 0.15s ease;
+}
+.call-self:hover {
+  border-color: var(--accent);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.4);
+}
+.call-self:active {
+  transform: scale(0.97);
 }
 .call-self-avatar {
   width: 56px;
