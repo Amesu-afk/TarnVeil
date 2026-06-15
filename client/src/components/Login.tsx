@@ -41,6 +41,9 @@ export default function Login({ onAuth }: Props) {
   return (
     <div className="center">
       <form className="auth-card" onSubmit={submit}>
+        {Capacitor.isNativePlatform() && (
+          <img className="auth-logo" src="/logo-ghost.svg" alt="Voxgrid" width={108} height={108} />
+        )}
         <h1 className="logo">Voxgrid</h1>
         <p className="subtitle">{mode === 'login' ? 'С возвращением!' : 'Создай аккаунт'}</p>
 

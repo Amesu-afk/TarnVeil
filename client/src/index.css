@@ -65,6 +65,24 @@ input {
   display: flex;
   flex-direction: column;
 }
+/* Логотип-призрак на экране входа (мобильная/Android-версия) */
+.auth-logo {
+  display: block;
+  width: 108px;
+  height: 108px;
+  margin: 0 auto 4px;
+  filter: drop-shadow(0 8px 22px rgba(124, 92, 255, 0.4));
+  animation: ghostFloat 4s ease-in-out infinite;
+}
+@keyframes ghostFloat {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-7px);
+  }
+}
 .auth-card .logo {
   text-align: center;
   font-size: 32px;
