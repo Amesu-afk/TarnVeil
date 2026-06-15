@@ -94,6 +94,9 @@ model Message {
 
   channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
   author  User    @relation(fields: [authorId], references: [id])
+
+  // История канала и подсчёт непрочитанного: фильтр по channelId + порядок/диапазон по createdAt
+  @@index([channelId, createdAt])
 }
 
 // Приглашение в сервер: по короткому коду можно вступить
@@ -137,7 +140,7 @@ model DirectMessage {
   sender    User @relation("DMSender", fields: [senderId], references: [id], onDelete: Cascade)
   recipient User @relation("DMRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
 
-  @@index([senderId, recipientId])
+  @@index([senderId, recipientId, createdAt])
 }
 
 // Отметка «до куда прочитано» в чате — чтобы показывать непрочитанное между заходами.

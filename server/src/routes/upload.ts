@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import { randomBytes } from 'crypto'
-import { createWriteStream, existsSync, mkdirSync, statSync, unlinkSync } from 'fs'
+import { createWriteStream, existsSync, mkdirSync } from 'fs'
+import { unlink, stat } from 'fs/promises'
 import { dirname, extname, join } from 'path'
 import { fileURLToPath } from 'url'
 import { pipeline } from 'stream/promises'
@@ -21,7 +22,9 @@ export async function uploadRoutes(app: FastifyInstance) {
 
   // Загрузка одного файла (multipart). Возвращает метаданные — клиент потом
   // прикрепит их к сообщению через сокет (см. socket.ts → send_message).
-  app.post('/upload', async (request, reply) => {
+  // Лимит частоты загрузок на клиента (IP) — чтобы нельзя было забить диск массой файлов.
+  // Неиспользуемые файлы дополнительно подчищает фоновая уборка (lib/uploadCleanup).
+  app.post('/upload', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (request, reply) => {
     const user = getUserFromHeader(request.headers.authorization)
     if (!user) return reply.code(401).send({ error: 'Не авторизован' })
 
@@ -34,21 +37,22 @@ export async function uploadRoutes(app: FastifyInstance) {
     try {
       await pipeline(data.file, createWriteStream(dest))
     } catch {
-      if (existsSync(dest)) unlinkSync(dest)
+      await unlink(dest).catch(() => {})
       return reply.code(500).send({ error: 'Не удалось сохранить файл' })
     }
 
     // Превышен лимит размера — @fastify/multipart обрезает поток и ставит truncated
     if (data.file.truncated) {
-      if (existsSync(dest)) unlinkSync(dest)
+      await unlink(dest).catch(() => {})
       return reply.code(413).send({ error: 'Файл слишком большой (максимум 10 МБ)' })
     }
 
+    const { size } = await stat(dest)
     return reply.send({
       url: `/uploads/${filename}`,
       name: data.filename,
       type: data.mimetype,
-      size: statSync(dest).size
+      size
     })
   })
 }

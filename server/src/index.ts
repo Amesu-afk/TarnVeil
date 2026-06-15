@@ -14,6 +14,7 @@ import { dmRoutes } from './routes/dm'
 import { readRoutes } from './routes/read'
 import { pushRoutes } from './routes/push'
 import { setupSocket } from './socket'
+import { startUploadCleanup } from './lib/uploadCleanup'
 import fastifyStatic from '@fastify/static'
 import multipart from '@fastify/multipart'
 import { fileURLToPath } from 'url'
@@ -127,6 +128,9 @@ const io = new Server(fastify.server, {
   cors: { origin: '*' }
 })
 setupSocket(io)
+
+// Фоновая очистка неиспользуемых вложений (файлы без ссылок из БД) — раз в час.
+startUploadCleanup(UPLOAD_DIR)
 
 const start = async () => {
   try {

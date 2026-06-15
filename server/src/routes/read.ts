@@ -24,14 +24,17 @@ export async function readRoutes(app: FastifyInstance) {
       m.server.channels.filter((c) => c.type !== 'voice').map((c) => c.id)
     )
 
+    // Считаем непрочитанное по всем каналам параллельно (а не последовательным циклом запросов).
     const channels: Record<string, number> = {}
-    for (const cid of channelIds) {
-      const since = lastRead.get(`channel:${cid}`) ?? EPOCH
-      const count = await prisma.message.count({
-        where: { channelId: cid, authorId: { not: user.userId }, createdAt: { gt: since } }
+    await Promise.all(
+      channelIds.map(async (cid) => {
+        const since = lastRead.get(`channel:${cid}`) ?? EPOCH
+        const count = await prisma.message.count({
+          where: { channelId: cid, authorId: { not: user.userId }, createdAt: { gt: since } }
+        })
+        if (count > 0) channels[cid] = count
       })
-      if (count > 0) channels[cid] = count
-    }
+    )
 
     // Личка: собеседники из переписок
     const recent = await prisma.directMessage.findMany({
@@ -44,13 +47,15 @@ export async function readRoutes(app: FastifyInstance) {
     for (const p of recent) partnerIds.add(p.senderId === user.userId ? p.recipientId : p.senderId)
 
     const dms: Record<string, number> = {}
-    for (const pid of partnerIds) {
-      const since = lastRead.get(`dm:${pid}`) ?? EPOCH
-      const count = await prisma.directMessage.count({
-        where: { senderId: pid, recipientId: user.userId, createdAt: { gt: since } }
+    await Promise.all(
+      Array.from(partnerIds).map(async (pid) => {
+        const since = lastRead.get(`dm:${pid}`) ?? EPOCH
+        const count = await prisma.directMessage.count({
+          where: { senderId: pid, recipientId: user.userId, createdAt: { gt: since } }
+        })
+        if (count > 0) dms[pid] = count
       })
-      if (count > 0) dms[pid] = count
-    }
+    )
 
     return reply.send({ channels, dms })
   })

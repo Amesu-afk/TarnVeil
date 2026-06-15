@@ -96,6 +96,7 @@ interface DMMessage {
   attachmentType?: string | null
   attachmentSize?: number | null
   sender: NamedUser
+  recipient?: NamedUser
 }
 
 type ModalType =
@@ -924,15 +925,15 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
       } else if (m.senderId !== user.id) {
         setUnreadDms((prev) => ({ ...prev, [otherId]: (prev[otherId] || 0) + 1 }))
       }
-      // Сразу поднимаем/добавляем диалог в список (не ждём перезагрузки страницы).
-      // При входящем m.sender — это и есть собеседник.
-      if (m.senderId !== user.id) {
+      // Сразу поднимаем/добавляем диалог в список (без полной перезагрузки /dm).
+      // Собеседник: для входящего — отправитель, для исходящего (эхо) — получатель.
+      const other = m.senderId === user.id ? m.recipient : m.sender
+      if (other) {
         setConversations((prev) => [
-          { user: m.sender, lastContent: m.content, lastAt: m.createdAt },
-          ...prev.filter((c) => c.user.id !== m.sender.id)
+          { user: other, lastContent: m.content || (m.attachmentUrl ? '📎 Вложение' : ''), lastAt: m.createdAt },
+          ...prev.filter((c) => c.user.id !== other.id)
         ])
       }
-      loadConversations()
     })
     // Активность в каналах сервера — для индикатора непрочитанного в неоткрытых каналах
     socket.on('channel_activity', (a: { channelId: string; authorId: string }) => {

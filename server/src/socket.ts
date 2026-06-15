@@ -3,6 +3,7 @@ import { prisma } from './lib/prisma'
 import { verifyToken, isAdmin, type TokenPayload } from './lib/auth'
 import { setIO } from './lib/realtime'
 import { sendPushToUser, pushEnabled } from './lib/push'
+import { grantCallAccess } from './lib/callGrants'
 
 interface Attachment {
   url: string
@@ -75,6 +76,22 @@ function dmRoom(a: string, b: string): string {
   return 'dmcall:' + [a, b].sort().join('_')
 }
 
+// Дружат ли двое (принятая заявка в любую сторону). Проверка прав для сокет-событий
+// (личка, «печатает», звонки) — общаться/звонить можно только друзьям.
+async function areFriends(a: string, b: string): Promise<boolean> {
+  const fr = await prisma.friendship.findFirst({
+    where: {
+      status: 'accepted',
+      OR: [
+        { requesterId: a, addresseeId: b },
+        { requesterId: b, addresseeId: a }
+      ]
+    },
+    select: { id: true }
+  })
+  return !!fr
+}
+
 export function setupSocket(io: Server) {
   setIO(io) // дать REST-роутам возможность слать события через сокет (друзья/личка)
 
@@ -110,6 +127,34 @@ export function setupSocket(io: Server) {
     const user = socket.data.user as TokenPayload
     const displayName = (socket.data.displayName as string) || user.username
 
+    // Безопасная регистрация обработчиков:
+    // 1) кривой payload (событие без данных → деструктуризация undefined) или ошибка в БД
+    //    не должны ронять процесс — по умолчанию исключение в обработчике socket.io уходит
+    //    в uncaughtException; ловим и синхронные ошибки, и отклонённые промисы;
+    // 2) анти-флуд: не больше EV_LIMIT событий в секунду на сокет (кроме disconnect — его
+    //    обработчик чистит presence/voice, терять его нельзя).
+    const EV_LIMIT = 50
+    let evCount = 0
+    let evWindow = Date.now()
+    const on = (event: string, handler: (...args: any[]) => unknown) => {
+      socket.on(event, (...args: any[]) => {
+        if (event !== 'disconnect') {
+          const now = Date.now()
+          if (now - evWindow >= 1000) {
+            evWindow = now
+            evCount = 0
+          }
+          if (++evCount > EV_LIMIT) return // тихо отбрасываем флуд
+        }
+        try {
+          const r = handler(...args)
+          if (r instanceof Promise) r.catch((e) => console.error(`socket "${event}":`, e))
+        } catch (e) {
+          console.error(`socket "${event}":`, e)
+        }
+      })
+    }
+
     // Персональная комната — для личных событий (личка, заявки в друзья)
     socket.join(`user:${user.userId}`)
     // Комнаты серверов — для уведомлений о новых сообщениях в каналах (индикатор непрочитанного)
@@ -135,14 +180,25 @@ export function setupSocket(io: Server) {
       if (online.has(pending.from.id)) socket.emit('incoming_call', { from: pending.from, room: pending.room })
     }
 
-    socket.on('join_channel', (channelId: string) => {
+    on('join_channel', async (channelId?: string) => {
+      if (!channelId) return
+      // Подписываемся на канал только если пользователь — участник его сервера (или админ),
+      // иначе можно было бы получать new_message чужого сервера, зная id канала.
+      const channel = await prisma.channel.findUnique({ where: { id: channelId }, select: { serverId: true } })
+      if (!channel) return
+      if (!isAdmin(user)) {
+        const member = await prisma.membership.findUnique({
+          where: { userId_serverId: { userId: user.userId, serverId: channel.serverId } }
+        })
+        if (!member) return
+      }
       for (const room of socket.rooms) {
         if (room.startsWith('channel:')) socket.leave(room)
       }
       socket.join(`channel:${channelId}`)
     })
 
-    socket.on('send_message', async (payload: SendMessagePayload) => {
+    on('send_message', async (payload: SendMessagePayload) => {
       const content = (payload?.content ?? '').trim()
       const channelId = payload?.channelId
       const attachment = sanitizeAttachment(payload?.attachment)
@@ -193,7 +249,7 @@ export function setupSocket(io: Server) {
     })
 
     // Удалить сообщение: свой автор или админ. Уведомляем всех в канале.
-    socket.on('delete_message', async (payload: { messageId?: string }) => {
+    on('delete_message', async (payload: { messageId?: string }) => {
       const messageId = payload?.messageId
       if (!messageId) return
 
@@ -212,24 +268,14 @@ export function setupSocket(io: Server) {
     })
 
     // Личное сообщение (текст или вложение). Только между друзьями. Эхо отправителю — как new_message в каналах.
-    socket.on('dm_send', async (payload: { recipientId?: string; content?: string; attachment?: Attachment }) => {
+    on('dm_send', async (payload: { recipientId?: string; content?: string; attachment?: Attachment }) => {
       const content = (payload?.content ?? '').trim()
       const recipientId = payload?.recipientId
       const attachment = sanitizeAttachment(payload?.attachment)
       // Пустой текст допустим, если есть вложение
       if ((!content && !attachment) || !recipientId || content.length > 2000 || recipientId === user.userId) return
 
-      const friendship = await prisma.friendship.findFirst({
-        where: {
-          status: 'accepted',
-          OR: [
-            { requesterId: user.userId, addresseeId: recipientId },
-            { requesterId: recipientId, addresseeId: user.userId }
-          ]
-        },
-        select: { id: true }
-      })
-      if (!friendship) return
+      if (!(await areFriends(user.userId, recipientId))) return
 
       const message = await prisma.directMessage.create({
         data: {
@@ -241,7 +287,10 @@ export function setupSocket(io: Server) {
           attachmentType: attachment?.type ?? null,
           attachmentSize: attachment?.size ?? null
         },
-        include: { sender: { select: { id: true, username: true, displayName: true, avatarUrl: true} } }
+        include: {
+          sender: { select: { id: true, username: true, displayName: true, avatarUrl: true } },
+          recipient: { select: { id: true, username: true, displayName: true, avatarUrl: true } }
+        }
       })
       const out = {
         id: message.id,
@@ -253,7 +302,8 @@ export function setupSocket(io: Server) {
         attachmentName: message.attachmentName,
         attachmentType: message.attachmentType,
         attachmentSize: message.attachmentSize,
-        sender: message.sender
+        sender: message.sender,
+        recipient: message.recipient
       }
       io.to(`user:${recipientId}`).emit('dm_message', out)
       io.to(`user:${user.userId}`).emit('dm_message', out)
@@ -268,34 +318,32 @@ export function setupSocket(io: Server) {
     })
 
     // --- «Печатает…» (эфемерно, ничего не храним) ---
-    socket.on('typing', ({ channelId }: { channelId?: string }) => {
+    on('typing', (p?: { channelId?: string }) => {
+      const channelId = p?.channelId
       if (!channelId) return
       // socket.to(room) — всем в канале, КРОМЕ отправителя
       socket.to(`channel:${channelId}`).emit('typing', { channelId, userId: user.userId, name: displayName })
     })
-    socket.on('dm_typing', ({ toUserId }: { toUserId?: string }) => {
-      if (!toUserId) return
+    on('dm_typing', async (p?: { toUserId?: string }) => {
+      const toUserId = p?.toUserId
+      if (!toUserId || !(await areFriends(user.userId, toUserId))) return
       io.to(`user:${toUserId}`).emit('dm_typing', { fromUserId: user.userId, name: displayName })
     })
 
     // --- Звонки 1-на-1 (голос). Сигналинг-реле; медиа — в LiveKit-комнате dmcall:* ---
-    socket.on('call_invite', async ({ toUserId, room: existingRoom }: { toUserId?: string; room?: string }) => {
+    on('call_invite', async (p?: { toUserId?: string; room?: string }) => {
+      const toUserId = p?.toUserId
+      const existingRoom = p?.room
       if (!toUserId || toUserId === user.userId) return
-      const fr = await prisma.friendship.findFirst({
-        where: {
-          status: 'accepted',
-          OR: [
-            { requesterId: user.userId, addresseeId: toUserId },
-            { requesterId: toUserId, addresseeId: user.userId }
-          ]
-        },
-        select: { id: true }
-      })
-      if (!fr) return // звать можно только своих друзей
+      if (!(await areFriends(user.userId, toUserId))) return // звать можно только своих друзей
       // Если приглашающий уже в звонке — зовём в ТУ ЖЕ комнату (групповой звонок),
       // иначе создаём комнату пары. Любой участник может добавлять своих друзей.
       const room =
         existingRoom && existingRoom.startsWith('dmcall:') ? existingRoom : dmRoom(user.userId, toUserId)
+      // Разрешаем обеим сторонам взять LiveKit-токен на эту комнату (см. callGrants):
+      // приглашённого может не быть в имени комнаты при групповом звонке.
+      grantCallAccess(room, user.userId)
+      grantCallAccess(room, toUserId)
       const from: CallFrom = {
         id: user.userId,
         username: user.username,
@@ -327,39 +375,55 @@ export function setupSocket(io: Server) {
       io.to(`user:${toUserId}`).emit('incoming_call', { from, room })
       socket.emit('call_ringing', { toUserId, room })
     })
-    socket.on('call_accept', ({ toUserId }: { toUserId?: string }) => {
-      if (!toUserId) return
+    on('call_accept', async (p?: { toUserId?: string }) => {
+      const toUserId = p?.toUserId
+      if (!toUserId || !(await areFriends(user.userId, toUserId))) return
       io.to(`user:${toUserId}`).emit('call_accepted', { from: user.userId, room: dmRoom(user.userId, toUserId) })
     })
-    socket.on('call_decline', ({ toUserId }: { toUserId?: string }) => {
-      if (toUserId) io.to(`user:${toUserId}`).emit('call_declined', { from: user.userId })
+    on('call_decline', async (p?: { toUserId?: string }) => {
+      const toUserId = p?.toUserId
+      if (!toUserId || !(await areFriends(user.userId, toUserId))) return
+      io.to(`user:${toUserId}`).emit('call_declined', { from: user.userId })
     })
-    socket.on('call_cancel', ({ toUserId }: { toUserId?: string }) => {
-      if (!toUserId) return
-      const p = pendingCalls.get(toUserId)
-      if (p) {
-        clearTimeout(p.timer)
+    on('call_cancel', async (p?: { toUserId?: string }) => {
+      const toUserId = p?.toUserId
+      if (!toUserId || !(await areFriends(user.userId, toUserId))) return
+      const pc = pendingCalls.get(toUserId)
+      if (pc) {
+        clearTimeout(pc.timer)
         pendingCalls.delete(toUserId)
       }
       io.to(`user:${toUserId}`).emit('call_canceled', { from: user.userId })
     })
-    socket.on('call_end', ({ toUserId }: { toUserId?: string }) => {
-      if (toUserId) io.to(`user:${toUserId}`).emit('call_ended', { from: user.userId })
+    on('call_end', async (p?: { toUserId?: string }) => {
+      const toUserId = p?.toUserId
+      if (!toUserId || !(await areFriends(user.userId, toUserId))) return
+      io.to(`user:${toUserId}`).emit('call_ended', { from: user.userId })
     })
 
     // --- Голос ---
-    socket.on('voice_join', (channelId: string) => {
+    on('voice_join', async (channelId?: string) => {
+      if (!channelId) return
+      // Встать в голосовой канал может только участник его сервера (или админ).
+      const channel = await prisma.channel.findUnique({ where: { id: channelId }, select: { serverId: true } })
+      if (!channel) return
+      if (!isAdmin(user)) {
+        const member = await prisma.membership.findUnique({
+          where: { userId_serverId: { userId: user.userId, serverId: channel.serverId } }
+        })
+        if (!member) return
+      }
       removeFromVoice(socket.id) // выйти из предыдущего голосового канала
       if (!voiceRooms.has(channelId)) voiceRooms.set(channelId, new Map())
       voiceRooms.get(channelId)!.set(socket.id, { userId: user.userId, username: user.username, displayName })
       io.emit('voice_state', voiceStateList())
     })
 
-    socket.on('voice_leave', () => {
+    on('voice_leave', () => {
       if (removeFromVoice(socket.id)) io.emit('voice_state', voiceStateList())
     })
 
-    socket.on('disconnect', () => {
+    on('disconnect', () => {
       const e = online.get(user.userId)
       if (e) {
         e.count--

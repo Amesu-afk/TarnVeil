@@ -1,6 +1,6 @@
 // Главный процесс Electron — создаёт окно приложения.
 // Это обычный Node-процесс (CommonJS), поэтому файл с расширением .cjs.
-const { app, BrowserWindow, session } = require('electron')
+const { app, BrowserWindow, session, shell } = require('electron')
 const path = require('path')
 
 function createWindow() {
@@ -26,12 +26,30 @@ function createWindow() {
     // Собранное приложение: грузим готовые статические файлы
     win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'))
   }
+
+  // Внешние ссылки из сообщений (target=_blank / window.open) открываем в системном
+  // браузере, а не во встроенном окне Electron (которому выданы права на медиа).
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith('http://') || url.startsWith('https://')) shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  // Не даём окну уйти с приложения на внешний адрес (если ссылка откроется в самом фрейме).
+  win.webContents.on('will-navigate', (e, url) => {
+    const allowed = url.startsWith('file://') || (!app.isPackaged && url.startsWith('http://127.0.0.1:5173'))
+    if (!allowed) {
+      e.preventDefault()
+      if (url.startsWith('http')) shell.openExternal(url)
+    }
+  })
 }
 
 // Electron готов — открываем окно
 app.whenReady().then(() => {
   // Разрешаем доступ к микрофону (для голосовых каналов). Для учебного приложения — разрешаем всё.
-  session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => callback(true))
+  session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
+    // Разрешаем только микрофон/камеру (для голосовых и видеозвонков). Остальное запрещаем.
+    callback(permission === 'media')
+  })
 
   createWindow()
 

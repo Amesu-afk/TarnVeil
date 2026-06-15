@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import { AccessToken } from 'livekit-server-sdk'
-import { getUserFromHeader } from '../lib/auth'
+import { getUserFromHeader, isAdmin } from '../lib/auth'
+import { canAccessCallRoom } from '../lib/callGrants'
 import { prisma } from '../lib/prisma'
 
 const LIVEKIT_URL = process.env.LIVEKIT_URL ?? ''
@@ -18,6 +19,28 @@ export async function livekitRoutes(app: FastifyInstance) {
     if (!room) return reply.code(400).send({ error: 'Нужен параметр room' })
     if (!LIVEKIT_API_KEY || !LIVEKIT_API_SECRET) {
       return reply.code(500).send({ error: 'LiveKit не настроен на сервере' })
+    }
+
+    // Проверяем право на комнату — иначе любой авторизованный мог бы запросить токен
+    // на ЛЮБУЮ комнату (включая чужой личный звонок dmcall:* — его имя вычислимо).
+    if (room.startsWith('dmcall:')) {
+      // Звонок 1-на-1 / групповой: пускаем стороны пары и приглашённых (см. callGrants).
+      if (!canAccessCallRoom(room, user.userId)) {
+        return reply.code(403).send({ error: 'Нет доступа к этому звонку' })
+      }
+    } else {
+      // Голосовой канал: room = id канала, нужен доступ участника сервера (или админа).
+      const channel = await prisma.channel.findUnique({
+        where: { id: room },
+        select: { serverId: true }
+      })
+      if (!channel) return reply.code(404).send({ error: 'Канал не найден' })
+      if (!isAdmin(user)) {
+        const member = await prisma.membership.findUnique({
+          where: { userId_serverId: { userId: user.userId, serverId: channel.serverId } }
+        })
+        if (!member) return reply.code(403).send({ error: 'Нет доступа к этому каналу' })
+      }
     }
 
     // Имя/аватар кладём в metadata токена — чтобы участников группового звонка

@@ -28,8 +28,16 @@ export async function authRoutes(app: FastifyInstance) {
     const cleanUsername = username.trim()
     const dn = (displayName ?? '').trim().slice(0, 32) || null
 
-    const exists = await prisma.user.findUnique({ where: { username: cleanUsername } })
-    if (exists) return reply.code(409).send({ error: 'Это имя уже занято' })
+    // Имя занято — проверяем БЕЗ учёта регистра. Иначе «Amesu1» и «amesu1» были бы
+    // разными записями (в SQLite уникальность регистрозависима), и кто-то мог бы
+    // зарегистрировать админский логин в другом регистре и получить права —
+    // isAdmin() сравнивает имя в нижнем регистре. Регистраций мало и они под rate-limit,
+    // поэтому скан всех имён тут допустим (при росте — отдельная нормализованная колонка).
+    const lower = cleanUsername.toLowerCase()
+    const all = await prisma.user.findMany({ select: { username: true } })
+    if (all.some((u) => u.username.toLowerCase() === lower)) {
+      return reply.code(409).send({ error: 'Это имя уже занято' })
+    }
 
     const user = await prisma.user.create({
       data: { username: cleanUsername, displayName: dn, passwordHash: await hashPassword(password) }
