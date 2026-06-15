@@ -109,6 +109,7 @@ type ModalType =
   | 'adminUsers'
   | 'changePassword'
   | 'settings'
+  | 'addToCall'
 
 // Набор смайлов для быстрой вставки
 const EMOJIS = ['😀','😂','😅','😊','😍','😎','🤔','😢','😡','👍','👎','🙏','🔥','🎉','❤️','💯','✅','❌','👀','🚀','🥳','😴','🤝','💪','🙌','🤩','😜','😱','🤯','🫡','👋','🍕','☕','🎮','😭','🥺','😉','🤣','💀','✨']
@@ -645,7 +646,7 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
       return next
     })
   }
-  const { muted, toggleMute, micError, audioContainerRef, speaking, cameraOn, toggleCamera, screenOn, toggleScreen, deafened, toggleDeafen, videos, ping, quality, volumes, setUserVolume } =
+  const { muted, toggleMute, micError, audioContainerRef, speaking, cameraOn, toggleCamera, screenOn, toggleScreen, deafened, toggleDeafen, videos, participants, ping, quality, volumes, setUserVolume } =
     useVoice(voiceChannelId, token, micId || undefined, spkId || undefined, audioProcessing)
   // Чей ползунок громкости сейчас раскрыт (username), null — все свёрнуты
   const [openVolume, setOpenVolume] = useState<string | null>(null)
@@ -667,6 +668,8 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
   const remoteScreenTrack = videos.find((v) => !v.isLocal && v.source === 'screen')
   const localScreenTrack = videos.find((v) => v.isLocal && v.source === 'screen')
   const callMainVideo = remoteScreenTrack ?? remoteCamTrack ?? localScreenTrack ?? null
+  // Групповой звонок — больше двух участников в комнате (1-на-1 = ровно 2)
+  const isGroupCall = participants.length > 2
 
   // Звонки 1-на-1 (голос): callPeer — с кем звонок; статус; входящий звонок; короткая заметка
   const [callPeer, setCallPeer] = useState<Friend | null>(null)
@@ -1310,8 +1313,20 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
     setIncomingCall(null)
   }
   function hangUp() {
-    if (callPeer) getSocket()?.emit(callStatus === 'outgoing' ? 'call_cancel' : 'call_end', { toUserId: callPeer.id })
+    // В групповом звонке (>2 участников) «положить трубку» = выйти самому: остальные
+    // остаются, их клиенты увидят выход через LiveKit. В 1-на-1 — завершаем для обоих.
+    if (callPeer) {
+      if (callStatus === 'outgoing') getSocket()?.emit('call_cancel', { toUserId: callPeer.id })
+      else if (participants.length <= 2) getSocket()?.emit('call_end', { toUserId: callPeer.id })
+    }
     endCallLocal()
+  }
+  // Добавить друга в текущий звонок (групповой) — зовём его в ТУ ЖЕ комнату.
+  // Любой участник может добавлять своих друзей; приглашённый всё равно подтверждает.
+  function inviteToCall(friend: Friend) {
+    if (!voiceChannelId) return
+    getSocket()?.emit('call_invite', { toUserId: friend.id, room: voiceChannelId })
+    closeModal()
   }
 
   async function deleteServer() {
@@ -2365,6 +2380,25 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                             : nameOf(activeDmUser) + (callMainVideo.source === 'screen' ? ' — экран' : '')}
                         </span>
                       </div>
+                    ) : isGroupCall ? (
+                      <div className="call-grid">
+                        {participants
+                          .filter((p) => !p.isLocal)
+                          .map((p) => (
+                            <div
+                              className={'call-grid-tile' + (speaking.has(p.username) ? ' speaking' : '')}
+                              key={p.identity}
+                            >
+                              <Avatar name={p.name} url={p.avatarUrl} className="call-grid-avatar" />
+                              <span className="call-grid-name">{p.name}</span>
+                              {p.micMuted && (
+                                <span className="call-grid-mute" title="Микрофон выключен">
+                                  <IconMicOff />
+                                </span>
+                              )}
+                            </div>
+                          ))}
+                      </div>
                     ) : (
                       <>
                         <div className={'call-viz' + (speaking.has(activeDmUser.username) ? ' speaking' : '')}>
@@ -2432,66 +2466,61 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
 
                   {/* Правая панель: участники + чат звонка */}
                   <aside className={'call-side' + (callChatOpen ? ' open' : '')}>
-                    <div className="call-side-head">Участники — 2</div>
-                    <div className="call-part">
-                      <Avatar name={nameOf(activeDmUser)} url={activeDmUser.avatarUrl} className="avatar small">
-                        <span className={callStatus === 'active' ? 'online-dot' : 'offline-dot'} />
-                      </Avatar>
-                      <div className="member-meta">
-                        <span className="member-name">{nameOf(activeDmUser)}</span>
-                        <span className="member-status online">
-                          {callStatus === 'active' ? 'В разговоре' : 'Звоним…'}
-                        </span>
-                      </div>
-                      <span className="call-mic">
-                        {speaking.has(activeDmUser.username) ? (
-                          <span className="eq">
-                            <i />
-                            <i />
-                            <i />
-                            <i />
-                          </span>
-                        ) : (
-                          <IconMic />
-                        )}
-                      </span>
-                    </div>
-                    <div className="call-vol">
-                      <span className="call-vol-icon">
-                        {Math.round((volumes[activeDmUser.username] ?? 1) * 100) === 0 ? '🔇' : '🔊'}
-                      </span>
-                      <input
-                        type="range"
-                        min={0}
-                        max={200}
-                        value={Math.round((volumes[activeDmUser.username] ?? 1) * 100)}
-                        onChange={(e) => setUserVolume(activeDmUser!.username, Number(e.target.value) / 100)}
-                      />
-                      <span className="call-vol-val">{Math.round((volumes[activeDmUser.username] ?? 1) * 100)}%</span>
-                    </div>
-                    <div className="call-part">
-                      <Avatar name={displayOf(user)} url={user.avatarUrl} className="avatar small">
-                        <span className="online-dot" />
-                      </Avatar>
-                      <div className="member-meta">
-                        <span className="member-name">{displayOf(user)} (ты)</span>
-                        <span className="member-status online">В разговоре</span>
-                      </div>
-                      <span className={'call-mic' + (muted ? ' off' : '')}>
-                        {muted ? (
-                          <IconMicOff />
-                        ) : speaking.has(user.username) ? (
-                          <span className="eq">
-                            <i />
-                            <i />
-                            <i />
-                            <i />
-                          </span>
-                        ) : (
-                          <IconMic />
-                        )}
-                      </span>
-                    </div>
+                    <div className="call-side-head">Участники — {Math.max(participants.length, 1)}</div>
+                    {participants.map((p) => {
+                      const isSelf = p.isLocal
+                      const micOff = isSelf ? muted : p.micMuted
+                      const vol = Math.round((volumes[p.username] ?? 1) * 100)
+                      return (
+                        <div className="call-part-wrap" key={p.identity}>
+                          <div className="call-part">
+                            <Avatar name={p.name} url={p.avatarUrl} className="avatar small">
+                              <span className="online-dot" />
+                            </Avatar>
+                            <div className="member-meta">
+                              <span className="member-name">
+                                {p.name}
+                                {isSelf ? ' (ты)' : ''}
+                              </span>
+                              <span className="member-status online">В разговоре</span>
+                            </div>
+                            <span className={'call-mic' + (micOff ? ' off' : '')}>
+                              {micOff ? (
+                                <IconMicOff />
+                              ) : speaking.has(p.username) ? (
+                                <span className="eq">
+                                  <i />
+                                  <i />
+                                  <i />
+                                  <i />
+                                </span>
+                              ) : (
+                                <IconMic />
+                              )}
+                            </span>
+                          </div>
+                          {!isSelf && (
+                            <div className="call-vol">
+                              <button
+                                className="call-vol-mute"
+                                title={vol === 0 ? 'Включить звук' : 'Заглушить'}
+                                onClick={() => toggleMutePeer(p.username)}
+                              >
+                                {vol === 0 ? '🔇' : '🔊'}
+                              </button>
+                              <input
+                                type="range"
+                                min={0}
+                                max={200}
+                                value={vol}
+                                onChange={(e) => setUserVolume(p.username, Number(e.target.value) / 100)}
+                              />
+                              <span className="call-vol-val">{vol}%</span>
+                            </div>
+                          )}
+                        </div>
+                      )
+                    })}
 
                     <div className="call-side-head call-chat-head">Чат звонка</div>
                     <div className="call-chat-msgs">
@@ -2594,6 +2623,12 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                       <IconChat />
                     </span>
                     <span className="call-dock-lbl">Чат</span>
+                  </button>
+                  <button className="call-dock-btn" onClick={() => openModal('addToCall')} title="Добавить в звонок">
+                    <span className="call-dock-ic">
+                      <IconPersonAdd />
+                    </span>
+                    <span className="call-dock-lbl">Добавить</span>
                   </button>
                   <button className="call-dock-btn" onClick={() => openModal('settings')} title="Настройки">
                     <span className="call-dock-ic">
@@ -3112,7 +3147,29 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                 <path d="M6 6l12 12M18 6L6 18" />
               </svg>
             </button>
-            {modal === 'invite' ? (
+            {modal === 'addToCall' ? (
+              <>
+                <h2>Добавить в звонок</h2>
+                <p className="hint-text">Позовите друга — он присоединится к текущему разговору.</p>
+                <div className="call-add-list">
+                  {friends.filter((f) => !participants.some((p) => p.username === f.username)).length === 0 ? (
+                    <div className="info-empty-sm">Некого добавить — все друзья уже в звонке.</div>
+                  ) : (
+                    friends
+                      .filter((f) => !participants.some((p) => p.username === f.username))
+                      .map((f) => (
+                        <button key={f.id} className="call-add-row" onClick={() => inviteToCall(f)}>
+                          <Avatar name={nameOf(f)} url={f.avatarUrl} className="avatar small">
+                            <span className={onlineIds.has(f.id) ? 'online-dot' : 'offline-dot'} />
+                          </Avatar>
+                          <span className="call-add-name">{nameOf(f)}</span>
+                          <span className="call-add-go">Позвать ›</span>
+                        </button>
+                      ))
+                  )}
+                </div>
+              </>
+            ) : modal === 'invite' ? (
               <>
                 <h2>Код приглашения</h2>
                 <p className="hint-text">Передай этот код — по нему можно вступить в «{activeServer?.name}».</p>

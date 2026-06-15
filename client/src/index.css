@@ -2939,6 +2939,111 @@ button.link:hover {
 .call-mic.off {
   color: var(--danger);
 }
+/* Кнопка быстрого мьюта участника в строке громкости */
+.call-vol-mute {
+  font-size: 13px;
+  line-height: 1;
+  flex-shrink: 0;
+  padding: 2px 4px;
+  border-radius: 4px;
+  opacity: 0.85;
+}
+.call-vol-mute:hover {
+  opacity: 1;
+  background: var(--card-hover);
+}
+
+/* --- Сетка участников группового звонка (главная сцена) --- */
+.call-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 14px;
+  width: 100%;
+  max-width: 720px;
+  padding: 20px;
+  align-content: center;
+}
+.call-grid-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 22px 12px;
+  border-radius: 16px;
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid var(--border);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.call-grid-tile.speaking {
+  border-color: var(--online);
+  box-shadow: 0 0 0 1px var(--online);
+}
+.call-grid-avatar {
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 28px;
+  font-weight: 700;
+  color: #fff;
+}
+.call-grid-name {
+  max-width: 100%;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-bright);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.call-grid-mute {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  color: var(--danger);
+  display: flex;
+}
+
+/* --- Список друзей в модалке «Добавить в звонок» --- */
+.call-add-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 320px;
+  overflow-y: auto;
+  margin-top: 4px;
+}
+.call-add-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px;
+  border-radius: 10px;
+  text-align: left;
+  transition: background 0.15s ease;
+}
+.call-add-row:hover {
+  background: var(--card-hover);
+}
+.call-add-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  color: var(--text-bright);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.call-add-go {
+  flex-shrink: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
+}
 
 .call-chat-msgs {
   flex: 1;

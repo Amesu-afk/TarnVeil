@@ -28,6 +28,17 @@ export interface CallVideo {
   track: Track
 }
 
+// Участник звонка/комнаты — для списка в окне звонка. Имя/аватар берём из metadata токена
+// (см. /livekit/token), чтобы показать даже не-друзей в групповом звонке.
+export interface CallParticipant {
+  identity: string // полный identity LiveKit ("username__rand") — уникальный ключ строки
+  username: string // часть до "__" — ключ для громкости/мьюта
+  name: string // displayName из metadata или username
+  avatarUrl: string | null
+  isLocal: boolean
+  micMuted: boolean
+}
+
 // Голос на LiveKit: подключаемся к «комнате» (= голосовому каналу), публикуем
 // микрофон, слушаем чужие аудио-дорожки. Всю WebRTC-работу берёт на себя
 // LiveKit-сервер (SFU) — клиент общается только с ним, без P2P между участниками.
@@ -56,6 +67,7 @@ export function useVoice(
   const [screenOn, setScreenOn] = useState(false)
   const [deafened, setDeafened] = useState(false) // «оглушить»: глушим и входящий звук, и микрофон
   const [videos, setVideos] = useState<CallVideo[]>([]) // активные видео-дорожки (камера/экран)
+  const [participants, setParticipants] = useState<CallParticipant[]>([]) // все в комнате (для списка звонка)
   const [ping, setPing] = useState<number | null>(null) // RTT в мс (сглаженный)
   const [quality, setQuality] = useState<ConnectionQuality | null>(null) // качество связи (наш участник)
   // Индивидуальная громкость на каждого собеседника (1 = 100%). Ключ — username.
@@ -177,6 +189,7 @@ export function useVoice(
     setScreenOn(false)
     setDeafened(false)
     setVideos([])
+    setParticipants([])
     setPing(null)
     setQuality(null)
 
@@ -209,6 +222,35 @@ export function useVoice(
       collect(room.localParticipant, true)
       room.remoteParticipants.forEach((p) => collect(p, false))
       setVideos(list)
+    }
+
+    // Пересобрать список участников комнаты (для панели/сетки в окне звонка)
+    function refreshParticipants() {
+      const build = (p: Participant, isLocal: boolean): CallParticipant => {
+        let name = p.identity.split('__')[0]
+        let avatarUrl: string | null = null
+        try {
+          if (p.metadata) {
+            const m = JSON.parse(p.metadata) as { displayName?: string; avatarUrl?: string | null }
+            if (m.displayName) name = m.displayName
+            avatarUrl = m.avatarUrl ?? null
+          }
+        } catch {
+          /* кривой metadata — оставляем username */
+        }
+        const micPub = p.getTrackPublication(Track.Source.Microphone)
+        return {
+          identity: p.identity,
+          username: p.identity.split('__')[0],
+          name,
+          avatarUrl,
+          isLocal,
+          micMuted: isLocal ? mutedRef.current : micPub ? micPub.isMuted : true
+        }
+      }
+      const list: CallParticipant[] = [build(room.localParticipant, true)]
+      room.remoteParticipants.forEach((p) => list.push(build(p, false)))
+      setParticipants(list)
     }
 
     // --- Wake Lock: не даём экрану гаснуть во время звонка ---
@@ -274,6 +316,7 @@ export function useVoice(
         }
         audioContainerRef.current?.appendChild(el)
         applyVolume(participant)
+        refreshParticipants()
       } else {
         refreshVideos()
       }
@@ -282,8 +325,16 @@ export function useVoice(
       if (track.kind === Track.Kind.Audio) track.detach().forEach((el) => el.remove())
       else refreshVideos()
     })
-    room.on(RoomEvent.TrackMuted, () => refreshVideos())
-    room.on(RoomEvent.TrackUnmuted, () => refreshVideos())
+    room.on(RoomEvent.TrackMuted, () => {
+      refreshVideos()
+      refreshParticipants()
+    })
+    room.on(RoomEvent.TrackUnmuted, () => {
+      refreshVideos()
+      refreshParticipants()
+    })
+    room.on(RoomEvent.ParticipantConnected, () => refreshParticipants())
+    room.on(RoomEvent.ParticipantDisconnected, () => refreshParticipants())
     room.on(RoomEvent.LocalTrackPublished, (pub: LocalTrackPublication) => {
       if (pub.source === Track.Source.Camera) setCameraOn(true)
       if (pub.source === Track.Source.ScreenShare) setScreenOn(true)
@@ -354,6 +405,7 @@ export function useVoice(
         if (micIdRef.current) await room.switchActiveDevice('audioinput', micIdRef.current).catch(() => {})
         if (spkIdRef.current) await room.switchActiveDevice('audiooutput', spkIdRef.current).catch(() => {})
         await room.localParticipant.setMicrophoneEnabled(!mutedRef.current)
+        refreshParticipants()
         await acquireWakeLock()
         // Пробуем запустить воспроизведение входящего звука сразу (на десктопе
         // сработает; в мобильном WebView добьём по касанию — см. resumeAudioOnGesture).
@@ -376,6 +428,7 @@ export function useVoice(
       roomRef.current = null
       setSpeaking(new Set())
       setVideos([])
+      setParticipants([])
       setPing(null)
       setQuality(null)
       setCameraOn(false)
@@ -452,6 +505,7 @@ export function useVoice(
     deafened,
     toggleDeafen,
     videos,
+    participants,
     ping,
     quality,
     volumes,

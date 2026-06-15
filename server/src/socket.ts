@@ -279,7 +279,7 @@ export function setupSocket(io: Server) {
     })
 
     // --- Звонки 1-на-1 (голос). Сигналинг-реле; медиа — в LiveKit-комнате dmcall:* ---
-    socket.on('call_invite', async ({ toUserId }: { toUserId?: string }) => {
+    socket.on('call_invite', async ({ toUserId, room: existingRoom }: { toUserId?: string; room?: string }) => {
       if (!toUserId || toUserId === user.userId) return
       const fr = await prisma.friendship.findFirst({
         where: {
@@ -291,8 +291,11 @@ export function setupSocket(io: Server) {
         },
         select: { id: true }
       })
-      if (!fr) return // звонить можно только друзьям
-      const room = dmRoom(user.userId, toUserId)
+      if (!fr) return // звать можно только своих друзей
+      // Если приглашающий уже в звонке — зовём в ТУ ЖЕ комнату (групповой звонок),
+      // иначе создаём комнату пары. Любой участник может добавлять своих друзей.
+      const room =
+        existingRoom && existingRoom.startsWith('dmcall:') ? existingRoom : dmRoom(user.userId, toUserId)
       const from: CallFrom = {
         id: user.userId,
         username: user.username,
