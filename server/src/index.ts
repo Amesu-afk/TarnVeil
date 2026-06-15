@@ -1,6 +1,8 @@
 import 'dotenv/config'
 import Fastify from 'fastify'
 import cors from '@fastify/cors'
+import helmet from '@fastify/helmet'
+import rateLimit from '@fastify/rate-limit'
 import { Server } from 'socket.io'
 import { authRoutes } from './routes/auth'
 import { dataRoutes } from './routes/data'
@@ -20,8 +22,28 @@ import { existsSync, mkdirSync } from 'fs'
 
 const PORT = Number(process.env.PORT) || 3001
 
-// Логи только warn+ (не пишем каждый запрос на диск — на медленном диске это лишняя нагрузка)
-const fastify = Fastify({ logger: { level: 'warn' } })
+// Логи только warn+ (не пишем каждый запрос на диск — на медленном диске это лишняя нагрузка).
+// trustProxy: за обратным прокси (Caddy) реальный IP клиента приходит в X-Forwarded-For.
+// Без него rate-limit видел бы всех как 127.0.0.1 (один общий лимит на всех пользователей).
+const fastify = Fastify({ logger: { level: 'warn' }, trustProxy: true })
+
+// Security-заголовки (X-Frame-Options против кликджекинга, nosniff, Referrer-Policy и пр.).
+// CSP и CORP отключаем намеренно: строгая CSP сломала бы LiveKit/blob/inline-стили, а CORP
+// (=same-origin) — загрузку картинок/файлов из Electron-рендерера (у него другой origin).
+// Это безопасный, не ломающий приложение набор заголовков; строгую CSP можно добавить позже.
+fastify.register(helmet, {
+  contentSecurityPolicy: false,
+  crossOriginResourcePolicy: false,
+  crossOriginEmbedderPolicy: false
+})
+
+// Ограничение частоты запросов: глобальный потолок (анти-DoS). Жёсткие лимиты на /auth/*
+// заданы прямо в роутах (анти-брутфорс). Ключ — IP клиента (см. trustProxy выше).
+fastify.register(rateLimit, {
+  global: true,
+  max: 600,
+  timeWindow: '1 minute'
+})
 
 // CORS — чтобы рендерер Electron (другой origin) мог обращаться к HTTP API
 fastify.register(cors, { origin: true })

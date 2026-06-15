@@ -2843,8 +2843,9 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
       </main>
 
       {/* Правая инфо-панель диалога: профиль, заметка, общие серверы, закреп, медиа */}
-      {view === 'home' && activeDmUser && infoOpen && !(callPeer && callPeer.id === activeDmUser.id) && (
-        <aside className="info-panel">
+      {view === 'home' && activeDmUser && !(callPeer && callPeer.id === activeDmUser.id) && (
+        <aside className={'info-panel' + (infoOpen ? '' : ' closed')}>
+          <div className="info-panel-inner">
           <div className="info-profile">
             <Avatar name={nameOf(activeDmUser)} url={activeDmUser.avatarUrl} className="info-avatar">
               <span className={(onlineIds.has(activeDmUser.id) ? 'online-dot' : 'offline-dot') + ' big'} />
@@ -2962,6 +2963,7 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                 )}
               </>
             )}
+          </div>
           </div>
         </aside>
       )}

@@ -69,10 +69,18 @@ input {
   text-align: center;
   font-size: 32px;
   margin-bottom: 4px;
-  background: linear-gradient(135deg, #5865f2, #8a5cf6);
+  background: linear-gradient(100deg, #5865f2, #8a5cf6, #c08cff, #8a5cf6, #5865f2);
+  background-size: 220% auto;
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
+  /* Медленный перелив градиента — «оживляет» экран входа */
+  animation: logoShimmer 6s linear infinite;
+}
+@keyframes logoShimmer {
+  to {
+    background-position: 220% center;
+  }
 }
 .auth-card .subtitle {
   text-align: center;
@@ -161,13 +169,16 @@ button.link:hover {
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: border-radius 0.15s, background 0.15s;
+  transition: border-radius 0.18s ease, background 0.18s ease, transform 0.12s ease;
   flex-shrink: 0;
 }
 .server-icon:hover,
 .server-icon.active {
   border-radius: 16px;
   background: var(--accent);
+}
+.server-icon:active {
+  transform: scale(0.88);
 }
 /* Иконка «Скачать приложение» — прижата к низу рейла, зелёная */
 .server-icon.download {
@@ -230,6 +241,7 @@ button.link:hover {
   overflow-y: auto;
 }
 .channel {
+  position: relative;
   width: 100%;
   text-align: left;
   padding: 8px 10px;
@@ -240,6 +252,7 @@ button.link:hover {
   display: flex;
   align-items: center;
   gap: 6px;
+  transition: background 0.15s ease, color 0.15s ease;
 }
 .channel:hover {
   background: rgba(255, 255, 255, 0.04);
@@ -248,6 +261,22 @@ button.link:hover {
 .channel.active {
   background: var(--active);
   color: var(--text-bright);
+}
+/* Анимированная «пилюля» слева у активного канала (как в Discord) */
+.channel::before {
+  content: '';
+  position: absolute;
+  left: -8px;
+  top: 50%;
+  width: 3px;
+  height: 18px;
+  border-radius: 0 3px 3px 0;
+  background: var(--accent);
+  transform: translateY(-50%) scaleY(0);
+  transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+.channel.active::before {
+  transform: translateY(-50%) scaleY(1);
 }
 .hash {
   color: var(--text-muted);
@@ -974,6 +1003,13 @@ button.link:hover {
   background: var(--bg-input);
   border-radius: 8px;
   padding-right: 6px;
+  border: 1px solid transparent;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+/* Поле «загорается» акцентом, когда в нём фокус */
+.composer-field:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 .composer-field input {
   flex: 1;
@@ -1006,9 +1042,16 @@ button.link:hover {
   display: flex;
   align-items: center;
   justify-content: center;
+  transition: background 0.15s ease, transform 0.1s ease;
 }
 .send-btn:hover {
   background: var(--accent-hover);
+}
+.send-btn:not(:disabled):hover {
+  transform: scale(1.08);
+}
+.send-btn:not(:disabled):active {
+  transform: scale(0.9);
 }
 .send-btn:disabled {
   background: transparent;
@@ -1356,6 +1399,7 @@ button.link:hover {
   padding: 6px 8px;
   border-radius: 6px;
   color: var(--text-muted);
+  transition: background 0.15s ease, color 0.15s ease;
 }
 .dm-item:hover,
 .dm-item.active {
@@ -3197,6 +3241,22 @@ button.link:hover {
   flex-shrink: 0;
   background: var(--bg-channels);
   border-left: 1px solid var(--border);
+  overflow: hidden;
+  /* Плавное появление/скрытие: схлопываем ширину и прозрачность вместо мгновенного монтирования */
+  transition: width 0.32s cubic-bezier(0.2, 0.8, 0.3, 1), opacity 0.26s ease,
+    border-left-width 0.32s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+.info-panel.closed {
+  width: 0;
+  opacity: 0;
+  border-left-width: 0;
+  pointer-events: none;
+}
+/* Внутренняя обёртка фиксированной ширины — чтобы при схлопывании контент не «сжимался»,
+   а ровно уезжал за край (overflow:hidden на родителе). */
+.info-panel-inner {
+  width: 300px;
+  height: 100%;
   overflow-y: auto;
   padding-bottom: 16px;
 }
@@ -3655,4 +3715,44 @@ button.link:hover {
   width: 100%;
   accent-color: var(--accent);
   margin-bottom: 4px;
+}
+
+/* =========================================================================
+   «Живые» детали: тактильный отклик кнопок и мягкая пульсация присутствия.
+   Блок в конце файла — намеренно: переопределяет ранее заданные transition
+   у кнопок, добавляя плавный transform, не теряя их hover-плавность.
+   prefers-reduced-motion (выше по файлу) глушит и transition, и анимации.
+   ========================================================================= */
+.head-ic,
+.icon-btn,
+.menu-btn,
+.members-btn,
+.friend-action,
+.ghost-btn,
+button.primary {
+  transition: background 0.15s ease, color 0.15s ease, filter 0.15s ease,
+    opacity 0.15s ease, box-shadow 0.15s ease, transform 0.1s ease;
+}
+.head-ic:active,
+.icon-btn:active,
+.menu-btn:active,
+.members-btn:active,
+.friend-action:active,
+.ghost-btn:active,
+button.primary:not(:disabled):active {
+  transform: scale(0.93);
+}
+
+/* Мягкая «дышащая» подсветка крупного статуса «в сети» (в карточке профиля) */
+.info-avatar .online-dot {
+  animation: presencePulse 2.6s ease-in-out infinite;
+}
+@keyframes presencePulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(45, 212, 111, 0.5);
+  }
+  50% {
+    box-shadow: 0 0 0 5px rgba(45, 212, 111, 0);
+  }
 }

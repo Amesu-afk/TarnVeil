@@ -78,6 +78,20 @@ export async function dataRoutes(app: FastifyInstance) {
 
     const { channelId } = request.params as { channelId: string }
 
+    // Читать историю канала может только участник его сервера (или админ) —
+    // иначе любой авторизованный мог бы вытащить переписку чужого сервера по id канала.
+    const channel = await prisma.channel.findUnique({
+      where: { id: channelId },
+      select: { serverId: true }
+    })
+    if (!channel) return reply.code(404).send({ error: 'Канал не найден' })
+    if (!isAdmin(user)) {
+      const member = await prisma.membership.findUnique({
+        where: { userId_serverId: { userId: user.userId, serverId: channel.serverId } }
+      })
+      if (!member) return reply.code(403).send({ error: 'Нет доступа к этому каналу' })
+    }
+
     const messages = await prisma.message.findMany({
       where: { channelId },
       orderBy: { createdAt: 'desc' }, // берём 50 САМЫХ НОВЫХ

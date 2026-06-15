@@ -1,6 +1,14 @@
 import type { FastifyInstance } from 'fastify'
 import { prisma } from '../lib/prisma'
-import { hashPassword, verifyPassword, signToken, getUserFromHeader, isAdmin } from '../lib/auth'
+import {
+  hashPassword,
+  verifyPassword,
+  signToken,
+  getUserFromHeader,
+  isAdmin,
+  usernameError,
+  passwordError
+} from '../lib/auth'
 
 interface AuthBody {
   username?: string
@@ -9,19 +17,22 @@ interface AuthBody {
 }
 
 export async function authRoutes(app: FastifyInstance) {
-  // Регистрация нового пользователя
-  app.post('/auth/register', async (request, reply) => {
+  // Регистрация нового пользователя (строгий лимит — против спам-регистраций)
+  app.post('/auth/register', { config: { rateLimit: { max: 5, timeWindow: '5 minutes' } } }, async (request, reply) => {
     const { username, password, displayName } = (request.body ?? {}) as AuthBody
     if (!username || !password) return reply.code(400).send({ error: 'Укажи имя и пароль' })
-    if (username.length < 3) return reply.code(400).send({ error: 'Имя — минимум 3 символа' })
-    if (password.length < 6) return reply.code(400).send({ error: 'Пароль — минимум 6 символов' })
+    const uErr = usernameError(username)
+    if (uErr) return reply.code(400).send({ error: uErr })
+    const pErr = passwordError(password)
+    if (pErr) return reply.code(400).send({ error: pErr })
+    const cleanUsername = username.trim()
     const dn = (displayName ?? '').trim().slice(0, 32) || null
 
-    const exists = await prisma.user.findUnique({ where: { username } })
+    const exists = await prisma.user.findUnique({ where: { username: cleanUsername } })
     if (exists) return reply.code(409).send({ error: 'Это имя уже занято' })
 
     const user = await prisma.user.create({
-      data: { username, displayName: dn, passwordHash: await hashPassword(password) }
+      data: { username: cleanUsername, displayName: dn, passwordHash: await hashPassword(password) }
     })
 
     const token = signToken({ userId: user.id, username: user.username })
@@ -37,8 +48,8 @@ export async function authRoutes(app: FastifyInstance) {
     })
   })
 
-  // Вход существующего пользователя
-  app.post('/auth/login', async (request, reply) => {
+  // Вход существующего пользователя (лимит — против перебора пароля)
+  app.post('/auth/login', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
     const { username, password } = (request.body ?? {}) as AuthBody
     if (!username || !password) return reply.code(400).send({ error: 'Укажи имя и пароль' })
 
@@ -73,7 +84,7 @@ export async function authRoutes(app: FastifyInstance) {
   })
 
   // Смена своего пароля: нужен текущий пароль (подтверждение) + новый.
-  app.post('/auth/change-password', async (request, reply) => {
+  app.post('/auth/change-password', { config: { rateLimit: { max: 10, timeWindow: '5 minutes' } } }, async (request, reply) => {
     const payload = getUserFromHeader(request.headers.authorization)
     if (!payload) return reply.code(401).send({ error: 'Не авторизован' })
 
@@ -82,7 +93,8 @@ export async function authRoutes(app: FastifyInstance) {
       newPassword?: string
     }
     if (!currentPassword || !newPassword) return reply.code(400).send({ error: 'Укажи текущий и новый пароль' })
-    if (newPassword.length < 6) return reply.code(400).send({ error: 'Новый пароль — минимум 6 символов' })
+    const npErr = passwordError(newPassword)
+    if (npErr) return reply.code(400).send({ error: npErr })
 
     const user = await prisma.user.findUnique({ where: { id: payload.userId } })
     if (!user) return reply.code(404).send({ error: 'Пользователь не найден' })
