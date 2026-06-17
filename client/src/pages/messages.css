@@ -16,6 +16,61 @@
   background: var(--surface-3);
   color: var(--text-bright);
 }
+.ms-icon-btn.active {
+  background: var(--surface-3);
+  color: var(--brand);
+}
+
+/* --- Поиск по сообщениям в диалоге --- */
+.ms-search-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.ms-search-bar > svg {
+  flex: none;
+  color: var(--text-muted);
+}
+.ms-search-bar input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--text-bright);
+  font-size: var(--fs-md);
+}
+.ms-search-count {
+  flex: none;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.ms-search-x {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  border-radius: var(--r-sm);
+  cursor: pointer;
+  transition: background 0.14s, color 0.14s;
+}
+.ms-search-x:hover {
+  background: var(--surface-3);
+  color: var(--text-bright);
+}
+.ms-hl {
+  background: var(--brand);
+  color: #fff;
+  border-radius: 3px;
+  padding: 0 1px;
+}
 
 /* --- Список: левый сайдбар --- */
 .ms-side {

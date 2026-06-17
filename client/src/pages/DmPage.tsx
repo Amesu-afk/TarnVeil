@@ -21,6 +21,27 @@ import { useAppData, type Attachment, type DMMessage, type PersonUser } from '..
 import { useVoiceCtx } from '../app/VoiceProvider'
 import './messages.css'
 
+// Подсветка совпадений поиска внутри текста сообщения
+function highlight(text: string, q: string): ReactNode {
+  const lower = text.toLowerCase()
+  const out: ReactNode[] = []
+  let i = 0
+  let k = 0
+  let idx = lower.indexOf(q, i)
+  while (idx !== -1) {
+    if (idx > i) out.push(text.slice(i, idx))
+    out.push(
+      <mark className="ms-hl" key={k++}>
+        {text.slice(idx, idx + q.length)}
+      </mark>
+    )
+    i = idx + q.length
+    idx = lower.indexOf(q, i)
+  }
+  if (i < text.length) out.push(text.slice(i))
+  return out
+}
+
 export default function DmPage() {
   const { userId = '' } = useParams()
   const { token, user } = useAppCtx()
@@ -37,6 +58,8 @@ export default function DmPage() {
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState('')
   const [emojiOpen, setEmojiOpen] = useState(false)
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
   const bottomRef = useRef<HTMLDivElement>(null)
   const typingTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -148,10 +171,16 @@ export default function DmPage() {
     .reverse()
     .slice(0, 10)
 
+  // Поиск по переписке: фильтр загруженных сообщений по тексту
+  const sq = searchQuery.trim().toLowerCase()
+  const shownMessages = sq
+    ? messages.filter((m) => m.content && m.content.toLowerCase().includes(sq))
+    : messages
+
   // Сборка ленты: разделители по дням + пузырьки
   const items: ReactNode[] = []
   let lastDay = ''
-  for (const m of messages) {
+  for (const m of shownMessages) {
     const day = formatDayLabel(m.createdAt)
     if (day !== lastDay) {
       items.push(
@@ -166,7 +195,7 @@ export default function DmPage() {
     items.push(
       <div className={cx('ms-row', own && 'own')} key={m.id}>
         <div className="ms-bubble">
-          {m.content && <span>{m.content}</span>}
+          {m.content && <span>{sq ? highlight(m.content, sq) : m.content}</span>}
           {m.attachmentUrl &&
             (isImage ? (
               <img src={fileUrl(m.attachmentUrl)} alt="" onClick={() => window.open(fileUrl(m.attachmentUrl!), '_blank')} />
@@ -243,7 +272,14 @@ export default function DmPage() {
             </div>
           </div>
           <div className="ms-dlg-actions">
-            <button className="ms-icon-btn" title="Поиск (скоро)">
+            <button
+              className={cx('ms-icon-btn', searchOpen && 'active')}
+              title="Поиск по сообщениям"
+              onClick={() => {
+                setSearchOpen((o) => !o)
+                setSearchQuery('')
+              }}
+            >
               <Icon name="search" size={18} />
             </button>
             {isFriend && (
@@ -257,8 +293,35 @@ export default function DmPage() {
           </div>
         </div>
 
+        {searchOpen && (
+          <div className="ms-search-bar">
+            <Icon name="search" size={16} />
+            <input
+              autoFocus
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={`Поиск по переписке с ${nameOf(peer)}`}
+            />
+            {sq && <span className="ms-search-count">{shownMessages.length}</span>}
+            <button
+              type="button"
+              className="ms-search-x"
+              title="Закрыть поиск"
+              onClick={() => {
+                setSearchOpen(false)
+                setSearchQuery('')
+              }}
+            >
+              <Icon name="close" size={16} />
+            </button>
+          </div>
+        )}
+
         <div className="ms-msgs">
           {messages.length === 0 && <div className="ms-empty">Начните переписку с {nameOf(peer)} 👋</div>}
+          {messages.length > 0 && sq && shownMessages.length === 0 && (
+            <div className="ms-empty">Ничего не найдено</div>
+          )}
           {items}
           <div ref={bottomRef} />
         </div>
