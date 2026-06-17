@@ -280,6 +280,61 @@
   font-size: var(--fs-sm);
   color: var(--text-muted);
 }
+
+/* Обзор: лента активных обсуждений */
+.cmu-disc-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.cmu-disc-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-3);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  text-decoration: none;
+  transition: background 0.15s, border-color 0.15s;
+}
+.cmu-disc-row:hover {
+  background: var(--surface-inset);
+  border-color: var(--line-strong);
+}
+.cmu-disc-ic {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--r-sm);
+  background: var(--surface-inset);
+  color: var(--brand);
+}
+.cmu-disc-info {
+  flex: 1;
+  min-width: 0;
+}
+.cmu-disc-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--text-bright);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cmu-disc-pin {
+  flex: none;
+  color: var(--brand);
+}
+.cmu-disc-sub {
+  margin-top: 2px;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
 .cmu-soon-page {
   max-width: 520px;
   margin: 12vh auto 0;

@@ -1,12 +1,29 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useOutletContext } from 'react-router-dom'
 import Avatar from '../../components/ui/Avatar'
 import Modal from '../../components/ui/Modal'
 import { Icon } from '../../components/ui/Icon'
 import { api } from '../../lib/api'
+import { formatAgo } from '../../lib/format'
 import { useAppCtx } from '../../app/AppContext'
 import { useAppData, type Community } from '../../app/AppData'
 import CmSection from './CmSection'
+
+interface DiscussionLite {
+  id: string
+  title: string
+  pinned: boolean
+  posts: number
+  updatedAt: string
+}
+
+function plural(n: number, one: string, few: string, many: string): string {
+  const a = n % 10
+  const b = n % 100
+  if (a === 1 && b !== 11) return one
+  if (a >= 2 && a <= 4 && (b < 10 || b >= 20)) return few
+  return many
+}
 
 export default function Overview() {
   const community = useOutletContext<Community>()
@@ -16,10 +33,30 @@ export default function Overview() {
   const [inviteOpen, setInviteOpen] = useState(false)
   const [inviteCode, setInviteCode] = useState('')
   const [copied, setCopied] = useState(false)
+  const [discussions, setDiscussions] = useState<DiscussionLite[]>([])
+
+  // Лента последних обсуждений для блока «Активные обсуждения» (данные пер-сообщество).
+  useEffect(() => {
+    let cancelled = false
+    api
+      .listDiscussions(community.id, token)
+      .then((d) => {
+        if (!cancelled) setDiscussions(d.discussions)
+      })
+      .catch(() => {
+        if (!cancelled) setDiscussions([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [community.id, token])
 
   const onlineMembers = community.members.filter((m) => online.has(m.id))
   const owner = community.members.find((m) => m.id === community.ownerId)
   const base = `/communities/${community.id}`
+  const activeDiscussions = [...discussions]
+    .sort((a, b) => +new Date(b.updatedAt) - +new Date(a.updatedAt))
+    .slice(0, 4)
 
   async function invite() {
     setInviteOpen(true)
@@ -61,7 +98,7 @@ export default function Overview() {
         </div>
       </div>
       <div className="cmu-rp-card cmu-soon">
-        <Icon name="shield" size={16} /> Правила, события и роли — в Фазе 2
+        <Icon name="shield" size={16} /> Обсуждения, голосовые, события и роли — в разделах слева
       </div>
     </div>
   )
@@ -118,14 +155,40 @@ export default function Overview() {
         ))}
       </div>
 
-      <h2 className="cmu-sec">Активные обсуждения</h2>
-      <div className="cmu-soon-block">
-        <Icon name="chat" size={22} />
-        <div>
-          <b>Обсуждения скоро</b>
-          <p>Форумные темы появятся в Фазе 2 — заменим текстовые каналы тредами.</p>
-        </div>
+      <div className="cmu-sec-head">
+        <h2 className="cmu-sec">Активные обсуждения</h2>
+        <Link className="cmu-link" to={`${base}/discussions`}>
+          Все темы ›
+        </Link>
       </div>
+      {activeDiscussions.length === 0 ? (
+        <div className="cmu-empty">
+          Обсуждений пока нет —{' '}
+          <Link className="cmu-link" to={`${base}/discussions`}>
+            начните первое
+          </Link>
+          .
+        </div>
+      ) : (
+        <div className="cmu-disc-list">
+          {activeDiscussions.map((d) => (
+            <Link className="cmu-disc-row" key={d.id} to={`${base}/discussions/${d.id}`}>
+              <span className="cmu-disc-ic">
+                <Icon name="chat" size={18} />
+              </span>
+              <div className="cmu-disc-info">
+                <div className="cmu-disc-title">
+                  {d.pinned && <Icon name="pin" size={13} className="cmu-disc-pin" />}
+                  {d.title}
+                </div>
+                <div className="cmu-disc-sub">
+                  {d.posts} {plural(d.posts, 'сообщение', 'сообщения', 'сообщений')} · {formatAgo(d.updatedAt)}
+                </div>
+              </div>
+            </Link>
+          ))}
+        </div>
+      )}
 
       {inviteOpen && (
         <Modal title="Пригласить в сообщество" onClose={() => setInviteOpen(false)}>
