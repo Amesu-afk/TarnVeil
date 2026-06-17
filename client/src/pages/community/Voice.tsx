@@ -1,0 +1,332 @@
+import { useEffect, useState, type FormEvent } from 'react'
+import { useOutletContext } from 'react-router-dom'
+import Avatar from '../../components/ui/Avatar'
+import Modal from '../../components/ui/Modal'
+import { Icon } from '../../components/ui/Icon'
+import { cx } from '../../lib/ui'
+import { api } from '../../lib/api'
+import { formatEventWhen } from '../../lib/format'
+import { useAppCtx } from '../../app/AppContext'
+import { useAppData, type Community } from '../../app/AppData'
+import { useVoiceCtx } from '../../app/VoiceProvider'
+import CmSection from './CmSection'
+
+interface EventItem {
+  id: string
+  channelId: string | null
+  title: string
+  description: string
+  startAt: string
+  durationMin: number
+  organizer: { id: string; username: string; displayName?: string | null; avatarUrl?: string | null }
+  going: number
+  myRsvp: 'going' | 'declined' | null
+  live: boolean
+}
+
+function durLabel(min: number): string {
+  if (min < 60) return `${min} мин`
+  const h = min / 60
+  return `${Number.isInteger(h) ? h : h.toFixed(1)} ч`
+}
+
+export default function Voice() {
+  const community = useOutletContext<Community>()
+  const { token, user } = useAppCtx()
+  const data = useAppData()
+  const voice = useVoiceCtx()
+  const isOwner = community.ownerId === user.id
+  const rooms = community.channels.filter((c) => c.type === 'voice')
+
+  const [events, setEvents] = useState<EventItem[]>([])
+  const [roomOpen, setRoomOpen] = useState(false)
+  const [roomName, setRoomName] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  // создание встречи
+  const [evOpen, setEvOpen] = useState(false)
+  const [evTitle, setEvTitle] = useState('')
+  const [evDesc, setEvDesc] = useState('')
+  const [evWhen, setEvWhen] = useState('')
+  const [evDur, setEvDur] = useState('30')
+  const [evRoom, setEvRoom] = useState('')
+  const [evErr, setEvErr] = useState('')
+
+  async function loadEvents() {
+    try {
+      const d = await api.listEvents(community.id, token)
+      setEvents(d.events)
+    } catch {
+      setEvents([])
+    }
+  }
+  useEffect(() => {
+    loadEvents()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [community.id, token])
+
+  async function createRoom(e: FormEvent) {
+    e.preventDefault()
+    if (!roomName.trim() || busy) return
+    setBusy(true)
+    try {
+      await api.createChannel(community.id, roomName.trim(), token, 'voice')
+      data.reload()
+      setRoomOpen(false)
+      setRoomName('')
+    } catch {
+      /* игнор */
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function createEvent(e: FormEvent) {
+    e.preventDefault()
+    if (!evTitle.trim() || !evWhen || busy) return
+    setBusy(true)
+    setEvErr('')
+    try {
+      await api.createEvent(
+        community.id,
+        {
+          title: evTitle.trim(),
+          description: evDesc.trim(),
+          startAt: new Date(evWhen).toISOString(),
+          durationMin: Number(evDur),
+          channelId: evRoom || null,
+        },
+        token
+      )
+      setEvOpen(false)
+      setEvTitle('')
+      setEvDesc('')
+      setEvWhen('')
+      setEvRoom('')
+      await loadEvents()
+    } catch (e2) {
+      setEvErr(e2 instanceof Error ? e2.message : 'Не удалось')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function rsvp(ev: EventItem, status: 'going' | 'declined') {
+    setEvents((prev) =>
+      prev.map((e) => {
+        if (e.id !== ev.id) return e
+        let going = e.going
+        if (status === 'going' && e.myRsvp !== 'going') going++
+        if (status !== 'going' && e.myRsvp === 'going') going--
+        return { ...e, myRsvp: status, going: Math.max(0, going) }
+      })
+    )
+    api.rsvpEvent(ev.id, status, token).catch(() => loadEvents())
+  }
+
+  async function delEvent(ev: EventItem) {
+    if (!window.confirm(`Удалить встречу «${ev.title}»?`)) return
+    try {
+      await api.deleteEvent(ev.id, token)
+      await loadEvents()
+    } catch {
+      /* игнор */
+    }
+  }
+
+  function joinEventRoom(ev: EventItem) {
+    if (!ev.channelId) return
+    const ch = community.channels.find((c) => c.id === ev.channelId)
+    voice.joinChannel(ev.channelId, ch?.name || ev.title)
+  }
+
+  const liveEvents = events.filter((e) => e.live)
+  const upcoming = events.filter((e) => !e.live)
+
+  function renderEvent(ev: EventItem) {
+    const ch = ev.channelId ? community.channels.find((c) => c.id === ev.channelId) : null
+    const canDel = ev.organizer.id === user.id || isOwner || !!user.isAdmin
+    const here = !!ev.channelId && voice.voiceChannelId === ev.channelId
+    return (
+      <div className={cx('cmu-ev-card', ev.live && 'live')} key={ev.id}>
+        <div className="cmu-ev-when">
+          <Icon name={ev.live ? 'headphones' : 'bell'} size={18} />
+        </div>
+        <div className="cmu-ev-info">
+          <div className="cmu-ev-title">
+            {ev.title}
+            {ev.live && <span className="cmu-ev-livebadge">идёт</span>}
+          </div>
+          {ev.description && <div className="cmu-ev-desc">{ev.description}</div>}
+          <div className="cmu-ev-meta">
+            <span>
+              {formatEventWhen(ev.startAt)} · {durLabel(ev.durationMin)}
+            </span>
+            <span>· {ev.going} идут</span>
+            {ch && <span>· 🔊 {ch.name}</span>}
+          </div>
+        </div>
+        <div className="cmu-ev-actions">
+          {ev.channelId &&
+            (here ? (
+              <button className="cmu-vbtn leave" onClick={voice.leave}>
+                Выйти
+              </button>
+            ) : (
+              <button className="cmu-vbtn join" onClick={() => joinEventRoom(ev)}>
+                Войти
+              </button>
+            ))}
+          <button className={cx('cmu-ev-rsvp', ev.myRsvp === 'going' && 'yes')} onClick={() => rsvp(ev, 'going')}>
+            Пойду
+          </button>
+          <button className={cx('cmu-ev-rsvp', ev.myRsvp === 'declined' && 'no')} onClick={() => rsvp(ev, 'declined')}>
+            Не пойду
+          </button>
+          {canDel && (
+            <button className="cmu-ev-del" onClick={() => delEvent(ev)} title="Удалить встречу">
+              <Icon name="close" size={16} />
+            </button>
+          )}
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <CmSection>
+      <div className="cmu-head cmu-head-row">
+        <div>
+          <h1>Голосовые</h1>
+          <p>Комнаты и встречи сообщества {community.name}</p>
+        </div>
+        <div style={{ display: 'flex', gap: 'var(--sp-2)' }}>
+          <button className="cmu-invite-btn" onClick={() => setEvOpen(true)}>
+            <Icon name="bell" size={18} /> Создать встречу
+          </button>
+        </div>
+      </div>
+
+      {liveEvents.length > 0 && (
+        <>
+          <h2 className="cmu-sec">Сейчас идут</h2>
+          <div className="cmu-ev-list">{liveEvents.map(renderEvent)}</div>
+        </>
+      )}
+
+      <h2 className="cmu-sec">Предстоящие встречи</h2>
+      {upcoming.length === 0 ? (
+        <div className="cmu-empty">Запланированных встреч нет — создайте первую.</div>
+      ) : (
+        <div className="cmu-ev-list">{upcoming.map(renderEvent)}</div>
+      )}
+
+      <div className="cmu-sec-head">
+        <h2 className="cmu-sec">Комнаты</h2>
+        {isOwner && (
+          <button className="cmu-link" onClick={() => setRoomOpen(true)}>
+            + Комната
+          </button>
+        )}
+      </div>
+      {rooms.length === 0 ? (
+        <div className="cmu-empty">Голосовых комнат пока нет{isOwner ? ' — создайте первую.' : '.'}</div>
+      ) : (
+        <div className="cmu-vlist">
+          {rooms.map((c) => {
+            const here = voice.voiceChannelId === c.id
+            return (
+              <div className={cx('cmu-vroom', here && 'active')} key={c.id}>
+                <div className="cmu-vroom-row">
+                  <span className="cmu-vic">
+                    <Icon name="headphones" size={20} />
+                  </span>
+                  <div className="cmu-vrow-info">
+                    <div className="cmu-vrow-name">{c.name}</div>
+                    <div className="cmu-vrow-sub">{here ? `Вы в комнате · ${voice.participants.length}` : 'Голосовая комната'}</div>
+                  </div>
+                  {here ? (
+                    <button className="cmu-vbtn leave" onClick={voice.leave}>
+                      Выйти
+                    </button>
+                  ) : (
+                    <button className="cmu-vbtn join" onClick={() => voice.joinChannel(c.id, c.name)}>
+                      Войти
+                    </button>
+                  )}
+                </div>
+                {here && voice.participants.length > 0 && (
+                  <div className="cmu-vparts">
+                    {voice.participants.map((p) => (
+                      <div className={cx('cmu-vpart', voice.speaking.has(p.username) && 'speaking')} key={p.identity}>
+                        <Avatar name={p.name} url={p.avatarUrl} size={26} />
+                        <span>{p.name}</span>
+                        {p.micMuted && <Icon name="mic-off" size={14} className="cmu-vmute" />}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      )}
+
+      {evOpen && (
+        <Modal title="Новая встреча" onClose={() => setEvOpen(false)}>
+          <form className="cm-form" onSubmit={createEvent}>
+            <label>Название</label>
+            <input autoFocus value={evTitle} onChange={(e) => setEvTitle(e.target.value)} placeholder="Планёрка команды" />
+            <label>Описание (необязательно)</label>
+            <textarea value={evDesc} onChange={(e) => setEvDesc(e.target.value)} rows={2} placeholder="О чём встреча…" />
+            <label>Когда</label>
+            <input type="datetime-local" value={evWhen} onChange={(e) => setEvWhen(e.target.value)} />
+            <label>Длительность</label>
+            <select value={evDur} onChange={(e) => setEvDur(e.target.value)}>
+              <option value="15">15 минут</option>
+              <option value="30">30 минут</option>
+              <option value="45">45 минут</option>
+              <option value="60">1 час</option>
+              <option value="90">1,5 часа</option>
+              <option value="120">2 часа</option>
+              <option value="180">3 часа</option>
+              <option value="240">4 часа</option>
+              <option value="360">6 часов</option>
+              <option value="480">8 часов</option>
+              <option value="720">12 часов</option>
+            </select>
+            {rooms.length > 0 && (
+              <>
+                <label>Голосовая комната (необязательно)</label>
+                <select value={evRoom} onChange={(e) => setEvRoom(e.target.value)}>
+                  <option value="">Без комнаты</option>
+                  {rooms.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.name}
+                    </option>
+                  ))}
+                </select>
+              </>
+            )}
+            {evErr && <div className="cm-msg err">{evErr}</div>}
+            <button type="submit" className="cm-rp-btn primary cm-form-submit" disabled={busy || !evTitle.trim() || !evWhen}>
+              <Icon name="bell" size={16} /> Создать встречу
+            </button>
+          </form>
+        </Modal>
+      )}
+
+      {roomOpen && (
+        <Modal title="Новая голосовая комната" onClose={() => setRoomOpen(false)}>
+          <form className="cm-form" onSubmit={createRoom}>
+            <label>Название</label>
+            <input autoFocus value={roomName} onChange={(e) => setRoomName(e.target.value)} placeholder="Например, Общий голос" />
+            <button type="submit" className="cm-rp-btn primary cm-form-submit" disabled={busy || !roomName.trim()}>
+              <Icon name="plus" size={16} /> Создать комнату
+            </button>
+          </form>
+        </Modal>
+      )}
+    </CmSection>
+  )
+}

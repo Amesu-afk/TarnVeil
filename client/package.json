@@ -20,6 +20,7 @@
     "livekit-client": "^2.19.2",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
+    "react-router-dom": "^7.17.0",
     "socket.io-client": "^4.8.3"
   },
   "devDependencies": {

@@ -19,6 +19,7 @@ model User {
   passwordHash String
   createdAt    DateTime @default(now())
   lastSeenAt   DateTime? // когда последний раз был онлайн (обновляем при отключении сокета)
+  statusText   String? // кастомный статус («Играю в…», «Слушаю…»); показывается, пока онлайн
 
   ownedServers Server[]     @relation("ServerOwner")
   memberships  Membership[]
@@ -37,6 +38,13 @@ model User {
   nicknamesGot  FriendNickname[] @relation("NicknameTarget")
   // Токены устройств для push-уведомлений (FCM)
   pushTokens    PushToken[]
+  // Форум (Фаза 2): мои обсуждения, посты и реакции
+  discussions   Discussion[]     @relation("DiscussionAuthor")
+  forumPosts    Post[]           @relation("PostAuthor")
+  reactions     Reaction[]
+  // События (Фаза 2)
+  events        Event[]          @relation("EventOrganizer")
+  eventRsvps    EventRsvp[]
 }
 
 // Сервер (как «гильдия» в Discord) — контейнер для каналов
@@ -50,6 +58,8 @@ model Server {
   channels    Channel[]
   memberships Membership[]
   invites     Invite[]
+  discussions Discussion[]
+  events      Event[]
 }
 
 // Участие пользователя в сервере (связь многие-ко-многим)
@@ -57,6 +67,7 @@ model Membership {
   id       String   @id @default(cuid())
   userId   String
   serverId String
+  role     String   @default("member") // member | moderator (владелец — по Server.ownerId)
   joinedAt DateTime @default(now())
 
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -184,4 +195,86 @@ model PushToken {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+}
+
+// Форум: обсуждение (тема/тред) внутри сообщества. Заменяет плоские текстовые каналы.
+model Discussion {
+  id        String   @id @default(cuid())
+  serverId  String
+  title     String
+  tags      String   @default("") // теги через запятую (v1, без отдельной модели)
+  pinned    Boolean  @default(false)
+  authorId  String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt // «подпрыгивает» при новом посте (сортировка по активности)
+
+  server Server @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  author User   @relation("DiscussionAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  posts  Post[]
+
+  @@index([serverId, updatedAt])
+}
+
+// Пост в обсуждении (сообщение/ответ). parentId — одноуровневая вложенность (ответ на пост).
+model Post {
+  id           String   @id @default(cuid())
+  discussionId String
+  parentId     String? // null = пост верхнего уровня; иначе — ответ на пост parentId
+  authorId     String
+  content      String
+  createdAt    DateTime @default(now())
+
+  discussion Discussion @relation(fields: [discussionId], references: [id], onDelete: Cascade)
+  author     User       @relation("PostAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  parent     Post?      @relation("PostReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies    Post[]     @relation("PostReplies")
+  reactions  Reaction[]
+
+  @@index([discussionId, createdAt])
+}
+
+// Реакция на пост (эмодзи). Один и тот же эмодзи от юзера к посту — только раз.
+model Reaction {
+  id        String   @id @default(cuid())
+  postId    String
+  userId    String
+  emoji     String
+  createdAt DateTime @default(now())
+
+  post Post @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, userId, emoji])
+}
+
+// Событие/встреча сообщества (Фаза 2). Опц. привязка к голосовой комнате (channelId).
+model Event {
+  id          String   @id @default(cuid())
+  serverId    String
+  channelId   String? // голосовая комната для входа (если задана)
+  title       String
+  description String   @default("")
+  startAt     DateTime
+  durationMin Int      @default(30)
+  organizerId String
+  createdAt   DateTime @default(now())
+
+  server    Server      @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  organizer User        @relation("EventOrganizer", fields: [organizerId], references: [id], onDelete: Cascade)
+  rsvps     EventRsvp[]
+
+  @@index([serverId, startAt])
+}
+
+// Ответ на приглашение (RSVP): пойду / не пойду. Один на пару событие+юзер.
+model EventRsvp {
+  id      String @id @default(cuid())
+  eventId String
+  userId  String
+  status  String @default("going") // going | declined
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, userId])
 }

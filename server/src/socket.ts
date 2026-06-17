@@ -36,7 +36,7 @@ function sanitizeAttachment(a: unknown): Attachment | null {
 }
 
 // Кто сейчас онлайн (userId -> данные + число подключений)
-const online = new Map<string, { username: string; displayName: string; count: number }>()
+const online = new Map<string, { username: string; displayName: string; statusText: string | null; count: number }>()
 
 // Кто в каких голосовых каналах: channelId -> Map<socketId, {userId, username, displayName}>
 const voiceRooms = new Map<string, Map<string, { userId: string; username: string; displayName: string }>>()
@@ -54,7 +54,12 @@ const pendingCalls = new Map<string, { from: CallFrom; room: string; timer: Node
 const PENDING_CALL_TTL = 45000 // 45с — сколько ждём, пока вызываемый откроет приложение
 
 function presenceList() {
-  return Array.from(online.entries()).map(([id, v]) => ({ id, username: v.username, displayName: v.displayName }))
+  return Array.from(online.entries()).map(([id, v]) => ({
+    id,
+    username: v.username,
+    displayName: v.displayName,
+    statusText: v.statusText
+  }))
 }
 
 // Состояние голосовых каналов: { channelId: [{socketId, userId, username, displayName}] }
@@ -116,10 +121,11 @@ export function setupSocket(io: Server) {
     socket.data.user = user
     const db = await prisma.user.findUnique({
       where: { id: user.userId },
-      select: { displayName: true, avatarUrl: true }
+      select: { displayName: true, avatarUrl: true, statusText: true }
     })
     socket.data.displayName = db?.displayName || user.username
     socket.data.avatarUrl = db?.avatarUrl ?? null
+    socket.data.statusText = db?.statusText ?? null
     next()
   })
 
@@ -165,9 +171,25 @@ export function setupSocket(io: Server) {
 
     const entry = online.get(user.userId)
     if (entry) entry.count++
-    else online.set(user.userId, { username: user.username, displayName, count: 1 })
+    else
+      online.set(user.userId, {
+        username: user.username,
+        displayName,
+        statusText: (socket.data.statusText as string | null) ?? null,
+        count: 1
+      })
     io.emit('presence', presenceList())
     socket.emit('voice_state', voiceStateList())
+
+    // Кастомный статус: сохраняем в БД + обновляем presence живьём для всех
+    on('set_status', async ({ text }: { text?: string }) => {
+      const status = (text || '').trim().slice(0, 80) || null
+      socket.data.statusText = status
+      const e = online.get(user.userId)
+      if (e) e.statusText = status
+      await prisma.user.update({ where: { id: user.userId }, data: { statusText: status } }).catch(() => {})
+      io.emit('presence', presenceList())
+    })
 
     console.log(`🔌 ${user.username} подключился (${socket.id})`)
 

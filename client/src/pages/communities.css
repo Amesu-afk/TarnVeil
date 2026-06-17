@@ -1,0 +1,298 @@
+/* ===== «Сообщества» (список). Префикс cm-. ===== */
+
+/* Левый сайдбар */
+.cm-side {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.cm-side-title {
+  margin-bottom: var(--sp-4);
+  font-size: var(--fs-xl);
+  font-weight: 800;
+  color: var(--text-bright);
+}
+.cm-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.cm-filter {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  color: var(--text-muted);
+  font-size: var(--fs-md);
+  font-weight: 600;
+  transition: background 0.14s, color 0.14s;
+}
+.cm-filter:hover {
+  background: var(--surface-2);
+  color: var(--text-bright);
+}
+.cm-filter.active {
+  background: var(--brand-soft);
+  color: var(--text-bright);
+}
+.cm-filter-label {
+  flex: 1;
+  text-align: left;
+}
+.cm-filter-count {
+  min-width: 22px;
+  padding: 1px 7px;
+  text-align: center;
+  border-radius: var(--r-pill);
+  background: var(--surface-3);
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+}
+.cm-filter.active .cm-filter-count {
+  background: var(--brand);
+  color: #fff;
+}
+
+/* Центр */
+.cm-head h1 {
+  font-size: var(--fs-2xl);
+  font-weight: 800;
+  color: var(--text-bright);
+}
+.cm-head p {
+  margin: 2px 0 var(--sp-5);
+  color: var(--text-muted);
+}
+.cm-search {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-4);
+  padding: 10px 14px;
+  background: var(--surface-inset);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  color: var(--text-muted);
+}
+.cm-search input {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: none;
+  outline: none;
+  color: var(--text-bright);
+  font-size: var(--fs-md);
+}
+.cm-cards {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+.cm-card {
+  position: relative;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  transition: border-color 0.14s;
+}
+.cm-card:hover {
+  border-color: var(--line-strong);
+}
+.cm-accent {
+  height: 4px;
+  width: 100%;
+}
+.cm-card-row {
+  --dot-ring: var(--surface);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  padding: var(--sp-4);
+}
+.cm-card-info {
+  flex: 1;
+  min-width: 0;
+}
+.cm-card-name {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  color: var(--text-bright);
+}
+.cm-badge {
+  padding: 2px 8px;
+  border-radius: var(--r-pill);
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  text-transform: uppercase;
+}
+.cm-card-sub {
+  margin-top: 2px;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.cm-card-avatars {
+  display: flex;
+  align-items: center;
+  margin-top: var(--sp-3);
+}
+.cm-mini {
+  margin-left: -8px;
+  box-shadow: 0 0 0 2px var(--surface);
+}
+.cm-mini:first-child {
+  margin-left: 0;
+}
+.cm-more {
+  margin-left: var(--sp-2);
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+.cm-open {
+  flex: none;
+  padding: 9px 20px;
+  border-radius: var(--r-sm);
+  background: var(--brand);
+  color: #fff;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  transition: background 0.14s, transform 0.08s;
+}
+.cm-open:hover {
+  background: var(--brand-hover);
+}
+.cm-open:active {
+  transform: scale(0.96);
+}
+.cm-empty {
+  padding: var(--sp-8);
+  text-align: center;
+  color: var(--text-muted);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+}
+
+/* Правая панель */
+.cm-rp-title {
+  margin-bottom: var(--sp-4);
+  font-size: var(--fs-lg);
+  font-weight: 800;
+  color: var(--text-bright);
+}
+.cm-rp-card {
+  margin-bottom: var(--sp-3);
+  padding: var(--sp-4);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+}
+.cm-rp-head {
+  font-size: var(--fs-base);
+  font-weight: 700;
+  color: var(--text-bright);
+}
+.cm-rp-text {
+  margin: var(--sp-1) 0 var(--sp-3);
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+.cm-rp-input {
+  width: 100%;
+  margin: var(--sp-3) 0 var(--sp-2);
+  padding: 10px 12px;
+  background: var(--surface-inset);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  color: var(--text-bright);
+  font-size: var(--fs-md);
+  outline: none;
+}
+.cm-rp-input:focus {
+  border-color: var(--brand);
+}
+.cm-rp-btn {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  padding: 10px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  color: var(--text-bright);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  transition: background 0.14s;
+}
+.cm-rp-btn:hover {
+  background: var(--surface-3);
+}
+.cm-rp-btn.primary {
+  background: var(--brand);
+  color: #fff;
+}
+.cm-rp-btn.primary:hover {
+  background: var(--brand-hover);
+}
+.cm-rp-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.cm-msg {
+  margin-top: var(--sp-2);
+  padding: 8px 12px;
+  border-radius: var(--r-sm);
+  font-size: var(--fs-sm);
+}
+.cm-msg.ok {
+  background: rgba(35, 165, 90, 0.12);
+  color: #5fd38a;
+}
+.cm-msg.err {
+  background: rgba(240, 67, 106, 0.12);
+  color: #f5a3b2;
+}
+
+/* Форма создания (модалка) */
+.cm-form {
+  display: flex;
+  flex-direction: column;
+}
+.cm-form label {
+  margin-bottom: 6px;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.cm-form input,
+.cm-form textarea,
+.cm-form select {
+  padding: 11px 12px;
+  background: var(--surface-inset);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  color: var(--text-bright);
+  font-size: var(--fs-md);
+  font-family: inherit;
+  outline: none;
+  resize: vertical;
+}
+.cm-form input:focus,
+.cm-form textarea:focus,
+.cm-form select:focus {
+  border-color: var(--brand);
+}
+.cm-form-submit {
+  margin-top: var(--sp-4);
+  padding: 11px;
+}

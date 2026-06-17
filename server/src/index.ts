@@ -11,6 +11,8 @@ import { uploadRoutes, UPLOAD_DIR } from './routes/upload'
 import { adminRoutes } from './routes/admin'
 import { friendsRoutes } from './routes/friends'
 import { dmRoutes } from './routes/dm'
+import { discussionsRoutes } from './routes/discussions'
+import { eventsRoutes } from './routes/events'
 import { readRoutes } from './routes/read'
 import { pushRoutes } from './routes/push'
 import { setupSocket } from './socket'
@@ -65,6 +67,8 @@ fastify.register(uploadRoutes) // /upload
 fastify.register(adminRoutes) // /admin/users (только администратор)
 fastify.register(friendsRoutes) // /friends, /friends/requests
 fastify.register(dmRoutes) // /dm, /dm/:id/messages (личка)
+fastify.register(discussionsRoutes) // /servers/:id/discussions, /discussions/:id, /posts/:id/reactions (форум)
+fastify.register(eventsRoutes) // /servers/:id/events, /events/:id/rsvp, /events/upcoming (события)
 fastify.register(readRoutes) // /unread, /read (индикатор непрочитанного)
 fastify.register(pushRoutes) // /push/register, /push/unregister (FCM-токены устройств)
 

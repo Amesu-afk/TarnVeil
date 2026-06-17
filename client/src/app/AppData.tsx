@@ -1,0 +1,396 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
+import type { Socket } from 'socket.io-client'
+import { api } from '../lib/api'
+import { connectSocket, disconnectSocket } from '../lib/socket'
+import { useAppCtx } from './AppContext'
+
+export interface PersonUser {
+  id: string
+  username: string
+  displayName?: string | null
+  avatarUrl?: string | null
+  lastSeenAt?: string | null
+  role?: 'owner' | 'moderator' | 'member' // только в участниках сообщества
+  statusText?: string | null // кастомный статус (приходит в presence, пока онлайн)
+}
+
+export interface FriendRequest {
+  id: string
+  user: PersonUser
+}
+
+export interface Conversation {
+  user: PersonUser
+  lastContent: string
+  lastAt: string
+}
+
+export interface DMMessage {
+  id: string
+  content: string
+  createdAt: string
+  senderId: string
+  recipientId?: string
+  attachmentUrl?: string | null
+  attachmentName?: string | null
+  attachmentType?: string | null
+  attachmentSize?: number | null
+  sender: PersonUser
+  recipient?: PersonUser
+}
+
+export interface Attachment {
+  url: string
+  name: string
+  type: string
+  size: number
+}
+
+export interface Community {
+  id: string
+  name: string
+  ownerId: string
+  channels: { id: string; name: string; type: string }[]
+  members: PersonUser[]
+}
+
+interface AppData {
+  // presence + друзья
+  online: Set<string>
+  friends: PersonUser[]
+  servers: Community[]
+  incoming: FriendRequest[]
+  outgoing: FriendRequest[]
+  favorites: Set<string>
+  nameOf: (u: { id?: string; userId?: string; username: string; displayName?: string | null }) => string
+  toggleFavorite: (id: string) => void
+  addFriend: (name: string) => Promise<{ ok: boolean; message: string }>
+  acceptRequest: (id: string) => Promise<void>
+  declineRequest: (id: string) => Promise<void>
+  removeFriend: (id: string) => Promise<void>
+  reload: () => void
+  // личка
+  socket: Socket | null
+  conversations: Conversation[]
+  unreadDms: Record<string, number>
+  sendDm: (peer: PersonUser, content: string, attachment?: Attachment) => void
+  markDmRead: (userId: string) => void
+  setActiveDm: (userId: string | null) => void
+  notifyDmTyping: (userId: string) => void
+  nicknames: Record<string, string>
+  setFriendNickname: (userId: string, value: string) => void
+  statusOf: (id: string) => string | null
+  setStatus: (text: string) => void
+}
+
+const Ctx = createContext<AppData | null>(null)
+
+export function useAppData(): AppData {
+  const v = useContext(Ctx)
+  if (!v) throw new Error('useAppData использован вне <AppDataProvider>')
+  return v
+}
+
+// Общий слой данных нового интерфейса: сокет (presence + личка), друзья, заявки, ники.
+export function AppDataProvider({ children }: { children: ReactNode }) {
+  const { token, user } = useAppCtx()
+  const meId = user.id
+
+  const [onlineUsers, setOnlineUsers] = useState<PersonUser[]>([])
+  const [friends, setFriends] = useState<PersonUser[]>([])
+  const [servers, setServers] = useState<Community[]>([])
+  const [incoming, setIncoming] = useState<FriendRequest[]>([])
+  const [outgoing, setOutgoing] = useState<FriendRequest[]>([])
+  const [nicknames, setNicknames] = useState<Record<string, string>>({})
+  const [conversations, setConversations] = useState<Conversation[]>([])
+  const [unreadDms, setUnreadDms] = useState<Record<string, number>>({})
+  const [socket, setSocket] = useState<Socket | null>(null)
+  const [favorites, setFavorites] = useState<Set<string>>(() => {
+    try {
+      return new Set<string>(JSON.parse(localStorage.getItem('favorites') || '[]'))
+    } catch {
+      return new Set<string>()
+    }
+  })
+
+  const activeDmRef = useRef<string | null>(null)
+  const typingSentRef = useRef(0)
+  const nickSaveTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
+
+  const loadFriends = useCallback(async () => {
+    try {
+      const d = await api.listFriends(token)
+      setFriends(d.friends)
+    } catch {
+      /* игнор */
+    }
+  }, [token])
+  const loadRequests = useCallback(async () => {
+    try {
+      const d = await api.listFriendRequests(token)
+      setIncoming(d.incoming)
+      setOutgoing(d.outgoing)
+    } catch {
+      /* игнор */
+    }
+  }, [token])
+  const loadNicknames = useCallback(async () => {
+    try {
+      const d = await api.getNicknames(token)
+      setNicknames(d.nicknames || {})
+    } catch {
+      /* игнор */
+    }
+  }, [token])
+  const loadConversations = useCallback(async () => {
+    try {
+      const d = await api.listConversations(token)
+      setConversations(d.conversations)
+    } catch {
+      /* игнор */
+    }
+  }, [token])
+  const loadServers = useCallback(async () => {
+    try {
+      const d = await api.getServers(token)
+      setServers(d.servers)
+    } catch {
+      /* игнор */
+    }
+  }, [token])
+
+  // Сокет (presence + личка) + первичная загрузка. Живёт, пока смонтирована оболочка.
+  useEffect(() => {
+    const sock = connectSocket(token)
+    setSocket(sock)
+
+    sock.on('presence', (list: PersonUser[]) => setOnlineUsers(list))
+
+    sock.on('dm_message', (m: DMMessage) => {
+      const other = m.senderId === meId ? m.recipient : m.sender
+      if (!other) return
+      // поднимаем диалог наверх списка
+      setConversations((prev) => [
+        { user: other, lastContent: m.content || (m.attachmentUrl ? '📎 Вложение' : ''), lastAt: m.createdAt },
+        ...prev.filter((c) => c.user.id !== other.id),
+      ])
+      // непрочитанное — только если сообщение не от меня и диалог не открыт
+      if (m.senderId !== meId && activeDmRef.current !== other.id) {
+        setUnreadDms((prev) => ({ ...prev, [other.id]: (prev[other.id] || 0) + 1 }))
+      }
+    })
+
+    // живые заявки в друзья
+    sock.on('friend_request', () => {
+      loadFriends()
+      loadRequests()
+    })
+
+    loadFriends()
+    loadRequests()
+    loadNicknames()
+    loadConversations()
+    loadServers()
+    api
+      .getUnread(token)
+      .then((d) => setUnreadDms(d.dms || {}))
+      .catch(() => {})
+
+    return () => {
+      sock.off('presence')
+      sock.off('dm_message')
+      sock.off('friend_request')
+      setSocket(null)
+      disconnectSocket()
+    }
+  }, [token, meId, loadFriends, loadRequests, loadNicknames, loadConversations, loadServers])
+
+  const online = useMemo(() => new Set(onlineUsers.map((u) => u.id)), [onlineUsers])
+  const statuses = useMemo(() => {
+    const m = new Map<string, string>()
+    onlineUsers.forEach((u) => {
+      if (u.statusText) m.set(u.id, u.statusText)
+    })
+    return m
+  }, [onlineUsers])
+  const statusOf = useCallback((id: string): string | null => statuses.get(id) || null, [statuses])
+
+  const nameOf = useCallback(
+    (u: { id?: string; userId?: string; username: string; displayName?: string | null }): string => {
+      const id = u.id ?? u.userId
+      return (id ? nicknames[id] : undefined) || u.displayName || u.username
+    },
+    [nicknames]
+  )
+
+  const toggleFavorite = useCallback((id: string) => {
+    setFavorites((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      localStorage.setItem('favorites', JSON.stringify([...next]))
+      return next
+    })
+  }, [])
+
+  const addFriend = useCallback(
+    async (name: string): Promise<{ ok: boolean; message: string }> => {
+      const n = name.trim()
+      if (!n) return { ok: false, message: '' }
+      try {
+        const res = await api.sendFriendRequest(n, token)
+        await Promise.all([loadFriends(), loadRequests()])
+        return {
+          ok: true,
+          message: res.status === 'accepted' ? `Теперь вы друзья с ${n} ✓` : `Заявка отправлена: ${n} ✓`,
+        }
+      } catch (err) {
+        return { ok: false, message: err instanceof Error ? err.message : 'Не удалось' }
+      }
+    },
+    [token, loadFriends, loadRequests]
+  )
+  const acceptRequest = useCallback(
+    async (id: string) => {
+      try {
+        await api.acceptFriendRequest(id, token)
+        await Promise.all([loadFriends(), loadRequests()])
+      } catch {
+        /* игнор */
+      }
+    },
+    [token, loadFriends, loadRequests]
+  )
+  const declineRequest = useCallback(
+    async (id: string) => {
+      try {
+        await api.declineFriendRequest(id, token)
+        await loadRequests()
+      } catch {
+        /* игнор */
+      }
+    },
+    [token, loadRequests]
+  )
+  const removeFriend = useCallback(
+    async (id: string) => {
+      try {
+        await api.removeFriend(id, token)
+        await loadFriends()
+      } catch {
+        /* игнор */
+      }
+    },
+    [token, loadFriends]
+  )
+  const reload = useCallback(() => {
+    loadFriends()
+    loadRequests()
+    loadNicknames()
+    loadConversations()
+    loadServers()
+  }, [loadFriends, loadRequests, loadNicknames, loadConversations, loadServers])
+
+  // --- личка ---
+  const sendDm = useCallback(
+    (peer: PersonUser, content: string, attachment?: Attachment) => {
+      const text = content.trim()
+      if (!text && !attachment) return
+      // сообщение прилетит обратно эхом по 'dm_message' (его отрисует открытый диалог)
+      socket?.emit('dm_send', { recipientId: peer.id, content: text, attachment: attachment ?? undefined })
+      setConversations((prev) => [
+        {
+          user: peer,
+          lastContent: text || (attachment ? '📎 ' + attachment.name : ''),
+          lastAt: new Date().toISOString(),
+        },
+        ...prev.filter((c) => c.user.id !== peer.id),
+      ])
+    },
+    [socket]
+  )
+  const markDmRead = useCallback(
+    (userId: string) => {
+      api.markRead('dm', userId, token).catch(() => {})
+      setUnreadDms((prev) => {
+        if (!prev[userId]) return prev
+        const n = { ...prev }
+        delete n[userId]
+        return n
+      })
+    },
+    [token]
+  )
+  const setActiveDm = useCallback((userId: string | null) => {
+    activeDmRef.current = userId
+  }, [])
+  const setFriendNickname = useCallback(
+    (userId: string, value: string) => {
+      const v = value.slice(0, 32)
+      setNicknames((prev) => {
+        const next = { ...prev }
+        if (v.trim()) next[userId] = v
+        else delete next[userId]
+        return next
+      })
+      clearTimeout(nickSaveTimers.current[userId])
+      nickSaveTimers.current[userId] = setTimeout(() => {
+        api.setNickname(userId, v.trim(), token).catch(() => {})
+      }, 500)
+    },
+    [token]
+  )
+  const notifyDmTyping = useCallback(
+    (userId: string) => {
+      const now = Date.now()
+      if (now - typingSentRef.current < 2500) return
+      typingSentRef.current = now
+      socket?.emit('dm_typing', { toUserId: userId })
+    },
+    [socket]
+  )
+  const setStatus = useCallback(
+    (text: string) => {
+      socket?.emit('set_status', { text })
+    },
+    [socket]
+  )
+
+  const value: AppData = {
+    online,
+    friends,
+    servers,
+    incoming,
+    outgoing,
+    favorites,
+    nameOf,
+    toggleFavorite,
+    addFriend,
+    acceptRequest,
+    declineRequest,
+    removeFriend,
+    reload,
+    socket,
+    conversations,
+    unreadDms,
+    sendDm,
+    markDmRead,
+    setActiveDm,
+    notifyDmTyping,
+    nicknames,
+    setFriendNickname,
+    statusOf,
+    setStatus,
+  }
+
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>
+}

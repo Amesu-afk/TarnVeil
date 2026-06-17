@@ -1,0 +1,345 @@
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type ClipboardEvent,
+  type FormEvent,
+  type ReactNode,
+} from 'react'
+import { useParams } from 'react-router-dom'
+import PageShell from '../components/ui/PageShell'
+import Avatar from '../components/ui/Avatar'
+import { Icon } from '../components/ui/Icon'
+import { cx } from '../lib/ui'
+import { api, fileUrl } from '../lib/api'
+import { downscaleImage } from '../lib/image'
+import { EMOJIS } from '../lib/emoji'
+import { formatDayLabel, formatLastSeen, formatSize, formatTime } from '../lib/format'
+import { useAppCtx } from '../app/AppContext'
+import { useAppData, type Attachment, type DMMessage, type PersonUser } from '../app/AppData'
+import { useVoiceCtx } from '../app/VoiceProvider'
+import './messages.css'
+
+export default function DmPage() {
+  const { userId = '' } = useParams()
+  const { token, user } = useAppCtx()
+  const meId = user.id
+  const data = useAppData()
+  const { socket, friends, conversations, online, nameOf, nicknames, sendDm, markDmRead, setActiveDm, notifyDmTyping, setFriendNickname } =
+    data
+  const voice = useVoiceCtx()
+
+  const [messages, setMessages] = useState<DMMessage[]>([])
+  const [text, setText] = useState('')
+  const [peerTyping, setPeerTyping] = useState(false)
+  const [pendingFile, setPendingFile] = useState<Attachment | null>(null)
+  const [uploading, setUploading] = useState(false)
+  const [uploadError, setUploadError] = useState('')
+  const [emojiOpen, setEmojiOpen] = useState(false)
+  const bottomRef = useRef<HTMLDivElement>(null)
+  const typingTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+
+  // Собеседник: из друзей (там есть lastSeenAt) → из диалогов → из сообщений → заглушка.
+  const peer: PersonUser =
+    friends.find((f) => f.id === userId) ||
+    conversations.find((c) => c.user.id === userId)?.user ||
+    messages.find((m) => m.senderId === userId)?.sender || { id: userId, username: 'Пользователь' }
+
+  const isOnline = online.has(userId)
+  const isFriend = friends.some((f) => f.id === userId)
+
+  // Загрузка истории + пометка «прочитано» + активный диалог
+  useEffect(() => {
+    if (!userId) return
+    setActiveDm(userId)
+    markDmRead(userId)
+    let cancelled = false
+    api
+      .getDmMessages(userId, token)
+      .then((d) => {
+        if (!cancelled) setMessages(d.messages)
+      })
+      .catch(() => {
+        if (!cancelled) setMessages([])
+      })
+    return () => {
+      cancelled = true
+      setActiveDm(null)
+    }
+  }, [userId, token, setActiveDm, markDmRead])
+
+  // Приём сообщений и индикатора «печатает» для ОТКРЫТОГО собеседника
+  useEffect(() => {
+    if (!socket) return
+    function onMsg(m: DMMessage) {
+      const other = m.senderId === meId ? m.recipientId : m.senderId
+      if (other !== userId) return
+      setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]))
+      if (m.senderId !== meId) markDmRead(userId)
+    }
+    function onTyping(p: { fromUserId: string }) {
+      if (p.fromUserId !== userId) return
+      setPeerTyping(true)
+      clearTimeout(typingTimer.current)
+      typingTimer.current = setTimeout(() => setPeerTyping(false), 4000)
+    }
+    socket.on('dm_message', onMsg)
+    socket.on('dm_typing', onTyping)
+    return () => {
+      socket.off('dm_message', onMsg)
+      socket.off('dm_typing', onTyping)
+    }
+  }, [socket, userId, meId, markDmRead])
+
+  // Автопрокрутка вниз
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [messages, peerTyping])
+
+  function send(e: FormEvent) {
+    e.preventDefault()
+    if (!text.trim() && !pendingFile) return
+    sendDm(peer, text, pendingFile ?? undefined) // прилетит эхом и отрисуется
+    setText('')
+    setPendingFile(null)
+    setUploadError('')
+    setEmojiOpen(false)
+  }
+  async function uploadAttachment(file: File) {
+    setUploadError('')
+    setUploading(true)
+    try {
+      const prepared = await downscaleImage(file)
+      const res = await api.uploadFile(prepared, token)
+      setPendingFile(res)
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Не удалось загрузить файл')
+    } finally {
+      setUploading(false)
+    }
+  }
+  function handleFilePick(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (file) uploadAttachment(file)
+  }
+  function handlePaste(e: ClipboardEvent<HTMLInputElement>) {
+    const items = e.clipboardData?.items
+    if (!items) return
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i]
+      if (it.kind === 'file' && it.type.startsWith('image/')) {
+        const file = it.getAsFile()
+        if (file) {
+          e.preventDefault()
+          uploadAttachment(file)
+        }
+        return
+      }
+    }
+  }
+
+  // Файлы и ссылки для инфо-панели
+  const files = messages.filter((m) => m.attachmentUrl).slice(-10).reverse()
+  const links = messages
+    .flatMap((m) => (m.content.match(/https?:\/\/\S+/g) || []).map((url) => ({ url, id: m.id })))
+    .reverse()
+    .slice(0, 10)
+
+  // Сборка ленты: разделители по дням + пузырьки
+  const items: ReactNode[] = []
+  let lastDay = ''
+  for (const m of messages) {
+    const day = formatDayLabel(m.createdAt)
+    if (day !== lastDay) {
+      items.push(
+        <div className="ms-day" key={'day-' + m.id}>
+          {day}
+        </div>
+      )
+      lastDay = day
+    }
+    const own = m.senderId === meId
+    const isImage = m.attachmentUrl && (m.attachmentType || '').startsWith('image')
+    items.push(
+      <div className={cx('ms-row', own && 'own')} key={m.id}>
+        <div className="ms-bubble">
+          {m.content && <span>{m.content}</span>}
+          {m.attachmentUrl &&
+            (isImage ? (
+              <img src={fileUrl(m.attachmentUrl)} alt="" onClick={() => window.open(fileUrl(m.attachmentUrl!), '_blank')} />
+            ) : (
+              <a className="ms-file" href={fileUrl(m.attachmentUrl)} target="_blank" rel="noreferrer">
+                <Icon name="link" size={16} /> {m.attachmentName || 'файл'}
+              </a>
+            ))}
+          <span className="ms-time">{formatTime(m.createdAt)}</span>
+        </div>
+      </div>
+    )
+  }
+
+  const right = (
+    <div>
+      <div className="ms-info-head">
+        <Avatar name={nameOf(peer)} url={peer.avatarUrl} size={64} online={isOnline} />
+        <div className="ms-info-name">{nameOf(peer)}</div>
+        <div className={cx('ms-info-status', isOnline && 'online')}>
+          {isOnline ? 'в сети' : formatLastSeen(peer.lastSeenAt)}
+        </div>
+      </div>
+
+      {isFriend && (
+        <>
+          <div className="ms-info-sec">Ник для друга</div>
+          <input
+            className="ms-info-nick"
+            value={nicknames[userId] || ''}
+            onChange={(e) => setFriendNickname(userId, e.target.value)}
+            placeholder="Как отображать этого друга"
+            maxLength={32}
+          />
+          <div className="ms-info-hint">Видите только вы</div>
+        </>
+      )}
+
+      <div className="ms-info-sec">Медиа, ссылки и файлы</div>
+      {files.length === 0 && links.length === 0 ? (
+        <div className="ms-info-empty">Файлов и ссылок пока нет</div>
+      ) : (
+        <div className="ms-info-list">
+          {files.map((m) => (
+            <div className="ms-info-file" key={m.id}>
+              <Icon name="link" size={16} />
+              <a href={fileUrl(m.attachmentUrl!)} target="_blank" rel="noreferrer">
+                {m.attachmentName || 'файл'}
+              </a>
+            </div>
+          ))}
+          {links.map((l, i) => (
+            <div className="ms-info-file" key={'l' + i}>
+              <Icon name="link" size={16} />
+              <a href={l.url} target="_blank" rel="noreferrer">
+                {l.url}
+              </a>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+
+  return (
+    <PageShell right={right} centerClassName="ms-center">
+      <div className="ms-dlg">
+        <div className="ms-dlg-head">
+          <Avatar name={nameOf(peer)} url={peer.avatarUrl} size={40} online={isOnline} />
+          <div className="ms-dlg-meta">
+            <div className="ms-dlg-name">{nameOf(peer)}</div>
+            <div className={cx('ms-dlg-status', isOnline && 'online')}>
+              {isOnline ? 'в сети' : formatLastSeen(peer.lastSeenAt)}
+            </div>
+          </div>
+          <div className="ms-dlg-actions">
+            <button className="ms-icon-btn" title="Поиск (скоро)">
+              <Icon name="search" size={18} />
+            </button>
+            {isFriend && (
+              <button className="ms-icon-btn" title="Позвонить" onClick={() => voice.startCall(peer)}>
+                <Icon name="phone" size={18} />
+              </button>
+            )}
+            <button className="ms-icon-btn" title="Ещё (скоро)">
+              <Icon name="dots" size={18} />
+            </button>
+          </div>
+        </div>
+
+        <div className="ms-msgs">
+          {messages.length === 0 && <div className="ms-empty">Начните переписку с {nameOf(peer)} 👋</div>}
+          {items}
+          <div ref={bottomRef} />
+        </div>
+
+        {peerTyping && <div className="ms-typing">{nameOf(peer)} печатает…</div>}
+
+        <form className="ms-composer" onSubmit={send}>
+          <input type="file" ref={fileInputRef} hidden onChange={handleFilePick} />
+          {emojiOpen && (
+            <div className="ms-emoji">
+              {EMOJIS.map((em) => (
+                <button type="button" key={em} className="ms-emoji-btn" onClick={() => setText((t) => t + em)}>
+                  {em}
+                </button>
+              ))}
+            </div>
+          )}
+          {(pendingFile || uploading || uploadError) && (
+            <div className="ms-attach">
+              {uploading ? (
+                <span className="ms-attach-load">Загрузка…</span>
+              ) : pendingFile ? (
+                <>
+                  {pendingFile.type.startsWith('image/') ? (
+                    <img className="ms-attach-thumb" src={fileUrl(pendingFile.url)} alt="" />
+                  ) : (
+                    <Icon name="link" size={16} />
+                  )}
+                  <span className="ms-attach-name">{pendingFile.name}</span>
+                  <span className="ms-attach-size">{formatSize(pendingFile.size)}</span>
+                  <button
+                    type="button"
+                    className="ms-attach-x"
+                    title="Убрать"
+                    onClick={() => {
+                      setPendingFile(null)
+                      setUploadError('')
+                    }}
+                  >
+                    <Icon name="close" size={14} />
+                  </button>
+                </>
+              ) : (
+                <span className="ms-attach-err">{uploadError}</span>
+              )}
+            </div>
+          )}
+          <div className="ms-comp-row">
+            <button
+              type="button"
+              className="ms-comp-ic"
+              title="Прикрепить файл"
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <Icon name="paperclip" size={20} />
+            </button>
+            <div className="ms-comp-field">
+              <input
+                value={text}
+                onChange={(e) => {
+                  setText(e.target.value)
+                  if (e.target.value) notifyDmTyping(userId)
+                }}
+                onPaste={handlePaste}
+                placeholder={`Сообщение для ${nameOf(peer)}`}
+              />
+              <button type="button" className="ms-comp-emoji" title="Эмодзи" onClick={() => setEmojiOpen((o) => !o)}>
+                <Icon name="smile" size={20} />
+              </button>
+            </div>
+            <button
+              type="submit"
+              className="ms-send"
+              disabled={uploading || (!text.trim() && !pendingFile)}
+              title="Отправить"
+            >
+              <Icon name="send" size={20} />
+            </button>
+          </div>
+        </form>
+      </div>
+    </PageShell>
+  )
+}

@@ -1,0 +1,316 @@
+/* ===== Обсуждения (форум): список. Префикс ds-. ===== */
+
+.ds-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-4);
+}
+.ds-head h1 {
+  font-size: var(--fs-2xl);
+  font-weight: 800;
+  color: var(--text-bright);
+}
+.ds-head p {
+  margin-top: 2px;
+  color: var(--text-muted);
+}
+.ds-new {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 10px 16px;
+  border-radius: var(--r-md);
+  background: var(--brand);
+  color: #fff;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  transition: background 0.14s, transform 0.08s;
+}
+.ds-new:hover {
+  background: var(--brand-hover);
+}
+.ds-new:active {
+  transform: scale(0.97);
+}
+.ds-new:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.ds-search {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: var(--sp-4) 0 var(--sp-3);
+  padding: 10px 14px;
+  background: var(--surface-inset);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  color: var(--text-muted);
+}
+.ds-search input {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: none;
+  outline: none;
+  color: var(--text-bright);
+  font-size: var(--fs-md);
+}
+.ds-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-4);
+}
+.ds-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  transition: background 0.14s, color 0.14s;
+}
+.ds-chip:hover {
+  color: var(--text-bright);
+}
+.ds-chip.active {
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+/* Карточки */
+.ds-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+.ds-card {
+  display: block;
+  width: 100%;
+  padding: var(--sp-4);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  text-align: left;
+  transition: border-color 0.14s, background 0.14s;
+}
+.ds-card:hover {
+  border-color: var(--line-strong);
+  background: var(--surface-2);
+}
+.ds-card.pinned {
+  border-color: var(--brand-ring);
+}
+.ds-pinned-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: var(--sp-2);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--brand);
+}
+.ds-card-top {
+  display: flex;
+  gap: var(--sp-3);
+}
+.ds-card-ic {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-md);
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+.ds-card-main {
+  flex: 1;
+  min-width: 0;
+}
+.ds-card-title {
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  color: var(--text-bright);
+}
+.ds-card-preview {
+  margin-top: 2px;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.ds-card-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: var(--sp-2);
+}
+.ds-tag {
+  padding: 2px 9px;
+  border-radius: var(--r-pill);
+  background: var(--surface-3);
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  transition: color 0.14s, background 0.14s;
+}
+.ds-tag:hover {
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+.ds-tag b {
+  color: var(--text);
+}
+.ds-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  margin-top: var(--sp-3);
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--line);
+}
+.ds-card-author {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text);
+}
+.ds-card-stats {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.ds-empty {
+  padding: var(--sp-8);
+  text-align: center;
+  color: var(--text-muted);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+}
+
+/* Правая панель */
+.ds-rp-title {
+  margin-bottom: var(--sp-3);
+  font-size: var(--fs-lg);
+  font-weight: 800;
+  color: var(--text-bright);
+}
+.ds-rp-title:not(:first-child) {
+  margin-top: var(--sp-5);
+}
+.ds-rp-card {
+  padding: var(--sp-4);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+}
+.ds-rp-empty {
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.ds-tagcloud {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ds-recent {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 8px 6px;
+  border-radius: var(--r-sm);
+  color: var(--text);
+  text-align: left;
+  transition: background 0.14s;
+}
+.ds-recent:hover {
+  background: var(--surface-2);
+}
+.ds-recent > svg {
+  flex: none;
+  color: var(--brand);
+}
+.ds-recent-info {
+  min-width: 0;
+}
+.ds-recent-title {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-bright);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ds-recent-sub {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+
+/* Форма создания */
+.ds-form {
+  display: flex;
+  flex-direction: column;
+}
+.ds-form label {
+  margin: var(--sp-2) 0 6px;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.ds-form label:first-child {
+  margin-top: 0;
+}
+.ds-form input,
+.ds-form textarea {
+  padding: 11px 12px;
+  background: var(--surface-inset);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  color: var(--text-bright);
+  font-size: var(--fs-md);
+  font-family: inherit;
+  outline: none;
+  resize: vertical;
+}
+.ds-form input:focus,
+.ds-form textarea:focus {
+  border-color: var(--brand);
+}
+.ds-form-submit {
+  justify-content: center;
+  margin-top: var(--sp-4);
+  padding: 11px;
+}
+
+/* Назад (в треде) */
+.ds-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: var(--sp-4);
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.ds-back:hover {
+  color: var(--brand);
+}

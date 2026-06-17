@@ -1,0 +1,237 @@
+import type { FastifyInstance } from 'fastify'
+import { prisma } from '../lib/prisma'
+import { getUserFromHeader, isAdmin } from '../lib/auth'
+
+const USER_SELECT = { id: true, username: true, displayName: true, avatarUrl: true }
+
+// Свести реакции поста к [{ emoji, count, mine }]
+function aggregateReactions(reactions: { emoji: string; userId: string }[], meId: string) {
+  const map = new Map<string, { emoji: string; count: number; mine: boolean }>()
+  for (const r of reactions) {
+    const e = map.get(r.emoji) || { emoji: r.emoji, count: 0, mine: false }
+    e.count++
+    if (r.userId === meId) e.mine = true
+    map.set(r.emoji, e)
+  }
+  return [...map.values()]
+}
+
+export async function discussionsRoutes(app: FastifyInstance) {
+  // Доступ к форуму сервера: членство в сервере или роль администратора
+  async function canAccess(userId: string, serverId: string, admin: boolean): Promise<boolean> {
+    if (admin) return true
+    const m = await prisma.membership.findUnique({ where: { userId_serverId: { userId, serverId } } })
+    return !!m
+  }
+
+  async function isModerator(userId: string, serverId: string): Promise<boolean> {
+    const m = await prisma.membership.findUnique({
+      where: { userId_serverId: { userId, serverId } },
+      select: { role: true }
+    })
+    return m?.role === 'moderator'
+  }
+
+  // Список обсуждений сообщества (закреплённые сверху, дальше по активности)
+  app.get('/servers/:serverId/discussions', async (request, reply) => {
+    const user = getUserFromHeader(request.headers.authorization)
+    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const { serverId } = request.params as { serverId: string }
+    if (!(await canAccess(user.userId, serverId, isAdmin(user)))) return reply.code(403).send({ error: 'Нет доступа' })
+
+    const rows = await prisma.discussion.findMany({
+      where: { serverId },
+      orderBy: [{ pinned: 'desc' }, { updatedAt: 'desc' }],
+      select: {
+        id: true,
+        title: true,
+        tags: true,
+        pinned: true,
+        createdAt: true,
+        updatedAt: true,
+        author: { select: USER_SELECT },
+        _count: { select: { posts: true } },
+        posts: { orderBy: { createdAt: 'asc' }, take: 1, select: { content: true } }
+      }
+    })
+    return reply.send({
+      discussions: rows.map((d) => ({
+        id: d.id,
+        title: d.title,
+        tags: d.tags ? d.tags.split(',').filter(Boolean) : [],
+        pinned: d.pinned,
+        createdAt: d.createdAt,
+        updatedAt: d.updatedAt,
+        author: d.author,
+        posts: d._count.posts,
+        preview: d.posts[0]?.content || ''
+      }))
+    })
+  })
+
+  // Создать обсуждение (тема + первый пост, если задан текст)
+  app.post('/servers/:serverId/discussions', async (request, reply) => {
+    const user = getUserFromHeader(request.headers.authorization)
+    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const { serverId } = request.params as { serverId: string }
+    if (!(await canAccess(user.userId, serverId, isAdmin(user)))) return reply.code(403).send({ error: 'Нет доступа' })
+
+    const body = request.body as { title?: string; content?: string; tags?: string[] | string }
+    const title = (body.title || '').trim().slice(0, 120)
+    if (!title) return reply.code(400).send({ error: 'Нужен заголовок' })
+    const content = (body.content || '').trim()
+    const tags = (Array.isArray(body.tags) ? body.tags.join(',') : body.tags || '').slice(0, 200)
+
+    const d = await prisma.discussion.create({
+      data: {
+        serverId,
+        title,
+        tags,
+        authorId: user.userId,
+        posts: content ? { create: [{ authorId: user.userId, content }] } : undefined
+      },
+      select: { id: true }
+    })
+    return reply.send({ id: d.id })
+  })
+
+  // Детали обсуждения со всеми постами и реакциями
+  app.get('/discussions/:id', async (request, reply) => {
+    const user = getUserFromHeader(request.headers.authorization)
+    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const { id } = request.params as { id: string }
+
+    const d = await prisma.discussion.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        serverId: true,
+        title: true,
+        tags: true,
+        pinned: true,
+        createdAt: true,
+        updatedAt: true,
+        author: { select: USER_SELECT },
+        posts: {
+          orderBy: { createdAt: 'asc' },
+          select: {
+            id: true,
+            parentId: true,
+            content: true,
+            createdAt: true,
+            author: { select: USER_SELECT },
+            reactions: { select: { emoji: true, userId: true } }
+          }
+        }
+      }
+    })
+    if (!d) return reply.code(404).send({ error: 'Не найдено' })
+    if (!(await canAccess(user.userId, d.serverId, isAdmin(user)))) return reply.code(403).send({ error: 'Нет доступа' })
+
+    return reply.send({
+      discussion: {
+        id: d.id,
+        serverId: d.serverId,
+        title: d.title,
+        tags: d.tags ? d.tags.split(',').filter(Boolean) : [],
+        pinned: d.pinned,
+        createdAt: d.createdAt,
+        updatedAt: d.updatedAt,
+        author: d.author,
+        posts: d.posts.map((p) => ({
+          id: p.id,
+          parentId: p.parentId,
+          content: p.content,
+          createdAt: p.createdAt,
+          author: p.author,
+          reactions: aggregateReactions(p.reactions, user.userId)
+        }))
+      }
+    })
+  })
+
+  // Добавить пост (ответ). parentId — ответ на конкретный пост
+  app.post('/discussions/:id/posts', async (request, reply) => {
+    const user = getUserFromHeader(request.headers.authorization)
+    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const { id } = request.params as { id: string }
+    const body = request.body as { content?: string; parentId?: string }
+    const content = (body.content || '').trim()
+    if (!content) return reply.code(400).send({ error: 'Пустой пост' })
+
+    const disc = await prisma.discussion.findUnique({ where: { id }, select: { serverId: true } })
+    if (!disc) return reply.code(404).send({ error: 'Не найдено' })
+    if (!(await canAccess(user.userId, disc.serverId, isAdmin(user)))) return reply.code(403).send({ error: 'Нет доступа' })
+
+    const post = await prisma.post.create({
+      data: { discussionId: id, parentId: body.parentId || null, authorId: user.userId, content },
+      select: { id: true, parentId: true, content: true, createdAt: true, author: { select: USER_SELECT } }
+    })
+    // «подпрыгивает» в списке по активности
+    await prisma.discussion.update({ where: { id }, data: { updatedAt: new Date() } })
+    return reply.send({ post: { ...post, reactions: [] } })
+  })
+
+  // Реакция на пост (тогл: есть → убрать, нет → поставить)
+  app.post('/posts/:id/reactions', async (request, reply) => {
+    const user = getUserFromHeader(request.headers.authorization)
+    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const { id } = request.params as { id: string }
+    const emoji = ((request.body as { emoji?: string }).emoji || '').trim().slice(0, 16)
+    if (!emoji) return reply.code(400).send({ error: 'Нет эмодзи' })
+
+    const post = await prisma.post.findUnique({
+      where: { id },
+      select: { discussion: { select: { serverId: true } } }
+    })
+    if (!post) return reply.code(404).send({ error: 'Не найдено' })
+    if (!(await canAccess(user.userId, post.discussion.serverId, isAdmin(user))))
+      return reply.code(403).send({ error: 'Нет доступа' })
+
+    const existing = await prisma.reaction.findUnique({
+      where: { postId_userId_emoji: { postId: id, userId: user.userId, emoji } }
+    })
+    if (existing) {
+      await prisma.reaction.delete({ where: { id: existing.id } })
+      return reply.send({ reacted: false })
+    }
+    await prisma.reaction.create({ data: { postId: id, userId: user.userId, emoji } })
+    return reply.send({ reacted: true })
+  })
+
+  // Закрепить/открепить обсуждение (владелец сервера или админ)
+  app.post('/discussions/:id/pin', async (request, reply) => {
+    const user = getUserFromHeader(request.headers.authorization)
+    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const { id } = request.params as { id: string }
+    const d = await prisma.discussion.findUnique({
+      where: { id },
+      select: { pinned: true, serverId: true, server: { select: { ownerId: true } } }
+    })
+    if (!d) return reply.code(404).send({ error: 'Не найдено' })
+    const canPin = d.server.ownerId === user.userId || isAdmin(user) || (await isModerator(user.userId, d.serverId))
+    if (!canPin) return reply.code(403).send({ error: 'Нет прав' })
+    await prisma.discussion.update({ where: { id }, data: { pinned: !d.pinned } })
+    return reply.send({ pinned: !d.pinned })
+  })
+
+  // Удалить обсуждение (автор темы, владелец сервера или админ)
+  app.delete('/discussions/:id', async (request, reply) => {
+    const user = getUserFromHeader(request.headers.authorization)
+    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const { id } = request.params as { id: string }
+    const d = await prisma.discussion.findUnique({
+      where: { id },
+      select: { authorId: true, serverId: true, server: { select: { ownerId: true } } }
+    })
+    if (!d) return reply.code(404).send({ error: 'Не найдено' })
+    const canDelete =
+      d.authorId === user.userId ||
+      d.server.ownerId === user.userId ||
+      isAdmin(user) ||
+      (await isModerator(user.userId, d.serverId))
+    if (!canDelete) return reply.code(403).send({ error: 'Нет прав' })
+    await prisma.discussion.delete({ where: { id } }) // каскадом удалит посты и реакции
+    return reply.send({ ok: true })
+  })
+}

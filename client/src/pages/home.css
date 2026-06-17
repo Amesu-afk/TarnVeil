@@ -1,0 +1,372 @@
+/* ===== «Главная» (дашборд). Префикс hm-. ===== */
+
+.hm-greet h1 {
+  font-size: 38px;
+  font-weight: 800;
+  color: var(--text-bright);
+}
+.hm-greet p {
+  margin: 4px 0 var(--sp-6);
+  font-size: var(--fs-md);
+  color: var(--text-muted);
+}
+
+/* Карточки-сводки */
+.hm-cards {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--sp-3);
+}
+.hm-card {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-areas: 'ic main' 'go go';
+  align-items: center;
+  gap: var(--sp-2) var(--sp-4);
+  padding: var(--sp-5);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  text-align: left;
+  transition: border-color 0.14s, background 0.14s;
+}
+.hm-card:hover {
+  border-color: var(--line-strong);
+  background: var(--surface-2);
+}
+.hm-card-ic {
+  grid-area: ic;
+  width: 52px;
+  height: 52px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-md);
+}
+.hm-card-ic.purple {
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+.hm-card-ic.blue {
+  background: rgba(74, 124, 232, 0.16);
+  color: #6f9cff;
+}
+.hm-card-main {
+  grid-area: main;
+}
+.hm-card-label {
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.hm-card-num {
+  font-size: var(--fs-3xl);
+  font-weight: 800;
+  line-height: 1.05;
+  color: var(--text-bright);
+}
+.hm-card-sub {
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.hm-card-go {
+  grid-area: go;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: var(--sp-3);
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--line);
+  color: var(--brand);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+/* Секции */
+.hm-sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: var(--sp-6) 0 var(--sp-3);
+}
+.hm-sec-head h2 {
+  font-size: var(--fs-xl);
+  font-weight: 800;
+  color: var(--text-bright);
+}
+.hm-sec-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--brand);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.hm-sec-link:hover {
+  text-decoration: underline;
+}
+.hm-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.hm-empty {
+  padding: var(--sp-6);
+  text-align: center;
+  color: var(--text-muted);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+}
+
+/* Диалог в «Продолжить общение» */
+.hm-convo {
+  --dot-ring: var(--surface);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-3);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  text-align: left;
+  transition: border-color 0.14s, background 0.14s;
+}
+.hm-convo:hover {
+  border-color: var(--line-strong);
+  background: var(--surface-2);
+  --dot-ring: var(--surface-2);
+}
+.hm-convo-info {
+  flex: 1;
+  min-width: 0;
+}
+.hm-convo-top {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.hm-convo-name {
+  font-weight: 600;
+  color: var(--text-bright);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hm-convo-time {
+  margin-left: auto;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+.hm-unread {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--r-pill);
+  background: var(--brand);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+}
+.hm-convo-last {
+  margin-top: 2px;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hm-tag {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+
+/* Сообщество в «Ваши сообщества» */
+.hm-comm {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-3);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  text-align: left;
+  transition: border-color 0.14s, background 0.14s;
+}
+.hm-comm:hover {
+  border-color: var(--line-strong);
+  background: var(--surface-2);
+}
+.hm-comm-info {
+  flex: 1;
+  min-width: 0;
+}
+.hm-comm-name {
+  font-weight: 700;
+  color: var(--text-bright);
+}
+.hm-comm-sub {
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.hm-comm-arrow {
+  flex: none;
+  color: var(--text-muted);
+}
+
+/* Правая панель */
+.hm-rp-title {
+  margin: 0 0 var(--sp-3);
+  font-size: var(--fs-lg);
+  font-weight: 800;
+  color: var(--text-bright);
+}
+.hm-rp-title:not(:first-child) {
+  margin-top: var(--sp-5);
+}
+.hm-rp-card {
+  --dot-ring: var(--surface);
+  margin-bottom: var(--sp-3);
+  padding: var(--sp-4);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+}
+.hm-today {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+.hm-today-ic {
+  width: 42px;
+  height: 42px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-md);
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+.hm-today-name {
+  font-weight: 700;
+  color: var(--text-bright);
+}
+.hm-today-sub {
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.hm-event-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+.hm-event-tag {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+.hm-event-meta {
+  margin-top: var(--sp-3);
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.hm-event-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: var(--sp-3);
+}
+.hm-event-going {
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.hm-event-join {
+  padding: 8px 18px;
+  border-radius: var(--r-sm);
+  background: var(--brand);
+  color: #fff;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  transition: background 0.14s;
+}
+.hm-event-join:hover {
+  background: var(--brand-hover);
+}
+.hm-rp-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-3);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--text-muted);
+}
+.hm-rp-item {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 6px 0;
+}
+.hm-rp-item-info {
+  min-width: 0;
+}
+.hm-rp-item-name {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-bright);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hm-rp-item-sub {
+  font-size: var(--fs-xs);
+  color: var(--online);
+}
+.hm-rp-empty {
+  padding: var(--sp-2) 0;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.hm-rp-link {
+  margin-top: var(--sp-2);
+  color: var(--brand);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.hm-rp-link:hover {
+  text-decoration: underline;
+}
+.hm-quick {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--sp-2);
+}
+.hm-quick button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-4);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  transition: background 0.14s, border-color 0.14s, color 0.14s;
+}
+.hm-quick button:hover {
+  background: var(--surface-2);
+  border-color: var(--line-strong);
+  color: var(--text-bright);
+}
+.hm-quick button > svg {
+  color: var(--brand);
+}

@@ -102,6 +102,10 @@ export const api = {
   joinByCode: (code: string, token: string) =>
     request(`/invites/${code}/join`, { method: 'POST', body: JSON.stringify({}) }, token),
 
+  // Назначить роль участнику сообщества (модератор/участник)
+  setMemberRole: (serverId: string, userId: string, role: 'moderator' | 'member', token: string) =>
+    request(`/servers/${serverId}/members/${userId}/role`, { method: 'POST', body: JSON.stringify({ role }) }, token),
+
   // Получить токен (пропуск) для входа в голосовую комнату LiveKit
   livekitToken: (room: string, token: string) =>
     request(`/livekit/token?room=${encodeURIComponent(room)}`, {}, token),
@@ -153,6 +157,34 @@ export const api = {
     request('/push/register', { method: 'POST', body: JSON.stringify({ token, platform: 'android' }) }, authToken),
   unregisterPush: (token: string, authToken: string) =>
     request('/push/unregister', { method: 'POST', body: JSON.stringify({ token }) }, authToken),
+
+  // --- Форум (обсуждения / посты / реакции) ---
+  listDiscussions: (serverId: string, token: string) => request(`/servers/${serverId}/discussions`, {}, token),
+  createDiscussion: (
+    serverId: string,
+    data: { title: string; content?: string; tags?: string[] },
+    token: string
+  ) => request(`/servers/${serverId}/discussions`, { method: 'POST', body: JSON.stringify(data) }, token),
+  getDiscussion: (id: string, token: string) => request(`/discussions/${id}`, {}, token),
+  addPost: (discussionId: string, data: { content: string; parentId?: string }, token: string) =>
+    request(`/discussions/${discussionId}/posts`, { method: 'POST', body: JSON.stringify(data) }, token),
+  toggleReaction: (postId: string, emoji: string, token: string) =>
+    request(`/posts/${postId}/reactions`, { method: 'POST', body: JSON.stringify({ emoji }) }, token),
+  pinDiscussion: (id: string, token: string) =>
+    request(`/discussions/${id}/pin`, { method: 'POST', body: JSON.stringify({}) }, token),
+  deleteDiscussion: (id: string, token: string) => request(`/discussions/${id}`, { method: 'DELETE' }, token),
+
+  // --- События / встречи ---
+  listEvents: (serverId: string, token: string) => request(`/servers/${serverId}/events`, {}, token),
+  createEvent: (
+    serverId: string,
+    data: { title: string; description?: string; startAt: string; durationMin?: number; channelId?: string | null },
+    token: string
+  ) => request(`/servers/${serverId}/events`, { method: 'POST', body: JSON.stringify(data) }, token),
+  rsvpEvent: (eventId: string, status: 'going' | 'declined', token: string) =>
+    request(`/events/${eventId}/rsvp`, { method: 'POST', body: JSON.stringify({ status }) }, token),
+  deleteEvent: (eventId: string, token: string) => request(`/events/${eventId}`, { method: 'DELETE' }, token),
+  upcomingEvents: (token: string) => request('/events/upcoming', {}, token),
 
   // --- Непрочитанное ---
   getUnread: (token: string) => request('/unread', {}, token),

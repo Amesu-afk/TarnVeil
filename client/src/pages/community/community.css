@@ -1,0 +1,714 @@
+/* ===== Страница сообщества (сабнав + разделы). Префикс cmu-. ===== */
+
+.cmu-layout {
+  display: grid;
+  grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+  height: 100%;
+}
+.cmu-nav {
+  border-right: 1px solid var(--line);
+  padding: var(--sp-4);
+  overflow-y: auto;
+}
+.cmu-body {
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+}
+.cmu-missing {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  color: var(--text-muted);
+}
+.cmu-missing h1 {
+  color: var(--text-bright);
+}
+
+/* Сабнав */
+.cmu-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: var(--sp-4);
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.cmu-back:hover {
+  color: var(--brand);
+}
+.cmu-back-ic {
+  transform: rotate(180deg);
+}
+.cmu-srv {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-3);
+  margin-bottom: var(--sp-4);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+}
+.cmu-srv-meta {
+  min-width: 0;
+}
+.cmu-srv-name {
+  font-weight: 700;
+  color: var(--text-bright);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cmu-srv-sub {
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.cmu-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.cmu-section {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  color: var(--text-muted);
+  font-size: var(--fs-md);
+  font-weight: 600;
+  text-decoration: none;
+  transition: background 0.14s, color 0.14s;
+}
+.cmu-section:hover {
+  background: var(--surface-2);
+  color: var(--text-bright);
+}
+.cmu-section.active {
+  background: var(--brand-soft);
+  color: var(--text-bright);
+}
+
+/* Двухколоночная область раздела */
+.cmu-2col {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--rightpanel-w);
+  height: 100%;
+}
+.cmu-2col.no-right {
+  grid-template-columns: minmax(0, 1fr);
+}
+.cmu-center {
+  overflow-y: auto;
+  padding: var(--sp-6) var(--sp-8);
+}
+.cmu-right {
+  border-left: 1px solid var(--line);
+  overflow-y: auto;
+  padding: var(--sp-5);
+}
+
+/* Общее */
+.cmu-head h1 {
+  font-size: var(--fs-2xl);
+  font-weight: 800;
+  color: var(--text-bright);
+}
+.cmu-head p {
+  margin: 2px 0 var(--sp-5);
+  color: var(--text-muted);
+}
+.cmu-head-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-4);
+}
+.cmu-search {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-4);
+  padding: 10px 14px;
+  background: var(--surface-inset);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  color: var(--text-muted);
+}
+.cmu-search input {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: none;
+  outline: none;
+  color: var(--text-bright);
+  font-size: var(--fs-md);
+}
+.cmu-sec {
+  margin: var(--sp-5) 0 var(--sp-3);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--text-muted);
+}
+.cmu-sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.cmu-link {
+  color: var(--brand);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  text-decoration: none;
+}
+.cmu-link:hover {
+  text-decoration: underline;
+}
+.cmu-empty {
+  padding: var(--sp-6);
+  text-align: center;
+  color: var(--text-muted);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+}
+.cmu-dot {
+  width: 9px;
+  height: 9px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--online);
+}
+
+/* Обзор: баннер */
+.cmu-banner {
+  --dot-ring: var(--surface);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  padding: var(--sp-5);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+}
+.cmu-banner-info {
+  flex: 1;
+  min-width: 0;
+}
+.cmu-banner-info h1 {
+  font-size: var(--fs-2xl);
+  font-weight: 800;
+  color: var(--text-bright);
+}
+.cmu-banner-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-4);
+  margin-top: var(--sp-2);
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.cmu-banner-stats span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.cmu-invite-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 10px 18px;
+  border-radius: var(--r-sm);
+  background: var(--brand);
+  color: #fff;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  transition: background 0.14s;
+}
+.cmu-invite-btn:hover {
+  background: var(--brand-hover);
+}
+
+/* Обзор: участники-чипы */
+.cmu-members-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: var(--sp-2);
+}
+.cmu-member-chip {
+  --dot-ring: var(--surface);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 8px 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-bright);
+}
+.cmu-member-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* «Скоро» блоки */
+.cmu-soon-block {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-4);
+  background: var(--surface);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--r-lg);
+  color: var(--brand);
+}
+.cmu-soon-block b {
+  color: var(--text-bright);
+}
+.cmu-soon-block p {
+  margin-top: 2px;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.cmu-soon-page {
+  max-width: 520px;
+  margin: 12vh auto 0;
+  text-align: center;
+}
+.cmu-soon-ic {
+  display: inline-grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  margin-bottom: var(--sp-3);
+  border-radius: var(--r-lg);
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+.cmu-soon-page h1 {
+  font-size: var(--fs-2xl);
+  font-weight: 800;
+  color: var(--text-bright);
+  margin-bottom: var(--sp-2);
+}
+.cmu-soon-page p {
+  color: var(--text-muted);
+  line-height: 1.55;
+}
+.cmu-soon-note {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-top: var(--sp-4);
+  padding: var(--sp-3);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.cmu-soon-note > svg {
+  flex: none;
+  color: var(--brand);
+}
+
+/* Обзор: инвайт-модалка */
+.cmu-invite-text {
+  margin-bottom: var(--sp-3);
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.cmu-invite-code {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.cmu-invite-code code {
+  flex: 1;
+  padding: 11px 14px;
+  background: var(--surface-inset);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  color: var(--text-bright);
+  font-size: var(--fs-lg);
+  letter-spacing: 0.05em;
+}
+
+/* Правая панель «О сообществе» */
+.cmu-rp-title {
+  margin-bottom: var(--sp-4);
+  font-size: var(--fs-lg);
+  font-weight: 800;
+  color: var(--text-bright);
+}
+.cmu-rp-card {
+  margin-bottom: var(--sp-3);
+  padding: var(--sp-4);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+}
+.cmu-rp-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 0;
+  font-size: var(--fs-sm);
+}
+.cmu-rp-row span {
+  color: var(--text-muted);
+}
+.cmu-rp-row b {
+  color: var(--text-bright);
+}
+.cmu-soon {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.cmu-soon > svg {
+  flex: none;
+  color: var(--brand);
+}
+
+/* Участники */
+.cmu-mlist {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+.cmu-mrow {
+  --dot-ring: var(--bg-app);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: 10px var(--sp-3);
+  border-radius: var(--r-md);
+  transition: background 0.14s;
+}
+.cmu-mrow:hover {
+  background: var(--surface);
+  --dot-ring: var(--surface);
+}
+.cmu-mrow-info {
+  flex: 1;
+  min-width: 0;
+}
+.cmu-mrow-name {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-weight: 600;
+  color: var(--text-bright);
+}
+.cmu-role {
+  padding: 1px 8px;
+  border-radius: var(--r-pill);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  text-transform: uppercase;
+}
+.cmu-role.owner {
+  background: rgba(240, 178, 50, 0.16);
+  color: var(--idle);
+}
+.cmu-role.mod {
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+.cmu-mrow-status {
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.cmu-mrow-status.online {
+  color: var(--online);
+}
+.cmu-mrow-actions {
+  position: relative;
+  flex: none;
+}
+.cmu-mrow-more {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-sm);
+  color: var(--text-muted);
+}
+.cmu-mrow-more:hover {
+  color: var(--text-bright);
+  background: var(--surface-2);
+}
+
+/* Панель «Роли и доступы» */
+.cmu-roles {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.cmu-role-item {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-3);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+}
+.cmu-role-ic {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  color: var(--text-muted);
+}
+.cmu-role-ic.owner {
+  background: rgba(240, 178, 50, 0.16);
+  color: var(--idle);
+}
+.cmu-role-ic.mod {
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+.cmu-role-info {
+  flex: 1;
+  min-width: 0;
+}
+.cmu-role-name {
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--text-bright);
+}
+.cmu-role-desc {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+.cmu-role-count {
+  font-weight: 800;
+  color: var(--text-bright);
+}
+
+/* Голосовые */
+.cmu-vlist {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.cmu-vrow {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+}
+.cmu-vic {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-sm);
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+.cmu-vrow-info {
+  flex: 1;
+  min-width: 0;
+}
+.cmu-vrow-name {
+  font-weight: 600;
+  color: var(--text-bright);
+}
+.cmu-vrow-sub {
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.cmu-vbtn {
+  flex: none;
+  padding: 8px 18px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  transition: background 0.14s;
+}
+.cmu-vbtn:disabled {
+  cursor: default;
+}
+.cmu-vbtn.join {
+  background: var(--brand);
+  color: #fff;
+}
+.cmu-vbtn.join:hover {
+  background: var(--brand-hover);
+}
+.cmu-vbtn.leave {
+  background: rgba(240, 67, 106, 0.16);
+  color: var(--danger);
+}
+.cmu-vbtn.leave:hover {
+  background: rgba(240, 67, 106, 0.24);
+}
+.cmu-vroom {
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+}
+.cmu-vroom.active {
+  border-color: var(--brand-ring);
+}
+.cmu-vroom-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+}
+.cmu-vparts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  padding: var(--sp-3) var(--sp-4);
+  border-top: 1px solid var(--line);
+}
+.cmu-vpart {
+  --dot-ring: var(--surface);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 11px 4px 4px;
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  border: 1px solid transparent;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-bright);
+}
+.cmu-vpart.speaking {
+  border-color: var(--online);
+}
+.cmu-vmute {
+  color: var(--text-muted);
+}
+
+/* События/встречи */
+.cmu-ev-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.cmu-ev-card {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+}
+.cmu-ev-card.live {
+  border-color: var(--online);
+}
+.cmu-ev-when {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-sm);
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+.cmu-ev-card.live .cmu-ev-when {
+  background: rgba(35, 197, 98, 0.16);
+  color: var(--online);
+}
+.cmu-ev-info {
+  flex: 1;
+  min-width: 0;
+}
+.cmu-ev-title {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-weight: 700;
+  color: var(--text-bright);
+}
+.cmu-ev-livebadge {
+  padding: 1px 8px;
+  border-radius: var(--r-pill);
+  background: rgba(35, 197, 98, 0.16);
+  color: var(--online);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  text-transform: uppercase;
+}
+.cmu-ev-desc {
+  margin-top: 1px;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.cmu-ev-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 2px;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.cmu-ev-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.cmu-ev-rsvp {
+  padding: 7px 12px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  transition: background 0.14s;
+}
+.cmu-ev-rsvp:hover {
+  background: var(--surface-3);
+}
+.cmu-ev-rsvp.yes {
+  background: var(--brand);
+  color: #fff;
+}
+.cmu-ev-rsvp.no {
+  background: rgba(240, 67, 106, 0.16);
+  color: var(--danger);
+}
+.cmu-ev-del {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-sm);
+  color: var(--text-muted);
+}
+.cmu-ev-del:hover {
+  color: var(--danger);
+  background: var(--surface-2);
+}

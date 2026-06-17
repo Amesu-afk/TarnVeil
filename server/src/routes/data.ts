@@ -23,7 +23,7 @@ export async function dataRoutes(app: FastifyInstance) {
           },
           memberships: {
             orderBy: { joinedAt: 'asc' },
-            select: { user: { select: { id: true, username: true, displayName: true, avatarUrl: true, lastSeenAt: true } } }
+            select: { role: true, user: { select: { id: true, username: true, displayName: true, avatarUrl: true, lastSeenAt: true } } }
           }
         }
       })
@@ -33,7 +33,7 @@ export async function dataRoutes(app: FastifyInstance) {
           name: s.name,
           ownerId: s.ownerId,
           channels: s.channels,
-          members: s.memberships.map((m) => m.user)
+          members: s.memberships.map((m) => ({ ...m.user, role: m.user.id === s.ownerId ? 'owner' : m.role }))
         }))
       })
     }
@@ -53,7 +53,7 @@ export async function dataRoutes(app: FastifyInstance) {
             },
             memberships: {
               orderBy: { joinedAt: 'asc' },
-              select: { user: { select: { id: true, username: true, displayName: true, avatarUrl: true, lastSeenAt: true } } }
+              select: { role: true, user: { select: { id: true, username: true, displayName: true, avatarUrl: true, lastSeenAt: true } } }
             }
           }
         }
@@ -66,9 +66,32 @@ export async function dataRoutes(app: FastifyInstance) {
         name: m.server.name,
         ownerId: m.server.ownerId,
         channels: m.server.channels,
-        members: m.server.memberships.map((mm) => mm.user)
+        members: m.server.memberships.map((mm) => ({
+          ...mm.user,
+          role: mm.user.id === m.server.ownerId ? 'owner' : mm.role
+        }))
       }))
     })
+  })
+
+  // Назначить роль участнику (moderator | member). Только владелец сервера или админ.
+  app.post('/servers/:serverId/members/:userId/role', async (request, reply) => {
+    const user = getUserFromHeader(request.headers.authorization)
+    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const { serverId, userId } = request.params as { serverId: string; userId: string }
+    const role = (request.body as { role?: string }).role === 'moderator' ? 'moderator' : 'member'
+
+    const server = await prisma.server.findUnique({ where: { id: serverId }, select: { ownerId: true } })
+    if (!server) return reply.code(404).send({ error: 'Сервер не найден' })
+    if (server.ownerId !== user.userId && !isAdmin(user)) return reply.code(403).send({ error: 'Только владелец' })
+    if (userId === server.ownerId) return reply.code(400).send({ error: 'Роль владельца нельзя изменить' })
+
+    try {
+      await prisma.membership.update({ where: { userId_serverId: { userId, serverId } }, data: { role } })
+    } catch {
+      return reply.code(404).send({ error: 'Участник не найден' })
+    }
+    return reply.send({ role })
   })
 
   // История сообщений канала (последние 50)

@@ -1,0 +1,72 @@
+// Форматирование имён и времени — вынесено из Chat.tsx, чтобы переиспользовать в новых страницах.
+
+// Имя для отображения: ник, если задан, иначе логин.
+export function displayOf(u: { username: string; displayName?: string | null }): string {
+  return u.displayName || u.username
+}
+
+// «Был(а) в сети» — относительное время (1-в-1 как в старом интерфейсе).
+export function formatLastSeen(iso?: string | null): string {
+  if (!iso) return 'не в сети'
+  const sec = Math.floor((Date.now() - new Date(iso).getTime()) / 1000)
+  if (sec < 60) return 'был(а) только что'
+  const min = Math.floor(sec / 60)
+  if (min < 60) return `был(а) ${min} мин назад`
+  const hr = Math.floor(min / 60)
+  if (hr < 24) return `был(а) ${hr} ч назад`
+  const d = new Date(iso)
+  const yest = new Date()
+  yest.setDate(yest.getDate() - 1)
+  if (d.toDateString() === yest.toDateString()) return 'был(а) вчера'
+  return 'был(а) ' + d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })
+}
+
+// Время сообщения «ЧЧ:ММ».
+export function formatTime(iso: string): string {
+  return new Date(iso).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
+}
+
+// Подпись разделителя по дате: Сегодня / Вчера / «13 июня 2026 г.».
+export function formatDayLabel(iso: string): string {
+  const d = new Date(iso)
+  const today = new Date()
+  const yest = new Date()
+  yest.setDate(yest.getDate() - 1)
+  if (d.toDateString() === today.toDateString()) return 'Сегодня'
+  if (d.toDateString() === yest.toDateString()) return 'Вчера'
+  return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })
+}
+
+// Размер файла: Б / КБ / МБ.
+export function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} Б`
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} КБ`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} МБ`
+}
+
+// Относительное «когда»: только что / N мин назад / N ч назад / вчера / «5 июн».
+export function formatAgo(iso: string): string {
+  const sec = Math.floor((Date.now() - new Date(iso).getTime()) / 1000)
+  if (sec < 60) return 'только что'
+  const min = Math.floor(sec / 60)
+  if (min < 60) return `${min} мин назад`
+  const hr = Math.floor(min / 60)
+  if (hr < 24) return `${hr} ч назад`
+  const d = new Date(iso)
+  const y = new Date()
+  y.setDate(y.getDate() - 1)
+  if (d.toDateString() === y.toDateString()) return 'вчера'
+  return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })
+}
+
+// Когда событие: «Сегодня, 20:00» / «Завтра, 18:00» / «5 июн, 19:00».
+export function formatEventWhen(iso: string): string {
+  const d = new Date(iso)
+  const now = new Date()
+  const tom = new Date()
+  tom.setDate(tom.getDate() + 1)
+  const hm = d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
+  if (d.toDateString() === now.toDateString()) return `Сегодня, ${hm}`
+  if (d.toDateString() === tom.toDateString()) return `Завтра, ${hm}`
+  return `${d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })}, ${hm}`
+}

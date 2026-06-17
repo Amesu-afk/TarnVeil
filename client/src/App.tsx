@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, ApiError } from './lib/api'
 import Login from './components/Login'
-import Chat from './components/Chat'
+import AppRoutes from './app/AppRoutes'
 
 interface User {
   id: string
@@ -90,5 +90,5 @@ export default function App() {
       </div>
     )
   if (!token || !user) return <Login onAuth={handleAuth} />
-  return <Chat token={token} user={user} onLogout={handleLogout} onUserUpdate={setUser} />
+  return <AppRoutes token={token} user={user} onLogout={handleLogout} onUserUpdate={setUser} />
 }

@@ -1,0 +1,390 @@
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { useNavigate, useOutletContext, useParams } from 'react-router-dom'
+import Avatar from '../../components/ui/Avatar'
+import { Icon } from '../../components/ui/Icon'
+import { cx } from '../../lib/ui'
+import { api } from '../../lib/api'
+import { EMOJIS } from '../../lib/emoji'
+import { formatAgo } from '../../lib/format'
+import { useAppCtx } from '../../app/AppContext'
+import { useAppData, type Community } from '../../app/AppData'
+import './discussions.css'
+import './thread.css'
+
+interface PersonRef {
+  id: string
+  username: string
+  displayName?: string | null
+  avatarUrl?: string | null
+}
+interface ReactionAgg {
+  emoji: string
+  count: number
+  mine: boolean
+}
+interface ThreadPost {
+  id: string
+  parentId: string | null
+  content: string
+  createdAt: string
+  author: PersonRef
+  reactions: ReactionAgg[]
+}
+interface ThreadDisc {
+  id: string
+  serverId: string
+  title: string
+  tags: string[]
+  pinned: boolean
+  createdAt: string
+  updatedAt: string
+  author: PersonRef
+  posts: ThreadPost[]
+}
+
+function plural(n: number, one: string, few: string, many: string): string {
+  const a = n % 10
+  const b = n % 100
+  if (a === 1 && b !== 11) return one
+  if (a >= 2 && a <= 4 && (b < 10 || b >= 20)) return few
+  return many
+}
+
+export default function Thread() {
+  const community = useOutletContext<Community>()
+  const { discussionId = '' } = useParams()
+  const nav = useNavigate()
+  const { token, user } = useAppCtx()
+  const meId = user.id
+  const { nameOf } = useAppData()
+
+  const [disc, setDisc] = useState<ThreadDisc | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [text, setText] = useState('')
+  const [replyTo, setReplyTo] = useState<ThreadPost | null>(null)
+  const [emojiOpen, setEmojiOpen] = useState(false)
+  const [pickerFor, setPickerFor] = useState<string | null>(null)
+  const [menuOpen, setMenuOpen] = useState(false)
+
+  async function load() {
+    setLoading(true)
+    try {
+      const d = await api.getDiscussion(discussionId, token)
+      setDisc(d.discussion)
+    } catch {
+      setDisc(null)
+    } finally {
+      setLoading(false)
+    }
+  }
+  useEffect(() => {
+    load()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [discussionId, token])
+
+  function toggleReact(postId: string, emoji: string) {
+    setPickerFor(null)
+    setDisc((prev) => {
+      if (!prev) return prev
+      return {
+        ...prev,
+        posts: prev.posts.map((p) => {
+          if (p.id !== postId) return p
+          const existing = p.reactions.find((r) => r.emoji === emoji)
+          let reactions: ReactionAgg[]
+          if (existing) {
+            if (existing.mine) {
+              const count = existing.count - 1
+              reactions =
+                count > 0
+                  ? p.reactions.map((r) => (r.emoji === emoji ? { ...r, count, mine: false } : r))
+                  : p.reactions.filter((r) => r.emoji !== emoji)
+            } else {
+              reactions = p.reactions.map((r) => (r.emoji === emoji ? { ...r, count: r.count + 1, mine: true } : r))
+            }
+          } else {
+            reactions = [...p.reactions, { emoji, count: 1, mine: true }]
+          }
+          return { ...p, reactions }
+        }),
+      }
+    })
+    api.toggleReaction(postId, emoji, token).catch(() => load())
+  }
+
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    const content = text.trim()
+    if (!content || !disc) return
+    try {
+      const r = await api.addPost(disc.id, { content, parentId: replyTo?.id }, token)
+      setDisc((prev) => (prev ? { ...prev, posts: [...prev.posts, r.post] } : prev))
+      setText('')
+      setReplyTo(null)
+      setEmojiOpen(false)
+    } catch {
+      /* игнор */
+    }
+  }
+
+  async function togglePin() {
+    if (!disc) return
+    setMenuOpen(false)
+    try {
+      const r = await api.pinDiscussion(disc.id, token)
+      setDisc((prev) => (prev ? { ...prev, pinned: r.pinned } : prev))
+    } catch {
+      /* игнор */
+    }
+  }
+  async function removeDiscussion() {
+    if (!disc || !window.confirm('Удалить обсуждение со всеми сообщениями?')) return
+    try {
+      await api.deleteDiscussion(disc.id, token)
+      nav(`/communities/${community.id}/discussions`)
+    } catch {
+      /* игнор */
+    }
+  }
+
+  const backBtn = (
+    <button className="ds-back" onClick={() => nav(`/communities/${community.id}/discussions`)}>
+      <Icon name="chevron-right" size={15} className="cmu-back-ic" /> К обсуждениям
+    </button>
+  )
+
+  if (loading) {
+    return (
+      <div className="cmu-2col no-right">
+        <div className="cmu-center">
+          {backBtn}
+          <div className="ds-empty">Загрузка…</div>
+        </div>
+      </div>
+    )
+  }
+  if (!disc) {
+    return (
+      <div className="cmu-2col no-right">
+        <div className="cmu-center">
+          {backBtn}
+          <div className="ds-empty">Тема не найдена</div>
+        </div>
+      </div>
+    )
+  }
+
+  const posts = disc.posts
+  const topLevel = posts.filter((p) => !p.parentId)
+  const repliesByParent = new Map<string, ThreadPost[]>()
+  posts.forEach((p) => {
+    if (p.parentId) {
+      const arr = repliesByParent.get(p.parentId) || []
+      arr.push(p)
+      repliesByParent.set(p.parentId, arr)
+    }
+  })
+
+  const seen = new Set<string>()
+  const participants: PersonRef[] = []
+  posts.forEach((p) => {
+    if (!seen.has(p.author.id)) {
+      seen.add(p.author.id)
+      participants.push(p.author)
+    }
+  })
+
+  const isAdminUser = !!user.isAdmin
+  const canPin = community.ownerId === meId || isAdminUser
+  const canDelete = disc.author.id === meId || community.ownerId === meId || isAdminUser
+  const canManage = canPin || canDelete
+
+  function renderPost(p: ThreadPost, isReply: boolean): ReactNode {
+    return (
+      <div className={cx('th-post', isReply && 'reply')} key={p.id}>
+        <Avatar name={nameOf(p.author)} url={p.author.avatarUrl} size={isReply ? 30 : 38} />
+        <div className="th-post-body">
+          <div className="th-post-head">
+            <span className="th-post-author">{nameOf(p.author)}</span>
+            <span className="th-post-time">{formatAgo(p.createdAt)}</span>
+          </div>
+          <div className="th-post-content">{p.content}</div>
+          <div className="th-post-actions">
+            {p.reactions.map((r) => (
+              <button
+                className={cx('th-react', r.mine && 'mine')}
+                key={r.emoji}
+                onClick={() => toggleReact(p.id, r.emoji)}
+              >
+                {r.emoji} <span>{r.count}</span>
+              </button>
+            ))}
+            <button
+              className="th-react-add"
+              title="Реакция"
+              onClick={() => setPickerFor(pickerFor === p.id ? null : p.id)}
+            >
+              <Icon name="smile" size={16} />
+            </button>
+            {!isReply && (
+              <button className="th-reply-btn" onClick={() => setReplyTo(p)}>
+                <Icon name="chat" size={15} /> Ответить
+              </button>
+            )}
+          </div>
+          {pickerFor === p.id && (
+            <div className="th-emoji">
+              {EMOJIS.map((em) => (
+                <button key={em} className="th-emoji-btn" onClick={() => toggleReact(p.id, em)}>
+                  {em}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="cmu-2col">
+      <main className="th-main">
+        <div className="th-scroll">
+          {backBtn}
+
+          <div className="th-header">
+            <span className="th-header-ic">
+              <Icon name="chat" size={22} />
+            </span>
+            <div className="th-header-main">
+              <h1>
+                {disc.pinned && <Icon name="pin" size={16} className="th-pin-ic" />}
+                {disc.title}
+              </h1>
+              {disc.tags.length > 0 && (
+                <div className="th-header-tags">
+                  {disc.tags.map((t) => (
+                    <span className="ds-tag" key={t}>
+                      {t}
+                    </span>
+                  ))}
+                </div>
+              )}
+              <div className="th-header-stats">
+                {posts.length} {plural(posts.length, 'сообщение', 'сообщения', 'сообщений')} · автор{' '}
+                {nameOf(disc.author)} · {formatAgo(disc.createdAt)}
+              </div>
+            </div>
+            {canManage && (
+              <div className="th-more-wrap">
+                <button className="th-more" onClick={() => setMenuOpen((o) => !o)}>
+                  <Icon name="dots" size={18} />
+                </button>
+                {menuOpen && (
+                  <>
+                    <div className="fr-menu-backdrop" onClick={() => setMenuOpen(false)} />
+                    <div className="fr-menu">
+                      {canPin && (
+                        <button onClick={togglePin}>
+                          <Icon name="pin" size={16} /> {disc.pinned ? 'Открепить' : 'Закрепить'}
+                        </button>
+                      )}
+                      {canDelete && (
+                        <button className="fr-menu-danger" onClick={removeDiscussion}>
+                          <Icon name="close" size={16} /> Удалить обсуждение
+                        </button>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="th-posts">
+            {posts.length === 0 && <div className="ds-empty">Пока нет сообщений — напишите первое.</div>}
+            {topLevel.map((p) => (
+              <div key={p.id}>
+                {renderPost(p, false)}
+                {(repliesByParent.get(p.id) || []).map((r) => renderPost(r, true))}
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <form className="th-composer" onSubmit={submit}>
+          {emojiOpen && (
+            <div className="th-emoji th-emoji-composer">
+              {EMOJIS.map((em) => (
+                <button key={em} type="button" className="th-emoji-btn" onClick={() => setText((t) => t + em)}>
+                  {em}
+                </button>
+              ))}
+            </div>
+          )}
+          {replyTo && (
+            <div className="th-replying">
+              <span>
+                Ответ <b>{nameOf(replyTo.author)}</b>
+              </span>
+              <button type="button" onClick={() => setReplyTo(null)} title="Отменить">
+                <Icon name="close" size={14} />
+              </button>
+            </div>
+          )}
+          <div className="th-comp-row">
+            <div className="th-comp-field">
+              <input
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                placeholder={replyTo ? `Ответить ${nameOf(replyTo.author)}` : 'Ответить в обсуждении'}
+              />
+              <button type="button" className="th-comp-emoji" title="Эмодзи" onClick={() => setEmojiOpen((o) => !o)}>
+                <Icon name="smile" size={20} />
+              </button>
+            </div>
+            <button type="submit" className="th-send" disabled={!text.trim()} title="Отправить">
+              <Icon name="send" size={20} />
+            </button>
+          </div>
+        </form>
+      </main>
+
+      <aside className="cmu-right">
+        <div className="th-rp-title">О теме</div>
+        {disc.pinned && (
+          <div className="th-rp-card th-pinned-card">
+            <Icon name="pin" size={16} /> Закреплённая тема
+          </div>
+        )}
+        <div className="th-rp-card">
+          <div className="th-rp-row">
+            <span>Автор</span>
+            <b>{nameOf(disc.author)}</b>
+          </div>
+          <div className="th-rp-row">
+            <span>Создано</span>
+            <b>{formatAgo(disc.createdAt)}</b>
+          </div>
+          <div className="th-rp-row">
+            <span>Сообщений</span>
+            <b>{posts.length}</b>
+          </div>
+          <div className="th-rp-row">
+            <span>Участников</span>
+            <b>{participants.length}</b>
+          </div>
+        </div>
+        <div className="th-rp-title th-rp-sub">Активные участники</div>
+        <div className="th-rp-card">
+          <div className="th-participants">
+            {participants.slice(0, 12).map((m) => (
+              <Avatar key={m.id} name={nameOf(m)} url={m.avatarUrl} size={32} />
+            ))}
+            {participants.length === 0 && <div className="ds-rp-empty">Пока никого</div>}
+          </div>
+        </div>
+      </aside>
+    </div>
+  )
+}

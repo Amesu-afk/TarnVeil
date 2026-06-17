@@ -1,0 +1,352 @@
+/* ===== Обсуждения (форум): страница треда. Префикс th-. ===== */
+
+.th-main {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+}
+.th-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--sp-6) var(--sp-8);
+}
+
+/* Шапка темы */
+.th-header {
+  position: relative;
+  display: flex;
+  gap: var(--sp-3);
+  margin-bottom: var(--sp-4);
+  padding: var(--sp-4);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+}
+.th-header-ic {
+  width: 46px;
+  height: 46px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-md);
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+.th-header-main {
+  flex: 1;
+  min-width: 0;
+}
+.th-header-main h1 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-2xl);
+  font-weight: 800;
+  color: var(--text-bright);
+}
+.th-pin-ic {
+  flex: none;
+  color: var(--brand);
+}
+.th-header-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: var(--sp-2);
+}
+.th-header-stats {
+  margin-top: var(--sp-2);
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.th-more-wrap {
+  position: relative;
+  flex: none;
+}
+.th-more {
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-sm);
+  color: var(--text-muted);
+}
+.th-more:hover {
+  background: var(--surface-2);
+  color: var(--text-bright);
+}
+
+/* Посты */
+.th-posts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+.th-post {
+  display: flex;
+  gap: var(--sp-3);
+  padding: var(--sp-3);
+  border-radius: var(--r-md);
+}
+.th-post:hover {
+  background: var(--surface);
+}
+.th-post.reply {
+  margin-left: var(--sp-8);
+}
+.th-post-body {
+  flex: 1;
+  min-width: 0;
+}
+.th-post-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+}
+.th-post-author {
+  font-weight: 700;
+  color: var(--text-bright);
+}
+.th-post-time {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+.th-post-content {
+  margin-top: 3px;
+  font-size: var(--fs-md);
+  line-height: 1.5;
+  color: var(--text);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.th-post-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: var(--sp-2);
+}
+.th-react {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  font-size: var(--fs-sm);
+  color: var(--text);
+  transition: background 0.14s, border-color 0.14s;
+}
+.th-react span {
+  font-weight: 700;
+  color: var(--text-muted);
+}
+.th-react:hover {
+  border-color: var(--line-strong);
+}
+.th-react.mine {
+  background: var(--brand-soft);
+  border-color: var(--brand-ring);
+}
+.th-react.mine span {
+  color: var(--brand);
+}
+.th-react-add {
+  width: 32px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  color: var(--text-muted);
+}
+.th-react-add:hover {
+  color: var(--text-bright);
+  border-color: var(--line-strong);
+}
+.th-reply-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: var(--r-sm);
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.th-reply-btn:hover {
+  color: var(--brand);
+  background: var(--surface-2);
+}
+
+/* Пикер эмодзи */
+.th-emoji {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  max-width: 300px;
+  margin-top: var(--sp-2);
+  padding: var(--sp-2);
+  background: #15151d;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  box-shadow: var(--sh-md);
+}
+.th-emoji-btn {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-sm);
+  font-size: 19px;
+  transition: background 0.14s;
+}
+.th-emoji-btn:hover {
+  background: var(--surface-2);
+}
+.th-emoji-composer {
+  position: absolute;
+  bottom: calc(100% - 4px);
+  right: var(--sp-5);
+  z-index: 20;
+  max-height: 200px;
+  overflow-y: auto;
+  box-shadow: var(--sh-lg);
+}
+
+/* Композер */
+.th-composer {
+  position: relative;
+  flex: none;
+  padding: var(--sp-3) var(--sp-5) var(--sp-5);
+  border-top: 1px solid var(--line);
+}
+.th-replying {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-2);
+  padding: 7px 12px;
+  background: var(--surface-2);
+  border-radius: var(--r-sm);
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.th-replying b {
+  color: var(--text-bright);
+}
+.th-replying button {
+  padding: 2px;
+  border-radius: 4px;
+  color: var(--text-muted);
+}
+.th-replying button:hover {
+  color: var(--danger);
+}
+.th-comp-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.th-comp-field {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 10px 16px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  transition: border-color 0.14s;
+}
+.th-comp-field:focus-within {
+  border-color: var(--brand);
+}
+.th-comp-field input {
+  flex: 1;
+  background: none;
+  border: none;
+  outline: none;
+  color: var(--text-bright);
+  font-size: var(--fs-md);
+}
+.th-comp-emoji {
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+}
+.th-comp-emoji:hover {
+  color: var(--text-bright);
+}
+.th-send {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--brand);
+  color: #fff;
+  transition: background 0.14s, transform 0.08s;
+}
+.th-send:hover {
+  background: var(--brand-hover);
+}
+.th-send:active {
+  transform: scale(0.94);
+}
+.th-send:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Правая панель «О теме» */
+.th-rp-title {
+  margin-bottom: var(--sp-3);
+  font-size: var(--fs-lg);
+  font-weight: 800;
+  color: var(--text-bright);
+}
+.th-rp-sub {
+  margin-top: var(--sp-5);
+}
+.th-rp-card {
+  margin-bottom: var(--sp-3);
+  padding: var(--sp-4);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+}
+.th-rp-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 0;
+  font-size: var(--fs-sm);
+}
+.th-rp-row span {
+  color: var(--text-muted);
+}
+.th-rp-row b {
+  color: var(--text-bright);
+}
+.th-pinned-card {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  color: var(--brand);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.th-participants {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
