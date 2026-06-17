@@ -11,8 +11,11 @@ export const prisma = new PrismaClient()
 //   (настройка per-connection, поэтому задаём при старте).
 // - synchronous=NORMAL: безопасно в паре с WAL и заметно быстрее на запись.
 async function configureSqlite() {
+  // Все три — через queryRawUnsafe: PRAGMA при УСТАНОВКЕ может вернуть строку
+  // (journal_mode и busy_timeout возвращают значение), а executeRawUnsafe строк не
+  // допускает и падает с P2010 — тогда последующие PRAGMA не применяются.
   await prisma.$queryRawUnsafe('PRAGMA journal_mode = WAL;')
-  await prisma.$executeRawUnsafe('PRAGMA busy_timeout = 5000;')
-  await prisma.$executeRawUnsafe('PRAGMA synchronous = NORMAL;')
+  await prisma.$queryRawUnsafe('PRAGMA busy_timeout = 5000;')
+  await prisma.$queryRawUnsafe('PRAGMA synchronous = NORMAL;')
 }
 configureSqlite().catch((e) => console.error('SQLite PRAGMA не применились:', e))
