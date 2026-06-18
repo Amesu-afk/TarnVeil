@@ -66,6 +66,7 @@ export interface Community {
 interface AppData {
   // presence + друзья
   online: Set<string>
+  voiceChannelOf: (id: string) => string | null
   friends: PersonUser[]
   servers: Community[]
   incoming: FriendRequest[]
@@ -106,6 +107,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const meId = user.id
 
   const [onlineUsers, setOnlineUsers] = useState<PersonUser[]>([])
+  const [voiceState, setVoiceState] = useState<Record<string, { userId: string }[]>>({})
   const [friends, setFriends] = useState<PersonUser[]>([])
   const [servers, setServers] = useState<Community[]>([])
   const [incoming, setIncoming] = useState<FriendRequest[]>([])
@@ -174,6 +176,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     setSocket(sock)
 
     sock.on('presence', (list: PersonUser[]) => setOnlineUsers(list))
+    sock.on('voice_state', (st: Record<string, { userId: string }[]>) => setVoiceState(st || {}))
 
     sock.on('dm_message', (m: DMMessage) => {
       const other = m.senderId === meId ? m.recipient : m.sender
@@ -207,6 +210,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
 
     return () => {
       sock.off('presence')
+      sock.off('voice_state')
       sock.off('dm_message')
       sock.off('friend_request')
       setSocket(null)
@@ -223,6 +227,16 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     return m
   }, [onlineUsers])
   const statusOf = useCallback((id: string): string | null => statuses.get(id) || null, [statuses])
+
+  // Голос-presence: в каком голосовом канале/звонке сейчас пользователь (из voice_state сокета)
+  const voiceByUser = useMemo(() => {
+    const m = new Map<string, string>()
+    for (const [channelId, members] of Object.entries(voiceState)) {
+      ;(members || []).forEach((p) => m.set(p.userId, channelId))
+    }
+    return m
+  }, [voiceState])
+  const voiceChannelOf = useCallback((id: string): string | null => voiceByUser.get(id) || null, [voiceByUser])
 
   const nameOf = useCallback(
     (u: { id?: string; userId?: string; username: string; displayName?: string | null }): string => {
@@ -367,6 +381,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
 
   const value: AppData = {
     online,
+    voiceChannelOf,
     friends,
     servers,
     incoming,

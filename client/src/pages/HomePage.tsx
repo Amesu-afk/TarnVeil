@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import PageShell from '../components/ui/PageShell'
 import Avatar from '../components/ui/Avatar'
 import { Icon } from '../components/ui/Icon'
+import { cx } from '../lib/ui'
 import { api } from '../lib/api'
 import { formatEventWhen, formatTime } from '../lib/format'
 import { useAppCtx } from '../app/AppContext'
@@ -61,7 +62,7 @@ export default function HomePage() {
   const nav = useNavigate()
   const { user, token } = useAppCtx()
   const voice = useVoiceCtx()
-  const { conversations, unreadDms, online, nameOf, friends, servers, statusOf } = useAppData()
+  const { conversations, unreadDms, online, nameOf, friends, servers, statusOf, voiceChannelOf } = useAppData()
 
   const [events, setEvents] = useState<UpcomingEvent[]>([])
   useEffect(() => {
@@ -119,6 +120,15 @@ export default function HomePage() {
   const totalUnread = Object.values(unreadDms).reduce((a, b) => a + b, 0)
   const recentConvos = conversations.slice(0, 4)
   const onlineFriends = friends.filter((f) => online.has(f.id))
+
+  // Активность в голосе: в каком канале/звонке друг и можно ли «Зайти»
+  function voiceJoinInfo(userId: string): { label: string; channel: { id: string; name: string } | null } | null {
+    const ch = voiceChannelOf(userId)
+    if (!ch) return null
+    if (ch.startsWith('dmcall:')) return { label: 'В звонке', channel: null }
+    const found = servers.flatMap((s) => s.channels).find((c) => c.id === ch)
+    return { label: 'В голосе', channel: found ? { id: found.id, name: found.name } : null }
+  }
 
   function renderConvo(c: Conversation) {
     const id = c.user.id
@@ -185,15 +195,31 @@ export default function HomePage() {
           <Icon name="friends" size={16} /> Активность друзей
         </div>
         {onlineFriends.length === 0 && <div className="hm-rp-empty">Сейчас никого нет в сети</div>}
-        {onlineFriends.slice(0, 6).map((f) => (
-          <div className="hm-rp-item" key={f.id}>
-            <Avatar name={nameOf(f)} url={f.avatarUrl} size={32} online />
-            <div className="hm-rp-item-info">
-              <div className="hm-rp-item-name">{nameOf(f)}</div>
-              <div className="hm-rp-item-sub">{statusOf(f.id) || 'в сети'}</div>
+        {onlineFriends.slice(0, 6).map((f) => {
+          const vi = voiceJoinInfo(f.id)
+          return (
+            <div className="hm-rp-item" key={f.id}>
+              <Avatar name={nameOf(f)} url={f.avatarUrl} size={32} online />
+              <div className="hm-rp-item-info">
+                <div className="hm-rp-item-name">{nameOf(f)}</div>
+                <div className={cx('hm-rp-item-sub', vi && 'voice')}>
+                  {vi ? (
+                    <>
+                      <Icon name="headphones" size={12} /> {vi.label}
+                    </>
+                  ) : (
+                    statusOf(f.id) || 'в сети'
+                  )}
+                </div>
+              </div>
+              {vi && vi.channel && (
+                <button className="hm-rp-join" onClick={() => voice.joinChannel(vi.channel!.id, vi.channel!.name)}>
+                  Зайти
+                </button>
+              )}
             </div>
-          </div>
-        ))}
+          )
+        })}
         <button className="hm-rp-link" onClick={() => nav('/friends')}>
           Все друзья ›
         </button>

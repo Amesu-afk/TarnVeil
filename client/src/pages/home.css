@@ -365,6 +365,7 @@
   padding: 6px 0;
 }
 .hm-rp-item-info {
+  flex: 1;
   min-width: 0;
 }
 .hm-rp-item-name {
@@ -378,6 +379,27 @@
 .hm-rp-item-sub {
   font-size: var(--fs-xs);
   color: var(--online);
+}
+.hm-rp-item-sub.voice {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--brand);
+}
+.hm-rp-join {
+  flex: none;
+  padding: 5px 12px;
+  border: none;
+  border-radius: var(--r-sm);
+  background: var(--brand);
+  color: #fff;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  cursor: pointer;
+  transition: filter 0.14s;
+}
+.hm-rp-join:hover {
+  filter: brightness(1.1);
 }
 .hm-rp-empty {
   padding: var(--sp-2) 0;
