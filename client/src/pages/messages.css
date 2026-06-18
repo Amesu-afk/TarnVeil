@@ -20,6 +20,9 @@
   background: var(--surface-3);
   color: var(--brand);
 }
+.ms-more-wrap {
+  position: relative;
+}
 
 /* --- Поиск по сообщениям в диалоге --- */
 .ms-search-bar {

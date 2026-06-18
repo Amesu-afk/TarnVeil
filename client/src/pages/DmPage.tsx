@@ -7,9 +7,10 @@ import {
   type FormEvent,
   type ReactNode,
 } from 'react'
-import { useParams } from 'react-router-dom'
+import { useNavigate, useParams } from 'react-router-dom'
 import PageShell from '../components/ui/PageShell'
 import Avatar from '../components/ui/Avatar'
+import Modal from '../components/ui/Modal'
 import { Icon } from '../components/ui/Icon'
 import { cx } from '../lib/ui'
 import { api, fileUrl } from '../lib/api'
@@ -47,9 +48,10 @@ export default function DmPage() {
   const { token, user } = useAppCtx()
   const meId = user.id
   const data = useAppData()
-  const { socket, friends, conversations, online, nameOf, nicknames, sendDm, markDmRead, setActiveDm, notifyDmTyping, setFriendNickname } =
+  const { socket, friends, conversations, online, nameOf, nicknames, sendDm, markDmRead, setActiveDm, notifyDmTyping, setFriendNickname, favorites, toggleFavorite, removeFriend, statusOf } =
     data
   const voice = useVoiceCtx()
+  const nav = useNavigate()
 
   const [messages, setMessages] = useState<DMMessage[]>([])
   const [text, setText] = useState('')
@@ -60,6 +62,8 @@ export default function DmPage() {
   const [emojiOpen, setEmojiOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
+  const [moreOpen, setMoreOpen] = useState(false)
+  const [profileOpen, setProfileOpen] = useState(false)
   const bottomRef = useRef<HTMLDivElement>(null)
   const typingTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -129,6 +133,12 @@ export default function DmPage() {
     setPendingFile(null)
     setUploadError('')
     setEmojiOpen(false)
+  }
+  async function removeFriendAndLeave() {
+    setMoreOpen(false)
+    if (!window.confirm(`Удалить ${nameOf(peer)} из друзей?`)) return
+    await removeFriend(userId)
+    nav('/messages')
   }
   async function uploadAttachment(file: File) {
     setUploadError('')
@@ -261,8 +271,9 @@ export default function DmPage() {
   )
 
   return (
-    <PageShell right={right} centerClassName="ms-center">
-      <div className="ms-dlg">
+    <>
+      <PageShell right={right} centerClassName="ms-center">
+        <div className="ms-dlg">
         <div className="ms-dlg-head">
           <Avatar name={nameOf(peer)} url={peer.avatarUrl} size={40} online={isOnline} />
           <div className="ms-dlg-meta">
@@ -287,9 +298,45 @@ export default function DmPage() {
                 <Icon name="phone" size={18} />
               </button>
             )}
-            <button className="ms-icon-btn" title="Ещё (скоро)">
-              <Icon name="dots" size={18} />
-            </button>
+            <div className="ms-more-wrap">
+              <button
+                className={cx('ms-icon-btn', moreOpen && 'active')}
+                title="Ещё"
+                onClick={() => setMoreOpen((o) => !o)}
+              >
+                <Icon name="dots" size={18} />
+              </button>
+              {moreOpen && (
+                <>
+                  <div className="fr-menu-backdrop" onClick={() => setMoreOpen(false)} />
+                  <div className="fr-menu">
+                    <button
+                      onClick={() => {
+                        setProfileOpen(true)
+                        setMoreOpen(false)
+                      }}
+                    >
+                      <Icon name="friends" size={16} /> Профиль
+                    </button>
+                    {isFriend && (
+                      <button
+                        onClick={() => {
+                          toggleFavorite(userId)
+                          setMoreOpen(false)
+                        }}
+                      >
+                        <Icon name="star" size={16} /> {favorites.has(userId) ? 'Убрать из избранного' : 'В избранное'}
+                      </button>
+                    )}
+                    {isFriend && (
+                      <button className="fr-menu-danger" onClick={removeFriendAndLeave}>
+                        <Icon name="close" size={16} /> Удалить из друзей
+                      </button>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
           </div>
         </div>
 
@@ -403,6 +450,19 @@ export default function DmPage() {
           </div>
         </form>
       </div>
-    </PageShell>
+      </PageShell>
+
+      {profileOpen && (
+        <Modal title="Профиль" onClose={() => setProfileOpen(false)}>
+          <div className="fr-profile">
+            <Avatar name={nameOf(peer)} url={peer.avatarUrl} size={72} online={isOnline} />
+            <div className="fr-profile-name">{nameOf(peer)}</div>
+            <div className={cx('fr-profile-status', isOnline && 'online')}>
+              {isOnline ? statusOf(userId) || 'в сети' : formatLastSeen(peer.lastSeenAt)}
+            </div>
+          </div>
+        </Modal>
+      )}
+    </>
   )
 }
