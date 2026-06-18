@@ -64,6 +64,7 @@ export default function DmPage() {
   const [searchQuery, setSearchQuery] = useState('')
   const [moreOpen, setMoreOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
+  const [commonServers, setCommonServers] = useState<{ id: string; name: string }[]>([])
   const bottomRef = useRef<HTMLDivElement>(null)
   const typingTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -96,6 +97,23 @@ export default function DmPage() {
       setActiveDm(null)
     }
   }, [userId, token, setActiveDm, markDmRead])
+
+  // Общие сообщества с собеседником (для инфо-панели)
+  useEffect(() => {
+    if (!userId) return
+    let cancelled = false
+    api
+      .getCommonServers(userId, token)
+      .then((d) => {
+        if (!cancelled) setCommonServers(d.servers || [])
+      })
+      .catch(() => {
+        if (!cancelled) setCommonServers([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [userId, token])
 
   // Приём сообщений и индикатора «печатает» для ОТКРЫТОГО собеседника
   useEffect(() => {
@@ -241,6 +259,20 @@ export default function DmPage() {
             maxLength={32}
           />
           <div className="ms-info-hint">Видите только вы</div>
+        </>
+      )}
+
+      {commonServers.length > 0 && (
+        <>
+          <div className="ms-info-sec">Общие сообщества</div>
+          <div className="ms-info-list">
+            {commonServers.map((s) => (
+              <button className="ms-common-server" key={s.id} onClick={() => nav(`/communities/${s.id}`)}>
+                <Avatar name={s.name} size={28} />
+                <span>{s.name}</span>
+              </button>
+            ))}
+          </div>
         </>
       )}
 

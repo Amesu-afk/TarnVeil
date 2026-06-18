@@ -23,6 +23,30 @@
 .ms-more-wrap {
   position: relative;
 }
+.ms-common-server {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+  padding: 7px 8px;
+  border: none;
+  background: transparent;
+  border-radius: var(--r-sm);
+  color: var(--text-bright);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.14s;
+}
+.ms-common-server:hover {
+  background: var(--surface-2);
+}
+.ms-common-server span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 /* --- Поиск по сообщениям в диалоге --- */
 .ms-search-bar {

@@ -64,4 +64,24 @@ export async function dmRoutes(app: FastifyInstance) {
     messages.reverse() // отдаём в хронологическом порядке (сначала старые)
     return reply.send({ messages })
   })
+
+  // Общие сообщества: серверы, где участники И я, И собеседник.
+  // Возвращаем только МОИ серверы (чужие сообщества не раскрываем).
+  app.get('/dm/:userId/common-servers', async (request, reply) => {
+    const user = getUserFromHeader(request.headers.authorization)
+    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const { userId } = request.params as { userId: string }
+
+    const servers = await prisma.server.findMany({
+      where: {
+        AND: [
+          { memberships: { some: { userId: user.userId } } },
+          { memberships: { some: { userId } } }
+        ]
+      },
+      select: { id: true, name: true },
+      orderBy: { createdAt: 'asc' }
+    })
+    return reply.send({ servers })
+  })
 }
