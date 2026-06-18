@@ -95,6 +95,7 @@
 .ms-pinned-body {
   flex: 1;
   min-width: 0;
+  cursor: pointer;
 }
 .ms-pinned-text {
   font-size: var(--fs-sm);
@@ -125,6 +126,18 @@
 .ms-pinned-unpin:hover {
   color: var(--text-bright);
   background: var(--surface-3);
+}
+@keyframes msRowFlash {
+  0% {
+    background: rgba(124, 92, 255, 0.22);
+  }
+  100% {
+    background: transparent;
+  }
+}
+.ms-row-flash {
+  animation: msRowFlash 1.6s ease;
+  border-radius: 10px;
 }
 
 /* --- Поиск по сообщениям в диалоге --- */

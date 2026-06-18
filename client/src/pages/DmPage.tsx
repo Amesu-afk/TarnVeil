@@ -177,6 +177,15 @@ export default function DmPage() {
       /* игнор */
     }
   }
+  // Прокрутка к закреплённому сообщению в ленте + кратковременная подсветка.
+  // Если сообщение старше загруженных 50 — его нет в DOM, тогда ничего не делаем.
+  function scrollToMessage(id: string) {
+    const el = document.querySelector(`[data-mid="${id}"]`)
+    if (!el) return
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    el.classList.add('ms-row-flash')
+    setTimeout(() => el.classList.remove('ms-row-flash'), 1600)
+  }
   async function uploadAttachment(file: File) {
     setUploadError('')
     setUploading(true)
@@ -240,7 +249,7 @@ export default function DmPage() {
     const own = m.senderId === meId
     const isImage = m.attachmentUrl && (m.attachmentType || '').startsWith('image')
     items.push(
-      <div className={cx('ms-row', own && 'own', m.pinned && 'pinned')} key={m.id}>
+      <div className={cx('ms-row', own && 'own', m.pinned && 'pinned')} key={m.id} data-mid={m.id}>
         <div className="ms-bubble">
           {m.content && <span>{sq ? highlight(m.content, sq) : m.content}</span>}
           {m.attachmentUrl &&
@@ -295,7 +304,7 @@ export default function DmPage() {
             {pinnedMsgs.map((m) => (
               <div className="ms-pinned-item" key={m.id}>
                 <Icon name="pin" size={14} />
-                <div className="ms-pinned-body">
+                <div className="ms-pinned-body" onClick={() => scrollToMessage(m.id)} title="Перейти к сообщению">
                   <div className="ms-pinned-text">
                     {m.content || (m.attachmentUrl ? `📎 ${m.attachmentName || 'вложение'}` : '')}
                   </div>
