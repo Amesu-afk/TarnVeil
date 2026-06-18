@@ -23,6 +23,16 @@ interface UpcomingEvent {
   live: boolean
 }
 
+interface RecentDiscussion {
+  id: string
+  serverId: string
+  serverName: string
+  title: string
+  posts: number
+  updatedAt: string
+  pinned: boolean
+}
+
 function greetingWord(): string {
   const h = new Date().getHours()
   if (h < 5) return 'Доброй ночи'
@@ -61,6 +71,46 @@ export default function HomePage() {
       .catch(() => {})
   }, [token])
   const nextEvent = events[0]
+
+  // Лента последних обсуждений по всем сообществам пользователя
+  const [discussions, setDiscussions] = useState<RecentDiscussion[]>([])
+  useEffect(() => {
+    if (servers.length === 0) {
+      setDiscussions([])
+      return
+    }
+    let cancelled = false
+    Promise.all(
+      servers.map((s) =>
+        api
+          .listDiscussions(s.id, token)
+          .then((d) =>
+            (d.discussions as Array<{ id: string; title: string; posts: number; updatedAt: string; pinned: boolean }>).map(
+              (x) => ({
+                id: x.id,
+                serverId: s.id,
+                serverName: s.name,
+                title: x.title,
+                posts: x.posts,
+                updatedAt: x.updatedAt,
+                pinned: x.pinned,
+              })
+            )
+          )
+          .catch(() => [] as RecentDiscussion[])
+      )
+    ).then((lists) => {
+      if (cancelled) return
+      const all = lists
+        .flat()
+        .sort((a, b) => +new Date(b.updatedAt) - +new Date(a.updatedAt))
+        .slice(0, 5)
+      setDiscussions(all)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [servers, token])
   function joinEvent(ev: UpcomingEvent) {
     if (ev.channelId) voice.joinChannel(ev.channelId, ev.title)
   }
@@ -239,6 +289,40 @@ export default function HomePage() {
                   <div className="hm-comm-name">{s.name}</div>
                   <div className="hm-comm-sub">
                     {s.members.length} {plural(s.members.length, 'участник', 'участника', 'участников')}
+                  </div>
+                </div>
+                <Icon name="chevron-right" size={18} className="hm-comm-arrow" />
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+
+      {discussions.length > 0 && (
+        <>
+          <div className="hm-sec-head">
+            <h2>В сообществах</h2>
+            <button className="hm-sec-link" onClick={() => nav('/communities')}>
+              Все сообщества <Icon name="chevron-right" size={15} />
+            </button>
+          </div>
+          <div className="hm-list">
+            {discussions.map((d) => (
+              <button
+                className="hm-disc"
+                key={d.id}
+                onClick={() => nav(`/communities/${d.serverId}/discussions/${d.id}`)}
+              >
+                <span className="hm-disc-ic">
+                  <Icon name="chat" size={18} />
+                </span>
+                <div className="hm-disc-info">
+                  <div className="hm-disc-title">
+                    {d.pinned && <Icon name="pin" size={12} className="hm-disc-pin" />}
+                    {d.title}
+                  </div>
+                  <div className="hm-disc-sub">
+                    {d.serverName} · {d.posts} {plural(d.posts, 'сообщение', 'сообщения', 'сообщений')}
                   </div>
                 </div>
                 <Icon name="chevron-right" size={18} className="hm-comm-arrow" />

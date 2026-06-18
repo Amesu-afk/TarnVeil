@@ -222,6 +222,56 @@
   color: var(--text-muted);
 }
 
+/* Лента обсуждений «В сообществах» */
+.hm-disc {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-3);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.14s, border-color 0.14s;
+}
+.hm-disc:hover {
+  border-color: var(--line-strong);
+  background: var(--surface-2);
+}
+.hm-disc-ic {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--r-md);
+  background: var(--surface-3);
+  color: var(--brand);
+}
+.hm-disc-info {
+  flex: 1;
+  min-width: 0;
+}
+.hm-disc-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+  color: var(--text-bright);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hm-disc-pin {
+  flex: none;
+  color: var(--brand);
+}
+.hm-disc-sub {
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+
 /* Правая панель */
 .hm-rp-title {
   margin: 0 0 var(--sp-3);
