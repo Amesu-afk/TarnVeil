@@ -44,6 +44,7 @@ export interface DMMessage {
   attachmentName?: string | null
   attachmentType?: string | null
   attachmentSize?: number | null
+  pinned?: boolean
   sender: PersonUser
   recipient?: PersonUser
 }

@@ -65,6 +65,7 @@ export default function DmPage() {
   const [moreOpen, setMoreOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
   const [commonServers, setCommonServers] = useState<{ id: string; name: string }[]>([])
+  const [pinnedMsgs, setPinnedMsgs] = useState<DMMessage[]>([])
   const bottomRef = useRef<HTMLDivElement>(null)
   const typingTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -98,7 +99,7 @@ export default function DmPage() {
     }
   }, [userId, token, setActiveDm, markDmRead])
 
-  // Общие сообщества с собеседником (для инфо-панели)
+  // Общие сообщества + закреплённые сообщения (для инфо-панели)
   useEffect(() => {
     if (!userId) return
     let cancelled = false
@@ -109,6 +110,14 @@ export default function DmPage() {
       })
       .catch(() => {
         if (!cancelled) setCommonServers([])
+      })
+    api
+      .getPinnedDms(userId, token)
+      .then((d) => {
+        if (!cancelled) setPinnedMsgs(d.messages || [])
+      })
+      .catch(() => {
+        if (!cancelled) setPinnedMsgs([])
       })
     return () => {
       cancelled = true
@@ -157,6 +166,16 @@ export default function DmPage() {
     if (!window.confirm(`Удалить ${nameOf(peer)} из друзей?`)) return
     await removeFriend(userId)
     nav('/messages')
+  }
+  async function togglePin(m: DMMessage) {
+    try {
+      const r = await api.togglePinDm(m.id, token)
+      setMessages((prev) => prev.map((x) => (x.id === m.id ? { ...x, pinned: r.pinned } : x)))
+      const d = await api.getPinnedDms(userId, token)
+      setPinnedMsgs(d.messages || [])
+    } catch {
+      /* игнор */
+    }
   }
   async function uploadAttachment(file: File) {
     setUploadError('')
@@ -221,7 +240,7 @@ export default function DmPage() {
     const own = m.senderId === meId
     const isImage = m.attachmentUrl && (m.attachmentType || '').startsWith('image')
     items.push(
-      <div className={cx('ms-row', own && 'own')} key={m.id}>
+      <div className={cx('ms-row', own && 'own', m.pinned && 'pinned')} key={m.id}>
         <div className="ms-bubble">
           {m.content && <span>{sq ? highlight(m.content, sq) : m.content}</span>}
           {m.attachmentUrl &&
@@ -234,6 +253,13 @@ export default function DmPage() {
             ))}
           <span className="ms-time">{formatTime(m.createdAt)}</span>
         </div>
+        <button
+          className={cx('ms-pin-btn', m.pinned && 'on')}
+          title={m.pinned ? 'Открепить' : 'Закрепить'}
+          onClick={() => togglePin(m)}
+        >
+          <Icon name="pin" size={13} />
+        </button>
       </div>
     )
   }
@@ -259,6 +285,30 @@ export default function DmPage() {
             maxLength={32}
           />
           <div className="ms-info-hint">Видите только вы</div>
+        </>
+      )}
+
+      {pinnedMsgs.length > 0 && (
+        <>
+          <div className="ms-info-sec">Закреплённые</div>
+          <div className="ms-info-list">
+            {pinnedMsgs.map((m) => (
+              <div className="ms-pinned-item" key={m.id}>
+                <Icon name="pin" size={14} />
+                <div className="ms-pinned-body">
+                  <div className="ms-pinned-text">
+                    {m.content || (m.attachmentUrl ? `📎 ${m.attachmentName || 'вложение'}` : '')}
+                  </div>
+                  <div className="ms-pinned-meta">
+                    {nameOf(m.sender)} · {formatTime(m.createdAt)}
+                  </div>
+                </div>
+                <button className="ms-pinned-unpin" title="Открепить" onClick={() => togglePin(m)}>
+                  <Icon name="close" size={13} />
+                </button>
+              </div>
+            ))}
+          </div>
         </>
       )}
 

@@ -48,6 +48,85 @@
   white-space: nowrap;
 }
 
+/* Закрепление сообщений */
+.ms-pin-btn {
+  flex: none;
+  align-self: center;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin: 0 4px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  border-radius: var(--r-sm);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.14s, color 0.14s, background 0.14s;
+}
+.ms-row:hover .ms-pin-btn {
+  opacity: 1;
+}
+.ms-pin-btn:hover {
+  background: var(--surface-3);
+  color: var(--text-bright);
+}
+.ms-pin-btn.on {
+  opacity: 1;
+  color: var(--brand);
+}
+.ms-row.own .ms-pin-btn {
+  order: -1;
+}
+.ms-pinned-item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  padding: 8px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+}
+.ms-pinned-item > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--brand);
+}
+.ms-pinned-body {
+  flex: 1;
+  min-width: 0;
+}
+.ms-pinned-text {
+  font-size: var(--fs-sm);
+  color: var(--text-bright);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.ms-pinned-meta {
+  margin-top: 2px;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+.ms-pinned-unpin {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  border-radius: var(--r-sm);
+  cursor: pointer;
+}
+.ms-pinned-unpin:hover {
+  color: var(--text-bright);
+  background: var(--surface-3);
+}
+
 /* --- Поиск по сообщениям в диалоге --- */
 .ms-search-bar {
   flex: none;

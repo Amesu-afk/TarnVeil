@@ -54,6 +54,7 @@ export async function dmRoutes(app: FastifyInstance) {
         createdAt: true,
         senderId: true,
         recipientId: true,
+        pinned: true,
         attachmentUrl: true,
         attachmentName: true,
         attachmentType: true,
@@ -83,5 +84,55 @@ export async function dmRoutes(app: FastifyInstance) {
       orderBy: { createdAt: 'asc' }
     })
     return reply.send({ servers })
+  })
+
+  // Закрепить/открепить сообщение в личке (тоггл). Доступ — участник переписки.
+  app.post('/dm/messages/:id/pin', async (request, reply) => {
+    const user = getUserFromHeader(request.headers.authorization)
+    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const { id } = request.params as { id: string }
+
+    const msg = await prisma.directMessage.findUnique({
+      where: { id },
+      select: { senderId: true, recipientId: true, pinned: true }
+    })
+    if (!msg) return reply.code(404).send({ error: 'Сообщение не найдено' })
+    if (msg.senderId !== user.userId && msg.recipientId !== user.userId)
+      return reply.code(403).send({ error: 'Нет доступа' })
+
+    const updated = await prisma.directMessage.update({
+      where: { id },
+      data: { pinned: !msg.pinned },
+      select: { id: true, pinned: true }
+    })
+    return reply.send(updated)
+  })
+
+  // Закреплённые сообщения переписки (для инфо-панели; без лимита истории в 50)
+  app.get('/dm/:userId/pinned', async (request, reply) => {
+    const user = getUserFromHeader(request.headers.authorization)
+    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const { userId } = request.params as { userId: string }
+
+    const messages = await prisma.directMessage.findMany({
+      where: {
+        pinned: true,
+        OR: [
+          { senderId: user.userId, recipientId: userId },
+          { senderId: userId, recipientId: user.userId }
+        ]
+      },
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        content: true,
+        createdAt: true,
+        senderId: true,
+        attachmentUrl: true,
+        attachmentName: true,
+        sender: { select: { id: true, username: true, displayName: true, avatarUrl: true } }
+      }
+    })
+    return reply.send({ messages })
   })
 }

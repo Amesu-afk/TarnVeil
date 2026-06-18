@@ -141,6 +141,7 @@ model DirectMessage {
   recipientId String
   content     String
   createdAt   DateTime @default(now())
+  pinned      Boolean  @default(false)
 
   // Необязательное вложение (как у Message): метаданные, сам файл в server/uploads
   attachmentUrl  String?

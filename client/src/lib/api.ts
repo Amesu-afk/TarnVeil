@@ -152,6 +152,9 @@ export const api = {
   listConversations: (token: string) => request('/dm', {}, token),
   getDmMessages: (userId: string, token: string) => request(`/dm/${userId}/messages`, {}, token),
   getCommonServers: (userId: string, token: string) => request(`/dm/${userId}/common-servers`, {}, token),
+  getPinnedDms: (userId: string, token: string) => request(`/dm/${userId}/pinned`, {}, token),
+  togglePinDm: (messageId: string, token: string) =>
+    request(`/dm/messages/${messageId}/pin`, { method: 'POST', body: JSON.stringify({}) }, token),
 
   // --- Push-уведомления (FCM, нативная сборка) ---
   registerPush: (token: string, authToken: string) =>
