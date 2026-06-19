@@ -8,6 +8,8 @@ import { cx } from '../lib/ui'
 import { formatLastSeen } from '../lib/format'
 import { useAppData, type FriendRequest, type PersonUser } from '../app/AppData'
 import { useVoiceCtx } from '../app/VoiceProvider'
+import { useIsMobile } from '../lib/useIsMobile'
+import MobileFriends from './mobile/MobileFriends'
 import './friends.css'
 
 type Tab = 'all' | 'online' | 'favorites' | 'requests'
@@ -25,7 +27,7 @@ const TAB_TITLE: Record<Exclude<Tab, 'requests'>, string> = {
   favorites: 'Избранные',
 }
 
-export default function FriendsPage() {
+function DesktopFriends() {
   const data = useAppData()
   const voice = useVoiceCtx()
   const nav = useNavigate()
@@ -362,4 +364,10 @@ export default function FriendsPage() {
       )}
     </>
   )
+}
+
+// На узких экранах — отдельный мобильный экран, иначе десктопный.
+export default function FriendsPage() {
+  const isMobile = useIsMobile()
+  return isMobile ? <MobileFriends /> : <DesktopFriends />
 }

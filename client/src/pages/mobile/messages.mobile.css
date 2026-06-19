@@ -1,0 +1,180 @@
+/* ===== Мобильные «Сообщения» (список). Префикс mm-. ===== */
+
+.mm-search {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-3);
+  padding: 10px 12px;
+  background: var(--surface-inset);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  color: var(--text-muted);
+}
+.mm-search input {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: none;
+  outline: none;
+  color: var(--text-bright);
+  font-size: var(--fs-base);
+}
+.mm-search input::placeholder {
+  color: var(--text-muted);
+}
+
+.mm-h2-ic {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.mm-h2-ic svg {
+  color: var(--brand);
+}
+
+/* Строка диалога: кликабельная зона + кнопка действия (звонок/открепить) */
+.mm-convo {
+  --dot-ring: var(--surface);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding-right: var(--sp-3);
+}
+.mm-convo + .mm-convo {
+  border-top: 1px solid var(--line);
+}
+.mm-convo-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-2) var(--sp-3) var(--sp-4);
+  text-align: left;
+}
+.mm-convo-main:active {
+  background: var(--surface-2);
+}
+.mm-convo-info {
+  flex: 1;
+  min-width: 0;
+}
+.mm-convo-top {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.mm-convo-name {
+  font-weight: 700;
+  color: var(--text-bright);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mm-convo-time {
+  margin-left: auto;
+  flex: none;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+.mm-convo-bottom {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-top: 2px;
+}
+.mm-convo-last {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mm-call,
+.mm-pin {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  color: var(--text);
+}
+.mm-call:active {
+  background: var(--surface-3);
+}
+.mm-pin {
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.mm-secure {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: var(--sp-2);
+  margin-top: var(--sp-6);
+  padding: 0 var(--sp-4);
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  text-align: center;
+}
+.mm-secure > svg {
+  flex: none;
+  margin-top: 1px;
+}
+
+.mm-empty-link {
+  display: block;
+  margin: 10px auto 0;
+  color: var(--brand);
+  font-weight: 600;
+  font-size: var(--fs-sm);
+}
+
+/* Модалка «Новое сообщение» */
+.mm-new-search {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-3);
+  padding: 10px 12px;
+  background: var(--surface-inset);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  color: var(--text-muted);
+}
+.mm-new-search input {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: none;
+  outline: none;
+  color: var(--text-bright);
+  font-size: var(--fs-base);
+}
+.mm-new-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 50vh;
+  overflow-y: auto;
+}
+.mm-new-item {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: 10px;
+  border-radius: var(--r-md);
+  text-align: left;
+  color: var(--text-bright);
+  font-weight: 600;
+}
+.mm-new-item:active {
+  background: var(--surface-2);
+}

@@ -1,0 +1,224 @@
+import { useEffect, useState, type FormEvent } from 'react'
+import { useNavigate } from 'react-router-dom'
+import Avatar from '../../components/ui/Avatar'
+import Modal from '../../components/ui/Modal'
+import { Icon } from '../../components/ui/Icon'
+import MobileHeader from '../../shell/MobileHeader'
+import { avatarColor, cx } from '../../lib/ui'
+import { api } from '../../lib/api'
+import { useAppCtx } from '../../app/AppContext'
+import { useAppData, type Community } from '../../app/AppData'
+import './mobile-ui.css'
+import './communities.mobile.css'
+
+type Tab = 'all' | 'favorites' | 'managed'
+
+function plural(n: number, one: string, few: string, many: string): string {
+  const a = n % 10
+  const b = n % 100
+  if (a === 1 && b !== 11) return one
+  if (a >= 2 && a <= 4 && (b < 10 || b >= 20)) return few
+  return many
+}
+
+// Мобильный экран «Сообщества» (список). Данные и действия общие с десктопом.
+export default function MobileCommunities() {
+  const nav = useNavigate()
+  const { token, user } = useAppCtx()
+  const meId = user.id
+  const data = useAppData()
+  const { servers, favorites, toggleFavorite, nameOf } = data
+
+  const [tab, setTab] = useState<Tab>('all')
+  const [q, setQ] = useState('')
+  const [createOpen, setCreateOpen] = useState(false)
+  const [createName, setCreateName] = useState('')
+  const [createMsg, setCreateMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const [joinCode, setJoinCode] = useState('')
+  const [joinMsg, setJoinMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [discCounts, setDiscCounts] = useState<Record<string, number>>({})
+
+  // Счётчики обсуждений по сообществам (как на Главной) — для строки «N обсуждений».
+  useEffect(() => {
+    if (servers.length === 0) return
+    let cancelled = false
+    Promise.all(
+      servers.map((s) =>
+        api
+          .listDiscussions(s.id, token)
+          .then((d) => [s.id, (d.discussions as unknown[]).length] as const)
+          .catch(() => [s.id, 0] as const)
+      )
+    ).then((pairs) => {
+      if (!cancelled) setDiscCounts(Object.fromEntries(pairs))
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [servers, token])
+
+  const totalMembers = servers.reduce((sum, s) => sum + s.members.length, 0)
+  const query = q.trim().toLowerCase()
+  let shown = servers.filter((s) => !query || s.name.toLowerCase().includes(query))
+  if (tab === 'managed') shown = shown.filter((s) => s.ownerId === meId)
+  else if (tab === 'favorites') shown = shown.filter((s) => favorites.has(s.id))
+
+  const FILTERS: [Tab, string][] = [
+    ['all', 'Все'],
+    ['favorites', 'Избранные'],
+    ['managed', 'Управляю'],
+  ]
+  const counts: Record<Tab, number> = {
+    all: servers.length,
+    favorites: servers.filter((s) => favorites.has(s.id)).length,
+    managed: servers.filter((s) => s.ownerId === meId).length,
+  }
+
+  async function handleCreate(e: FormEvent) {
+    e.preventDefault()
+    const name = createName.trim()
+    if (!name || busy) return
+    setBusy(true)
+    try {
+      await api.createServer(name, token)
+      data.reload()
+      setCreateMsg({ ok: true, text: `Сообщество «${name}» создано ✓` })
+      setCreateName('')
+    } catch (err) {
+      setCreateMsg({ ok: false, text: err instanceof Error ? err.message : 'Не удалось создать' })
+    } finally {
+      setBusy(false)
+    }
+  }
+  async function handleJoin(e: FormEvent) {
+    e.preventDefault()
+    const code = joinCode.trim()
+    if (!code || busy) return
+    setBusy(true)
+    try {
+      await api.joinByCode(code, token)
+      data.reload()
+      setJoinMsg({ ok: true, text: 'Вы вступили в сообщество ✓' })
+      setJoinCode('')
+    } catch (err) {
+      setJoinMsg({ ok: false, text: err instanceof Error ? err.message : 'Неверный код' })
+    } finally {
+      setBusy(false)
+    }
+  }
+  function openCreate() {
+    setCreateMsg(null)
+    setJoinMsg(null)
+    setCreateName('')
+    setJoinCode('')
+    setCreateOpen(true)
+  }
+
+  function card(s: Community) {
+    const owner = s.ownerId === meId
+    const fav = favorites.has(s.id)
+    const disc = discCounts[s.id] || 0
+    return (
+      <div className="mc-card" key={s.id}>
+        <div className="mc-accent" style={{ background: avatarColor(s.name) }} />
+        <button className="mc-main" onClick={() => nav(`/communities/${s.id}`)}>
+          <div className="mc-top">
+            <Avatar name={s.name} size={52} />
+            <div className="mc-info">
+              <div className="mc-name">
+                {s.name}
+                {owner && <span className="mc-badge">управляю</span>}
+              </div>
+              <div className="mc-meta">
+                {s.members.length} {plural(s.members.length, 'участник', 'участника', 'участников')}
+                {disc > 0 && ` · ${disc} ${plural(disc, 'обсуждение', 'обсуждения', 'обсуждений')}`}
+              </div>
+            </div>
+          </div>
+          <div className="mc-avatars">
+            {s.members.slice(0, 5).map((m) => (
+              <Avatar key={m.id} name={nameOf(m)} url={m.avatarUrl} size={24} className="mc-mini" />
+            ))}
+            {s.members.length > 5 && <span className="mc-more">+{s.members.length - 5}</span>}
+          </div>
+        </button>
+        <button
+          className={cx('mc-star', fav && 'on')}
+          aria-label={fav ? 'Убрать из избранного' : 'В избранное'}
+          onClick={() => toggleFavorite(s.id)}
+        >
+          <Icon name="star" size={18} />
+        </button>
+      </div>
+    )
+  }
+
+  const headerActions = (
+    <button className="mc-create-btn" onClick={openCreate}>
+      <Icon name="community-plus" size={16} /> Создать
+    </button>
+  )
+
+  return (
+    <div className="m-screen">
+      <MobileHeader
+        title="Сообщества"
+        subtitle={`${servers.length} ${plural(servers.length, 'сообщество', 'сообщества', 'сообществ')} · ${totalMembers} ${plural(totalMembers, 'участник', 'участника', 'участников')}`}
+        actions={headerActions}
+      />
+
+      <div className="mc-search">
+        <Icon name="search" size={18} />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Поиск сообществ" />
+      </div>
+
+      <div className="m-chips">
+        {FILTERS.map(([key, label]) => (
+          <button key={key} className={cx('m-chip', tab === key && 'active')} onClick={() => setTab(key)}>
+            {label}
+            {counts[key] > 0 && <span className="m-chip-count">{counts[key]}</span>}
+          </button>
+        ))}
+      </div>
+
+      <div className="m-sec-head">
+        <h2>Мои сообщества</h2>
+      </div>
+      {shown.length ? (
+        <div className="mc-list">{shown.map(card)}</div>
+      ) : (
+        <div className="m-empty">
+          {query ? 'Ничего не найдено' : 'У вас пока нет сообществ — создайте своё или вступите по коду'}
+        </div>
+      )}
+
+      {createOpen && (
+        <Modal title="Создать или вступить" onClose={() => setCreateOpen(false)}>
+          <form className="mc-form" onSubmit={handleCreate}>
+            <label>Новое сообщество</label>
+            <input
+              autoFocus
+              value={createName}
+              onChange={(e) => setCreateName(e.target.value)}
+              placeholder="Например, Игровая компания"
+            />
+            {createMsg && <div className={cx('mc-msg', createMsg.ok ? 'ok' : 'err')}>{createMsg.text}</div>}
+            <button type="submit" className="mc-form-submit" disabled={busy}>
+              <Icon name="community-plus" size={16} /> Создать
+            </button>
+          </form>
+          <div className="mc-form-divider">или</div>
+          <form className="mc-form" onSubmit={handleJoin}>
+            <label>Код приглашения</label>
+            <input value={joinCode} onChange={(e) => setJoinCode(e.target.value)} placeholder="Введите код" />
+            {joinMsg && <div className={cx('mc-msg', joinMsg.ok ? 'ok' : 'err')}>{joinMsg.text}</div>}
+            <button type="submit" className="mc-form-submit ghost" disabled={busy}>
+              <Icon name="link" size={16} /> Присоединиться
+            </button>
+          </form>
+        </Modal>
+      )}
+    </div>
+  )
+}

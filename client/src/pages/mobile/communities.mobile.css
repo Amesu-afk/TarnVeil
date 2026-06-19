@@ -1,0 +1,206 @@
+/* ===== Мобильные «Сообщества» (список). Префикс mc-. ===== */
+
+.mc-create-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 14px;
+  border-radius: var(--r-md);
+  background: var(--brand);
+  color: #fff;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+}
+.mc-create-btn:active {
+  background: var(--brand-hover);
+}
+
+.mc-search {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-3);
+  padding: 10px 12px;
+  background: var(--surface-inset);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  color: var(--text-muted);
+}
+.mc-search input {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: none;
+  outline: none;
+  color: var(--text-bright);
+  font-size: var(--fs-base);
+}
+
+/* Карточки сообществ */
+.mc-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+.mc-card {
+  position: relative;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+}
+.mc-accent {
+  height: 4px;
+  width: 100%;
+}
+.mc-main {
+  width: 100%;
+  display: block;
+  padding: var(--sp-4);
+  text-align: left;
+}
+.mc-main:active {
+  background: var(--surface-2);
+}
+.mc-top {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+.mc-info {
+  flex: 1;
+  min-width: 0;
+}
+.mc-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 30px;
+  font-size: var(--fs-md);
+  font-weight: 700;
+  color: var(--text-bright);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mc-badge {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: var(--r-pill);
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: 11px;
+  font-weight: 700;
+}
+.mc-meta {
+  margin-top: 3px;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.mc-avatars {
+  display: flex;
+  align-items: center;
+  margin-top: var(--sp-3);
+}
+.mc-mini {
+  margin-left: -8px;
+  box-shadow: 0 0 0 2px var(--surface);
+}
+.mc-mini:first-child {
+  margin-left: 0;
+}
+.mc-more {
+  margin-left: 6px;
+  height: 24px;
+  padding: 0 8px;
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+.mc-star {
+  position: absolute;
+  top: calc(4px + var(--sp-4));
+  right: var(--sp-4);
+  z-index: 2;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-sm);
+  color: var(--text-muted);
+}
+.mc-star.on {
+  color: #f0b232;
+}
+
+/* Модалка «Создать или вступить» */
+.mc-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.mc-form label {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.mc-form input {
+  padding: 11px 12px;
+  background: var(--surface-inset);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  color: var(--text-bright);
+  font-size: var(--fs-base);
+  outline: none;
+}
+.mc-form input:focus {
+  border-color: var(--brand);
+}
+.mc-msg {
+  font-size: var(--fs-sm);
+  padding: 2px 0;
+}
+.mc-msg.ok {
+  color: var(--online);
+}
+.mc-msg.err {
+  color: var(--danger);
+}
+.mc-form-submit {
+  margin-top: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 11px;
+  border-radius: var(--r-sm);
+  background: var(--brand);
+  color: #fff;
+  font-weight: 700;
+}
+.mc-form-submit.ghost {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.mc-form-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: var(--sp-4) 0;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+.mc-form-divider::before,
+.mc-form-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}

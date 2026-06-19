@@ -1,0 +1,154 @@
+/* ===== Сообщество на мобилке: шапка + горизонтальные вкладки + контент.
+   Шелл — префикс cmm-; контент разделов переиспользует cmu-* с мобильными
+   оверрайдами (выше по специфичности через .cmm-body). ===== */
+
+.cmm-layout {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-app);
+}
+
+/* Шапка сообщества */
+.cmm-header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: calc(env(safe-area-inset-top) + 10px) var(--sp-3) 10px;
+}
+.cmm-back {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  margin-left: -6px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-md);
+  color: var(--text-muted);
+}
+.cmm-back:active {
+  background: var(--surface-2);
+  color: var(--text-bright);
+}
+.cmm-srv-name {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-lg);
+  font-weight: 800;
+  color: var(--text-bright);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cmm-more-wrap {
+  position: relative;
+  flex: none;
+}
+
+/* Горизонтальные вкладки */
+.cmm-tabs {
+  flex: none;
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 0 var(--sp-3) 8px;
+}
+.cmm-tabs::-webkit-scrollbar {
+  display: none;
+}
+.cmm-tab {
+  flex: none;
+  padding: 8px 14px;
+  border-radius: var(--r-md);
+  color: var(--text-muted);
+  font-size: var(--fs-md);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.cmm-tab.active {
+  background: var(--brand);
+  color: #fff;
+}
+
+/* Тело раздела (Outlet) */
+.cmm-body {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Контент разделов на мобилке: одна колонка, без правой панели */
+.cmm-body .cmu-2col {
+  grid-template-columns: minmax(0, 1fr);
+}
+.cmm-body .cmu-right {
+  display: none;
+}
+.cmm-body .cmu-center {
+  padding: var(--sp-4) var(--sp-4) calc(var(--sp-8) + env(safe-area-inset-bottom));
+}
+
+/* Обзор: баннер компактнее, «Пригласить» на всю ширину */
+.cmm-body .cmu-banner {
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+  padding: var(--sp-4);
+}
+.cmm-body .cmu-banner-info h1 {
+  font-size: var(--fs-xl);
+}
+.cmm-body .cmu-invite-btn {
+  flex-basis: 100%;
+  justify-content: center;
+  padding: 11px;
+}
+
+/* Заголовки разделов компактнее */
+.cmm-body .cmu-head h1,
+.cmm-body .ds-head h1,
+.cmm-body .th-header-main h1 {
+  font-size: var(--fs-xl);
+}
+
+/* Обсуждения (список): шапка стопкой, «Начать обсуждение» на всю ширину */
+.cmm-body .ds-head {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--sp-3);
+}
+.cmm-body .ds-new {
+  justify-content: center;
+}
+
+/* Голосовые: шапка стопкой, действия события переносятся под карточку */
+.cmm-body .cmu-head-row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--sp-3);
+}
+.cmm-body .cmu-head-row .cmu-invite-btn {
+  flex: 1;
+  justify-content: center;
+}
+.cmm-body .cmu-ev-card {
+  flex-wrap: wrap;
+}
+.cmm-body .cmu-ev-actions {
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  margin-top: var(--sp-2);
+}
+
+/* Тред: компактные отступы, меньший заголовок и отступ ответов */
+.cmm-body .th-scroll {
+  padding: var(--sp-4);
+}
+.cmm-body .th-post.reply {
+  margin-left: var(--sp-5);
+}
+.cmm-body .th-composer {
+  padding: var(--sp-3) var(--sp-4) var(--sp-4);
+}

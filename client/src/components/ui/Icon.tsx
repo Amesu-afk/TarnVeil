@@ -31,6 +31,7 @@ const ICONS: Record<string, ReactNode> = {
   bell: <path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0" />,
   chevron: <path d="m6 9 6 6 6-6" />,
   'chevron-right': <path d="m9 6 6 6-6 6" />,
+  'chevron-left': <path d="m15 6-6 6 6 6" />,
   close: <path d="M6 6l12 12M18 6 6 18" />,
   'message-plus': <path d="M21 11.5A8.4 8.4 0 0 1 8.2 19l-5.2 1.5L4.5 16A8.4 8.4 0 1 1 21 11.5zM12 8v6M9 11h6" />,
   group: (

@@ -7,6 +7,8 @@ import { Icon } from '../components/ui/Icon'
 import { cx } from '../lib/ui'
 import { formatTime } from '../lib/format'
 import { useAppData, type Conversation } from '../app/AppData'
+import { useIsMobile } from '../lib/useIsMobile'
+import MobileMessages from './mobile/MobileMessages'
 import './messages.css'
 
 type Tab = 'all' | 'unread' | 'direct' | 'groups' | 'requests'
@@ -37,7 +39,7 @@ function dialogsWord(n: number): string {
   return 'диалогов'
 }
 
-export default function MessagesPage() {
+function DesktopMessages() {
   const data = useAppData()
   const nav = useNavigate()
   const { conversations, unreadDms, online, nameOf, friends, incoming } = data
@@ -200,4 +202,10 @@ export default function MessagesPage() {
       )}
     </>
   )
+}
+
+// На узких экранах — отдельный мобильный список, иначе десктопный.
+export default function MessagesPage() {
+  const isMobile = useIsMobile()
+  return isMobile ? <MobileMessages /> : <DesktopMessages />
 }

@@ -1,0 +1,410 @@
+/* ===== Мобильные «Друзья». Префикс mf-. ===== */
+
+/* Кнопка «Добавить» в шапке */
+.mf-add-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 14px;
+  border-radius: var(--r-md);
+  background: var(--brand);
+  color: #fff;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+}
+.mf-add-btn:active {
+  background: var(--brand-hover);
+}
+.mf-sub-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--online);
+  margin-right: 3px;
+}
+
+.mf-search {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-3);
+  padding: 10px 12px;
+  background: var(--surface-inset);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  color: var(--text-muted);
+}
+.mf-search input {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: none;
+  outline: none;
+  color: var(--text-bright);
+  font-size: var(--fs-base);
+}
+
+/* Фильтр-плитки */
+.mf-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-2);
+}
+.mf-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  padding: 10px 8px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  text-align: left;
+}
+.mf-tile.active {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+.mf-tile-ic {
+  display: grid;
+  place-items: center;
+  height: 20px;
+  color: var(--text-muted);
+}
+.mf-tile.active .mf-tile-ic {
+  color: var(--brand);
+}
+.mf-tile-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--online);
+}
+.mf-tile-num {
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--text-bright);
+}
+.mf-tile-label {
+  font-size: 11px;
+  line-height: 1.2;
+  color: var(--text-muted);
+}
+.mf-tile.active .mf-tile-label {
+  color: var(--text);
+}
+
+/* Горизонтальные карточки «Сейчас в сети» */
+.mf-online {
+  display: flex;
+  gap: var(--sp-3);
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin: 0 calc(-1 * var(--sp-4));
+  padding: 0 var(--sp-4) 4px;
+}
+.mf-online::-webkit-scrollbar {
+  display: none;
+}
+.mf-oc {
+  --dot-ring: var(--surface);
+  flex: none;
+  width: 144px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: var(--sp-3);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+}
+.mf-oc-name {
+  margin-top: 8px;
+  font-weight: 700;
+  color: var(--text-bright);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.mf-oc-status {
+  margin-top: 2px;
+  font-size: var(--fs-xs);
+  color: var(--online);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.mf-oc-chat {
+  position: absolute;
+  top: var(--sp-3);
+  right: var(--sp-3);
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-sm);
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+/* Список друзей */
+.mf-list {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+}
+.mf-row {
+  --dot-ring: var(--surface);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: var(--sp-3);
+}
+.mf-row + .mf-row,
+.mf-req + .mf-req {
+  border-top: 1px solid var(--line);
+}
+.mf-row-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-2) var(--sp-3) var(--sp-4);
+  text-align: left;
+}
+.mf-row-main:active {
+  background: var(--surface-2);
+}
+.mf-row-info {
+  flex: 1;
+  min-width: 0;
+}
+.mf-row-name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 700;
+  color: var(--text-bright);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mf-star {
+  flex: none;
+  color: #f0b232;
+}
+.mf-row-status {
+  margin-top: 2px;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mf-row-status.online {
+  color: var(--online);
+}
+.mf-ic {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  color: var(--text);
+}
+.mf-ic:active {
+  background: var(--surface-3);
+}
+.mf-more {
+  position: relative;
+  flex: none;
+}
+.mf-menu-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+}
+.mf-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 51;
+  min-width: 210px;
+  padding: 6px;
+  background: #15151d;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  box-shadow: var(--sh-lg);
+  display: flex;
+  flex-direction: column;
+}
+.mf-menu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 10px;
+  border-radius: var(--r-sm);
+  text-align: left;
+  color: var(--text);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.mf-menu button:active {
+  background: var(--surface-2);
+}
+.mf-menu-danger {
+  color: var(--danger) !important;
+}
+
+/* Заявки (имя/сообщение сверху, кнопки на всю ширину снизу) */
+.mf-req {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+}
+.mf-req-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+.mf-req-info {
+  flex: 1;
+  min-width: 0;
+}
+.mf-req-actions {
+  display: flex;
+  gap: 8px;
+}
+.mf-req-actions .mf-btn-ghost,
+.mf-req-actions .mf-btn-primary {
+  flex: 1;
+  text-align: center;
+}
+.mf-btn-ghost {
+  padding: 9px 14px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.mf-btn-primary {
+  padding: 9px 16px;
+  border-radius: var(--r-sm);
+  background: var(--brand);
+  color: #fff;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+}
+
+/* Заметка про переписку */
+.mf-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: var(--sp-3);
+  padding: 12px 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+.mf-note > svg {
+  flex: none;
+}
+
+/* Модалки «Добавить» / «Профиль» */
+.mf-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.mf-form label {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.mf-form input {
+  padding: 11px 12px;
+  background: var(--surface-inset);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  color: var(--text-bright);
+  font-size: var(--fs-base);
+  outline: none;
+}
+.mf-form input:focus {
+  border-color: var(--brand);
+}
+.mf-add-msg {
+  font-size: var(--fs-sm);
+  padding: 2px 0;
+}
+.mf-add-msg.ok {
+  color: var(--online);
+}
+.mf-add-msg.err {
+  color: var(--danger);
+}
+.mf-form-submit {
+  margin-top: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 11px;
+  border-radius: var(--r-sm);
+  background: var(--brand);
+  color: #fff;
+  font-weight: 700;
+}
+.mf-profile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  text-align: center;
+  --dot-ring: #15151d;
+}
+.mf-profile-name {
+  font-size: var(--fs-xl);
+  font-weight: 800;
+  color: var(--text-bright);
+}
+.mf-profile-status {
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.mf-profile-status.online {
+  color: var(--online);
+}
+.mf-profile-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: var(--sp-4);
+  width: 100%;
+}
+.mf-profile-actions .mf-btn-primary,
+.mf-profile-actions .mf-btn-ghost {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 11px;
+}

@@ -9,6 +9,8 @@ import { formatEventWhen, formatTime } from '../lib/format'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData, type Conversation } from '../app/AppData'
 import { useVoiceCtx } from '../app/VoiceProvider'
+import { useIsMobile } from '../lib/useIsMobile'
+import MobileHome from './mobile/MobileHome'
 import './home.css'
 
 interface UpcomingEvent {
@@ -58,7 +60,7 @@ function plural(n: number, one: string, few: string, many: string): string {
   return many
 }
 
-export default function HomePage() {
+function DesktopHome() {
   const nav = useNavigate()
   const { user, token } = useAppCtx()
   const voice = useVoiceCtx()
@@ -359,4 +361,10 @@ export default function HomePage() {
       )}
     </PageShell>
   )
+}
+
+// Диспетчер: на узких экранах отдаём отдельный мобильный экран, иначе — десктопный дашборд.
+export default function HomePage() {
+  const isMobile = useIsMobile()
+  return isMobile ? <MobileHome /> : <DesktopHome />
 }

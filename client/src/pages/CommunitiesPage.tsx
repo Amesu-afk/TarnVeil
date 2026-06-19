@@ -8,6 +8,8 @@ import { avatarColor, cx } from '../lib/ui'
 import { api } from '../lib/api'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData, type Community } from '../app/AppData'
+import { useIsMobile } from '../lib/useIsMobile'
+import MobileCommunities from './mobile/MobileCommunities'
 import './communities.css'
 
 type Tab = 'all' | 'managed'
@@ -20,7 +22,7 @@ function plural(n: number, one: string, few: string, many: string): string {
   return many
 }
 
-export default function CommunitiesPage() {
+function DesktopCommunities() {
   const nav = useNavigate()
   const { token, user } = useAppCtx()
   const meId = user.id
@@ -197,4 +199,10 @@ export default function CommunitiesPage() {
       )}
     </>
   )
+}
+
+// На узких экранах — отдельный мобильный экран, иначе десктопный.
+export default function CommunitiesPage() {
+  const isMobile = useIsMobile()
+  return isMobile ? <MobileCommunities /> : <DesktopCommunities />
 }

@@ -20,6 +20,7 @@ import { formatDayLabel, formatLastSeen, formatSize, formatTime } from '../lib/f
 import { useAppCtx } from '../app/AppContext'
 import { useAppData, type Attachment, type DMMessage, type PersonUser } from '../app/AppData'
 import { useVoiceCtx } from '../app/VoiceProvider'
+import { useIsMobile } from '../lib/useIsMobile'
 import './messages.css'
 
 // Подсветка совпадений поиска внутри текста сообщения
@@ -52,6 +53,7 @@ export default function DmPage() {
     data
   const voice = useVoiceCtx()
   const nav = useNavigate()
+  const isMobile = useIsMobile()
 
   const [messages, setMessages] = useState<DMMessage[]>([])
   const [text, setText] = useState('')
@@ -64,6 +66,7 @@ export default function DmPage() {
   const [searchQuery, setSearchQuery] = useState('')
   const [moreOpen, setMoreOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
+  const [infoOpen, setInfoOpen] = useState(false)
   const [commonServers, setCommonServers] = useState<{ id: string; name: string }[]>([])
   const [pinnedMsgs, setPinnedMsgs] = useState<DMMessage[]>([])
   const bottomRef = useRef<HTMLDivElement>(null)
@@ -363,11 +366,20 @@ export default function DmPage() {
 
   return (
     <>
-      <PageShell right={right} centerClassName="ms-center">
+      <PageShell right={isMobile ? undefined : right} centerClassName="ms-center">
         <div className="ms-dlg">
         <div className="ms-dlg-head">
+          {isMobile && (
+            <button className="ms-back" onClick={() => nav('/messages')} aria-label="Назад">
+              <Icon name="chevron-left" size={22} />
+            </button>
+          )}
           <Avatar name={nameOf(peer)} url={peer.avatarUrl} size={40} online={isOnline} />
-          <div className="ms-dlg-meta">
+          <div
+            className="ms-dlg-meta"
+            onClick={isMobile ? () => setInfoOpen(true) : undefined}
+            style={isMobile ? { cursor: 'pointer' } : undefined}
+          >
             <div className="ms-dlg-name">{nameOf(peer)}</div>
             <div className={cx('ms-dlg-status', isOnline && 'online')}>
               {isOnline ? 'в сети' : formatLastSeen(peer.lastSeenAt)}
@@ -553,6 +565,18 @@ export default function DmPage() {
             </div>
           </div>
         </Modal>
+      )}
+
+      {isMobile && infoOpen && (
+        <div className="ms-info-sheet">
+          <header className="ms-info-sheet-head">
+            <button className="ms-back" onClick={() => setInfoOpen(false)} aria-label="Назад">
+              <Icon name="chevron-left" size={22} />
+            </button>
+            <span>Сведения</span>
+          </header>
+          <div className="ms-info-sheet-body">{right}</div>
+        </div>
       )}
     </>
   )
