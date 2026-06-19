@@ -329,7 +329,9 @@
 .app-root.mobile .ms-dlg-head {
   padding-top: calc(env(safe-area-inset-top) + var(--sp-3));
 }
-.ms-back {
+/* Специфичность .app-root.mobile — чтобы перебить десктопное .ms-back { display:none }
+   из messages.css (оба правила — один класс, иначе побеждает порядок загрузки). */
+.app-root.mobile .ms-back {
   flex: none;
   width: 38px;
   height: 38px;
@@ -339,9 +341,15 @@
   border-radius: var(--r-md);
   color: var(--text-muted);
 }
-.ms-back:active {
+.app-root.mobile .ms-back:active {
   background: var(--surface-2);
   color: var(--text-bright);
+}
+
+/* Композер личного диалога на мобилке: симметричные отступы (на узких экранах
+   десктопный padding слишком большой) + safe-area снизу, т.к. в чате прячем таб-бар. */
+.app-root.mobile .ms-composer {
+  padding: var(--sp-3) var(--sp-3) calc(var(--sp-3) + env(safe-area-inset-bottom));
 }
 
 /* Шторка «Сведения» (мобильная инфо-панель диалога: профиль, ник, закреплённые,

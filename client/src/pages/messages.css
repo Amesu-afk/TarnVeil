@@ -725,6 +725,7 @@
 }
 .ms-comp-field {
   flex: 1;
+  min-width: 0; /* без этого flex-поле не сжимается и выдавливает кнопку «отправить» за край */
   display: flex;
   align-items: center;
   gap: var(--sp-2);
@@ -739,6 +740,7 @@
 }
 .ms-comp-field input {
   flex: 1;
+  min-width: 0;
   background: none;
   border: none;
   outline: none;

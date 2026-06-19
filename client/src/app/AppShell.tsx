@@ -1,4 +1,4 @@
-import { Outlet } from 'react-router-dom'
+import { Outlet, useLocation } from 'react-router-dom'
 import TopNav from '../shell/TopNav'
 import MobileNav from '../shell/MobileNav'
 import VoiceBar from '../shell/VoiceBar'
@@ -16,6 +16,10 @@ import './mobile.css'
 // чтобы он не прерывался при переходах. Оба общие для оболочки, но НЕ для /legacy.
 export default function AppShell() {
   const isMobile = useIsMobile()
+  const location = useLocation()
+  // На мобилке в самом диалоге (/messages/:id) прячем нижний таб-бар: это «погружённый»
+  // экран со своим композером и кнопкой «назад», а не вкладка верхнего уровня.
+  const immersive = /^\/messages\/[^/]+$/.test(location.pathname)
   return (
     <AppDataProvider>
       <VoiceProvider>
@@ -27,7 +31,7 @@ export default function AppShell() {
           <VoiceBar />
           <CallBar />
           <IncomingCall />
-          {isMobile && <MobileNav />}
+          {isMobile && !immersive && <MobileNav />}
         </div>
       </VoiceProvider>
     </AppDataProvider>
