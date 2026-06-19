@@ -619,7 +619,7 @@
 }
 .ms-comp-row {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   gap: var(--sp-2);
 }
 .ms-comp-ic {
@@ -727,7 +727,7 @@
   flex: 1;
   min-width: 0; /* без этого flex-поле не сжимается и выдавливает кнопку «отправить» за край */
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   gap: var(--sp-2);
   padding: 10px 16px;
   background: var(--surface-2);
@@ -738,7 +738,8 @@
 .ms-comp-field:focus-within {
   border-color: var(--brand);
 }
-.ms-comp-field input {
+.ms-comp-field input,
+.ms-comp-field textarea {
   flex: 1;
   min-width: 0;
   background: none;
@@ -746,6 +747,16 @@
   outline: none;
   color: var(--text-bright);
   font-size: var(--fs-md);
+}
+/* Многострочное поле: растёт под текст (высоту считает JS), дальше — внутренний скролл */
+.ms-comp-field textarea {
+  display: block;
+  resize: none;
+  font-family: inherit;
+  line-height: 1.4;
+  max-height: 140px;
+  padding: 0;
+  margin: 0;
 }
 .ms-send {
   width: 44px;

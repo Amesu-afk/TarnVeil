@@ -72,6 +72,7 @@ export default function DmPage() {
   const bottomRef = useRef<HTMLDivElement>(null)
   const typingTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
 
   // Собеседник: из друзей (там есть lastSeenAt) → из диалогов → из сообщений → заглушка.
   const peer: PersonUser =
@@ -155,14 +156,27 @@ export default function DmPage() {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages, peerTyping])
 
-  function send(e: FormEvent) {
-    e.preventDefault()
+  // Авто-рост поля ввода под текст (до ~6 строк, дальше — внутренний скролл).
+  // Растим только под реальный текст: пустое поле = 1 строка, иначе перенос
+  // плейсхолдера на узком мобильном поле раздул бы его до 2 строк.
+  useEffect(() => {
+    const ta = textareaRef.current
+    if (!ta) return
+    ta.style.height = 'auto'
+    if (text) ta.style.height = Math.min(ta.scrollHeight, 140) + 'px'
+  }, [text])
+
+  function submit() {
     if (!text.trim() && !pendingFile) return
     sendDm(peer, text, pendingFile ?? undefined) // прилетит эхом и отрисуется
     setText('')
     setPendingFile(null)
     setUploadError('')
     setEmojiOpen(false)
+  }
+  function send(e: FormEvent) {
+    e.preventDefault()
+    submit()
   }
   async function removeFriendAndLeave() {
     setMoreOpen(false)
@@ -207,7 +221,7 @@ export default function DmPage() {
     e.target.value = ''
     if (file) uploadAttachment(file)
   }
-  function handlePaste(e: ClipboardEvent<HTMLInputElement>) {
+  function handlePaste(e: ClipboardEvent<HTMLTextAreaElement>) {
     const items = e.clipboardData?.items
     if (!items) return
     for (let i = 0; i < items.length; i++) {
@@ -529,14 +543,25 @@ export default function DmPage() {
               <Icon name="paperclip" size={20} />
             </button>
             <div className="ms-comp-field">
-              <input
+              <textarea
+                ref={textareaRef}
                 value={text}
+                rows={1}
                 onChange={(e) => {
                   setText(e.target.value)
                   if (e.target.value) notifyDmTyping(userId)
                 }}
+                onKeyDown={(e) => {
+                  // Десктоп: Enter — отправить, Shift+Enter — перенос строки.
+                  // Мобилка: Enter всегда переносит строку (отправка кнопкой), чтобы можно
+                  // было писать в несколько строк. isComposing — не рвать ввод через IME.
+                  if (!isMobile && e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                    e.preventDefault()
+                    submit()
+                  }
+                }}
                 onPaste={handlePaste}
-                placeholder={`Сообщение для ${nameOf(peer)}`}
+                placeholder={isMobile ? 'Сообщение…' : `Сообщение для ${nameOf(peer)}`}
               />
               <button type="button" className="ms-comp-emoji" title="Эмодзи" onClick={() => setEmojiOpen((o) => !o)}>
                 <Icon name="smile" size={20} />
