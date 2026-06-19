@@ -1,0 +1,76 @@
+import { useNavigate } from 'react-router-dom'
+import Avatar from '../components/ui/Avatar'
+import { Icon } from '../components/ui/Icon'
+import { useAppData } from '../app/AppData'
+
+// Сколько «непрочитанного» висит на колокольчике: входящие заявки в друзья + непрочитанные ЛС.
+// Используется и для точки-индикатора у колокольчика, и для счётчика в шапке панели.
+export function useNotifCount(): number {
+  const { incoming, unreadDms } = useAppData()
+  const unread = Object.values(unreadDms).reduce((a, b) => a + b, 0)
+  return incoming.length + unread
+}
+
+// Содержимое панели уведомлений — общее для мобильной шторки и десктопного дропдауна.
+// onClose вызывается при переходе по уведомлению (закрыть панель перед навигацией).
+export function NotificationsList({ onClose }: { onClose: () => void }) {
+  const nav = useNavigate()
+  const { incoming, conversations, unreadDms, nameOf, acceptRequest, declineRequest } = useAppData()
+  const unreadConvos = conversations.filter((c) => (unreadDms[c.user.id] || 0) > 0)
+
+  if (incoming.length === 0 && unreadConvos.length === 0) {
+    return <div className="nt-empty">Новых уведомлений нет</div>
+  }
+
+  function openDm(id: string) {
+    onClose()
+    nav(`/messages/${id}`)
+  }
+
+  return (
+    <div className="nt-list">
+      {incoming.length > 0 && (
+        <div className="nt-group">
+          <div className="nt-group-title">
+            <Icon name="user-plus" size={14} /> Заявки в друзья
+          </div>
+          {incoming.map((r) => (
+            <div className="nt-item" key={r.id}>
+              <Avatar name={nameOf(r.user)} url={r.user.avatarUrl} size={40} />
+              <div className="nt-item-body">
+                <div className="nt-item-name">{nameOf(r.user)}</div>
+                <div className="nt-item-sub">хочет добавить вас в друзья</div>
+              </div>
+              <div className="nt-item-actions">
+                <button className="nt-act decline" aria-label="Отклонить" onClick={() => declineRequest(r.id)}>
+                  <Icon name="close" size={16} />
+                </button>
+                <button className="nt-act accept" aria-label="Принять" onClick={() => acceptRequest(r.id)}>
+                  <Icon name="check" size={16} />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {unreadConvos.length > 0 && (
+        <div className="nt-group">
+          <div className="nt-group-title">
+            <Icon name="chat" size={14} /> Непрочитанные сообщения
+          </div>
+          {unreadConvos.map((c) => (
+            <button className="nt-item nt-item-btn" key={c.user.id} onClick={() => openDm(c.user.id)}>
+              <Avatar name={nameOf(c.user)} url={c.user.avatarUrl} size={40} />
+              <div className="nt-item-body">
+                <div className="nt-item-name">{nameOf(c.user)}</div>
+                <div className="nt-item-sub">{c.lastContent || '—'}</div>
+              </div>
+              <span className="nt-badge">{unreadDms[c.user.id]}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}

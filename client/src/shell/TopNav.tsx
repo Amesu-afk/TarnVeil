@@ -6,6 +6,7 @@ import Avatar from '../components/ui/Avatar'
 import { Icon } from '../components/ui/Icon'
 import { cx } from '../lib/ui'
 import CreateMenu from './CreateMenu'
+import { NotificationsList, useNotifCount } from './Notifications'
 
 const NAV = [
   { to: '/', label: 'Главная', icon: 'home', end: true },
@@ -23,6 +24,9 @@ export default function TopNav() {
   const [userOpen, setUserOpen] = useState(false)
   const [statusDraft, setStatusDraft] = useState('')
   const userWrap = useRef<HTMLDivElement>(null)
+  const [notifOpen, setNotifOpen] = useState(false)
+  const notifWrap = useRef<HTMLDivElement>(null)
+  const notifCount = useNotifCount()
 
   // Закрытие меню «Создать» по клику вне него
   useEffect(() => {
@@ -43,6 +47,16 @@ export default function TopNav() {
     document.addEventListener('mousedown', onDoc)
     return () => document.removeEventListener('mousedown', onDoc)
   }, [userOpen])
+
+  // Закрытие панели уведомлений по клику вне неё
+  useEffect(() => {
+    if (!notifOpen) return
+    function onDoc(e: MouseEvent) {
+      if (notifWrap.current && !notifWrap.current.contains(e.target as Node)) setNotifOpen(false)
+    }
+    document.addEventListener('mousedown', onDoc)
+    return () => document.removeEventListener('mousedown', onDoc)
+  }, [notifOpen])
 
   const name = user.displayName || user.username
   const myStatus = statusOf(user.id)
@@ -96,9 +110,24 @@ export default function TopNav() {
       </div>
 
       <div className="topnav-actions">
-        <button className="icon-btn has-dot" title="Уведомления">
-          <Icon name="bell" />
-        </button>
+        <div className="topnav-notif" ref={notifWrap}>
+          <button
+            className={cx('icon-btn', notifCount > 0 && 'has-dot')}
+            title="Уведомления"
+            onClick={() => setNotifOpen((v) => !v)}
+          >
+            <Icon name="bell" />
+          </button>
+          {notifOpen && (
+            <div className="notif-menu">
+              <div className="notif-menu-head">
+                <span>Уведомления</span>
+                {notifCount > 0 && <span className="notif-menu-count">{notifCount}</span>}
+              </div>
+              <NotificationsList onClose={() => setNotifOpen(false)} />
+            </div>
+          )}
+        </div>
         <div className="topnav-user" ref={userWrap}>
           <button className="user-chip" onClick={openUserMenu} title={name}>
             <Avatar name={name} url={user.avatarUrl} size={32} online />

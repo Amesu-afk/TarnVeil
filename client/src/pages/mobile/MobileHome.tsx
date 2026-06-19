@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom'
 import Avatar from '../../components/ui/Avatar'
 import { Icon } from '../../components/ui/Icon'
 import MobileHeader from '../../shell/MobileHeader'
+import { NotificationsList, useNotifCount } from '../../shell/Notifications'
+import { cx } from '../../lib/ui'
 import { api } from '../../lib/api'
 import { formatAgo, formatEventWhen, formatTime } from '../../lib/format'
 import { useAppCtx } from '../../app/AppContext'
@@ -76,6 +78,8 @@ export default function MobileHome() {
   }, [token])
   const nextEvent = events[0]
   const [calOpen, setCalOpen] = useState(false)
+  const [notifOpen, setNotifOpen] = useState(false)
+  const notifCount = useNotifCount()
 
   const [discussions, setDiscussions] = useState<RecentDiscussion[]>([])
   useEffect(() => {
@@ -126,7 +130,11 @@ export default function MobileHome() {
       <button className="m-iconbtn" aria-label="Поиск">
         <Icon name="search" size={20} />
       </button>
-      <button className="m-iconbtn has-dot" aria-label="Уведомления">
+      <button
+        className={cx('m-iconbtn', notifCount > 0 && 'has-dot')}
+        aria-label="Уведомления"
+        onClick={() => setNotifOpen(true)}
+      >
         <Icon name="bell" size={20} />
       </button>
       <button className="m-avatar-btn" aria-label="Профиль">
@@ -184,12 +192,12 @@ export default function MobileHome() {
             <span className="m-stat-ic blue">
               <Icon name="communities" size={22} />
             </span>
-            <b className="m-stat-num">{discussions.length}</b>
+            <b className="m-stat-num">{servers.length}</b>
           </div>
           <span className="m-stat-desc">
-            {plural(discussions.length, 'активное обсуждение', 'активных обсуждения', 'активных обсуждений')}
+            {plural(servers.length, 'сообщество', 'сообщества', 'сообществ')}
           </span>
-          <span className="m-stat-go">Смотреть обсуждения</span>
+          <span className="m-stat-go">Открыть сообщества</span>
         </button>
       </div>
 
@@ -295,6 +303,19 @@ export default function MobileHome() {
         <Icon name="bell" size={18} />
         <span>Все события</span>
       </button>
+
+      {notifOpen && (
+        <div className="m-sheet-overlay" onClick={() => setNotifOpen(false)}>
+          <div className="m-sheet" role="dialog" aria-label="Уведомления" onClick={(e) => e.stopPropagation()}>
+            <div className="m-sheet-grab" />
+            <div className="m-sheet-head">
+              <h2>Уведомления</h2>
+              <p>{notifCount > 0 ? `Новых: ${notifCount}` : 'Всё прочитано'}</p>
+            </div>
+            <NotificationsList onClose={() => setNotifOpen(false)} />
+          </div>
+        </div>
+      )}
 
       {calOpen && (
         <div className="m-sheet-overlay" onClick={() => setCalOpen(false)}>
