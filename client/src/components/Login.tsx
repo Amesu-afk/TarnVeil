@@ -52,6 +52,7 @@ export default function Login({ onAuth }: Props) {
           value={username}
           onChange={(e) => setUsername(e.target.value)}
           placeholder="например, alex"
+          autoComplete="username"
           autoFocus
         />
 
@@ -62,6 +63,7 @@ export default function Login({ onAuth }: Props) {
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
               placeholder="как тебя видят в чатах"
+              autoComplete="nickname"
             />
           </>
         )}
@@ -72,6 +74,7 @@ export default function Login({ onAuth }: Props) {
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           placeholder="минимум 6 символов"
+          autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
         />
 
         {error && <div className="error">{error}</div>}

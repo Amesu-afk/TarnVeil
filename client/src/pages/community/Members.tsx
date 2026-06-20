@@ -4,7 +4,7 @@ import Avatar from '../../components/ui/Avatar'
 import { Icon } from '../../components/ui/Icon'
 import { cx } from '../../lib/ui'
 import { api } from '../../lib/api'
-import { formatLastSeen } from '../../lib/format'
+import { formatLastSeen, plural } from '../../lib/format'
 import { useAppCtx } from '../../app/AppContext'
 import { useAppData, type Community, type PersonUser } from '../../app/AppData'
 import CmSection from './CmSection'
@@ -93,7 +93,8 @@ export default function Members() {
       </div>
       <div className="cmu-meta-line" style={{ marginBottom: 'var(--sp-3)' }}>
         <span className="cmu-mrow-status">
-          {community.members.length} участников · {onlineCount} в сети
+          {community.members.length} {plural(community.members.length, 'участник', 'участника', 'участников')} ·{' '}
+          {onlineCount} в сети
         </span>
       </div>
       <div className="cmu-mlist">

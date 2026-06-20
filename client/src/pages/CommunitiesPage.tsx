@@ -52,8 +52,9 @@ function DesktopCommunities() {
     try {
       await api.createServer(name, token)
       data.reload()
-      setCreateMsg({ ok: true, text: `Сообщество «${name}» создано ✓` })
       setCreateName('')
+      setCreateMsg(null)
+      setCreateOpen(false) // закрываем модалку — новое сообщество появится в списке после reload
     } catch (err) {
       setCreateMsg({ ok: false, text: err instanceof Error ? err.message : 'Не удалось создать' })
     } finally {

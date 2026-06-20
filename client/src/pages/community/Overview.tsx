@@ -111,10 +111,12 @@ export default function Overview() {
           <h1>{community.name}</h1>
           <div className="cmu-banner-stats">
             <span>
-              <Icon name="friends" size={15} /> {community.members.length} участников
+              <Icon name="friends" size={15} /> {community.members.length}{' '}
+              {plural(community.members.length, 'участник', 'участника', 'участников')}
             </span>
             <span>
-              <Icon name="chat" size={15} /> {community.channels.length} каналов
+              <Icon name="chat" size={15} /> {community.channels.length}{' '}
+              {plural(community.channels.length, 'канал', 'канала', 'каналов')}
             </span>
             <span>
               <span className="cmu-dot" /> {onlineMembers.length} в сети

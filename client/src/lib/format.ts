@@ -59,6 +59,15 @@ export function formatAgo(iso: string): string {
   return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })
 }
 
+// Русское склонение по числу: plural(n, 'участник', 'участника', 'участников').
+export function plural(n: number, one: string, few: string, many: string): string {
+  const a = n % 10
+  const b = n % 100
+  if (a === 1 && b !== 11) return one
+  if (a >= 2 && a <= 4 && (b < 10 || b >= 20)) return few
+  return many
+}
+
 // Когда событие: «Сегодня, 20:00» / «Завтра, 18:00» / «5 июн, 19:00».
 export function formatEventWhen(iso: string): string {
   const d = new Date(iso)

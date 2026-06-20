@@ -25,6 +25,9 @@ export default function CreateSheet({ onClose }: { onClose: () => void }) {
     <div className="m-sheet-overlay" onClick={onClose}>
       <div className="m-sheet" role="dialog" aria-label="Создать" onClick={(e) => e.stopPropagation()}>
         <div className="m-sheet-grab" />
+        <button className="m-sheet-x" onClick={onClose} aria-label="Закрыть">
+          <Icon name="close" size={20} />
+        </button>
 
         <div className="m-sheet-head">
           <h2>Создать</h2>

@@ -233,6 +233,7 @@
 
 /* ===== Поиск ===== */
 .topnav-search {
+  position: relative;
   margin-left: auto;
   display: flex;
   align-items: center;
@@ -243,6 +244,74 @@
   border: 1px solid var(--line);
   border-radius: var(--r-md);
   color: var(--text-muted);
+}
+.topnav-search-x {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--r-sm);
+  color: var(--text-muted);
+  transition: color 0.14s, background 0.14s;
+}
+.topnav-search-x:hover {
+  background: var(--surface-2);
+  color: var(--text-bright);
+}
+
+/* Выпадашка результатов поиска */
+.search-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  right: 0;
+  max-height: 60vh;
+  overflow-y: auto;
+  padding: var(--sp-2);
+  background: #15151d;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-lg);
+  box-shadow: var(--sh-lg);
+  z-index: 60;
+  animation: cmIn 0.14s ease;
+}
+.search-empty {
+  padding: var(--sp-4) var(--sp-3);
+  text-align: center;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+.search-group + .search-group {
+  margin-top: var(--sp-2);
+}
+.search-group-title {
+  padding: var(--sp-2) var(--sp-2) var(--sp-1);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--brand);
+}
+.search-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: 8px 10px;
+  border-radius: var(--r-md);
+  text-align: left;
+  color: var(--text-bright);
+  font-weight: 600;
+  transition: background 0.14s;
+}
+.search-item:hover {
+  background: var(--surface-2);
+}
+.search-item span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .topnav-search input {
   flex: 1;
@@ -440,8 +509,9 @@
 }
 .ui-modal {
   position: relative;
+  box-sizing: border-box;
   width: 420px;
-  max-width: 100%;
+  max-width: calc(100vw - 32px);
   max-height: 86vh;
   overflow-y: auto;
   padding: var(--sp-6);
@@ -910,4 +980,40 @@
   color: #fff;
   font-size: var(--fs-xs);
   font-weight: 700;
+}
+
+/* ===== Адаптив топбара (769–1180px): между мобильным брейкпоинтом и десктопом =====
+   На планшетах панель не влезала по ширине (горизонтальный overflow → профиль/
+   уведомления уезжали). Прогрессивно ужимаем поиск, прячем подписи и kbd. */
+@media (max-width: 1180px) {
+  .topnav {
+    gap: var(--sp-3);
+    padding: 0 var(--sp-4);
+  }
+  .topnav-search {
+    width: clamp(150px, 22vw, 320px);
+  }
+  .topnav-search kbd {
+    display: none;
+  }
+  .user-chip-name,
+  .user-chip-arrow {
+    display: none;
+  }
+}
+@media (max-width: 1080px) {
+  /* Навигацию и «Создать» делаем иконочными — подписи не помещаются */
+  .topnav-nav .nav-item span,
+  .btn-create span {
+    display: none;
+  }
+  .btn-create {
+    padding: 9px 12px;
+  }
+  .nav-item {
+    padding: 8px 10px;
+  }
+  .topnav-search {
+    width: clamp(130px, 16vw, 220px);
+  }
 }

@@ -191,6 +191,7 @@
   --dot-ring: var(--surface);
   display: flex;
   align-items: center;
+  flex-wrap: wrap; /* на узкой колонке (планшет) кнопка «Пригласить» переносится под заголовок */
   gap: var(--sp-4);
   padding: var(--sp-5);
   background: var(--surface);
@@ -198,13 +199,14 @@
   border-radius: var(--r-lg);
 }
 .cmu-banner-info {
-  flex: 1;
-  min-width: 0;
+  /* basis 220px + без min-width:0: заголовку хватает ширины, не ломается по словам вертикально */
+  flex: 1 1 220px;
 }
 .cmu-banner-info h1 {
   font-size: var(--fs-2xl);
   font-weight: 800;
   color: var(--text-bright);
+  overflow-wrap: anywhere;
 }
 .cmu-banner-stats {
   display: flex;

@@ -186,6 +186,7 @@
   }
 }
 .m-sheet {
+  position: relative;
   width: 100%;
   max-height: 86vh;
   overflow-y: auto;
@@ -196,6 +197,24 @@
   border-top: 1px solid var(--line-strong);
   box-shadow: var(--sh-lg);
   animation: mSheetUp 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+}
+/* Явная кнопка закрытия шторки: FAB снизу перекрыт самой шторкой и закрыть им нельзя,
+   поэтому даём заметный «крестик» в углу (тап по тёмному оверлею тоже закрывает). */
+.m-sheet-x {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  color: var(--text-muted);
+}
+.m-sheet-x:active {
+  background: var(--surface-3);
+  color: var(--text-bright);
 }
 @keyframes mSheetUp {
   from {

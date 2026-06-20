@@ -83,8 +83,9 @@ export default function MobileCommunities() {
     try {
       await api.createServer(name, token)
       data.reload()
-      setCreateMsg({ ok: true, text: `Сообщество «${name}» создано ✓` })
       setCreateName('')
+      setCreateMsg(null)
+      setCreateOpen(false) // закрываем — новое сообщество появится в списке после reload
     } catch (err) {
       setCreateMsg({ ok: false, text: err instanceof Error ? err.message : 'Не удалось создать' })
     } finally {
@@ -99,8 +100,9 @@ export default function MobileCommunities() {
     try {
       await api.joinByCode(code, token)
       data.reload()
-      setJoinMsg({ ok: true, text: 'Вы вступили в сообщество ✓' })
       setJoinCode('')
+      setJoinMsg(null)
+      setCreateOpen(false) // закрываем — сообщество появится в списке после reload
     } catch (err) {
       setJoinMsg({ ok: false, text: err instanceof Error ? err.message : 'Неверный код' })
     } finally {

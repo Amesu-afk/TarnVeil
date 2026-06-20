@@ -54,6 +54,9 @@
   overflow-x: auto;
   scrollbar-width: none;
   padding: 0 var(--sp-3) 8px;
+  /* Подсказка прокрутки: правый край затухает, если вкладки не влезают */
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
 }
 .cmm-tabs::-webkit-scrollbar {
   display: none;

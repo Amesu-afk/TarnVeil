@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { NavLink } from 'react-router-dom'
+import { NavLink, useNavigate } from 'react-router-dom'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData } from '../app/AppData'
 import Avatar from '../components/ui/Avatar'
@@ -18,7 +18,8 @@ const NAV = [
 // Верхняя панель навигации — общая для всех экранов нового интерфейса.
 export default function TopNav() {
   const { user, onLogout } = useAppCtx()
-  const { statusOf, setStatus } = useAppData()
+  const { statusOf, setStatus, friends, servers, conversations, nameOf } = useAppData()
+  const nav = useNavigate()
   const [createOpen, setCreateOpen] = useState(false)
   const createWrap = useRef<HTMLDivElement>(null)
   const [userOpen, setUserOpen] = useState(false)
@@ -27,6 +28,10 @@ export default function TopNav() {
   const [notifOpen, setNotifOpen] = useState(false)
   const notifWrap = useRef<HTMLDivElement>(null)
   const notifCount = useNotifCount()
+  const [search, setSearch] = useState('')
+  const [searchOpen, setSearchOpen] = useState(false)
+  const searchWrap = useRef<HTMLDivElement>(null)
+  const searchInput = useRef<HTMLInputElement>(null)
 
   // Закрытие меню «Создать» по клику вне него
   useEffect(() => {
@@ -57,6 +62,45 @@ export default function TopNav() {
     document.addEventListener('mousedown', onDoc)
     return () => document.removeEventListener('mousedown', onDoc)
   }, [notifOpen])
+
+  // Ctrl/⌘+K — фокус на поиск (как подсказывает kbd-хинт)
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        searchInput.current?.focus()
+        setSearchOpen(true)
+      }
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [])
+
+  // Закрытие выпадашки поиска по клику вне неё
+  useEffect(() => {
+    if (!searchOpen) return
+    function onDoc(e: MouseEvent) {
+      if (searchWrap.current && !searchWrap.current.contains(e.target as Node)) setSearchOpen(false)
+    }
+    document.addEventListener('mousedown', onDoc)
+    return () => document.removeEventListener('mousedown', onDoc)
+  }, [searchOpen])
+
+  // Результаты поиска по уже загруженным данным: люди (друзья), диалоги, сообщества
+  const sq = search.trim().toLowerCase()
+  const peopleHits = sq ? friends.filter((f) => nameOf(f).toLowerCase().includes(sq)).slice(0, 5) : []
+  const convoHits = sq
+    ? conversations
+        .filter((c) => nameOf(c.user).toLowerCase().includes(sq) && !peopleHits.some((p) => p.id === c.user.id))
+        .slice(0, 4)
+    : []
+  const serverHits = sq ? servers.filter((s) => s.name.toLowerCase().includes(sq)).slice(0, 5) : []
+  const hasHits = peopleHits.length + convoHits.length + serverHits.length > 0
+  function goSearch(path: string) {
+    setSearchOpen(false)
+    setSearch('')
+    nav(path)
+  }
 
   const name = user.displayName || user.username
   const myStatus = statusOf(user.id)
@@ -103,10 +147,71 @@ export default function TopNav() {
         {createOpen && <CreateMenu onClose={() => setCreateOpen(false)} />}
       </div>
 
-      <div className="topnav-search">
+      <div className="topnav-search" ref={searchWrap}>
         <Icon name="search" size={18} />
-        <input placeholder="Поиск по сообщениям и людям" />
-        <kbd>Ctrl K</kbd>
+        <input
+          ref={searchInput}
+          value={search}
+          onChange={(e) => {
+            setSearch(e.target.value)
+            setSearchOpen(true)
+          }}
+          onFocus={() => setSearchOpen(true)}
+          placeholder="Поиск по людям и сообществам"
+        />
+        {search ? (
+          <button
+            className="topnav-search-x"
+            onClick={() => {
+              setSearch('')
+              searchInput.current?.focus()
+            }}
+            aria-label="Очистить"
+          >
+            <Icon name="close" size={16} />
+          </button>
+        ) : (
+          <kbd>Ctrl K</kbd>
+        )}
+
+        {searchOpen && sq && (
+          <div className="search-menu">
+            {!hasHits && <div className="search-empty">Ничего не найдено по «{search.trim()}»</div>}
+            {peopleHits.length > 0 && (
+              <div className="search-group">
+                <div className="search-group-title">Люди</div>
+                {peopleHits.map((f) => (
+                  <button className="search-item" key={f.id} onClick={() => goSearch(`/messages/${f.id}`)}>
+                    <Avatar name={nameOf(f)} url={f.avatarUrl} size={30} />
+                    <span>{nameOf(f)}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            {convoHits.length > 0 && (
+              <div className="search-group">
+                <div className="search-group-title">Диалоги</div>
+                {convoHits.map((c) => (
+                  <button className="search-item" key={c.user.id} onClick={() => goSearch(`/messages/${c.user.id}`)}>
+                    <Avatar name={nameOf(c.user)} url={c.user.avatarUrl} size={30} />
+                    <span>{nameOf(c.user)}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            {serverHits.length > 0 && (
+              <div className="search-group">
+                <div className="search-group-title">Сообщества</div>
+                {serverHits.map((s) => (
+                  <button className="search-item" key={s.id} onClick={() => goSearch(`/communities/${s.id}`)}>
+                    <Avatar name={s.name} size={30} />
+                    <span>{s.name}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="topnav-actions">

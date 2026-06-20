@@ -68,6 +68,9 @@
   scrollbar-width: none;
   margin: 0 calc(-1 * var(--sp-4)) var(--sp-2);
   padding: 0 var(--sp-4) 4px;
+  /* Подсказка прокрутки: правый край мягко затухает, если пилюли не влезают */
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
 }
 .m-chips::-webkit-scrollbar {
   display: none;

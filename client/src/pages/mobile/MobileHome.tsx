@@ -308,6 +308,9 @@ export default function MobileHome() {
         <div className="m-sheet-overlay" onClick={() => setNotifOpen(false)}>
           <div className="m-sheet" role="dialog" aria-label="Уведомления" onClick={(e) => e.stopPropagation()}>
             <div className="m-sheet-grab" />
+            <button className="m-sheet-x" onClick={() => setNotifOpen(false)} aria-label="Закрыть">
+              <Icon name="close" size={20} />
+            </button>
             <div className="m-sheet-head">
               <h2>Уведомления</h2>
               <p>{notifCount > 0 ? `Новых: ${notifCount}` : 'Всё прочитано'}</p>
@@ -321,6 +324,9 @@ export default function MobileHome() {
         <div className="m-sheet-overlay" onClick={() => setCalOpen(false)}>
           <div className="m-sheet" role="dialog" aria-label="События" onClick={(e) => e.stopPropagation()}>
             <div className="m-sheet-grab" />
+            <button className="m-sheet-x" onClick={() => setCalOpen(false)} aria-label="Закрыть">
+              <Icon name="close" size={20} />
+            </button>
             <div className="m-sheet-head">
               <h2>Ближайшие события</h2>
               <p>Во всех ваших сообществах</p>

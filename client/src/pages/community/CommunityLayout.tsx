@@ -8,6 +8,7 @@ import { api } from '../../lib/api'
 import { useAppCtx } from '../../app/AppContext'
 import { useAppData } from '../../app/AppData'
 import { useIsMobile } from '../../lib/useIsMobile'
+import { plural } from '../../lib/format'
 import './community.css'
 import './community.mobile.css'
 
@@ -145,7 +146,9 @@ export default function CommunityLayout() {
           <Avatar name={community.name} size={44} />
           <div className="cmu-srv-meta">
             <div className="cmu-srv-name">{community.name}</div>
-            <div className="cmu-srv-sub">{community.members.length} участников</div>
+            <div className="cmu-srv-sub">
+              {community.members.length} {plural(community.members.length, 'участник', 'участника', 'участников')}
+            </div>
           </div>
         </div>
         <nav className="cmu-sections">
