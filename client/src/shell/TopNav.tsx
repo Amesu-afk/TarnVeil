@@ -32,6 +32,9 @@ export default function TopNav() {
   const [searchOpen, setSearchOpen] = useState(false)
   const searchWrap = useRef<HTMLDivElement>(null)
   const searchInput = useRef<HTMLInputElement>(null)
+  // Длинный плейсхолдер помещается только на широком поле (≥1340px, где поля и kbd
+  // «Ctrl K» хватает с запасом); ниже поле сжимается — показываем короткий «Поиск».
+  const [wideSearch, setWideSearch] = useState(() => window.matchMedia('(min-width: 1340px)').matches)
 
   // Закрытие меню «Создать» по клику вне него
   useEffect(() => {
@@ -85,6 +88,14 @@ export default function TopNav() {
     document.addEventListener('mousedown', onDoc)
     return () => document.removeEventListener('mousedown', onDoc)
   }, [searchOpen])
+
+  // Длина плейсхолдера поиска зависит от ширины (короткий на сжатом поле)
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 1340px)')
+    const onChange = (e: MediaQueryListEvent) => setWideSearch(e.matches)
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [])
 
   // Результаты поиска по уже загруженным данным: люди (друзья), диалоги, сообщества
   const sq = search.trim().toLowerCase()
@@ -157,7 +168,7 @@ export default function TopNav() {
             setSearchOpen(true)
           }}
           onFocus={() => setSearchOpen(true)}
-          placeholder="Поиск по людям и сообществам"
+          placeholder={wideSearch ? 'Поиск по людям и сообществам' : 'Поиск'}
         />
         {search ? (
           <button
