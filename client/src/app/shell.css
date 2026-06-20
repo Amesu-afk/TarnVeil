@@ -463,6 +463,24 @@
   padding: var(--sp-6) var(--sp-8);
 }
 
+/* Узкие десктоп-ширины (планшет / узкое окно, 769–1080px): прячем правую панель
+   и схлопываем в 2 колонки — иначе 3 фикс-колонки кромсали центр (на 800px он был
+   всего ~180px → имена/статусы строк ломались). Отступы центра тоже ужимаем. */
+@media (max-width: 1080px) {
+  .page-3col {
+    grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+  }
+  .page-3col.no-left {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .page-right {
+    display: none;
+  }
+  .page-center {
+    padding: var(--sp-5);
+  }
+}
+
 /* ===== Заглушка раздела (Фаза 0) ===== */
 .page-stub {
   max-width: 560px;

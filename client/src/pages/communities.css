@@ -55,13 +55,14 @@
   color: #fff;
 }
 
-/* Центр */
-.cm-head h1 {
+/* Центр. Класс переименован из .cm-head (коллизия с flex-шапкой меню «Создать»
+   из shell.css → заголовок и подзаголовок вставали в ряд и жались на узком экране). */
+.cm-list-head h1 {
   font-size: var(--fs-2xl);
   font-weight: 800;
   color: var(--text-bright);
 }
-.cm-head p {
+.cm-list-head p {
   margin: 2px 0 var(--sp-5);
   color: var(--text-muted);
 }

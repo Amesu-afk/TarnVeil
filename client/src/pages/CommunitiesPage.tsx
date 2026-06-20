@@ -162,7 +162,7 @@ function DesktopCommunities() {
   return (
     <>
       <PageShell sidebar={sidebar} right={right}>
-        <div className="cm-head">
+        <div className="cm-list-head">
           <h1>Мои сообщества</h1>
           <p>Выберите сообщество, чтобы открыть его разделы</p>
         </div>
