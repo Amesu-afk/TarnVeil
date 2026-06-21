@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import Avatar from '../../components/ui/Avatar'
 import { Icon } from '../../components/ui/Icon'
 import MobileHeader from '../../shell/MobileHeader'
+import ThemePicker from '../../shell/ThemePicker'
 import { NotificationsList, useNotifCount } from '../../shell/Notifications'
 import { cx } from '../../lib/ui'
 import { api } from '../../lib/api'
@@ -130,6 +131,7 @@ export default function MobileHome() {
       <button className="m-iconbtn" aria-label="Поиск">
         <Icon name="search" size={20} />
       </button>
+      <ThemePicker btnClass="m-iconbtn" />
       <button
         className={cx('m-iconbtn', notifCount > 0 && 'has-dot')}
         aria-label="Уведомления"

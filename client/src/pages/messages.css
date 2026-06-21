@@ -129,7 +129,7 @@
 }
 @keyframes msRowFlash {
   0% {
-    background: rgba(124, 92, 255, 0.22);
+    background: var(--brand-glow);
   }
   100% {
     background: transparent;
@@ -220,7 +220,7 @@
   color: #fff;
   font-size: var(--fs-md);
   font-weight: 700;
-  box-shadow: 0 4px 14px rgba(124, 92, 255, 0.3);
+  box-shadow: 0 4px 14px var(--brand-glow);
   transition: background 0.14s, transform 0.08s;
 }
 .ms-new-btn:hover {

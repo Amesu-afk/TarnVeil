@@ -29,6 +29,7 @@
   --brand-hover: var(--accent-hover);
   --brand-soft: var(--accent-soft);
   --brand-ring: rgba(124, 92, 255, 0.45);
+  --brand-glow: rgba(124, 92, 255, 0.4); /* свечение/тень кнопок и логотипа — меняется темой */
   --brand-grad: linear-gradient(135deg, #7c5cff, #5865f2);
 
   /* --- Статусы присутствия --- */

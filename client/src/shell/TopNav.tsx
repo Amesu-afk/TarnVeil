@@ -6,6 +6,7 @@ import Avatar from '../components/ui/Avatar'
 import { Icon } from '../components/ui/Icon'
 import { cx } from '../lib/ui'
 import CreateMenu from './CreateMenu'
+import ThemePicker from './ThemePicker'
 import { NotificationsList, useNotifCount } from './Notifications'
 
 const NAV = [
@@ -226,6 +227,7 @@ export default function TopNav() {
       </div>
 
       <div className="topnav-actions">
+        <ThemePicker />
         <div className="topnav-notif" ref={notifWrap}>
           <button
             className={cx('icon-btn', notifCount > 0 && 'has-dot')}

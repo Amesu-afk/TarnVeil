@@ -34,6 +34,17 @@ const ICONS: Record<string, ReactNode> = {
   'chevron-left': <path d="m15 6-6 6 6 6" />,
   close: <path d="M6 6l12 12M18 6 6 18" />,
   menu: <path d="M4 7h16M4 12h16M4 17h16" />,
+  palette: (
+    <>
+      <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c1.7 0 3-1.3 3-3 0-.78-.3-1.48-.8-2-.48-.5-.78-1.2-.78-1.98 0-1.66 1.34-3 3-3H18c2.2 0 4-1.8 4-4 0-4.42-4.5-8-10-8z" />
+      <g fill="currentColor" stroke="none">
+        <circle cx="8" cy="8" r="1.2" />
+        <circle cx="6.4" cy="12.4" r="1.2" />
+        <circle cx="12.8" cy="6.3" r="1.2" />
+        <circle cx="16.6" cy="9.6" r="1.2" />
+      </g>
+    </>
+  ),
   video: (
     <>
       <rect x="3" y="6" width="13" height="12" rx="2" />

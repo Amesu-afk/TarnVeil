@@ -157,7 +157,7 @@
   transform: translateY(-16px);
   background: var(--brand-grad);
   color: #fff;
-  box-shadow: 0 8px 22px rgba(124, 92, 255, 0.45);
+  box-shadow: 0 8px 22px var(--brand-glow);
   transition: transform 0.18s ease, filter 0.14s;
 }
 .m-fab:active {

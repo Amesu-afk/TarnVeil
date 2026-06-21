@@ -71,7 +71,7 @@ input {
   width: 108px;
   height: 108px;
   margin: 0 auto 4px;
-  filter: drop-shadow(0 8px 22px rgba(124, 92, 255, 0.4));
+  filter: drop-shadow(0 8px 22px var(--brand-glow));
   animation: ghostFloat 4s ease-in-out infinite;
 }
 @keyframes ghostFloat {
