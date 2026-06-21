@@ -22,6 +22,8 @@ export default function CallBar() {
     if (v.callNote) return <div className="voice-note">{v.callNote}</div>
     return null
   }
+  // Когда звонок развёрнут — его рисует полноэкранный CallScreen, плашку прячем.
+  if (v.callExpanded) return null
 
   const isGroup = v.participants.length > 2
   const title = isGroup ? `Групповой звонок · ${v.participants.length}` : nameOf(v.callPeer)
@@ -31,11 +33,13 @@ export default function CallBar() {
 
   return (
     <div className="voice-float call">
-      <Avatar name={nameOf(v.callPeer)} url={v.callPeer.avatarUrl} size={36} />
-      <div className="voice-float-info">
-        <span className="voice-float-status call-title">{title}</span>
-        <span className="voice-float-label">{status}</span>
-      </div>
+      <button className="voice-float-main" onClick={() => v.setCallExpanded(true)} title="Развернуть звонок">
+        <Avatar name={nameOf(v.callPeer)} url={v.callPeer.avatarUrl} size={36} />
+        <div className="voice-float-info">
+          <span className="voice-float-status call-title">{title}</span>
+          <span className="voice-float-label">{status}</span>
+        </div>
+      </button>
       <div className="voice-float-actions">
         {!v.micError && (
           <button

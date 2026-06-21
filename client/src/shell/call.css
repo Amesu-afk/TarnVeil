@@ -1,0 +1,833 @@
+/* ===== Полноэкранный экран звонка (CallScreen) ===== */
+
+.cs-root {
+  background: var(--bg-app);
+  color: var(--text-bright);
+}
+
+/* Десктоп: оверлей под топбаром, 3 колонки (диалоги | сцена | параметры) */
+.cs-desktop {
+  position: fixed;
+  inset: var(--topnav-h) 0 0 0;
+  z-index: 30;
+  display: grid;
+  grid-template-columns: var(--sidebar-w) minmax(0, 1fr) var(--rightpanel-w);
+}
+
+/* Мобилка: на весь экран */
+.cs-mobile {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* ---- Сцена (общая) ---- */
+.cs-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-5);
+  padding: var(--sp-5);
+  overflow: hidden;
+}
+
+.cs-status-row {
+  position: absolute;
+  top: var(--sp-4);
+  left: var(--sp-4);
+  right: var(--sp-4);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  pointer-events: none;
+}
+.cs-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-bright);
+}
+.cs-pill.ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--online);
+}
+.cs-pill.warn {
+  color: var(--idle);
+}
+.cs-pill .cs-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--online);
+}
+.cs-pill.warn .cs-dot {
+  background: var(--idle);
+}
+.cs-eq {
+  color: var(--online);
+  animation: csEq 1.1s ease-in-out infinite;
+}
+@keyframes csEq {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* Аватар с пульсирующими кольцами */
+.cs-avatar-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-3);
+}
+.cs-avatar-ring {
+  position: relative;
+  display: grid;
+  place-items: center;
+  margin-bottom: var(--sp-2);
+}
+.cs-rings {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 210px;
+  height: 210px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 0;
+}
+.cs-rings::before,
+.cs-rings::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 1.5px solid var(--brand);
+  animation: csPulse 2.6s ease-out infinite;
+}
+.cs-rings::after {
+  animation-delay: 1.3s;
+}
+@keyframes csPulse {
+  0% {
+    transform: scale(0.7);
+    opacity: 0.55;
+  }
+  100% {
+    transform: scale(1.25);
+    opacity: 0;
+  }
+}
+.cs-big-avatar {
+  position: relative;
+  z-index: 1;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+}
+.cs-peer-name {
+  font-size: var(--fs-2xl);
+  font-weight: 800;
+}
+.cs-peer-sub {
+  font-size: var(--fs-md);
+  color: var(--text-muted);
+}
+
+/* Видео на сцене (камера/экран собеседника) */
+.cs-main-video-wrap {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.cs-main-video {
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: var(--r-lg);
+  background: #000;
+  object-fit: contain;
+}
+.cs-video-name {
+  position: absolute;
+  left: var(--sp-3);
+  bottom: var(--sp-3);
+  padding: 4px 10px;
+  border-radius: var(--r-pill);
+  background: rgba(0, 0, 0, 0.55);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+/* Своя плитка */
+.cs-self {
+  position: absolute;
+  width: 132px;
+  height: 96px;
+  border-radius: var(--r-md);
+  overflow: hidden;
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  display: grid;
+  place-items: center;
+}
+.cs-desktop .cs-self {
+  right: var(--sp-5);
+  bottom: var(--sp-5);
+}
+.cs-mobile .cs-self {
+  right: var(--sp-4);
+  top: calc(var(--sp-4) + 40px);
+  width: 104px;
+  height: 138px;
+}
+.cs-self-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1); /* зеркалим свою камеру */
+}
+.cs-self-ph {
+  color: var(--text-faint, var(--text-muted));
+  opacity: 0.6;
+}
+.cs-self-label {
+  position: absolute;
+  left: 8px;
+  bottom: 6px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--text-bright);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+}
+
+/* ---- Кнопки управления (общие) ---- */
+.cs-ctl-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.cs-ctl {
+  width: 58px;
+  height: 58px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-lg);
+  background: var(--surface-2);
+  color: var(--text-bright);
+  transition: background 0.14s, transform 0.08s, color 0.14s;
+}
+.cs-ctl:hover {
+  background: var(--surface-3);
+}
+.cs-ctl:active {
+  transform: scale(0.93);
+}
+.cs-ctl:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.cs-ctl.off {
+  background: rgba(240, 67, 106, 0.16);
+  color: var(--danger);
+}
+.cs-ctl.accent {
+  background: var(--brand);
+  color: #fff;
+}
+.cs-ctl.danger {
+  background: var(--danger);
+  color: #fff;
+}
+.cs-ctl.danger:hover {
+  filter: brightness(1.08);
+  background: var(--danger);
+}
+.cs-ctl-label,
+.cs-ctl-caret {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  font-weight: 600;
+}
+.cs-ctl-caret {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  transition: color 0.14s;
+}
+.cs-ctl-caret:hover {
+  color: var(--text-bright);
+}
+
+/* Поповер выбора устройства над кнопкой */
+.cs-devmenu-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 25;
+}
+.cs-devmenu {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 26;
+  width: max(220px, 100%);
+  max-width: 280px;
+  padding: var(--sp-1);
+  background: #15151d;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  box-shadow: var(--sh-lg);
+}
+.cs-devmenu-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  font-size: var(--fs-sm);
+  color: var(--text-bright);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cs-devmenu-item:hover {
+  background: var(--surface-2);
+}
+.cs-devmenu-item.active {
+  color: var(--brand);
+  font-weight: 700;
+}
+.cs-devmenu-empty {
+  padding: 8px 10px;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+
+/* ===== Десктоп: левая колонка диалогов ===== */
+.cs-side {
+  border-right: 1px solid var(--line);
+  padding: var(--sp-4);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.cs-side-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  padding: 6px 4px;
+  color: var(--brand);
+  font-weight: 700;
+  font-size: var(--fs-sm);
+}
+.cs-side-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.cs-convo {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: 8px;
+  border-radius: var(--r-md);
+  text-align: left;
+  transition: background 0.14s;
+}
+.cs-convo:hover {
+  background: var(--surface);
+}
+.cs-convo.active {
+  background: var(--brand-soft);
+}
+.cs-convo-info {
+  min-width: 0;
+}
+.cs-convo-name {
+  display: block;
+  font-weight: 600;
+  color: var(--text-bright);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cs-convo-sub {
+  display: block;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ===== Десктоп: центр (шапка + сцена + контролы) ===== */
+.cs-center {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.cs-chead {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-4) var(--sp-5);
+  border-bottom: 1px solid var(--line);
+}
+.cs-chead-meta {
+  flex: 1;
+  min-width: 0;
+}
+.cs-chead-top {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.cs-chead-name {
+  font-size: var(--fs-lg);
+  font-weight: 800;
+}
+.cs-chead-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.cs-dotsep {
+  opacity: 0.6;
+}
+.cs-chead-signal.good {
+  color: var(--online);
+}
+.cs-chead-signal.ok {
+  color: var(--text-muted);
+}
+.cs-chead-signal.bad {
+  color: var(--idle);
+}
+.cs-chead-actions {
+  display: flex;
+  gap: var(--sp-2);
+}
+.cs-badge {
+  padding: 2px 9px;
+  border-radius: var(--r-pill);
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+}
+.cs-iconbtn {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  transition: background 0.14s, color 0.14s;
+}
+.cs-iconbtn:hover {
+  background: var(--surface-3);
+  color: var(--text-bright);
+}
+.cs-dctls {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: var(--sp-4);
+  padding: var(--sp-4) var(--sp-5) var(--sp-6);
+}
+
+/* ===== Десктоп: правая панель «Параметры звонка» ===== */
+.cs-params {
+  border-left: 1px solid var(--line);
+  padding: var(--sp-5);
+  overflow-y: auto;
+}
+.cs-params-title {
+  font-size: var(--fs-lg);
+  font-weight: 800;
+  margin-bottom: var(--sp-4);
+}
+.cs-sec-h {
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--text-muted);
+  margin: var(--sp-4) 0 var(--sp-2);
+}
+.cs-sec-h:first-of-type {
+  margin-top: 0;
+}
+.cs-sec-h span {
+  color: var(--text-faint, var(--text-muted));
+}
+.cs-roster {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+.cs-rrow {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: 6px;
+  border-radius: var(--r-md);
+}
+.cs-rrow-info {
+  min-width: 0;
+}
+.cs-rrow-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--text-bright);
+}
+.cs-you {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+.cs-admin {
+  padding: 1px 6px;
+  border-radius: var(--r-sm);
+  background: rgba(240, 67, 106, 0.16);
+  color: var(--danger);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+}
+.cs-rrow-sub {
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+
+/* Демонстрация экрана (правая панель) */
+.cs-share {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-3);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+}
+.cs-share-ic {
+  width: 38px;
+  height: 38px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  color: var(--text-muted);
+}
+.cs-share-txt {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.cs-share-btn {
+  flex: none;
+  padding: 8px 14px;
+  border-radius: var(--r-md);
+  background: var(--brand);
+  color: #fff;
+  font-weight: 700;
+  font-size: var(--fs-sm);
+  transition: background 0.14s;
+}
+.cs-share-btn:hover {
+  background: var(--brand-hover);
+}
+.cs-share-btn.on {
+  background: var(--danger);
+}
+
+/* Качество связи */
+.cs-quality {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+.cs-q-ic.good {
+  color: var(--online);
+}
+.cs-q-ic.ok {
+  color: var(--text-muted);
+}
+.cs-q-ic.bad {
+  color: var(--idle);
+}
+.cs-q-label {
+  font-weight: 700;
+}
+.cs-q-label.good {
+  color: var(--online);
+}
+.cs-q-label.bad {
+  color: var(--idle);
+}
+.cs-q-sub {
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.cs-tip {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: var(--sp-3);
+  padding: var(--sp-3);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.cs-tip svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--idle);
+}
+
+/* Выбор устройства (правая панель / шторка) */
+.cs-dev {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  margin-bottom: var(--sp-2);
+}
+.cs-dev-ic {
+  flex: none;
+  color: var(--brand);
+}
+.cs-dev-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.cs-dev-label {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  font-weight: 600;
+}
+.cs-dev-select {
+  width: 100%;
+  background: none;
+  border: none;
+  outline: none;
+  color: var(--text-bright);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  padding: 0;
+}
+.cs-dev-select option {
+  background: #15151d;
+  color: var(--text-bright);
+}
+
+/* ===== Мобилка ===== */
+.cs-mhead {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-3) var(--sp-3);
+  border-bottom: 1px solid var(--line);
+}
+.cs-mback {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  padding: 6px 10px 6px 4px;
+  border-radius: var(--r-md);
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-weight: 700;
+  font-size: var(--fs-sm);
+}
+.cs-mhead-peer {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  justify-content: center;
+}
+.cs-mhead-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+.cs-mhead-time {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+.cs-mhead-actions {
+  flex: none;
+  display: flex;
+  gap: 6px;
+}
+
+.cs-quick {
+  flex: none;
+  margin: var(--sp-3);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+}
+.cs-quick-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--sp-3) var(--sp-4);
+  font-weight: 700;
+  color: var(--text-bright);
+}
+.cs-quick-chev {
+  transition: transform 0.18s;
+}
+.cs-quick-chev.open {
+  transform: rotate(180deg);
+}
+.cs-quick-item {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  width: 100%;
+  padding: var(--sp-3) var(--sp-4);
+  border-top: 1px solid var(--line);
+  text-align: left;
+  color: var(--text-bright);
+  font-weight: 600;
+}
+.cs-quick-item > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+}
+.cs-quick-ic {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-md);
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+.cs-quick-item.accent .cs-quick-ic {
+  background: var(--brand);
+  color: #fff;
+}
+
+.cs-mctls {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  padding: var(--sp-4) var(--sp-3) calc(var(--sp-5) + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+}
+
+/* Мобильная шторка устройств */
+.cs-sheet-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: flex-end;
+}
+.cs-sheet {
+  width: 100%;
+  background: #15151d;
+  border-radius: var(--r-lg) var(--r-lg) 0 0;
+  padding: var(--sp-3) var(--sp-4) calc(var(--sp-5) + env(safe-area-inset-bottom));
+  animation: csSheetIn 0.2s ease;
+}
+@keyframes csSheetIn {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+.cs-sheet-grab {
+  width: 40px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line-strong);
+  margin: 0 auto var(--sp-3);
+}
+.cs-sheet-title {
+  font-weight: 800;
+  font-size: var(--fs-lg);
+  margin-bottom: var(--sp-3);
+}
+
+/* Клик по свёрнутой плашке звонка — развернуть */
+.voice-float-main {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+
+/* Узкий десктоп: прячем левую колонку диалогов (мало места под сцену) */
+@media (max-width: 1140px) {
+  .cs-desktop {
+    grid-template-columns: minmax(0, 1fr) var(--rightpanel-w);
+  }
+  .cs-side {
+    display: none;
+  }
+}
+@media (max-width: 900px) {
+  .cs-desktop {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cs-params {
+    display: none;
+  }
+}

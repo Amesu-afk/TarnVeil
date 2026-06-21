@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
-import { useVoice, type AudioProcessing, type CallParticipant } from '../lib/useVoice'
+import type { ConnectionQuality } from 'livekit-client'
+import { useVoice, type AudioProcessing, type CallParticipant, type CallVideo } from '../lib/useVoice'
 import { useAppCtx } from './AppContext'
 import { useAppData, type PersonUser } from './AppData'
 
@@ -27,12 +28,32 @@ interface VoiceCtxValue {
   micError: boolean
   participants: CallParticipant[]
   speaking: Set<string>
+  // видео / демонстрация экрана / качество
+  cameraOn: boolean
+  toggleCamera: () => void
+  screenOn: boolean
+  toggleScreen: () => void
+  videos: CallVideo[]
+  ping: number | null
+  quality: ConnectionQuality | null
+  // громкость по собеседнику
+  volumes: Record<string, number>
+  setUserVolume: (username: string, volume: number) => void
+  // выбор устройств (живое переключение)
+  micId: string
+  spkId: string
+  camId: string
+  setMicId: (id: string) => void
+  setSpkId: (id: string) => void
+  setCamId: (id: string) => void
   // звонки
   callPeer: PersonUser | null
   callStatus: CallStatus
   incomingCall: IncomingCall | null
   callNote: string
   callSeconds: number
+  callExpanded: boolean
+  setCallExpanded: (v: boolean) => void
   startCall: (peer: PersonUser) => void
   acceptCall: () => void
   declineCall: () => void
@@ -72,18 +93,41 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const [incomingCall, setIncomingCall] = useState<IncomingCall | null>(null)
   const [callNote, setCallNote] = useState('')
   const [callSeconds, setCallSeconds] = useState(0)
+  const [callExpanded, setCallExpanded] = useState(true)
 
-  const [micId] = useState(() => localStorage.getItem('micId') || '')
-  const [spkId] = useState(() => localStorage.getItem('spkId') || '')
+  // Выбор устройств — состояние (живое переключение через useVoice), стартовое из localStorage
+  const [micId, setMicIdState] = useState(() => localStorage.getItem('micId') || '')
+  const [spkId, setSpkIdState] = useState(() => localStorage.getItem('spkId') || '')
+  const [camId, setCamIdState] = useState(() => localStorage.getItem('camId') || '')
   const [audioProcessing] = useState<AudioProcessing>(readAudioProcessing)
 
-  const v = useVoice(voiceChannelId, token, micId || undefined, spkId || undefined, audioProcessing)
+  const persist = (key: string, set: (v: string) => void) => (id: string) => {
+    set(id)
+    try {
+      localStorage.setItem(key, id)
+    } catch {
+      /* приватный режим — игнор */
+    }
+  }
+  const setMicId = persist('micId', setMicIdState)
+  const setSpkId = persist('spkId', setSpkIdState)
+  const setCamId = persist('camId', setCamIdState)
+
+  const v = useVoice(
+    voiceChannelId,
+    token,
+    micId || undefined,
+    spkId || undefined,
+    audioProcessing,
+    camId || undefined
+  )
   const participants = v.participants
 
   const endCallLocal = useCallback(() => {
     setVoiceChannelId(null)
     setCallPeer(null)
     setCallStatus(null)
+    setCallExpanded(true)
   }, [])
 
   // --- голосовые каналы ---
@@ -158,6 +202,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       setCallPeer(peer)
       setCallStatus('outgoing')
       setCallNote('')
+      setCallExpanded(true)
     },
     [socket, voiceChannelId, callPeer]
   )
@@ -167,6 +212,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     setVoiceChannelId(room)
     setCallPeer(from)
     setCallStatus('active')
+    setCallExpanded(true)
     socket?.emit('call_accept', { toUserId: from.id })
     setIncomingCall(null)
   }, [socket, incomingCall])
@@ -202,11 +248,28 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     micError: v.micError,
     participants,
     speaking: v.speaking,
+    cameraOn: v.cameraOn,
+    toggleCamera: v.toggleCamera,
+    screenOn: v.screenOn,
+    toggleScreen: v.toggleScreen,
+    videos: v.videos,
+    ping: v.ping,
+    quality: v.quality,
+    volumes: v.volumes,
+    setUserVolume: v.setUserVolume,
+    micId,
+    spkId,
+    camId,
+    setMicId,
+    setSpkId,
+    setCamId,
     callPeer,
     callStatus,
     incomingCall,
     callNote,
     callSeconds,
+    callExpanded,
+    setCallExpanded,
     startCall,
     acceptCall,
     declineCall,

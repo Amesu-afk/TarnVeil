@@ -54,7 +54,8 @@ export function useVoice(
   authToken: string,
   micId?: string,
   spkId?: string,
-  audioProcessing?: AudioProcessing
+  audioProcessing?: AudioProcessing,
+  camId?: string
 ) {
   // Флаги обработки микрофона (по умолчанию всё включено — как в браузере по дефолту)
   const ec = audioProcessing?.echoCancellation ?? true
@@ -87,6 +88,7 @@ export function useVoice(
   const deafenedRef = useRef(false)
   const micIdRef = useRef<string | undefined>(micId)
   const spkIdRef = useRef<string | undefined>(spkId)
+  const camIdRef = useRef<string | undefined>(camId)
   const audioProcRef = useRef<AudioProcessing>({ echoCancellation: ec, noiseSuppression: ns, autoGainControl: agc })
 
   useEffect(() => {
@@ -158,11 +160,14 @@ export function useVoice(
   useEffect(() => {
     micIdRef.current = micId
     spkIdRef.current = spkId
+    camIdRef.current = camId
     const room = roomRef.current
     if (!room) return
     if (micId) room.switchActiveDevice('audioinput', micId).catch(() => {})
     if (spkId) room.switchActiveDevice('audiooutput', spkId).catch(() => {})
-  }, [micId, spkId])
+    // Камеру переключаем на лету только если она сейчас включена (иначе дорожки нет)
+    if (camId && cameraOnRef.current) room.switchActiveDevice('videoinput', camId).catch(() => {})
+  }, [micId, spkId, camId])
 
   // Смена шумодава/эходава во время разговора: перезапускаем микрофонную дорожку
   // с новыми ограничениями (на первом рендере комнаты ещё нет — тихо выходим).
@@ -475,7 +480,10 @@ export function useVoice(
     const room = roomRef.current
     if (!room) return
     try {
-      await room.localParticipant.setCameraEnabled(!cameraOnRef.current)
+      await room.localParticipant.setCameraEnabled(
+        !cameraOnRef.current,
+        camIdRef.current ? { deviceId: camIdRef.current } : undefined
+      )
     } catch {
       /* нет камеры/прав — игнорируем */
     }

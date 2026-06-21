@@ -1,0 +1,496 @@
+import { useEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import Avatar from '../components/ui/Avatar'
+import Modal from '../components/ui/Modal'
+import { Icon } from '../components/ui/Icon'
+import { cx } from '../lib/ui'
+import { formatLastSeen } from '../lib/format'
+import { useAppCtx } from '../app/AppContext'
+import { useAppData, type PersonUser } from '../app/AppData'
+import { useVoiceCtx } from '../app/VoiceProvider'
+import { useIsMobile } from '../lib/useIsMobile'
+import type { CallVideo, CallParticipant } from '../lib/useVoice'
+import './call.css'
+
+function fmtDur(sec: number): string {
+  const m = Math.floor(sec / 60)
+  const s = sec % 60
+  return `${m}:${String(s).padStart(2, '0')}`
+}
+
+// Качество связи (ConnectionQuality LiveKit) → подпись + цветовой класс
+function qualityInfo(q: string | null): { label: string; cls: string } {
+  if (q === 'excellent') return { label: 'Отличное', cls: 'good' }
+  if (q === 'good') return { label: 'Хорошее', cls: 'good' }
+  if (q === 'poor') return { label: 'Слабое', cls: 'bad' }
+  return { label: '—', cls: 'ok' }
+}
+
+interface Dev {
+  deviceId: string
+  label: string
+  kind: string
+}
+
+// Перечисление аудио/видео устройств (метки появляются после выдачи прав на микрофон)
+function useDevices(active: boolean) {
+  const [devs, setDevs] = useState<{ mics: Dev[]; spks: Dev[]; cams: Dev[] }>({ mics: [], spks: [], cams: [] })
+  useEffect(() => {
+    if (!active || !navigator.mediaDevices?.enumerateDevices) return
+    let live = true
+    const load = async () => {
+      try {
+        const all = await navigator.mediaDevices.enumerateDevices()
+        if (!live) return
+        const map = (d: MediaDeviceInfo): Dev => ({ deviceId: d.deviceId, label: d.label, kind: d.kind })
+        setDevs({
+          mics: all.filter((d) => d.kind === 'audioinput').map(map),
+          spks: all.filter((d) => d.kind === 'audiooutput').map(map),
+          cams: all.filter((d) => d.kind === 'videoinput').map(map),
+        })
+      } catch {
+        /* нет доступа — оставляем пусто */
+      }
+    }
+    load()
+    navigator.mediaDevices.addEventListener?.('devicechange', load)
+    return () => {
+      live = false
+      navigator.mediaDevices.removeEventListener?.('devicechange', load)
+    }
+  }, [active])
+  return devs
+}
+
+// Видео-плитка: подключает дорожку LiveKit (камера/экран) к <video>
+function VideoTile({ video, className }: { video: CallVideo; className?: string }) {
+  const ref = useRef<HTMLVideoElement>(null)
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    video.track.attach(el)
+    return () => {
+      video.track.detach(el)
+    }
+  }, [video])
+  return <video ref={ref} className={className} autoPlay playsInline muted />
+}
+
+export default function CallScreen() {
+  const v = useVoiceCtx()
+  const { user } = useAppCtx()
+  const data = useAppData()
+  const { nameOf, conversations, online } = data
+  const isMobile = useIsMobile()
+  const nav = useNavigate()
+  const [addOpen, setAddOpen] = useState(false)
+  const [deviceMenu, setDeviceMenu] = useState<null | 'mic' | 'cam'>(null)
+  const [sheetOpen, setSheetOpen] = useState(false) // мобильная шторка устройств
+  const [quickOpen, setQuickOpen] = useState(true)
+  const devices = useDevices(!!v.callPeer)
+
+  if (!v.callPeer || !v.callExpanded) return null
+  const peer = v.callPeer
+  const active = v.callStatus === 'active'
+
+  const remote = v.videos.filter((x) => !x.isLocal)
+  const screenShare = remote.find((x) => x.source === 'screen')
+  const remoteCam = remote.find((x) => x.source === 'camera')
+  const localCam = v.videos.find((x) => x.isLocal && x.source === 'camera')
+  const main = screenShare || remoteCam || null
+
+  const q = qualityInfo(v.quality as string | null)
+  const goodLink = q.cls === 'bad' ? 'Связь слабая' : 'Связь хорошая'
+
+  const inCall = new Set(v.participants.map((p) => p.username))
+  const addable = data.friends.filter((f) => !inCall.has(f.username))
+
+  function minimizeTo(path: string) {
+    v.setCallExpanded(false)
+    nav(path)
+  }
+
+  // Список участников для правой панели (гарантируем, что собеседник есть даже до соединения)
+  const roster: CallParticipant[] = v.participants.length
+    ? v.participants
+    : [
+        { identity: 'me', username: user.username, name: user.displayName || user.username, avatarUrl: user.avatarUrl ?? null, isLocal: true, micMuted: v.muted },
+      ]
+  const peerInRoster = roster.some((p) => !p.isLocal)
+
+  // ---- маленькие переиспользуемые куски ----
+  const deviceMenuEl = (kind: 'mic' | 'cam') => {
+    const list = kind === 'mic' ? devices.mics : devices.cams
+    const cur = kind === 'mic' ? v.micId : v.camId
+    const set = kind === 'mic' ? v.setMicId : v.setCamId
+    return (
+      <>
+        <div className="cs-devmenu-backdrop" onClick={() => setDeviceMenu(null)} />
+        <div className="cs-devmenu">
+          {list.length === 0 && <div className="cs-devmenu-empty">Устройства не найдены</div>}
+          {list.map((d, i) => (
+            <button
+              key={d.deviceId || i}
+              className={cx('cs-devmenu-item', (cur === d.deviceId || (!cur && i === 0)) && 'active')}
+              onClick={() => {
+                set(d.deviceId)
+                setDeviceMenu(null)
+              }}
+            >
+              {d.label || `${kind === 'mic' ? 'Микрофон' : 'Камера'} ${i + 1}`}
+            </button>
+          ))}
+        </div>
+      </>
+    )
+  }
+
+  // Сцена: видео (экран/камера собеседника) или аватар с пульсом
+  const stage = (
+    <div className={cx('cs-stage', main && 'has-video')}>
+      <div className="cs-status-row">
+        <span className={cx('cs-pill', q.cls === 'bad' && 'warn')}>
+          <span className="cs-dot" /> {goodLink}
+        </span>
+        <span className="cs-pill ghost">
+          <Icon name="eq" size={16} className="cs-eq" /> {active ? 'Созвон идёт' : 'Звоним…'}
+        </span>
+      </div>
+
+      {main ? (
+        <div className="cs-main-video-wrap">
+          <VideoTile video={main} className="cs-main-video" />
+          <span className="cs-video-name">{screenShare ? `${nameOf(peer)} · экран` : nameOf(peer)}</span>
+        </div>
+      ) : (
+        <div className="cs-avatar-wrap">
+          <div className="cs-avatar-ring">
+            <span className="cs-rings" aria-hidden />
+            <Avatar name={nameOf(peer)} url={peer.avatarUrl} size={isMobile ? 150 : 170} online className="cs-big-avatar" />
+          </div>
+          <div className="cs-peer-name">{nameOf(peer)}</div>
+          <div className="cs-peer-sub">{active ? 'Камера выключена' : 'Ожидаем ответа…'}</div>
+        </div>
+      )}
+
+      {/* своя плитка */}
+      <div className="cs-self">
+        {localCam ? (
+          <VideoTile video={localCam} className="cs-self-video" />
+        ) : (
+          <div className="cs-self-ph">
+            <Icon name="video-off" size={26} />
+          </div>
+        )}
+        <span className="cs-self-label">Вы</span>
+      </div>
+    </div>
+  )
+
+  // Кнопки нижней панели
+  const ctlMic = (
+    <div className="cs-ctl-wrap">
+      <button className={cx('cs-ctl', v.muted && 'off')} onClick={v.toggleMute} disabled={v.micError}>
+        <Icon name={v.muted || v.micError ? 'mic-off' : 'mic'} size={22} />
+      </button>
+      <button className="cs-ctl-caret" onClick={() => setDeviceMenu(deviceMenu === 'mic' ? null : 'mic')}>
+        Микрофон <Icon name="chevron" size={12} />
+      </button>
+      {deviceMenu === 'mic' && deviceMenuEl('mic')}
+    </div>
+  )
+  const ctlCam = (
+    <div className="cs-ctl-wrap">
+      <button className={cx('cs-ctl', v.cameraOn && 'accent')} onClick={v.toggleCamera}>
+        <Icon name={v.cameraOn ? 'video' : 'video-off'} size={22} />
+      </button>
+      <button className="cs-ctl-caret" onClick={() => setDeviceMenu(deviceMenu === 'cam' ? null : 'cam')}>
+        Камера <Icon name="chevron" size={12} />
+      </button>
+      {deviceMenu === 'cam' && deviceMenuEl('cam')}
+    </div>
+  )
+  const ctlScreen = (
+    <div className="cs-ctl-wrap">
+      <button className={cx('cs-ctl', v.screenOn && 'accent')} onClick={v.toggleScreen}>
+        <Icon name="screen" size={22} />
+      </button>
+      <span className="cs-ctl-label">Демонстрация</span>
+    </div>
+  )
+  const ctlHangup = (
+    <div className="cs-ctl-wrap">
+      <button className="cs-ctl danger" onClick={v.hangUp}>
+        <Icon name="phone" size={22} />
+      </button>
+      <span className="cs-ctl-label">Завершить</span>
+    </div>
+  )
+
+  // ============ МОБИЛКА ============
+  if (isMobile) {
+    return (
+      <div className="cs-root cs-mobile">
+        <header className="cs-mhead">
+          <button className="cs-mback" onClick={() => minimizeTo('/messages')}>
+            <Icon name="chevron-left" size={20} />
+            <span>Сообщения</span>
+          </button>
+          <div className="cs-mhead-peer">
+            <Avatar name={nameOf(peer)} url={peer.avatarUrl} size={36} online />
+            <div className="cs-mhead-meta">
+              <span className="cs-badge">Личный звонок</span>
+              <span className="cs-mhead-time">{active ? fmtDur(v.callSeconds) : 'Звоним…'}</span>
+            </div>
+          </div>
+          <div className="cs-mhead-actions">
+            <button className="cs-iconbtn" onClick={() => minimizeTo(`/messages/${peer.id}`)} title="Чат">
+              <Icon name="chat" size={18} />
+            </button>
+            <button className="cs-iconbtn" onClick={() => setSheetOpen(true)} title="Настройки звонка">
+              <Icon name="gear" size={18} />
+            </button>
+          </div>
+        </header>
+
+        {stage}
+
+        <div className="cs-quick">
+          <button className="cs-quick-head" onClick={() => setQuickOpen((o) => !o)}>
+            <span>Быстрые действия</span>
+            <Icon name="chevron" size={16} className={cx('cs-quick-chev', quickOpen && 'open')} />
+          </button>
+          {quickOpen && (
+            <button className={cx('cs-quick-item', v.screenOn && 'accent')} onClick={v.toggleScreen}>
+              <span className="cs-quick-ic">
+                <Icon name="screen" size={20} />
+              </span>
+              <span>{v.screenOn ? 'Остановить демонстрацию' : 'Выбрать окно для демонстрации'}</span>
+              <Icon name="chevron-right" size={16} />
+            </button>
+          )}
+        </div>
+
+        <div className="cs-mctls">
+          {ctlMic}
+          {ctlCam}
+          {ctlScreen}
+          <div className="cs-ctl-wrap">
+            <button className={cx('cs-ctl', v.deafened && 'off')} onClick={v.toggleDeafen}>
+              <Icon name={v.deafened ? 'deafen' : 'speaker'} size={22} />
+            </button>
+            <span className="cs-ctl-label">Динамик</span>
+          </div>
+          {ctlHangup}
+        </div>
+
+        {sheetOpen && (
+          <div className="cs-sheet-overlay" onClick={() => setSheetOpen(false)}>
+            <div className="cs-sheet" onClick={(e) => e.stopPropagation()}>
+              <div className="cs-sheet-grab" />
+              <div className="cs-sheet-title">Устройства</div>
+              <DeviceSelect label="Микрофон" icon="mic" devs={devices.mics} value={v.micId} onChange={v.setMicId} />
+              <DeviceSelect label="Динамик" icon="speaker" devs={devices.spks} value={v.spkId} onChange={v.setSpkId} />
+              <DeviceSelect label="Камера" icon="video" devs={devices.cams} value={v.camId} onChange={v.setCamId} />
+            </div>
+          </div>
+        )}
+
+        {addOpen && <AddToCall addable={addable} nameOf={nameOf} onPick={(f) => { v.inviteToCall(f); setAddOpen(false) }} onClose={() => setAddOpen(false)} />}
+      </div>
+    )
+  }
+
+  // ============ ДЕСКТОП ============
+  return (
+    <div className="cs-root cs-desktop">
+      {/* левая колонка — диалоги */}
+      <aside className="cs-side">
+        <button className="cs-side-back" onClick={() => minimizeTo(`/messages/${peer.id}`)}>
+          <Icon name="chevron-left" size={16} /> К диалогу
+        </button>
+        <div className="cs-side-list">
+          {conversations.map((c) => (
+            <button
+              key={c.user.id}
+              className={cx('cs-convo', c.user.id === peer.id && 'active')}
+              onClick={() => minimizeTo(`/messages/${c.user.id}`)}
+            >
+              <Avatar name={nameOf(c.user)} url={c.user.avatarUrl} size={40} online={online.has(c.user.id)} />
+              <div className="cs-convo-info">
+                <span className="cs-convo-name">{nameOf(c.user)}</span>
+                <span className="cs-convo-sub">{c.user.id === peer.id ? 'Личный звонок' : c.lastContent || ''}</span>
+              </div>
+            </button>
+          ))}
+        </div>
+      </aside>
+
+      {/* центр — сцена */}
+      <main className="cs-center">
+        <header className="cs-chead">
+          <Avatar name={nameOf(peer)} url={peer.avatarUrl} size={44} online />
+          <div className="cs-chead-meta">
+            <div className="cs-chead-top">
+              <span className="cs-chead-name">{nameOf(peer)}</span>
+              <span className="cs-badge">Личный звонок</span>
+            </div>
+            <div className="cs-chead-sub">
+              {active ? 'Созвон идёт' : 'Звоним…'} <span className="cs-dotsep">•</span> {active ? fmtDur(v.callSeconds) : ''}
+              <Icon name="signal" size={15} className={cx('cs-chead-signal', q.cls)} />
+            </div>
+          </div>
+          <div className="cs-chead-actions">
+            <button className="cs-iconbtn" onClick={() => minimizeTo(`/messages/${peer.id}`)} title="Чат">
+              <Icon name="chat" size={18} />
+            </button>
+            <button className="cs-iconbtn" onClick={() => setAddOpen(true)} title="Добавить в звонок">
+              <Icon name="user-plus" size={18} />
+            </button>
+            <button className="cs-iconbtn" onClick={() => minimizeTo(`/messages/${peer.id}`)} title="Свернуть">
+              <Icon name="gear" size={18} />
+            </button>
+          </div>
+        </header>
+
+        {stage}
+
+        <div className="cs-dctls">
+          {ctlMic}
+          {ctlCam}
+          {ctlScreen}
+          <div className="cs-ctl-wrap">
+            <button className="cs-ctl" onClick={() => minimizeTo(`/messages/${peer.id}`)}>
+              <Icon name="chat" size={22} />
+            </button>
+            <span className="cs-ctl-label">Чат</span>
+          </div>
+          {ctlHangup}
+        </div>
+      </main>
+
+      {/* правая панель — параметры звонка */}
+      <aside className="cs-params">
+        <div className="cs-params-title">Параметры звонка</div>
+
+        <div className="cs-sec-h">Участники <span>({roster.length})</span></div>
+        <div className="cs-roster">
+          {roster.map((p) => (
+            <div className="cs-rrow" key={p.identity}>
+              <Avatar name={p.name} url={p.avatarUrl} size={36} online={p.isLocal || online.has(peer.id)} />
+              <div className="cs-rrow-info">
+                <div className="cs-rrow-name">
+                  {p.name}
+                  {p.isLocal && <span className="cs-you">(вы)</span>}
+                  {p.isLocal && user.isAdmin && <span className="cs-admin">ADMIN</span>}
+                </div>
+                <div className="cs-rrow-sub">{p.isLocal ? 'Вы' : 'в сети'}</div>
+              </div>
+            </div>
+          ))}
+          {!peerInRoster && (
+            <div className="cs-rrow">
+              <Avatar name={nameOf(peer)} url={peer.avatarUrl} size={36} online={online.has(peer.id)} />
+              <div className="cs-rrow-info">
+                <div className="cs-rrow-name">{nameOf(peer)}</div>
+                <div className="cs-rrow-sub">{online.has(peer.id) ? 'звоним…' : formatLastSeen(peer.lastSeenAt)}</div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="cs-sec-h">Устройства</div>
+        <DeviceSelect label="Микрофон" icon="mic" devs={devices.mics} value={v.micId} onChange={v.setMicId} />
+        <DeviceSelect label="Камера" icon="video" devs={devices.cams} value={v.camId} onChange={v.setCamId} />
+
+        <div className="cs-sec-h">Демонстрация экрана</div>
+        <div className="cs-share">
+          <span className="cs-share-ic">
+            <Icon name="screen" size={20} />
+          </span>
+          <span className="cs-share-txt">Покажите экран или окно</span>
+          <button className={cx('cs-share-btn', v.screenOn && 'on')} onClick={v.toggleScreen}>
+            {v.screenOn ? 'Остановить' : 'Выбрать окно'}
+          </button>
+        </div>
+
+        <div className="cs-sec-h">Качество связи</div>
+        <div className="cs-quality">
+          <Icon name="signal" size={22} className={cx('cs-q-ic', q.cls)} />
+          <div className="cs-q-info">
+            <div className={cx('cs-q-label', q.cls)}>{active ? q.label : '—'}</div>
+            <div className="cs-q-sub">{v.ping != null ? `Пинг: ${v.ping} мс` : 'Измеряем…'}</div>
+          </div>
+        </div>
+        <div className="cs-tip">
+          <Icon name="bell" size={15} /> Совет: для лучшего качества используйте проводное подключение.
+        </div>
+      </aside>
+
+      {addOpen && <AddToCall addable={addable} nameOf={nameOf} onPick={(f) => { v.inviteToCall(f); setAddOpen(false) }} onClose={() => setAddOpen(false)} />}
+    </div>
+  )
+}
+
+// Выпадающий выбор устройства (правая панель / мобильная шторка)
+function DeviceSelect({
+  label,
+  icon,
+  devs,
+  value,
+  onChange,
+}: {
+  label: string
+  icon: string
+  devs: Dev[]
+  value: string
+  onChange: (id: string) => void
+}) {
+  return (
+    <label className="cs-dev">
+      <span className="cs-dev-ic">
+        <Icon name={icon} size={18} />
+      </span>
+      <span className="cs-dev-body">
+        <span className="cs-dev-label">{label}</span>
+        <select className="cs-dev-select" value={value} onChange={(e) => onChange(e.target.value)}>
+          {devs.length === 0 && <option value="">По умолчанию</option>}
+          {devs.map((d, i) => (
+            <option key={d.deviceId || i} value={d.deviceId}>
+              {d.label || `${label} ${i + 1}`}
+            </option>
+          ))}
+        </select>
+      </span>
+    </label>
+  )
+}
+
+function AddToCall({
+  addable,
+  nameOf,
+  onPick,
+  onClose,
+}: {
+  addable: PersonUser[]
+  nameOf: (u: PersonUser) => string
+  onPick: (f: PersonUser) => void
+  onClose: () => void
+}) {
+  return (
+    <Modal title="Добавить в звонок" onClose={onClose}>
+      <div className="ms-new-list">
+        {addable.length === 0 ? (
+          <div className="ms-new-empty">Все друзья уже в звонке или их пока нет</div>
+        ) : (
+          addable.map((f) => (
+            <button key={f.id} className="ms-new-item" onClick={() => onPick(f)}>
+              <Avatar name={nameOf(f)} url={f.avatarUrl} size={36} />
+              <span>{nameOf(f)}</span>
+            </button>
+          ))
+        )}
+      </div>
+    </Modal>
+  )
+}

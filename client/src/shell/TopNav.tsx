@@ -141,7 +141,7 @@ export default function TopNav() {
           <NavLink
             key={n.to}
             to={n.to}
-            end={n.end}
+            end={'end' in n ? n.end : undefined}
             className={({ isActive }) => cx('nav-item', isActive && 'active')}
           >
             <Icon name={n.icon} />

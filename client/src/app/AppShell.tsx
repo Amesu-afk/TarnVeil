@@ -3,6 +3,7 @@ import TopNav from '../shell/TopNav'
 import MobileNav from '../shell/MobileNav'
 import VoiceBar from '../shell/VoiceBar'
 import CallBar from '../shell/CallBar'
+import CallScreen from '../shell/CallScreen'
 import IncomingCall from '../shell/IncomingCall'
 import { AppDataProvider } from './AppData'
 import { VoiceProvider } from './VoiceProvider'
@@ -30,6 +31,7 @@ export default function AppShell() {
           </div>
           <VoiceBar />
           <CallBar />
+          <CallScreen />
           <IncomingCall />
           {isMobile && !immersive && <MobileNav />}
         </div>
