@@ -33,6 +33,7 @@ const ICONS: Record<string, ReactNode> = {
   'chevron-right': <path d="m9 6 6 6-6 6" />,
   'chevron-left': <path d="m15 6-6 6 6 6" />,
   close: <path d="M6 6l12 12M18 6 6 18" />,
+  menu: <path d="M4 7h16M4 12h16M4 17h16" />,
   'message-plus': <path d="M21 11.5A8.4 8.4 0 0 1 8.2 19l-5.2 1.5L4.5 16A8.4 8.4 0 1 1 21 11.5zM12 8v6M9 11h6" />,
   group: (
     <>
