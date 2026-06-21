@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import { prisma } from '../lib/prisma'
 import { getUserFromHeader, isAdmin } from '../lib/auth'
+import { canModerateServer } from '../lib/perms'
 
 const USER_SELECT = { id: true, username: true, displayName: true, avatarUrl: true }
 
@@ -22,14 +23,6 @@ export async function discussionsRoutes(app: FastifyInstance) {
     if (admin) return true
     const m = await prisma.membership.findUnique({ where: { userId_serverId: { userId, serverId } } })
     return !!m
-  }
-
-  async function isModerator(userId: string, serverId: string): Promise<boolean> {
-    const m = await prisma.membership.findUnique({
-      where: { userId_serverId: { userId, serverId } },
-      select: { role: true }
-    })
-    return m?.role === 'moderator'
   }
 
   // Список обсуждений сообщества (закреплённые сверху, дальше по активности)
@@ -206,11 +199,10 @@ export async function discussionsRoutes(app: FastifyInstance) {
     const { id } = request.params as { id: string }
     const d = await prisma.discussion.findUnique({
       where: { id },
-      select: { pinned: true, serverId: true, server: { select: { ownerId: true } } }
+      select: { pinned: true, serverId: true }
     })
     if (!d) return reply.code(404).send({ error: 'Не найдено' })
-    const canPin = d.server.ownerId === user.userId || isAdmin(user) || (await isModerator(user.userId, d.serverId))
-    if (!canPin) return reply.code(403).send({ error: 'Нет прав' })
+    if (!(await canModerateServer(user, d.serverId))) return reply.code(403).send({ error: 'Нет прав' })
     await prisma.discussion.update({ where: { id }, data: { pinned: !d.pinned } })
     return reply.send({ pinned: !d.pinned })
   })
@@ -222,14 +214,10 @@ export async function discussionsRoutes(app: FastifyInstance) {
     const { id } = request.params as { id: string }
     const d = await prisma.discussion.findUnique({
       where: { id },
-      select: { authorId: true, serverId: true, server: { select: { ownerId: true } } }
+      select: { authorId: true, serverId: true }
     })
     if (!d) return reply.code(404).send({ error: 'Не найдено' })
-    const canDelete =
-      d.authorId === user.userId ||
-      d.server.ownerId === user.userId ||
-      isAdmin(user) ||
-      (await isModerator(user.userId, d.serverId))
+    const canDelete = d.authorId === user.userId || (await canModerateServer(user, d.serverId))
     if (!canDelete) return reply.code(403).send({ error: 'Нет прав' })
     await prisma.discussion.delete({ where: { id } }) // каскадом удалит посты и реакции
     return reply.send({ ok: true })

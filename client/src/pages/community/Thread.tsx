@@ -194,9 +194,12 @@ export default function Thread() {
     }
   })
 
-  const isAdminUser = !!user.isAdmin
-  const canPin = community.ownerId === meId || isAdminUser
-  const canDelete = disc.author.id === meId || community.ownerId === meId || isAdminUser
+  const myRole = community.members.find((m) => m.id === meId)?.role
+  // Закреплять/удалять тему могут владелец, админ или модератор сообщества
+  // (и глобальный админ сервиса); удалить свою тему может и её автор.
+  const canModerate = community.ownerId === meId || !!user.isAdmin || myRole === 'admin' || myRole === 'moderator'
+  const canPin = canModerate
+  const canDelete = disc.author.id === meId || canModerate
   const canManage = canPin || canDelete
 
   function renderPost(p: ThreadPost, isReply: boolean): ReactNode {

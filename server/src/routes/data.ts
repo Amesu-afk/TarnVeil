@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import { randomBytes } from 'crypto'
 import { prisma } from '../lib/prisma'
 import { getUserFromHeader, isAdmin } from '../lib/auth'
+import { canManageServer } from '../lib/perms'
 
 export async function dataRoutes(app: FastifyInstance) {
   // Список серверов, в которых состоит пользователь (вместе с каналами).
@@ -74,16 +75,18 @@ export async function dataRoutes(app: FastifyInstance) {
     })
   })
 
-  // Назначить роль участнику (moderator | member). Только владелец сервера или админ.
+  // Назначить роль участнику (admin | moderator | member). Может владелец сообщества,
+  // его администратор или глобальный админ сервиса. Роль владельца менять нельзя.
   app.post('/servers/:serverId/members/:userId/role', async (request, reply) => {
     const user = getUserFromHeader(request.headers.authorization)
     if (!user) return reply.code(401).send({ error: 'Не авторизован' })
     const { serverId, userId } = request.params as { serverId: string; userId: string }
-    const role = (request.body as { role?: string }).role === 'moderator' ? 'moderator' : 'member'
+    const requested = (request.body as { role?: string }).role
+    const role = requested === 'admin' ? 'admin' : requested === 'moderator' ? 'moderator' : 'member'
 
     const server = await prisma.server.findUnique({ where: { id: serverId }, select: { ownerId: true } })
     if (!server) return reply.code(404).send({ error: 'Сервер не найден' })
-    if (server.ownerId !== user.userId && !isAdmin(user)) return reply.code(403).send({ error: 'Только владелец' })
+    if (!(await canManageServer(user, serverId))) return reply.code(403).send({ error: 'Недостаточно прав' })
     if (userId === server.ownerId) return reply.code(400).send({ error: 'Роль владельца нельзя изменить' })
 
     try {
@@ -250,8 +253,8 @@ export async function dataRoutes(app: FastifyInstance) {
     if (trimmed.length < 2) return reply.code(400).send({ error: 'Название — минимум 2 символа' })
     const server = await prisma.server.findUnique({ where: { id: serverId }, select: { ownerId: true } })
     if (!server) return reply.code(404).send({ error: 'Сервер не найден' })
-    if (server.ownerId !== user.userId && !isAdmin(user))
-      return reply.code(403).send({ error: 'Только владелец' })
+    if (!(await canManageServer(user, serverId)))
+      return reply.code(403).send({ error: 'Недостаточно прав' })
     const updated = await prisma.server.update({
       where: { id: serverId },
       data: { name: trimmed },
@@ -270,11 +273,11 @@ export async function dataRoutes(app: FastifyInstance) {
     if (!trimmed) return reply.code(400).send({ error: 'Укажи название канала' })
     const channel = await prisma.channel.findUnique({
       where: { id: channelId },
-      select: { server: { select: { ownerId: true } } }
+      select: { serverId: true }
     })
     if (!channel) return reply.code(404).send({ error: 'Канал не найден' })
-    if (channel.server.ownerId !== user.userId && !isAdmin(user))
-      return reply.code(403).send({ error: 'Только владелец сервера' })
+    if (!(await canManageServer(user, channel.serverId)))
+      return reply.code(403).send({ error: 'Недостаточно прав' })
     const updated = await prisma.channel.update({
       where: { id: channelId },
       data: { name: trimmed },
@@ -290,11 +293,11 @@ export async function dataRoutes(app: FastifyInstance) {
     const { channelId } = request.params as { channelId: string }
     const channel = await prisma.channel.findUnique({
       where: { id: channelId },
-      select: { server: { select: { ownerId: true } } }
+      select: { serverId: true }
     })
     if (!channel) return reply.code(404).send({ error: 'Канал не найден' })
-    if (channel.server.ownerId !== user.userId && !isAdmin(user))
-      return reply.code(403).send({ error: 'Только владелец сервера' })
+    if (!(await canManageServer(user, channel.serverId)))
+      return reply.code(403).send({ error: 'Недостаточно прав' })
     await prisma.channel.delete({ where: { id: channelId } })
     return reply.send({ ok: true })
   })
@@ -306,11 +309,11 @@ export async function dataRoutes(app: FastifyInstance) {
     const { channelId } = request.params as { channelId: string }
     const channel = await prisma.channel.findUnique({
       where: { id: channelId },
-      select: { server: { select: { ownerId: true } } }
+      select: { serverId: true }
     })
     if (!channel) return reply.code(404).send({ error: 'Канал не найден' })
-    if (channel.server.ownerId !== user.userId && !isAdmin(user))
-      return reply.code(403).send({ error: 'Только владелец сервера' })
+    if (!(await canManageServer(user, channel.serverId)))
+      return reply.code(403).send({ error: 'Недостаточно прав' })
     await prisma.message.deleteMany({ where: { channelId } })
     return reply.send({ ok: true })
   })

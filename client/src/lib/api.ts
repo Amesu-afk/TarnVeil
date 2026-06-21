@@ -102,8 +102,8 @@ export const api = {
   joinByCode: (code: string, token: string) =>
     request(`/invites/${code}/join`, { method: 'POST', body: JSON.stringify({}) }, token),
 
-  // Назначить роль участнику сообщества (модератор/участник)
-  setMemberRole: (serverId: string, userId: string, role: 'moderator' | 'member', token: string) =>
+  // Назначить роль участнику сообщества (администратор/модератор/участник)
+  setMemberRole: (serverId: string, userId: string, role: 'admin' | 'moderator' | 'member', token: string) =>
     request(`/servers/${serverId}/members/${userId}/role`, { method: 'POST', body: JSON.stringify({ role }) }, token),
 
   // Получить токен (пропуск) для входа в голосовую комнату LiveKit

@@ -485,6 +485,10 @@
   background: var(--brand-soft);
   color: var(--brand);
 }
+.cmu-role.admin {
+  background: rgba(240, 67, 106, 0.16);
+  color: var(--danger);
+}
 .cmu-mrow-status {
   font-size: var(--fs-sm);
   color: var(--text-muted);
@@ -541,6 +545,10 @@
 .cmu-role-ic.mod {
   background: var(--brand-soft);
   color: var(--brand);
+}
+.cmu-role-ic.admin {
+  background: rgba(240, 67, 106, 0.16);
+  color: var(--danger);
 }
 .cmu-role-info {
   flex: 1;

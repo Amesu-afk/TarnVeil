@@ -67,7 +67,7 @@ model Membership {
   id       String   @id @default(cuid())
   userId   String
   serverId String
-  role     String   @default("member") // member | moderator (владелец — по Server.ownerId)
+  role     String   @default("member") // member | moderator | admin (владелец — по Server.ownerId)
   joinedAt DateTime @default(now())
 
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)

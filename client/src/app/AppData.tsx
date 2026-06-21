@@ -19,7 +19,7 @@ export interface PersonUser {
   displayName?: string | null
   avatarUrl?: string | null
   lastSeenAt?: string | null
-  role?: 'owner' | 'moderator' | 'member' // только в участниках сообщества
+  role?: 'owner' | 'admin' | 'moderator' | 'member' // только в участниках сообщества
   statusText?: string | null // кастомный статус (приходит в presence, пока онлайн)
 }
 

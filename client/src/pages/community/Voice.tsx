@@ -36,6 +36,8 @@ export default function Voice() {
   const data = useAppData()
   const voice = useVoiceCtx()
   const isOwner = community.ownerId === user.id
+  const myRole = community.members.find((m) => m.id === user.id)?.role
+  const canManage = isOwner || !!user.isAdmin || myRole === 'admin'
   const rooms = community.channels.filter((c) => c.type === 'voice')
 
   const [events, setEvents] = useState<EventItem[]>([])
@@ -145,7 +147,7 @@ export default function Voice() {
 
   function renderEvent(ev: EventItem) {
     const ch = ev.channelId ? community.channels.find((c) => c.id === ev.channelId) : null
-    const canDel = ev.organizer.id === user.id || isOwner || !!user.isAdmin
+    const canDel = ev.organizer.id === user.id || canManage
     const here = !!ev.channelId && voice.voiceChannelId === ev.channelId
     return (
       <div className={cx('cmu-ev-card', ev.live && 'live')} key={ev.id}>
@@ -223,14 +225,14 @@ export default function Voice() {
 
       <div className="cmu-sec-head">
         <h2 className="cmu-sec">Комнаты</h2>
-        {isOwner && (
+        {canManage && (
           <button className="cmu-link" onClick={() => setRoomOpen(true)}>
             + Комната
           </button>
         )}
       </div>
       {rooms.length === 0 ? (
-        <div className="cmu-empty">Голосовых комнат пока нет{isOwner ? ' — создайте первую.' : '.'}</div>
+        <div className="cmu-empty">Голосовых комнат пока нет{canManage ? ' — создайте первую.' : '.'}</div>
       ) : (
         <div className="cmu-vlist">
           {rooms.map((c) => {

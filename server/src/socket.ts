@@ -1,6 +1,7 @@
 import type { Server } from 'socket.io'
 import { prisma } from './lib/prisma'
 import { verifyToken, isAdmin, type TokenPayload } from './lib/auth'
+import { canManageServer } from './lib/perms'
 import { setIO } from './lib/realtime'
 import { sendPushToUser, pushEnabled } from './lib/push'
 import { grantCallAccess } from './lib/callGrants'
@@ -270,17 +271,18 @@ export function setupSocket(io: Server) {
       })
     })
 
-    // Удалить сообщение: свой автор или админ. Уведомляем всех в канале.
+    // Удалить сообщение: автор, либо тот, кто управляет сообществом (владелец/админ
+    // сообщества или глобальный админ сервиса). Уведомляем всех в канале.
     on('delete_message', async (payload: { messageId?: string }) => {
       const messageId = payload?.messageId
       if (!messageId) return
 
       const message = await prisma.message.findUnique({
         where: { id: messageId },
-        select: { channelId: true, authorId: true }
+        select: { channelId: true, authorId: true, channel: { select: { serverId: true } } }
       })
       if (!message) return
-      if (message.authorId !== user.userId && !isAdmin(user)) return
+      if (message.authorId !== user.userId && !(await canManageServer(user, message.channel.serverId))) return
 
       await prisma.message.delete({ where: { id: messageId } })
       io.to(`channel:${message.channelId}`).emit('message_deleted', {

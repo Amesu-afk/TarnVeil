@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import { prisma } from '../lib/prisma'
 import { getUserFromHeader, isAdmin } from '../lib/auth'
+import { canManageServer } from '../lib/perms'
 
 const USER_SELECT = { id: true, username: true, displayName: true, avatarUrl: true }
 
@@ -181,10 +182,10 @@ export async function eventsRoutes(app: FastifyInstance) {
     const { id } = request.params as { id: string }
     const ev = await prisma.event.findUnique({
       where: { id },
-      select: { organizerId: true, server: { select: { ownerId: true } } }
+      select: { organizerId: true, serverId: true }
     })
     if (!ev) return reply.code(404).send({ error: 'Не найдено' })
-    const can = ev.organizerId === user.userId || ev.server.ownerId === user.userId || isAdmin(user)
+    const can = ev.organizerId === user.userId || (await canManageServer(user, ev.serverId))
     if (!can) return reply.code(403).send({ error: 'Нет прав' })
     await prisma.event.delete({ where: { id } })
     return reply.send({ ok: true })
