@@ -79,6 +79,10 @@
   background: var(--brand);
   box-shadow: 0 0 0 2px var(--bg-app);
 }
+/* Бейдж-счётчик на колокольчике в мобильной шапке — ring под её фон */
+.m-iconbtn .notif-badge {
+  box-shadow: 0 0 0 2px var(--bg-app);
+}
 .m-avatar-btn {
   --dot-ring: var(--bg-app);
   margin-left: 2px;

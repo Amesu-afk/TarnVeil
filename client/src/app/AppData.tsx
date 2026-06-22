@@ -84,9 +84,13 @@ interface AppData {
   socket: Socket | null
   conversations: Conversation[]
   unreadDms: Record<string, number>
+  // Непрочитанные обсуждения сообществ (живой счётчик за сессию, по сокету discussion_activity).
+  unreadDiscussions: Record<string, { serverId: string; title: string; count: number }>
   sendDm: (peer: PersonUser, content: string, attachment?: Attachment) => void
   markDmRead: (userId: string) => void
+  markDiscussionRead: (discussionId: string) => void
   setActiveDm: (userId: string | null) => void
+  setActiveDiscussion: (discussionId: string | null) => void
   notifyDmTyping: (userId: string) => void
   nicknames: Record<string, string>
   setFriendNickname: (userId: string, value: string) => void
@@ -116,6 +120,9 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const [nicknames, setNicknames] = useState<Record<string, string>>({})
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [unreadDms, setUnreadDms] = useState<Record<string, number>>({})
+  const [unreadDiscussions, setUnreadDiscussions] = useState<
+    Record<string, { serverId: string; title: string; count: number }>
+  >({})
   const [socket, setSocket] = useState<Socket | null>(null)
   const [favorites, setFavorites] = useState<Set<string>>(() => {
     try {
@@ -126,6 +133,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   })
 
   const activeDmRef = useRef<string | null>(null)
+  const activeDiscussionRef = useRef<string | null>(null)
   const typingSentRef = useRef(0)
   const nickSaveTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
 
@@ -193,6 +201,28 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       }
     })
 
+    // активность в обсуждениях сообществ (новый пост/тема) — копим непрочитанное для
+    // индикатора на колокольчике. Приходит только по серверам, где я состою (комнаты server:),
+    // поэтому членство дополнительно не проверяем. Своё авторство и открытое обсуждение пропускаем.
+    sock.on(
+      'discussion_activity',
+      (a: { serverId: string; discussionId: string; title?: string; authorId: string }) => {
+        if (!a?.discussionId || a.authorId === meId) return
+        if (activeDiscussionRef.current === a.discussionId) return
+        setUnreadDiscussions((prev) => {
+          const cur = prev[a.discussionId]
+          return {
+            ...prev,
+            [a.discussionId]: {
+              serverId: a.serverId,
+              title: a.title || cur?.title || 'Обсуждение',
+              count: (cur?.count || 0) + 1,
+            },
+          }
+        })
+      }
+    )
+
     // живые заявки в друзья
     sock.on('friend_request', () => {
       loadFriends()
@@ -213,6 +243,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       sock.off('presence')
       sock.off('voice_state')
       sock.off('dm_message')
+      sock.off('discussion_activity')
       sock.off('friend_request')
       setSocket(null)
       disconnectSocket()
@@ -348,6 +379,17 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const setActiveDm = useCallback((userId: string | null) => {
     activeDmRef.current = userId
   }, [])
+  const markDiscussionRead = useCallback((discussionId: string) => {
+    setUnreadDiscussions((prev) => {
+      if (!prev[discussionId]) return prev
+      const n = { ...prev }
+      delete n[discussionId]
+      return n
+    })
+  }, [])
+  const setActiveDiscussion = useCallback((discussionId: string | null) => {
+    activeDiscussionRef.current = discussionId
+  }, [])
   const setFriendNickname = useCallback(
     (userId: string, value: string) => {
       const v = value.slice(0, 32)
@@ -398,9 +440,12 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     socket,
     conversations,
     unreadDms,
+    unreadDiscussions,
     sendDm,
     markDmRead,
+    markDiscussionRead,
     setActiveDm,
+    setActiveDiscussion,
     notifyDmTyping,
     nicknames,
     setFriendNickname,

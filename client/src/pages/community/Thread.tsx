@@ -56,7 +56,7 @@ export default function Thread() {
   const nav = useNavigate()
   const { token, user } = useAppCtx()
   const meId = user.id
-  const { nameOf } = useAppData()
+  const { nameOf, markDiscussionRead, setActiveDiscussion } = useAppData()
 
   const [disc, setDisc] = useState<ThreadDisc | null>(null)
   const [loading, setLoading] = useState(true)
@@ -81,6 +81,14 @@ export default function Thread() {
     load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [discussionId, token])
+
+  // Пока тред открыт — гасим его непрочитанное и помечаем активным, чтобы новые
+  // сообщения сюда не капали в индикатор колокольчика. На уходе — снимаем флаг.
+  useEffect(() => {
+    setActiveDiscussion(discussionId)
+    markDiscussionRead(discussionId)
+    return () => setActiveDiscussion(null)
+  }, [discussionId, setActiveDiscussion, markDiscussionRead])
 
   function toggleReact(postId: string, emoji: string) {
     setPickerFor(null)

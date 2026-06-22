@@ -417,6 +417,38 @@
   background: var(--brand);
   box-shadow: 0 0 0 2px var(--bg-topnav);
 }
+/* Счётчик-бейдж непрочитанного на колокольчике (точка + число).
+   Кнопка-родитель (.icon-btn / .m-iconbtn) — position:relative. */
+.notif-badge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--r-pill);
+  background: var(--danger);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: 0 0 0 2px var(--bg-topnav);
+  pointer-events: none;
+  animation: notifPop 0.18s var(--ease);
+}
+@keyframes notifPop {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
 .user-chip {
   display: flex;
   align-items: center;

@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import { prisma } from '../lib/prisma'
 import { getUserFromHeader, isAdmin } from '../lib/auth'
 import { canModerateServer } from '../lib/perms'
+import { emitToServer } from '../lib/realtime'
 
 const USER_SELECT = { id: true, username: true, displayName: true, avatarUrl: true }
 
@@ -85,6 +86,13 @@ export async function discussionsRoutes(app: FastifyInstance) {
       },
       select: { id: true }
     })
+    // Уведомляем участников сервера о новой теме — для индикатора на колокольчике
+    emitToServer(serverId, 'discussion_activity', {
+      serverId,
+      discussionId: d.id,
+      title,
+      authorId: user.userId
+    })
     return reply.send({ id: d.id })
   })
 
@@ -152,7 +160,7 @@ export async function discussionsRoutes(app: FastifyInstance) {
     const content = (body.content || '').trim()
     if (!content) return reply.code(400).send({ error: 'Пустой пост' })
 
-    const disc = await prisma.discussion.findUnique({ where: { id }, select: { serverId: true } })
+    const disc = await prisma.discussion.findUnique({ where: { id }, select: { serverId: true, title: true } })
     if (!disc) return reply.code(404).send({ error: 'Не найдено' })
     if (!(await canAccess(user.userId, disc.serverId, isAdmin(user)))) return reply.code(403).send({ error: 'Нет доступа' })
 
@@ -162,6 +170,13 @@ export async function discussionsRoutes(app: FastifyInstance) {
     })
     // «подпрыгивает» в списке по активности
     await prisma.discussion.update({ where: { id }, data: { updatedAt: new Date() } })
+    // Уведомляем участников сервера о новом сообщении — для индикатора на колокольчике
+    emitToServer(disc.serverId, 'discussion_activity', {
+      serverId: disc.serverId,
+      discussionId: id,
+      title: disc.title,
+      authorId: user.userId
+    })
     return reply.send({ post: { ...post, reactions: [] } })
   })
 

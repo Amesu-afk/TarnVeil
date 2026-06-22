@@ -229,12 +229,9 @@ export default function TopNav() {
       <div className="topnav-actions">
         <ThemePicker />
         <div className="topnav-notif" ref={notifWrap}>
-          <button
-            className={cx('icon-btn', notifCount > 0 && 'has-dot')}
-            title="Уведомления"
-            onClick={() => setNotifOpen((v) => !v)}
-          >
+          <button className="icon-btn" title="Уведомления" onClick={() => setNotifOpen((v) => !v)}>
             <Icon name="bell" />
+            {notifCount > 0 && <span className="notif-badge">{notifCount > 99 ? '99+' : notifCount}</span>}
           </button>
           {notifOpen && (
             <div className="notif-menu">

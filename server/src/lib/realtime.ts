@@ -13,3 +13,10 @@ export function setIO(server: Server) {
 export function emitToUser(userId: string, event: string, payload: unknown) {
   io?.to(`user:${userId}`).emit(event, payload)
 }
+
+// Отправить событие всем участникам сервера (комната `server:<id>`, куда сокеты
+// входят при подключении по своим членствам). Нужно HTTP-роутам (напр. форуму),
+// чтобы уведомлять об активности тех, кто сейчас не на странице.
+export function emitToServer(serverId: string, event: string, payload: unknown) {
+  io?.to(`server:${serverId}`).emit(event, payload)
+}

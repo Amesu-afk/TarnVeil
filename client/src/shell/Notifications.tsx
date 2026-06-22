@@ -3,28 +3,36 @@ import Avatar from '../components/ui/Avatar'
 import { Icon } from '../components/ui/Icon'
 import { useAppData } from '../app/AppData'
 
-// Сколько «непрочитанного» висит на колокольчике: входящие заявки в друзья + непрочитанные ЛС.
-// Используется и для точки-индикатора у колокольчика, и для счётчика в шапке панели.
+// Сколько «непрочитанного» висит на колокольчике: входящие заявки в друзья +
+// непрочитанные ЛС + новые сообщения в обсуждениях сообществ.
+// Используется и для бейджа-счётчика у колокольчика, и для счётчика в шапке панели.
 export function useNotifCount(): number {
-  const { incoming, unreadDms } = useAppData()
+  const { incoming, unreadDms, unreadDiscussions } = useAppData()
   const unread = Object.values(unreadDms).reduce((a, b) => a + b, 0)
-  return incoming.length + unread
+  const disc = Object.values(unreadDiscussions).reduce((a, d) => a + d.count, 0)
+  return incoming.length + unread + disc
 }
 
 // Содержимое панели уведомлений — общее для мобильной шторки и десктопного дропдауна.
 // onClose вызывается при переходе по уведомлению (закрыть панель перед навигацией).
 export function NotificationsList({ onClose }: { onClose: () => void }) {
   const nav = useNavigate()
-  const { incoming, conversations, unreadDms, nameOf, acceptRequest, declineRequest } = useAppData()
+  const { incoming, conversations, unreadDms, unreadDiscussions, servers, nameOf, acceptRequest, declineRequest } =
+    useAppData()
   const unreadConvos = conversations.filter((c) => (unreadDms[c.user.id] || 0) > 0)
+  const unreadDiscList = Object.entries(unreadDiscussions)
 
-  if (incoming.length === 0 && unreadConvos.length === 0) {
+  if (incoming.length === 0 && unreadConvos.length === 0 && unreadDiscList.length === 0) {
     return <div className="nt-empty">Новых уведомлений нет</div>
   }
 
   function openDm(id: string) {
     onClose()
     nav(`/messages/${id}`)
+  }
+  function openDiscussion(serverId: string, discussionId: string) {
+    onClose()
+    nav(`/communities/${serverId}/discussions/${discussionId}`)
   }
 
   return (
@@ -69,6 +77,27 @@ export function NotificationsList({ onClose }: { onClose: () => void }) {
               <span className="nt-badge">{unreadDms[c.user.id]}</span>
             </button>
           ))}
+        </div>
+      )}
+
+      {unreadDiscList.length > 0 && (
+        <div className="nt-group">
+          <div className="nt-group-title">
+            <Icon name="communities" size={14} /> Обсуждения
+          </div>
+          {unreadDiscList.map(([id, d]) => {
+            const srvName = servers.find((s) => s.id === d.serverId)?.name || 'Сообщество'
+            return (
+              <button className="nt-item nt-item-btn" key={id} onClick={() => openDiscussion(d.serverId, id)}>
+                <Avatar name={srvName} size={40} />
+                <div className="nt-item-body">
+                  <div className="nt-item-name">{d.title}</div>
+                  <div className="nt-item-sub">Новые сообщения · {srvName}</div>
+                </div>
+                <span className="nt-badge">{d.count}</span>
+              </button>
+            )
+          })}
         </div>
       )}
     </div>

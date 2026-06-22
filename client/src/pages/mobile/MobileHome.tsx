@@ -5,7 +5,6 @@ import { Icon } from '../../components/ui/Icon'
 import MobileHeader from '../../shell/MobileHeader'
 import ThemePicker from '../../shell/ThemePicker'
 import { NotificationsList, useNotifCount } from '../../shell/Notifications'
-import { cx } from '../../lib/ui'
 import { api } from '../../lib/api'
 import { formatAgo, formatEventWhen, formatTime } from '../../lib/format'
 import { useAppCtx } from '../../app/AppContext'
@@ -132,12 +131,9 @@ export default function MobileHome() {
         <Icon name="search" size={20} />
       </button>
       <ThemePicker btnClass="m-iconbtn" />
-      <button
-        className={cx('m-iconbtn', notifCount > 0 && 'has-dot')}
-        aria-label="Уведомления"
-        onClick={() => setNotifOpen(true)}
-      >
+      <button className="m-iconbtn" aria-label="Уведомления" onClick={() => setNotifOpen(true)}>
         <Icon name="bell" size={20} />
+        {notifCount > 0 && <span className="notif-badge">{notifCount > 99 ? '99+' : notifCount}</span>}
       </button>
       <button className="m-avatar-btn" aria-label="Профиль">
         <Avatar name={meName} url={user.avatarUrl} size={38} online />
