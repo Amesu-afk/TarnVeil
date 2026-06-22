@@ -327,22 +327,41 @@
 .ms-convos {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--sp-2);
 }
+/* Карточка диалога: аватар + текст (кликабельны) слева, кнопки действий справа */
 .ms-convo {
-  --dot-ring: var(--bg-app);
-  width: 100%;
+  --dot-ring: var(--surface);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+}
+.ms-convo:hover {
+  background: var(--surface-2);
+  border-color: var(--line-strong);
+  --dot-ring: var(--surface-2);
+}
+/* Подсветка диалога с непрочитанными: брендовый левый кант + лёгкая заливка */
+.ms-convo.unread {
+  --dot-ring: var(--surface);
+  background: linear-gradient(90deg, var(--brand-soft), var(--surface));
+  border-color: transparent;
+  box-shadow: inset 3px 0 0 var(--brand);
+}
+.ms-convo.unread:hover {
+  background: linear-gradient(90deg, var(--brand-soft), var(--surface-2));
+}
+.ms-convo-main {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: var(--sp-3);
-  padding: 10px var(--sp-3);
-  border-radius: var(--r-md);
   text-align: left;
-  transition: background 0.14s;
-}
-.ms-convo:hover {
-  background: var(--surface);
-  --dot-ring: var(--surface);
 }
 .ms-convo-info {
   flex: 1;
@@ -350,8 +369,7 @@
 }
 .ms-convo-top {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
+  align-items: center;
   gap: var(--sp-2);
 }
 .ms-convo-name {
@@ -361,17 +379,41 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.ms-convo.unread .ms-convo-name {
+  font-weight: 700;
+}
+.ms-new-badge {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: var(--r-pill);
+  background: var(--brand);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+}
 .ms-convo-time {
   flex: none;
+  margin-left: auto;
   font-size: var(--fs-xs);
   color: var(--text-muted);
 }
+.ms-convo-bottom {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-top: 2px;
+}
 .ms-convo-last {
+  flex: 1;
+  min-width: 0;
   font-size: var(--fs-sm);
   color: var(--text-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.ms-convo.unread .ms-convo-last {
+  color: var(--text);
 }
 .ms-unread {
   flex: none;
@@ -386,6 +428,63 @@
   color: #fff;
   font-size: 11px;
   font-weight: 700;
+}
+/* Кнопки действий справа от карточки */
+.ms-convo-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.ms-act {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: var(--r-md);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.ms-act.write {
+  color: var(--brand);
+  background: var(--brand-soft);
+}
+.ms-act.write:hover {
+  background: var(--brand-soft);
+  filter: brightness(1.35);
+}
+.ms-act.call,
+.ms-act.danger {
+  width: 36px;
+  padding: 0;
+}
+.ms-act.call {
+  color: #fff;
+  background: var(--brand-grad);
+}
+.ms-act.call:hover {
+  filter: brightness(1.1);
+}
+.ms-act.danger {
+  color: var(--danger);
+  background: rgba(240, 67, 106, 0.12);
+}
+.ms-act.danger:hover {
+  color: #fff;
+  background: var(--danger);
+}
+/* Узкая центральная колонка (планшет/узкое окно): прячем подпись «Написать»,
+   оставляем иконку — три кнопки в ряд не выдавливают текст диалога. */
+@media (max-width: 1240px) {
+  .ms-act.write span {
+    display: none;
+  }
+  .ms-act.write {
+    width: 36px;
+    padding: 0;
+  }
 }
 .ms-convo-foot {
   margin-top: var(--sp-4);

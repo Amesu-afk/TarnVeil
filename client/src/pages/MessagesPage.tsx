@@ -7,6 +7,7 @@ import { Icon } from '../components/ui/Icon'
 import { cx } from '../lib/ui'
 import { formatTime } from '../lib/format'
 import { useAppData, type Conversation } from '../app/AppData'
+import { useVoiceCtx } from '../app/VoiceProvider'
 import { useIsMobile } from '../lib/useIsMobile'
 import MobileMessages from './mobile/MobileMessages'
 import './messages.css'
@@ -42,17 +43,39 @@ function dialogsWord(n: number): string {
 function DesktopMessages() {
   const data = useAppData()
   const nav = useNavigate()
+  const voice = useVoiceCtx()
   const { conversations, unreadDms, online, nameOf, friends, incoming } = data
 
   const [tab, setTab] = useState<Tab>('all')
   const [q, setQ] = useState('')
   const [newOpen, setNewOpen] = useState(false)
   const [newQ, setNewQ] = useState('')
+  // «Убрать из списка» — локально (история на сервере не удаляется): прячем диалог,
+  // пока в нём не появится новое сообщение (lastAt станет позже момента скрытия).
+  // Храним {userId: когда скрыт} в localStorage — переживает перезагрузку.
+  const [hidden, setHidden] = useState<Record<string, string>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('hiddenConvos') || '{}')
+    } catch {
+      return {}
+    }
+  })
+  function hideConvo(id: string) {
+    setHidden((prev) => {
+      const next = { ...prev, [id]: new Date().toISOString() }
+      localStorage.setItem('hiddenConvos', JSON.stringify(next))
+      return next
+    })
+  }
 
   const query = q.trim().toLowerCase()
+  const isHidden = (c: Conversation) => {
+    const h = hidden[c.user.id]
+    return !!h && new Date(c.lastAt).getTime() <= new Date(h).getTime()
+  }
   const unreadCount = conversations.filter((c) => unreadDms[c.user.id]).length
 
-  let shown = conversations.filter((c) => !query || nameOf(c.user).toLowerCase().includes(query))
+  let shown = conversations.filter((c) => !isHidden(c) && (!query || nameOf(c.user).toLowerCase().includes(query)))
   if (tab === 'unread') shown = shown.filter((c) => unreadDms[c.user.id])
 
   const counts: Record<Tab, number> = {
@@ -70,17 +93,34 @@ function DesktopMessages() {
     const unread = unreadDms[id]
     const on = online.has(id)
     return (
-      <button className="ms-convo" key={id} onClick={() => nav(`/messages/${id}`)}>
-        <Avatar name={nameOf(c.user)} url={c.user.avatarUrl} size={44} online={on} />
-        <div className="ms-convo-info">
-          <div className="ms-convo-top">
-            <span className="ms-convo-name">{nameOf(c.user)}</span>
-            <span className="ms-convo-time">{convoTime(c.lastAt)}</span>
+      <div className={cx('ms-convo', !!unread && 'unread')} key={id}>
+        <button className="ms-convo-main" onClick={() => nav(`/messages/${id}`)}>
+          <Avatar name={nameOf(c.user)} url={c.user.avatarUrl} size={48} online={on} />
+          <div className="ms-convo-info">
+            <div className="ms-convo-top">
+              <span className="ms-convo-name">{nameOf(c.user)}</span>
+              {unread ? <span className="ms-new-badge">новое</span> : null}
+              <span className="ms-convo-time">{convoTime(c.lastAt)}</span>
+            </div>
+            <div className="ms-convo-bottom">
+              <span className="ms-convo-last">{c.lastContent || '—'}</span>
+              {unread ? <span className="ms-unread">{unread > 99 ? '99+' : unread}</span> : null}
+            </div>
           </div>
-          <div className="ms-convo-last">{c.lastContent || '—'}</div>
+        </button>
+        <div className="ms-convo-actions">
+          <button className="ms-act write" onClick={() => nav(`/messages/${id}`)}>
+            <Icon name="chat" size={16} />
+            <span>Написать</span>
+          </button>
+          <button className="ms-act call" title={`Позвонить ${nameOf(c.user)}`} onClick={() => voice.startCall(c.user)}>
+            <Icon name="phone" size={16} />
+          </button>
+          <button className="ms-act danger" title="Убрать из списка" onClick={() => hideConvo(id)}>
+            <Icon name="trash" size={16} />
+          </button>
         </div>
-        {unread ? <span className="ms-unread">{unread}</span> : null}
-      </button>
+      </div>
     )
   }
 
