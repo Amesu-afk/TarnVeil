@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
+import { Capacitor } from '@capacitor/core'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData } from '../app/AppData'
 import Avatar from '../components/ui/Avatar'
 import { Icon } from '../components/ui/Icon'
+import { fileUrl } from '../lib/api'
 import { cx } from '../lib/ui'
 import CreateMenu from './CreateMenu'
 import ThemePicker from './ThemePicker'
@@ -227,6 +229,17 @@ export default function TopNav() {
       </div>
 
       <div className="topnav-actions">
+        {!Capacitor.isNativePlatform() && (
+          <a
+            className="icon-btn download"
+            href={fileUrl('/download/voxgrid.apk')}
+            download
+            title="Скачать приложение для Android"
+            aria-label="Скачать приложение для Android"
+          >
+            <Icon name="download" />
+          </a>
+        )}
         <ThemePicker />
         <div className="topnav-notif" ref={notifWrap}>
           <button className="icon-btn" title="Уведомления" onClick={() => setNotifOpen((v) => !v)}>

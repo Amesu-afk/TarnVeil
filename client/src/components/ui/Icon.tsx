@@ -140,6 +140,7 @@ const ICONS: Record<string, ReactNode> = {
   edit: <path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4" />,
   trash: <path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13M10 11v6M14 11v6" />,
   send: <path d="M22 3 11 14M22 3l-7 19-4-8-8-4z" />,
+  download: <path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M5 21h14" />,
   pin: (
     <>
       <path d="M9 4h6l-1 7 3 3v2h-5v6l-1 1-1-1v-6H4v-2l3-3z" />
