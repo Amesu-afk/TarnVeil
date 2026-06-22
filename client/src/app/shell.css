@@ -484,6 +484,22 @@
   min-height: 0;
   overflow: hidden;
 }
+/* Обёртка контента раздела: height:100% — чтобы внутренние layout'ы (.page-3col и т.п.)
+   с height:100% получили определённую высоту. key={section} в AppShell перезапускает
+   анимацию pageFade при смене вкладки навбара → плавный переход страниц.
+   Чистый fade (без transform) — не ломает position:fixed и не обрезается overflow'ом. */
+.page-fade {
+  height: 100%;
+  animation: pageFade 0.22s var(--ease);
+}
+@keyframes pageFade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
 .page-3col {
   display: grid;
   grid-template-columns: var(--sidebar-w) minmax(0, 1fr) var(--rightpanel-w);

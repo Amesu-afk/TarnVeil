@@ -21,13 +21,20 @@ export default function AppShell() {
   // На мобилке в самом диалоге (/messages/:id) прячем нижний таб-бар: это «погружённый»
   // экран со своим композером и кнопкой «назад», а не вкладка верхнего уровня.
   const immersive = /^\/messages\/[^/]+$/.test(location.pathname)
+  // Раздел верхнего уровня (первый сегмент пути): home/messages/friends/communities.
+  // Меняем key только при смене РАЗДЕЛА → плавный fade контента при переключении
+  // вкладок навбара, но без переанимации/перемонтирования при заходе внутрь
+  // диалога или сообщества (там тот же раздел).
+  const section = location.pathname.split('/')[1] || 'home'
   return (
     <AppDataProvider>
       <VoiceProvider>
         <div className={cx('app-root', isMobile && 'mobile')}>
           {!isMobile && <TopNav />}
           <div className="app-main">
-            <Outlet />
+            <div className="page-fade" key={section}>
+              <Outlet />
+            </div>
           </div>
           <VoiceBar />
           <CallBar />
