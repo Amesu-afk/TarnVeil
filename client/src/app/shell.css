@@ -400,7 +400,7 @@
   place-items: center;
   border-radius: var(--r-md);
   color: var(--text-muted);
-  transition: background 0.14s, color 0.14s;
+  transition: background 0.14s, color 0.14s, transform var(--t-fast) var(--ease);
 }
 .icon-btn:hover {
   color: var(--text-bright);

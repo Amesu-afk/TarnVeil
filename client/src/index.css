@@ -48,6 +48,42 @@ input {
   font-family: inherit;
 }
 
+/* ============================================================
+   Глобальный слой плавности.
+   Базовый transition для всех интерактивных элементов, чтобы
+   ховеры/фокусы/нажатия не «щёлкали», а плавно перетекали.
+   Точечные правила со своим transition остаются приоритетнее
+   (специфичность класса > селектора элемента), поэтому ничего
+   из существующих анимаций не ломается — лишь добавляется
+   плавность там, где её не было (.copy, .emoji-toggle, кнопки
+   звонков, .member, .friend-row, .type-opt и т.д.).
+   ============================================================ */
+button,
+a,
+select,
+input,
+textarea,
+summary,
+[role='button'],
+.member,
+.friend-row,
+.hover-time,
+.cm-arrow {
+  transition:
+    background-color var(--t-base) var(--ease),
+    color var(--t-base) var(--ease),
+    border-color var(--t-base) var(--ease),
+    box-shadow var(--t-base) var(--ease),
+    opacity var(--t-base) var(--ease),
+    filter var(--t-base) var(--ease),
+    transform var(--t-fast) var(--ease);
+}
+
+/* Стрелка в пунктах меню «Создать» плавно сдвигается при наведении */
+.cm-item:hover .cm-arrow {
+  transform: translateX(3px);
+}
+
 /* ===== Центрированные экраны (вход, загрузка) ===== */
 .center {
   height: 100vh;
@@ -3977,6 +4013,18 @@ button.link:hover {
 .members-btn,
 .friend-action,
 .ghost-btn,
+.copy,
+.emoji-toggle,
+.attach-btn,
+.btn-warn,
+.btn-danger,
+.type-opt,
+.call-accept,
+.call-decline,
+.call-ctrl,
+.friend-call,
+.friend-remove,
+.dm-call-btn,
 button.primary {
   transition: background 0.15s ease, color 0.15s ease, filter 0.15s ease,
     opacity 0.15s ease, box-shadow 0.15s ease, transform 0.1s ease;
@@ -3987,6 +4035,18 @@ button.primary {
 .members-btn:active,
 .friend-action:active,
 .ghost-btn:active,
+.btn-warn:active,
+.btn-danger:active,
+.type-opt:active,
+.call-accept:active,
+.call-decline:active,
+.call-ctrl:active,
+.friend-call:active,
+.friend-remove:active,
+.dm-call-btn:active,
+.copy:not(:disabled):active,
+.emoji-toggle:not(:disabled):active,
+.attach-btn:not(:disabled):active,
 button.primary:not(:disabled):active {
   transform: scale(0.93);
 }
