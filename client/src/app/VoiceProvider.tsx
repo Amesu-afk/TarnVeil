@@ -46,6 +46,9 @@ interface VoiceCtxValue {
   setMicId: (id: string) => void
   setSpkId: (id: string) => void
   setCamId: (id: string) => void
+  // обработка микрофона (шумо-/эхоподавление, автоусиление) — применяется к следующему включению микрофона
+  audioProcessing: AudioProcessing
+  setAudioProcessing: (p: AudioProcessing) => void
   // звонки
   callPeer: PersonUser | null
   callStatus: CallStatus
@@ -99,7 +102,15 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const [micId, setMicIdState] = useState(() => localStorage.getItem('micId') || '')
   const [spkId, setSpkIdState] = useState(() => localStorage.getItem('spkId') || '')
   const [camId, setCamIdState] = useState(() => localStorage.getItem('camId') || '')
-  const [audioProcessing] = useState<AudioProcessing>(readAudioProcessing)
+  const [audioProcessing, setAudioProcessingState] = useState<AudioProcessing>(readAudioProcessing)
+  const setAudioProcessing = (p: AudioProcessing) => {
+    setAudioProcessingState(p)
+    try {
+      localStorage.setItem('audioProcessing', JSON.stringify(p))
+    } catch {
+      /* приватный режим — игнор */
+    }
+  }
 
   const persist = (key: string, set: (v: string) => void) => (id: string) => {
     set(id)
@@ -263,6 +274,8 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     setMicId,
     setSpkId,
     setCamId,
+    audioProcessing,
+    setAudioProcessing,
     callPeer,
     callStatus,
     incomingCall,

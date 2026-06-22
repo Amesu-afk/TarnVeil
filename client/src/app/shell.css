@@ -1035,6 +1035,58 @@
 .user-menu-logout:hover {
   background: rgba(240, 67, 106, 0.1);
 }
+.user-menu-settings {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: var(--sp-1);
+  padding: 9px;
+  border-top: 1px solid var(--line);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.user-menu-settings:hover {
+  background: var(--surface-2);
+  color: var(--text-bright);
+}
+
+/* ===== Модалка настроек аккаунта ===== */
+.settings-panel {
+  display: flex;
+  flex-direction: column;
+}
+.settings-av-wrap {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  margin-bottom: var(--sp-2);
+}
+.settings-av-actions {
+  display: flex;
+  gap: var(--sp-2);
+}
+.settings-panel .set-input {
+  flex: 1;
+  min-width: 0;
+  background: var(--surface-inset);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  padding: 9px 12px;
+  color: var(--text-bright);
+  font-size: var(--fs-base);
+  outline: none;
+}
+.settings-panel .set-input:focus {
+  border-color: var(--brand);
+}
+.set-pw-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin-top: var(--sp-3);
+}
 
 /* ===== Колокольчик: дропдаун уведомлений (десктоп) ===== */
 .topnav-notif {

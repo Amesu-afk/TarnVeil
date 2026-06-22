@@ -9,6 +9,7 @@ import { fileUrl } from '../lib/api'
 import { cx } from '../lib/ui'
 import CreateMenu from './CreateMenu'
 import ThemePicker from './ThemePicker'
+import SettingsModal from './SettingsModal'
 import { NotificationsList, useNotifCount } from './Notifications'
 
 const NAV = [
@@ -30,6 +31,7 @@ export default function TopNav() {
   const userWrap = useRef<HTMLDivElement>(null)
   const [notifOpen, setNotifOpen] = useState(false)
   const notifWrap = useRef<HTMLDivElement>(null)
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const notifCount = useNotifCount()
   const [search, setSearch] = useState('')
   const [searchOpen, setSearchOpen] = useState(false)
@@ -134,6 +136,7 @@ export default function TopNav() {
   }
 
   return (
+    <>
     <header className="topnav">
       <div className="topnav-logo" title="Voxgrid">
         <img src="/logo-ghost.svg" alt="Voxgrid" />
@@ -297,6 +300,15 @@ export default function TopNav() {
                   Очистить
                 </button>
               </div>
+              <button
+                className="user-menu-settings"
+                onClick={() => {
+                  setUserOpen(false)
+                  setSettingsOpen(true)
+                }}
+              >
+                <Icon name="gear" size={16} /> Настройки
+              </button>
               <button className="user-menu-logout" onClick={onLogout}>
                 <Icon name="leave" size={16} /> Выйти
               </button>
@@ -305,5 +317,7 @@ export default function TopNav() {
         </div>
       </div>
     </header>
+    {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}
+    </>
   )
 }

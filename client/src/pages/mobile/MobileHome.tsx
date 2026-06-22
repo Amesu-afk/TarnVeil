@@ -4,8 +4,10 @@ import Avatar from '../../components/ui/Avatar'
 import { Icon } from '../../components/ui/Icon'
 import MobileHeader from '../../shell/MobileHeader'
 import ThemePicker from '../../shell/ThemePicker'
+import { Capacitor } from '@capacitor/core'
 import { NotificationsList, useNotifCount } from '../../shell/Notifications'
-import { api } from '../../lib/api'
+import SettingsModal from '../../shell/SettingsModal'
+import { api, fileUrl } from '../../lib/api'
 import { formatAgo, formatEventWhen, formatTime } from '../../lib/format'
 import { useAppCtx } from '../../app/AppContext'
 import { useAppData, type Conversation } from '../../app/AppData'
@@ -79,6 +81,7 @@ export default function MobileHome() {
   const nextEvent = events[0]
   const [calOpen, setCalOpen] = useState(false)
   const [notifOpen, setNotifOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const notifCount = useNotifCount()
 
   const [discussions, setDiscussions] = useState<RecentDiscussion[]>([])
@@ -130,12 +133,17 @@ export default function MobileHome() {
       <button className="m-iconbtn" aria-label="Поиск">
         <Icon name="search" size={20} />
       </button>
+      {!Capacitor.isNativePlatform() && (
+        <a className="m-iconbtn download" href={fileUrl('/download/voxgrid.apk')} download aria-label="Скачать для Android">
+          <Icon name="download" size={20} />
+        </a>
+      )}
       <ThemePicker btnClass="m-iconbtn" />
       <button className="m-iconbtn" aria-label="Уведомления" onClick={() => setNotifOpen(true)}>
         <Icon name="bell" size={20} />
         {notifCount > 0 && <span className="notif-badge">{notifCount > 99 ? '99+' : notifCount}</span>}
       </button>
-      <button className="m-avatar-btn" aria-label="Профиль">
+      <button className="m-avatar-btn" aria-label="Настройки" onClick={() => setSettingsOpen(true)}>
         <Avatar name={meName} url={user.avatarUrl} size={38} online />
       </button>
     </>
@@ -301,6 +309,8 @@ export default function MobileHome() {
         <Icon name="bell" size={18} />
         <span>Все события</span>
       </button>
+
+      {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}
 
       {notifOpen && (
         <div className="m-sheet-overlay" onClick={() => setNotifOpen(false)}>
