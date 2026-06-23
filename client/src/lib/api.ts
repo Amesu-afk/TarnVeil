@@ -6,7 +6,7 @@ import { Capacitor } from '@capacitor/core'
 //  - нативная сборка (Android)  → абсолютный прод-адрес: страница внутри Capacitor
 //                                 грузится с https://localhost, и origin указал бы не туда
 //  - веб (сервер сам отдаёт билд) → тот же origin, откуда открыта страница
-const PROD_API = 'https://voxgrid.duckdns.org'
+const PROD_API = 'https://tarnveil.ru'
 const BASE = import.meta.env.DEV
   ? 'http://127.0.0.1:3001'
   : Capacitor.isNativePlatform()
