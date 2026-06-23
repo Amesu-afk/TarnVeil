@@ -159,11 +159,16 @@ export default function DmPage() {
   // Авто-рост поля ввода под текст (до ~6 строк, дальше — внутренний скролл).
   // Растим только под реальный текст: пустое поле = 1 строка, иначе перенос
   // плейсхолдера на узком мобильном поле раздул бы его до 2 строк.
+  // multiline — стало больше одной строки: переключаем радиус с «пилюли» на обычный
+  // (иначе при росте высоты пилюля даёт огромные полукруглые торцы — некрасиво).
+  const [multiline, setMultiline] = useState(false)
   useEffect(() => {
     const ta = textareaRef.current
     if (!ta) return
     ta.style.height = 'auto'
-    if (text) ta.style.height = Math.min(ta.scrollHeight, 140) + 'px'
+    const sh = ta.scrollHeight
+    if (text) ta.style.height = Math.min(sh, 140) + 'px'
+    setMultiline(!!text && sh > 34)
   }, [text])
 
   function submit() {
@@ -542,7 +547,7 @@ export default function DmPage() {
             >
               <Icon name="paperclip" size={20} />
             </button>
-            <div className="ms-comp-field">
+            <div className={'ms-comp-field' + (multiline ? ' multiline' : '')}>
               <textarea
                 ref={textareaRef}
                 value={text}

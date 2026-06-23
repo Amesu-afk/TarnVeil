@@ -837,6 +837,11 @@
 .ms-comp-field:focus-within {
   border-color: var(--brand);
 }
+/* Многострочное поле: обычный радиус вместо «пилюли» (пилюля при большой высоте
+   даёт уродливые полукруглые торцы) */
+.ms-comp-field.multiline {
+  border-radius: var(--r-lg);
+}
 .ms-comp-field input,
 .ms-comp-field textarea {
   flex: 1;
