@@ -82,6 +82,8 @@ export default function MobileHome() {
   const [calOpen, setCalOpen] = useState(false)
   const [notifOpen, setNotifOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [searchQ, setSearchQ] = useState('')
   const notifCount = useNotifCount()
 
   const [discussions, setDiscussions] = useState<RecentDiscussion[]>([])
@@ -128,8 +130,27 @@ export default function MobileHome() {
   const recentConvos = conversations.slice(0, 3)
   const onlineFriends = friends.filter((f) => online.has(f.id)).slice(0, 2)
 
+  // Поиск по уже загруженным данным: люди (друзья), диалоги, сообщества
+  const sq = searchQ.trim().toLowerCase()
+  const peopleHits = sq ? friends.filter((f) => nameOf(f).toLowerCase().includes(sq)).slice(0, 6) : []
+  const convoHits = sq
+    ? conversations
+        .filter((c) => nameOf(c.user).toLowerCase().includes(sq) && !peopleHits.some((p) => p.id === c.user.id))
+        .slice(0, 6)
+    : []
+  const serverHits = sq ? servers.filter((s) => s.name.toLowerCase().includes(sq)).slice(0, 6) : []
+  const hasHits = peopleHits.length + convoHits.length + serverHits.length > 0
+  function goSearch(path: string) {
+    setSearchOpen(false)
+    setSearchQ('')
+    nav(path)
+  }
+
   const headerActions = (
     <>
+      <button className="m-iconbtn" aria-label="Поиск" onClick={() => setSearchOpen(true)}>
+        <Icon name="search" size={20} />
+      </button>
       {!Capacitor.isNativePlatform() && (
         <a className="m-iconbtn download" href={fileUrl('/download/voxgrid.apk')} download aria-label="Скачать для Android">
           <Icon name="download" size={20} />
@@ -308,6 +329,86 @@ export default function MobileHome() {
       </button>
 
       {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}
+
+      {searchOpen && (
+        <div className="m-sheet-overlay" onClick={() => setSearchOpen(false)}>
+          <div className="m-sheet" role="dialog" aria-label="Поиск" onClick={(e) => e.stopPropagation()}>
+            <div className="m-sheet-grab" />
+            <button className="m-sheet-x" onClick={() => setSearchOpen(false)} aria-label="Закрыть">
+              <Icon name="close" size={20} />
+            </button>
+            <div className="m-search-box">
+              <Icon name="search" size={18} />
+              <input
+                autoFocus
+                value={searchQ}
+                onChange={(e) => setSearchQ(e.target.value)}
+                placeholder="Поиск людей, диалогов, сообществ"
+              />
+              {searchQ && (
+                <button className="m-search-clear" aria-label="Очистить" onClick={() => setSearchQ('')}>
+                  <Icon name="close" size={16} />
+                </button>
+              )}
+            </div>
+
+            {!sq ? (
+              <div className="m-search-hint">Введите имя пользователя или название сообщества</div>
+            ) : !hasHits ? (
+              <div className="m-search-hint">Ничего не найдено по «{searchQ.trim()}»</div>
+            ) : (
+              <div className="nt-list">
+                {peopleHits.length > 0 && (
+                  <>
+                    <div className="nt-group-title">
+                      <Icon name="friends" size={14} /> Люди
+                    </div>
+                    {peopleHits.map((f) => (
+                      <button className="nt-item nt-item-btn" key={f.id} onClick={() => goSearch(`/messages/${f.id}`)}>
+                        <Avatar name={nameOf(f)} url={f.avatarUrl} size={40} online={online.has(f.id)} />
+                        <div className="nt-item-body">
+                          <div className="nt-item-name">{nameOf(f)}</div>
+                        </div>
+                      </button>
+                    ))}
+                  </>
+                )}
+                {convoHits.length > 0 && (
+                  <>
+                    <div className="nt-group-title">
+                      <Icon name="chat" size={14} /> Диалоги
+                    </div>
+                    {convoHits.map((c) => (
+                      <button className="nt-item nt-item-btn" key={c.user.id} onClick={() => goSearch(`/messages/${c.user.id}`)}>
+                        <Avatar name={nameOf(c.user)} url={c.user.avatarUrl} size={40} online={online.has(c.user.id)} />
+                        <div className="nt-item-body">
+                          <div className="nt-item-name">{nameOf(c.user)}</div>
+                          <div className="nt-item-sub">{c.lastContent || '—'}</div>
+                        </div>
+                      </button>
+                    ))}
+                  </>
+                )}
+                {serverHits.length > 0 && (
+                  <>
+                    <div className="nt-group-title">
+                      <Icon name="communities" size={14} /> Сообщества
+                    </div>
+                    {serverHits.map((s) => (
+                      <button className="nt-item nt-item-btn" key={s.id} onClick={() => goSearch(`/communities/${s.id}`)}>
+                        <Avatar name={s.name} size={40} />
+                        <div className="nt-item-body">
+                          <div className="nt-item-name">{s.name}</div>
+                        </div>
+                      </button>
+                    ))}
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {notifOpen && (
         <div className="m-sheet-overlay" onClick={() => setNotifOpen(false)}>

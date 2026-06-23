@@ -15,13 +15,29 @@ export default function MobileHeader({
   actions?: ReactNode
   large?: boolean
 }) {
+  const titles = (
+    <div className="m-header-titles">
+      <h1>{title}</h1>
+      {subtitle && <p>{subtitle}</p>}
+    </div>
+  )
+  const acts = actions && <div className="m-header-actions">{actions}</div>
+  // «Большая» (приветственная) шапка: иконки сверху, заголовок отдельной строкой ниже —
+  // так крупный заголовок влезает в одну строку и не тесним рядом иконок.
+  // Обычные шапки — заголовок и действия в один ряд.
   return (
     <header className={cx('m-header', large && 'm-header-lg')}>
-      <div className="m-header-titles">
-        <h1>{title}</h1>
-        {subtitle && <p>{subtitle}</p>}
-      </div>
-      {actions && <div className="m-header-actions">{actions}</div>}
+      {large ? (
+        <>
+          {acts}
+          {titles}
+        </>
+      ) : (
+        <>
+          {titles}
+          {acts}
+        </>
+      )}
     </header>
   )
 }

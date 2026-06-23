@@ -1,5 +1,41 @@
 /* ===== Общие мобильные примитивы (используются всеми m-экранами) ===== */
 
+/* Поиск в шторке (мобильная «Главная») */
+.m-search-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--surface-inset);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  padding: 10px 12px;
+  margin-bottom: var(--sp-2);
+  color: var(--text-muted);
+}
+.m-search-box input {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: none;
+  outline: none;
+  color: var(--text-bright);
+  font-size: 16px; /* 16px — чтобы iOS не зумил поле при фокусе */
+}
+.m-search-box input::placeholder {
+  color: var(--text-muted);
+}
+.m-search-clear {
+  display: flex;
+  flex: none;
+  color: var(--text-muted);
+}
+.m-search-hint {
+  padding: var(--sp-6) var(--sp-4);
+  text-align: center;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+
 .m-screen {
   height: 100%;
   overflow-y: auto;

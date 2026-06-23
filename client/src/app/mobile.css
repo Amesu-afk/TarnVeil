@@ -31,6 +31,15 @@
   padding-top: calc(env(safe-area-inset-top) + 16px);
   padding-bottom: var(--sp-4);
 }
+/* «Большая» шапка: панель иконок сверху, крупный заголовок строкой ниже */
+.m-header-lg {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--sp-3);
+}
+.m-header-lg .m-header-actions {
+  justify-content: flex-end;
+}
 .m-header-titles {
   min-width: 0;
 }
