@@ -38,7 +38,9 @@
   gap: var(--sp-3);
 }
 .m-header-lg .m-header-actions {
-  justify-content: flex-end;
+  /* Растягиваем иконки на всю ширину ряда (а не прижимаем вправо) — чтобы не пустовало */
+  justify-content: space-between;
+  gap: var(--sp-2);
 }
 .m-header-titles {
   min-width: 0;
