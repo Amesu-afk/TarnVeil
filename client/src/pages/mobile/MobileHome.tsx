@@ -130,9 +130,6 @@ export default function MobileHome() {
 
   const headerActions = (
     <>
-      <button className="m-iconbtn" aria-label="Поиск">
-        <Icon name="search" size={20} />
-      </button>
       {!Capacitor.isNativePlatform() && (
         <a className="m-iconbtn download" href={fileUrl('/download/voxgrid.apk')} download aria-label="Скачать для Android">
           <Icon name="download" size={20} />
