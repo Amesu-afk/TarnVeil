@@ -10,7 +10,7 @@ function createWindow() {
     minWidth: 800,
     minHeight: 560,
     backgroundColor: '#313338',
-    title: 'Voxgrid',
+    title: 'TarnVeil',
     webPreferences: {
       // Безопасные настройки по умолчанию:
       contextIsolation: true,

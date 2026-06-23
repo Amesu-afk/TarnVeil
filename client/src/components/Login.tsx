@@ -42,9 +42,9 @@ export default function Login({ onAuth }: Props) {
     <div className="center">
       <form className="auth-card" onSubmit={submit}>
         {Capacitor.isNativePlatform() && (
-          <img className="auth-logo" src="/logo-ghost.svg" alt="Voxgrid" width={108} height={108} />
+          <img className="auth-logo" src="/logo-ghost.svg" alt="TarnVeil" width={108} height={108} />
         )}
-        <h1 className="logo">Voxgrid</h1>
+        <h1 className="logo">TarnVeil</h1>
         <p className="subtitle">{mode === 'login' ? 'С возвращением!' : 'Создай аккаунт'}</p>
 
         <label>{mode === 'register' ? 'Логин (для входа)' : 'Имя пользователя'}</label>

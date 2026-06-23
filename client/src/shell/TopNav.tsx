@@ -138,8 +138,8 @@ export default function TopNav() {
   return (
     <>
     <header className="topnav">
-      <div className="topnav-logo" title="Voxgrid">
-        <img src="/logo-ghost.svg" alt="Voxgrid" />
+      <div className="topnav-logo" title="TarnVeil">
+        <img src="/logo-ghost.svg" alt="TarnVeil" />
       </div>
 
       <nav className="topnav-nav">

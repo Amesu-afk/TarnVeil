@@ -1687,7 +1687,7 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
         {view === 'server' ? (
           <>
         <div className="server-name">
-          <span className="server-name-text">{activeServer?.name ?? 'Voxgrid'}</span>
+          <span className="server-name-text">{activeServer?.name ?? 'TarnVeil'}</span>
           {activeServer && (
             <div className="server-actions">
               <button className="icon-btn" title="Пригласить" onClick={() => openModal('invite')}>
