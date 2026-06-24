@@ -47,6 +47,8 @@ export default function CommunityLayout() {
   ]
 
   const isOwner = community.ownerId === user.id
+  // Удалять сообщество может владелец ИЛИ глобальный админ сервиса (сервер это уже разрешает).
+  const canManageCommunity = isOwner || !!user.isAdmin
   async function invite() {
     setMenuOpen(false)
     setInviteOpen(true)
@@ -94,7 +96,7 @@ export default function CommunityLayout() {
                     <button onClick={invite}>
                       <Icon name="user-plus" size={16} /> Пригласить
                     </button>
-                    {isOwner && (
+                    {canManageCommunity && (
                       <button className="fr-menu-danger" onClick={deleteCommunity}>
                         <Icon name="close" size={16} /> Удалить сообщество
                       </button>
@@ -137,6 +139,7 @@ export default function CommunityLayout() {
   }
 
   return (
+    <>
     <div className="cmu-layout">
       <aside className="cmu-nav">
         <button className="cmu-back" onClick={() => nav('/communities')}>
@@ -150,6 +153,26 @@ export default function CommunityLayout() {
               {community.members.length} {plural(community.members.length, 'участник', 'участника', 'участников')}
             </div>
           </div>
+          {canManageCommunity && (
+            <div className="cmu-manage" style={{ position: 'relative', marginLeft: 'auto' }}>
+              <button className="cmu-manage-btn" aria-label="Управление сообществом" onClick={() => setMenuOpen((o) => !o)}>
+                <Icon name="dots" size={18} />
+              </button>
+              {menuOpen && (
+                <>
+                  <div className="fr-menu-backdrop" onClick={() => setMenuOpen(false)} />
+                  <div className="fr-menu">
+                    <button onClick={invite}>
+                      <Icon name="user-plus" size={16} /> Пригласить
+                    </button>
+                    <button className="fr-menu-danger" onClick={deleteCommunity}>
+                      <Icon name="close" size={16} /> Удалить сообщество
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
         </div>
         <nav className="cmu-sections">
           {sections.map((s) => (
@@ -164,5 +187,18 @@ export default function CommunityLayout() {
         <Outlet context={community} />
       </div>
     </div>
+
+    {inviteOpen && (
+      <Modal title="Пригласить в сообщество" onClose={() => setInviteOpen(false)}>
+        <p className="cmu-invite-text">Поделитесь кодом — по нему можно вступить во вкладке «Сообщества».</p>
+        <div className="cmu-invite-code">
+          <code>{inviteCode || 'генерируем…'}</code>
+          <button className="cm-rp-btn primary" onClick={copyCode} disabled={!inviteCode}>
+            {copied ? 'Скопировано ✓' : 'Копировать'}
+          </button>
+        </div>
+      </Modal>
+    )}
+    </>
   )
 }

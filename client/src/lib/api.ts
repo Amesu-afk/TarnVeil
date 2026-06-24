@@ -177,6 +177,7 @@ export const api = {
   pinDiscussion: (id: string, token: string) =>
     request(`/discussions/${id}/pin`, { method: 'POST', body: JSON.stringify({}) }, token),
   deleteDiscussion: (id: string, token: string) => request(`/discussions/${id}`, { method: 'DELETE' }, token),
+  deletePost: (id: string, token: string) => request(`/posts/${id}`, { method: 'DELETE' }, token),
 
   // --- События / встречи ---
   listEvents: (serverId: string, token: string) => request(`/servers/${serverId}/events`, {}, token),

@@ -183,6 +183,10 @@
   color: var(--brand);
   background: var(--surface-2);
 }
+.th-del-btn:hover {
+  color: var(--danger);
+  background: var(--surface-2);
+}
 
 /* Пикер эмодзи */
 .th-emoji {

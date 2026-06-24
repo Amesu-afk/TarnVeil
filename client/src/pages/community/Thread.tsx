@@ -154,6 +154,16 @@ export default function Thread() {
       /* игнор */
     }
   }
+  async function removePost(p: ThreadPost) {
+    if (!window.confirm('Удалить это сообщение?')) return
+    try {
+      await api.deletePost(p.id, token)
+      // Удаление верхнего поста каскадом уносит и ответы на него — перечитываем тред.
+      await load()
+    } catch {
+      /* игнор */
+    }
+  }
 
   const backBtn = (
     <button className="ds-back" onClick={() => nav(`/communities/${community.id}/discussions`)}>
@@ -240,6 +250,11 @@ export default function Thread() {
             {!isReply && (
               <button className="th-reply-btn" onClick={() => setReplyTo(p)}>
                 <Icon name="chat" size={15} /> Ответить
+              </button>
+            )}
+            {(p.author.id === meId || canModerate) && (
+              <button className="th-reply-btn th-del-btn" onClick={() => removePost(p)} title="Удалить сообщение">
+                <Icon name="close" size={15} /> Удалить
               </button>
             )}
           </div>

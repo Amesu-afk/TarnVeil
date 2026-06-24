@@ -237,4 +237,21 @@ export async function discussionsRoutes(app: FastifyInstance) {
     await prisma.discussion.delete({ where: { id } }) // каскадом удалит посты и реакции
     return reply.send({ ok: true })
   })
+
+  // Удалить отдельный пост/ответ (автор поста, модератор/владелец сервера или глобальный админ).
+  // Реакции и дочерние ответы уходят каскадом (onDelete: Cascade в схеме на parent и reactions).
+  app.delete('/posts/:id', async (request, reply) => {
+    const user = getUserFromHeader(request.headers.authorization)
+    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const { id } = request.params as { id: string }
+    const post = await prisma.post.findUnique({
+      where: { id },
+      select: { authorId: true, discussion: { select: { serverId: true } } }
+    })
+    if (!post) return reply.code(404).send({ error: 'Не найдено' })
+    const canDelete = post.authorId === user.userId || (await canModerateServer(user, post.discussion.serverId))
+    if (!canDelete) return reply.code(403).send({ error: 'Нет прав' })
+    await prisma.post.delete({ where: { id } })
+    return reply.send({ ok: true })
+  })
 }

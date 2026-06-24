@@ -4,6 +4,7 @@ import Avatar from '../components/ui/Avatar'
 import { api } from '../lib/api'
 import { downscaleImage } from '../lib/image'
 import { useAppCtx } from '../app/AppContext'
+import { useAppData } from '../app/AppData'
 import { useVoiceCtx } from '../app/VoiceProvider'
 
 interface AdminUser {
@@ -20,9 +21,11 @@ interface AdminUser {
 // Открывается из меню аккаунта (десктоп — TopNav, мобилка — шапка «Главной»).
 export default function SettingsModal({ onClose }: { onClose: () => void }) {
   const { user, token, onUserUpdate, onLogout } = useAppCtx()
+  const { statusOf, setStatus } = useAppData()
   const voice = useVoiceCtx()
 
   const [nick, setNick] = useState(user.displayName || '')
+  const [statusDraft, setStatusDraft] = useState(() => statusOf(user.id) || '')
   const [msg, setMsg] = useState('')
   const [avatarBusy, setAvatarBusy] = useState(false)
   const avatarInput = useRef<HTMLInputElement>(null)
@@ -69,6 +72,11 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
     } catch (e) {
       setMsg(e instanceof Error ? e.message : 'Не удалось сохранить имя')
     }
+  }
+
+  function saveStatus() {
+    setStatus(statusDraft.trim())
+    setMsg(statusDraft.trim() ? 'Статус обновлён ✓' : 'Статус очищен ✓')
   }
 
   async function pickAvatar(e: ChangeEvent<HTMLInputElement>) {
@@ -175,6 +183,42 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
           </button>
         </div>
         <div className="settings-hint">Логин для входа: {user.username}</div>
+
+        <label className="settings-label">Статус</label>
+        <div className="settings-row">
+          <input
+            className="set-input"
+            value={statusDraft}
+            onChange={(e) => setStatusDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') saveStatus()
+            }}
+            placeholder="Чем занят?"
+            maxLength={80}
+          />
+          <button type="button" className="primary small" onClick={saveStatus}>
+            Сохранить
+          </button>
+        </div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+          {['🎮 Играю', '🎧 Слушаю музыку', '💻 Работаю', '😴 Отдыхаю'].map((p) => (
+            <button type="button" key={p} className="ghost-btn" onClick={() => setStatusDraft(p)}>
+              {p}
+            </button>
+          ))}
+          <button
+            type="button"
+            className="ghost-btn"
+            onClick={() => {
+              setStatusDraft('')
+              setStatus('')
+              setMsg('Статус очищен ✓')
+            }}
+          >
+            Очистить
+          </button>
+        </div>
+        <div className="settings-hint">Виден другим, пока вы в сети</div>
 
         <label className="settings-label">Микрофон</label>
         <select className="settings-select" value={voice.micId} onChange={(e) => voice.setMicId(e.target.value)}>
