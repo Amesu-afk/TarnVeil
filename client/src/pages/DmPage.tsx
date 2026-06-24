@@ -189,6 +189,27 @@ export default function DmPage() {
     await removeFriend(userId)
     nav('/messages')
   }
+  async function reportUser() {
+    setMoreOpen(false)
+    const reason = window.prompt(`Пожаловаться на ${nameOf(peer)}? Опишите причину (необязательно):`, '')
+    if (reason === null) return // отмена
+    try {
+      await api.report('user', userId, reason || '', token)
+      window.alert('Жалоба отправлена — модераторы её рассмотрят.')
+    } catch {
+      window.alert('Не удалось отправить жалобу')
+    }
+  }
+  async function blockAndLeave() {
+    setMoreOpen(false)
+    if (!window.confirm(`Заблокировать ${nameOf(peer)}? Вы перестанете получать сообщения и звонки, дружба будет удалена.`)) return
+    try {
+      await api.blockUser(userId, token)
+      nav('/messages')
+    } catch {
+      window.alert('Не удалось заблокировать пользователя')
+    }
+  }
   async function togglePin(m: DMMessage) {
     try {
       const r = await api.togglePinDm(m.id, token)
@@ -450,11 +471,17 @@ export default function DmPage() {
                         <Icon name="star" size={16} /> {favorites.has(userId) ? 'Убрать из избранного' : 'В избранное'}
                       </button>
                     )}
+                    <button onClick={reportUser}>
+                      <Icon name="shield" size={16} /> Пожаловаться
+                    </button>
                     {isFriend && (
                       <button className="fr-menu-danger" onClick={removeFriendAndLeave}>
                         <Icon name="close" size={16} /> Удалить из друзей
                       </button>
                     )}
+                    <button className="fr-menu-danger" onClick={blockAndLeave}>
+                      <Icon name="close" size={16} /> Заблокировать
+                    </button>
                   </div>
                 </>
               )}

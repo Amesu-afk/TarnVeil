@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import { prisma } from '../lib/prisma'
 import { getUserFromHeader } from '../lib/auth'
 import { emitToUser } from '../lib/realtime'
+import { isBlocked } from '../lib/blocks'
 
 export async function friendsRoutes(app: FastifyInstance) {
   // Список друзей (принятые дружбы) — отдаём «другого» участника пары
@@ -61,6 +62,11 @@ export async function friendsRoutes(app: FastifyInstance) {
     })
     if (!target) return reply.code(404).send({ error: 'Пользователь не найден' })
     if (target.id === user.userId) return reply.code(400).send({ error: 'Нельзя добавить самого себя' })
+
+    // Блокировка (в любую сторону) — заявку отправить нельзя.
+    if (await isBlocked(user.userId, target.id)) {
+      return reply.code(403).send({ error: 'Действие недоступно' })
+    }
 
     // Уже есть дружба/заявка в любую сторону?
     const existing = await prisma.friendship.findFirst({

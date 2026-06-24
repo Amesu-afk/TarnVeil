@@ -103,6 +103,15 @@ export default function Login({ onAuth }: Props) {
             Скачать приложение для Android
           </a>
         )}
+
+        <a
+          className="login-privacy"
+          href="/privacy.html"
+          target="_blank"
+          rel="noreferrer"
+        >
+          Политика конфиденциальности
+        </a>
       </form>
     </div>
   )

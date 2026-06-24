@@ -148,4 +148,29 @@ export async function authRoutes(app: FastifyInstance) {
     })
     return reply.send({ user: { ...u, isAdmin: isAdmin(u) } })
   })
+
+  // Удалить СВОЙ аккаунт со всеми данными (право пользователя на удаление — требование
+  // магазинов приложений). Нужен текущий пароль (подтверждение). Порядок удаления как у
+  // админского: сначала свои серверы (каскад уносит их каналы/сообщения/участников) и свои
+  // сообщения в чужих серверах (у Message.author каскада нет), затем сам пользователь —
+  // остальное (личка, дружбы, блокировки, жалобы, push-токены) уходит каскадом.
+  app.post('/auth/delete', { config: { rateLimit: { max: 5, timeWindow: '5 minutes' } } }, async (request, reply) => {
+    const payload = getUserFromHeader(request.headers.authorization)
+    if (!payload) return reply.code(401).send({ error: 'Не авторизован' })
+    const { password } = (request.body ?? {}) as { password?: string }
+    if (!password) return reply.code(400).send({ error: 'Подтвердите паролем' })
+
+    const user = await prisma.user.findUnique({ where: { id: payload.userId } })
+    if (!user) return reply.code(404).send({ error: 'Пользователь не найден' })
+    if (!(await verifyPassword(password, user.passwordHash))) {
+      return reply.code(400).send({ error: 'Неверный пароль' })
+    }
+
+    await prisma.$transaction([
+      prisma.server.deleteMany({ where: { ownerId: user.id } }),
+      prisma.message.deleteMany({ where: { authorId: user.id } }),
+      prisma.user.delete({ where: { id: user.id } })
+    ])
+    return reply.send({ ok: true })
+  })
 }

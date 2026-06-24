@@ -15,6 +15,8 @@ import { discussionsRoutes } from './routes/discussions'
 import { eventsRoutes } from './routes/events'
 import { readRoutes } from './routes/read'
 import { pushRoutes } from './routes/push'
+import { blocksRoutes } from './routes/blocks'
+import { reportsRoutes } from './routes/reports'
 import { setupSocket } from './socket'
 import { startUploadCleanup } from './lib/uploadCleanup'
 import fastifyStatic from '@fastify/static'
@@ -71,6 +73,8 @@ fastify.register(discussionsRoutes) // /servers/:id/discussions, /discussions/:i
 fastify.register(eventsRoutes) // /servers/:id/events, /events/:id/rsvp, /events/upcoming (события)
 fastify.register(readRoutes) // /unread, /read (индикатор непрочитанного)
 fastify.register(pushRoutes) // /push/register, /push/unregister (FCM-токены устройств)
+fastify.register(blocksRoutes) // /blocks (блокировка пользователей)
+fastify.register(reportsRoutes) // /reports, /admin/reports (жалобы на контент)
 
 // Раздаём загруженные вложения по /uploads/<имя>. Папка должна существовать до регистрации.
 // nosniff + Content-Disposition:attachment для не-картинок — чтобы загруженный HTML/SVG

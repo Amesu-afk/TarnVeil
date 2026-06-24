@@ -63,6 +63,10 @@ export const api = {
   changePassword: (currentPassword: string, newPassword: string, token: string) =>
     request('/auth/change-password', { method: 'POST', body: JSON.stringify({ currentPassword, newPassword }) }, token),
 
+  // Удалить свой аккаунт (с подтверждением паролем)
+  deleteAccount: (password: string, token: string) =>
+    request('/auth/delete', { method: 'POST', body: JSON.stringify({ password }) }, token),
+
   changeDisplayName: (displayName: string, token: string) =>
     request('/auth/display-name', { method: 'POST', body: JSON.stringify({ displayName }) }, token),
 
@@ -130,6 +134,21 @@ export const api = {
 
   adminDeleteUser: (userId: string, token: string) =>
     request(`/admin/users/${userId}`, { method: 'DELETE' }, token),
+  adminListReports: (token: string, all = false) =>
+    request(`/admin/reports${all ? '?all=1' : ''}`, {}, token),
+  adminResolveReport: (id: string, token: string) =>
+    request(`/admin/reports/${id}/resolve`, { method: 'POST', body: JSON.stringify({}) }, token),
+
+  // --- Блокировки ---
+  listBlocks: (token: string) => request('/blocks', {}, token),
+  blockUser: (userId: string, token: string) =>
+    request(`/blocks/${userId}`, { method: 'POST', body: JSON.stringify({}) }, token),
+  unblockUser: (userId: string, token: string) =>
+    request(`/blocks/${userId}`, { method: 'DELETE' }, token),
+
+  // --- Жалобы (модерация UGC) ---
+  report: (targetType: string, targetId: string, reason: string, token: string) =>
+    request('/reports', { method: 'POST', body: JSON.stringify({ targetType, targetId, reason }) }, token),
 
   // --- Друзья ---
   listFriends: (token: string) => request('/friends', {}, token),

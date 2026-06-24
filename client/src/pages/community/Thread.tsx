@@ -164,6 +164,16 @@ export default function Thread() {
       /* игнор */
     }
   }
+  async function reportPost(p: ThreadPost) {
+    const reason = window.prompt('Пожаловаться на это сообщение? Опишите причину (необязательно):', '')
+    if (reason === null) return
+    try {
+      await api.report('post', p.id, reason || '', token)
+      window.alert('Жалоба отправлена — модераторы её рассмотрят.')
+    } catch {
+      window.alert('Не удалось отправить жалобу')
+    }
+  }
 
   const backBtn = (
     <button className="ds-back" onClick={() => nav(`/communities/${community.id}/discussions`)}>
@@ -250,6 +260,11 @@ export default function Thread() {
             {!isReply && (
               <button className="th-reply-btn" onClick={() => setReplyTo(p)}>
                 <Icon name="chat" size={15} /> Ответить
+              </button>
+            )}
+            {p.author.id !== meId && (
+              <button className="th-reply-btn" onClick={() => reportPost(p)} title="Пожаловаться">
+                <Icon name="shield" size={15} /> Пожаловаться
               </button>
             )}
             {(p.author.id === meId || canModerate) && (

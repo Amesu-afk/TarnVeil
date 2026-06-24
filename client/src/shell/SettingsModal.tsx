@@ -16,6 +16,24 @@ interface AdminUser {
   messageCount?: number
 }
 
+interface ReportItem {
+  id: string
+  targetType: string
+  targetId: string
+  reason: string
+  resolved: boolean
+  createdAt: string
+  reporter: { id: string; username: string; displayName?: string | null }
+}
+
+const REPORT_LABELS: Record<string, string> = {
+  user: 'Пользователь',
+  message: 'Сообщение',
+  dm: 'Личное сообщение',
+  discussion: 'Обсуждение',
+  post: 'Пост в обсуждении'
+}
+
 // Полные настройки аккаунта (как в первоначальном варианте): аватар, имя, устройства
 // звука, обработка микрофона, смена пароля, (для админа) пользователи, выход.
 // Открывается из меню аккаунта (десктоп — TopNav, мобилка — шапка «Главной»).
@@ -40,6 +58,14 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
 
   const [adminUsers, setAdminUsers] = useState<AdminUser[] | null>(null)
   const [adminMsg, setAdminMsg] = useState('')
+
+  const [blocked, setBlocked] = useState<AdminUser[] | null>(null)
+  const [reports, setReports] = useState<ReportItem[] | null>(null)
+
+  const [delOpen, setDelOpen] = useState(false)
+  const [delPw, setDelPw] = useState('')
+  const [delMsg, setDelMsg] = useState('')
+  const [delBusy, setDelBusy] = useState(false)
 
   // Списки устройств: кратко берём микрофон, чтобы получить их названия (без доступа пусто)
   useEffect(() => {
@@ -147,6 +173,53 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
       setAdminUsers((prev) => prev?.filter((u) => u.id !== id) ?? null)
     } catch (e) {
       setAdminMsg(e instanceof Error ? e.message : 'Не удалось удалить пользователя')
+    }
+  }
+
+  async function loadBlocks() {
+    try {
+      const r = await api.listBlocks(token)
+      setBlocked(r.blocked)
+    } catch {
+      setBlocked([])
+    }
+  }
+  async function unblock(id: string) {
+    try {
+      await api.unblockUser(id, token)
+      setBlocked((prev) => prev?.filter((u) => u.id !== id) ?? null)
+    } catch {
+      /* игнор */
+    }
+  }
+  async function loadReports() {
+    setAdminMsg('')
+    try {
+      const r = await api.adminListReports(token)
+      setReports(r.reports)
+    } catch (e) {
+      setAdminMsg(e instanceof Error ? e.message : 'Не удалось загрузить жалобы')
+    }
+  }
+  async function resolveReport(id: string) {
+    try {
+      await api.adminResolveReport(id, token)
+      setReports((prev) => prev?.filter((r) => r.id !== id) ?? null)
+    } catch {
+      /* игнор */
+    }
+  }
+  async function doDeleteAccount(e: FormEvent) {
+    e.preventDefault()
+    if (!delPw || delBusy) return
+    setDelBusy(true)
+    setDelMsg('')
+    try {
+      await api.deleteAccount(delPw, token)
+      onLogout() // аккаунта больше нет — выходим на экран входа
+    } catch (e2) {
+      setDelMsg(e2 instanceof Error ? e2.message : 'Не удалось удалить аккаунт')
+      setDelBusy(false)
     }
   }
 
@@ -272,9 +345,17 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
           <button type="button" className="primary" onClick={() => setPwOpen((o) => !o)}>
             🔑 Сменить пароль
           </button>
+          <button type="button" className="primary" onClick={() => (blocked ? setBlocked(null) : loadBlocks())}>
+            🚫 Заблокированные
+          </button>
           {user.isAdmin && (
             <button type="button" className="primary" onClick={() => (adminUsers ? setAdminUsers(null) : loadAdmin())}>
               👥 Пользователи
+            </button>
+          )}
+          {user.isAdmin && (
+            <button type="button" className="primary" onClick={() => (reports ? setReports(null) : loadReports())}>
+              🚩 Жалобы
             </button>
           )}
           <button type="button" className="btn-danger" onClick={onLogout}>
@@ -327,6 +408,78 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
             ))}
           </div>
         )}
+
+        {blocked && (
+          <div className="admin-user-list">
+            {blocked.length === 0 && <div className="settings-hint">Вы никого не заблокировали</div>}
+            {blocked.map((u) => (
+              <div className="admin-user-row" key={u.id}>
+                <Avatar name={u.displayName || u.username} url={u.avatarUrl} size={32} />
+                <div className="au-meta">
+                  <div className="au-name">{u.displayName || u.username}</div>
+                  <div className="au-stats">@{u.username}</div>
+                </div>
+                <button className="ghost-btn small" onClick={() => unblock(u.id)}>
+                  Разблокировать
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {reports && (
+          <div className="admin-user-list">
+            {reports.length === 0 && <div className="settings-hint">Открытых жалоб нет</div>}
+            {reports.map((r) => (
+              <div className="admin-user-row" key={r.id}>
+                <div className="au-meta">
+                  <div className="au-name">
+                    {REPORT_LABELS[r.targetType] || r.targetType}
+                    {r.reason ? ` — ${r.reason}` : ''}
+                  </div>
+                  <div className="au-stats">
+                    от @{r.reporter.username} · {r.targetType}:{r.targetId.slice(0, 8)}
+                  </div>
+                </div>
+                <button className="ghost-btn small" onClick={() => resolveReport(r.id)}>
+                  Закрыть
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="settings-danger-zone">
+          <button type="button" className="btn-danger" onClick={() => setDelOpen((o) => !o)}>
+            🗑 Удалить аккаунт
+          </button>
+          {delOpen && (
+            <form className="set-pw-form" onSubmit={doDeleteAccount}>
+              <div className="settings-hint">
+                Удаление аккаунта необратимо: пропадут ваши сообщения, личные диалоги, созданные
+                сообщества и все данные.
+              </div>
+              <input
+                type="password"
+                className="set-input"
+                placeholder="Подтвердите паролем"
+                value={delPw}
+                onChange={(e) => setDelPw(e.target.value)}
+                autoComplete="current-password"
+              />
+              <button type="submit" className="btn-danger small" disabled={delBusy}>
+                {delBusy ? 'Удаление…' : 'Удалить навсегда'}
+              </button>
+              {delMsg && <div className="add-friend-msg">{delMsg}</div>}
+            </form>
+          )}
+        </div>
+
+        <div className="settings-hint" style={{ marginTop: 14, textAlign: 'center' }}>
+          <a href="/privacy.html" target="_blank" rel="noreferrer" style={{ color: 'var(--brand)', fontWeight: 600 }}>
+            Политика конфиденциальности
+          </a>
+        </div>
       </div>
     </Modal>
   )
