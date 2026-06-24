@@ -189,8 +189,11 @@ export const api = {
     token: string
   ) => request(`/servers/${serverId}/discussions`, { method: 'POST', body: JSON.stringify(data) }, token),
   getDiscussion: (id: string, token: string) => request(`/discussions/${id}`, {}, token),
-  addPost: (discussionId: string, data: { content: string; parentId?: string }, token: string) =>
-    request(`/discussions/${discussionId}/posts`, { method: 'POST', body: JSON.stringify(data) }, token),
+  addPost: (
+    discussionId: string,
+    data: { content: string; parentId?: string; attachment?: { url: string; name: string; type: string; size: number } },
+    token: string
+  ) => request(`/discussions/${discussionId}/posts`, { method: 'POST', body: JSON.stringify(data) }, token),
   toggleReaction: (postId: string, emoji: string, token: string) =>
     request(`/posts/${postId}/reactions`, { method: 'POST', body: JSON.stringify({ emoji }) }, token),
   pinDiscussion: (id: string, token: string) =>

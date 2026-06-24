@@ -23,13 +23,15 @@ async function sweepOnce(uploadDir: string) {
   const collect = (url: string | null) => {
     if (url && url.startsWith('/uploads/')) used.add(url.slice('/uploads/'.length))
   }
-  const [msgs, dms, users] = await Promise.all([
+  const [msgs, dms, posts, users] = await Promise.all([
     prisma.message.findMany({ where: { attachmentUrl: { not: null } }, select: { attachmentUrl: true } }),
     prisma.directMessage.findMany({ where: { attachmentUrl: { not: null } }, select: { attachmentUrl: true } }),
+    prisma.post.findMany({ where: { attachmentUrl: { not: null } }, select: { attachmentUrl: true } }),
     prisma.user.findMany({ where: { avatarUrl: { not: null } }, select: { avatarUrl: true } })
   ])
   msgs.forEach((m) => collect(m.attachmentUrl))
   dms.forEach((d) => collect(d.attachmentUrl))
+  posts.forEach((p) => collect(p.attachmentUrl))
   users.forEach((u) => collect(u.avatarUrl))
 
   const now = Date.now()

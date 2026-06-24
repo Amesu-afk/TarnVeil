@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type FormEvent, type ReactNode } from 'react'
 import { useNavigate, useOutletContext, useParams } from 'react-router-dom'
 import Avatar from '../../components/ui/Avatar'
 import { Icon } from '../../components/ui/Icon'
 import { cx } from '../../lib/ui'
-import { api } from '../../lib/api'
+import { api, fileUrl } from '../../lib/api'
+import { downscaleImage } from '../../lib/image'
 import { EMOJIS } from '../../lib/emoji'
-import { formatAgo } from '../../lib/format'
+import { formatAgo, formatSize } from '../../lib/format'
 import { useIsMobile } from '../../lib/useIsMobile'
 import { useAppCtx } from '../../app/AppContext'
 import { useAppData, type Community } from '../../app/AppData'
@@ -28,8 +29,19 @@ interface ThreadPost {
   parentId: string | null
   content: string
   createdAt: string
+  attachmentUrl?: string | null
+  attachmentName?: string | null
+  attachmentType?: string | null
+  attachmentSize?: number | null
   author: PersonRef
   reactions: ReactionAgg[]
+}
+
+interface PendingFile {
+  url: string
+  name: string
+  type: string
+  size: number
 }
 interface ThreadDisc {
   id: string
@@ -69,6 +81,10 @@ export default function Thread() {
   const [emojiOpen, setEmojiOpen] = useState(false)
   const [pickerFor, setPickerFor] = useState<string | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [pendingFile, setPendingFile] = useState<PendingFile | null>(null)
+  const [uploading, setUploading] = useState(false)
+  const [uploadError, setUploadError] = useState('')
+  const fileInputRef = useRef<HTMLInputElement>(null)
 
   async function load() {
     setLoading(true)
@@ -136,13 +152,15 @@ export default function Thread() {
 
   async function submit() {
     const content = text.trim()
-    if (!content || !disc) return
+    if ((!content && !pendingFile) || !disc) return
     try {
-      const r = await api.addPost(disc.id, { content, parentId: replyTo?.id }, token)
+      const r = await api.addPost(disc.id, { content, parentId: replyTo?.id, attachment: pendingFile ?? undefined }, token)
       setDisc((prev) => (prev ? { ...prev, posts: [...prev.posts, r.post] } : prev))
       setText('')
       setReplyTo(null)
       setEmojiOpen(false)
+      setPendingFile(null)
+      setUploadError('')
     } catch {
       /* игнор */
     }
@@ -150,6 +168,39 @@ export default function Thread() {
   function send(e: FormEvent) {
     e.preventDefault()
     submit()
+  }
+  async function uploadAttachment(file: File) {
+    setUploadError('')
+    setUploading(true)
+    try {
+      const prepared = await downscaleImage(file)
+      const res = await api.uploadFile(prepared, token)
+      setPendingFile(res)
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Не удалось загрузить файл')
+    } finally {
+      setUploading(false)
+    }
+  }
+  function handleFilePick(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (file) uploadAttachment(file)
+  }
+  function handlePaste(e: ClipboardEvent<HTMLTextAreaElement>) {
+    const items = e.clipboardData?.items
+    if (!items) return
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i]
+      if (it.kind === 'file' && it.type.startsWith('image/')) {
+        const file = it.getAsFile()
+        if (file) {
+          e.preventDefault()
+          uploadAttachment(file)
+        }
+        return
+      }
+    }
   }
 
   async function togglePin() {
@@ -256,7 +307,20 @@ export default function Thread() {
             <span className="th-post-author">{nameOf(p.author)}</span>
             <span className="th-post-time">{formatAgo(p.createdAt)}</span>
           </div>
-          <div className="th-post-content">{p.content}</div>
+          {p.content && <div className="th-post-content">{p.content}</div>}
+          {p.attachmentUrl &&
+            ((p.attachmentType || '').startsWith('image') ? (
+              <img
+                className="th-post-img"
+                src={fileUrl(p.attachmentUrl)}
+                alt=""
+                onClick={() => window.open(fileUrl(p.attachmentUrl!), '_blank')}
+              />
+            ) : (
+              <a className="th-post-file" href={fileUrl(p.attachmentUrl)} target="_blank" rel="noreferrer">
+                <Icon name="link" size={16} /> {p.attachmentName || 'файл'}
+              </a>
+            ))}
           <div className="th-post-actions">
             {p.reactions.map((r) => (
               <button
@@ -371,6 +435,7 @@ export default function Thread() {
         </div>
 
         <form className="th-composer" onSubmit={send}>
+          <input type="file" ref={fileInputRef} hidden onChange={handleFilePick} />
           {emojiOpen && (
             <div className="th-emoji th-emoji-composer">
               {EMOJIS.map((em) => (
@@ -378,6 +443,36 @@ export default function Thread() {
                   {em}
                 </button>
               ))}
+            </div>
+          )}
+          {(pendingFile || uploading || uploadError) && (
+            <div className="th-attach">
+              {uploading ? (
+                <span className="th-attach-load">Загрузка…</span>
+              ) : pendingFile ? (
+                <>
+                  {pendingFile.type.startsWith('image/') ? (
+                    <img className="th-attach-thumb" src={fileUrl(pendingFile.url)} alt="" />
+                  ) : (
+                    <Icon name="link" size={16} />
+                  )}
+                  <span className="th-attach-name">{pendingFile.name}</span>
+                  <span className="th-attach-size">{formatSize(pendingFile.size)}</span>
+                  <button
+                    type="button"
+                    className="th-attach-x"
+                    title="Убрать"
+                    onClick={() => {
+                      setPendingFile(null)
+                      setUploadError('')
+                    }}
+                  >
+                    <Icon name="close" size={14} />
+                  </button>
+                </>
+              ) : (
+                <span className="th-attach-err">{uploadError}</span>
+              )}
             </div>
           )}
           {replyTo && (
@@ -391,6 +486,14 @@ export default function Thread() {
             </div>
           )}
           <div className="th-comp-row">
+            <button
+              type="button"
+              className="th-comp-ic"
+              title="Прикрепить файл"
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <Icon name="paperclip" size={20} />
+            </button>
             <div className={'th-comp-field' + (multiline ? ' multiline' : '')}>
               <textarea
                 ref={textareaRef}
@@ -405,13 +508,14 @@ export default function Thread() {
                     submit()
                   }
                 }}
+                onPaste={handlePaste}
                 placeholder={replyTo ? `Ответить ${nameOf(replyTo.author)}` : 'Ответить в обсуждении'}
               />
               <button type="button" className="th-comp-emoji" title="Эмодзи" onClick={() => setEmojiOpen((o) => !o)}>
                 <Icon name="smile" size={20} />
               </button>
             </div>
-            <button type="submit" className="th-send" disabled={!text.trim()} title="Отправить">
+            <button type="submit" className="th-send" disabled={!text.trim() && !pendingFile} title="Отправить">
               <Icon name="send" size={20} />
             </button>
           </div>

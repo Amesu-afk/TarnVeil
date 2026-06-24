@@ -3,6 +3,10 @@ import { prisma } from '../lib/prisma'
 import { getUserFromHeader, isAdmin } from '../lib/auth'
 import { canModerateServer } from '../lib/perms'
 import { emitToServer } from '../lib/realtime'
+import { sanitizeAttachment } from '../lib/attachment'
+
+// Поля вложения поста — общий select, чтобы не дублировать
+const POST_ATTACH = { attachmentUrl: true, attachmentName: true, attachmentType: true, attachmentSize: true }
 
 const USER_SELECT = { id: true, username: true, displayName: true, avatarUrl: true }
 
@@ -120,6 +124,7 @@ export async function discussionsRoutes(app: FastifyInstance) {
             parentId: true,
             content: true,
             createdAt: true,
+            ...POST_ATTACH,
             author: { select: USER_SELECT },
             reactions: { select: { emoji: true, userId: true } }
           }
@@ -144,6 +149,10 @@ export async function discussionsRoutes(app: FastifyInstance) {
           parentId: p.parentId,
           content: p.content,
           createdAt: p.createdAt,
+          attachmentUrl: p.attachmentUrl,
+          attachmentName: p.attachmentName,
+          attachmentType: p.attachmentType,
+          attachmentSize: p.attachmentSize,
           author: p.author,
           reactions: aggregateReactions(p.reactions, user.userId)
         }))
@@ -156,17 +165,27 @@ export async function discussionsRoutes(app: FastifyInstance) {
     const user = getUserFromHeader(request.headers.authorization)
     if (!user) return reply.code(401).send({ error: 'Не авторизован' })
     const { id } = request.params as { id: string }
-    const body = request.body as { content?: string; parentId?: string }
+    const body = request.body as { content?: string; parentId?: string; attachment?: unknown }
     const content = (body.content || '').trim()
-    if (!content) return reply.code(400).send({ error: 'Пустой пост' })
+    const attachment = sanitizeAttachment(body.attachment)
+    if (!content && !attachment) return reply.code(400).send({ error: 'Пустой пост' })
 
     const disc = await prisma.discussion.findUnique({ where: { id }, select: { serverId: true, title: true } })
     if (!disc) return reply.code(404).send({ error: 'Не найдено' })
     if (!(await canAccess(user.userId, disc.serverId, isAdmin(user)))) return reply.code(403).send({ error: 'Нет доступа' })
 
     const post = await prisma.post.create({
-      data: { discussionId: id, parentId: body.parentId || null, authorId: user.userId, content },
-      select: { id: true, parentId: true, content: true, createdAt: true, author: { select: USER_SELECT } }
+      data: {
+        discussionId: id,
+        parentId: body.parentId || null,
+        authorId: user.userId,
+        content,
+        attachmentUrl: attachment?.url ?? null,
+        attachmentName: attachment?.name ?? null,
+        attachmentType: attachment?.type ?? null,
+        attachmentSize: attachment?.size ?? null
+      },
+      select: { id: true, parentId: true, content: true, createdAt: true, ...POST_ATTACH, author: { select: USER_SELECT } }
     })
     // «подпрыгивает» в списке по активности
     await prisma.discussion.update({ where: { id }, data: { updatedAt: new Date() } })

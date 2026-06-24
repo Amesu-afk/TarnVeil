@@ -327,6 +327,88 @@
   opacity: 0.5;
   cursor: default;
 }
+/* Кнопка-скрепка (прикрепить файл) */
+.th-comp-ic {
+  width: 42px;
+  height: 42px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--text-muted);
+}
+.th-comp-ic:hover {
+  color: var(--text-bright);
+  background: var(--surface-2);
+}
+/* Превью прикреплённого файла перед отправкой */
+.th-attach {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-2);
+  padding: 8px 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  font-size: var(--fs-sm);
+  color: var(--text);
+}
+.th-attach-thumb {
+  width: 36px;
+  height: 36px;
+  border-radius: 6px;
+  object-fit: cover;
+}
+.th-attach-name {
+  font-weight: 600;
+  color: var(--text-bright);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.th-attach-size {
+  color: var(--text-muted);
+}
+.th-attach-x {
+  margin-left: auto;
+  flex: none;
+  color: var(--text-muted);
+}
+.th-attach-x:hover {
+  color: var(--danger);
+}
+.th-attach-load {
+  color: var(--text-muted);
+}
+.th-attach-err {
+  color: var(--danger);
+}
+/* Вложение внутри поста */
+.th-post-img {
+  display: block;
+  max-width: min(360px, 100%);
+  max-height: 280px;
+  border-radius: var(--r-md);
+  margin-top: var(--sp-2);
+  cursor: pointer;
+}
+.th-post-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: var(--sp-2);
+  padding: 8px 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  color: var(--brand);
+  font-weight: 600;
+  font-size: var(--fs-sm);
+}
+.th-post-file:hover {
+  background: var(--surface);
+}
 
 /* Правая панель «О теме» */
 .th-rp-title {

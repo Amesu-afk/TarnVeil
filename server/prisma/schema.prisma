@@ -230,6 +230,12 @@ model Post {
   content      String
   createdAt    DateTime @default(now())
 
+  // Необязательное вложение (как у Message/DirectMessage): метаданные, файл в server/uploads
+  attachmentUrl  String?
+  attachmentName String?
+  attachmentType String?
+  attachmentSize Int?
+
   discussion Discussion @relation(fields: [discussionId], references: [id], onDelete: Cascade)
   author     User       @relation("PostAuthor", fields: [authorId], references: [id], onDelete: Cascade)
   parent     Post?      @relation("PostReplies", fields: [parentId], references: [id], onDelete: Cascade)
