@@ -235,7 +235,7 @@ export default function TopNav() {
         {!Capacitor.isNativePlatform() && (
           <a
             className="icon-btn download"
-            href={fileUrl('/download/voxgrid.apk')}
+            href={fileUrl('/download/tarnveil.apk')}
             download
             title="Скачать приложение для Android"
             aria-label="Скачать приложение для Android"

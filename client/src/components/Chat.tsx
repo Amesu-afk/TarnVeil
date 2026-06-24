@@ -1670,7 +1670,7 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
         {!Capacitor.isNativePlatform() && (
           <a
             className="server-icon download"
-            href={fileUrl('/download/voxgrid.apk')}
+            href={fileUrl('/download/tarnveil.apk')}
             title="Скачать приложение для Android"
             download
           >

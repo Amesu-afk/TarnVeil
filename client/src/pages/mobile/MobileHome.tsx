@@ -152,7 +152,7 @@ export default function MobileHome() {
         <Icon name="search" size={20} />
       </button>
       {!Capacitor.isNativePlatform() && (
-        <a className="m-iconbtn download" href={fileUrl('/download/voxgrid.apk')} download aria-label="Скачать для Android">
+        <a className="m-iconbtn download" href={fileUrl('/download/tarnveil.apk')} download aria-label="Скачать для Android">
           <Icon name="download" size={20} />
         </a>
       )}

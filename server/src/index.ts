@@ -92,7 +92,7 @@ fastify.register(fastifyStatic, {
   }
 })
 
-// Раздача Android-APK для скачивания прямо с сайта (кнопка в клиенте → /download/voxgrid.apk).
+// Раздача Android-APK для скачивания прямо с сайта (кнопка в клиенте → /download/tarnveil.apk).
 // Папка downloads/ — как uploads/: вне git, переживает редеплой (git archive её не трогает).
 // no-cache, чтобы пользователи всегда получали свежий APK после пересборки.
 const DOWNLOAD_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'downloads')
