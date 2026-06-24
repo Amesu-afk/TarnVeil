@@ -255,13 +255,14 @@
 }
 .th-comp-row {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   gap: var(--sp-2);
 }
 .th-comp-field {
   flex: 1;
+  min-width: 0; /* иначе flex-поле не сжимается и выдавливает кнопку «отправить» за край */
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   gap: var(--sp-2);
   padding: 10px 16px;
   background: var(--surface-2);
@@ -272,13 +273,29 @@
 .th-comp-field:focus-within {
   border-color: var(--brand);
 }
-.th-comp-field input {
+/* Многострочное поле: обычный радиус вместо «пилюли» (как в личке) */
+.th-comp-field.multiline {
+  border-radius: var(--r-lg);
+}
+.th-comp-field input,
+.th-comp-field textarea {
   flex: 1;
+  min-width: 0;
   background: none;
   border: none;
   outline: none;
   color: var(--text-bright);
   font-size: var(--fs-md);
+}
+/* Растёт под текст (высоту считает JS), дальше — внутренний скролл */
+.th-comp-field textarea {
+  display: block;
+  resize: none;
+  font-family: inherit;
+  line-height: 1.4;
+  max-height: 140px;
+  padding: 0;
+  margin: 0;
 }
 .th-comp-emoji {
   flex: none;

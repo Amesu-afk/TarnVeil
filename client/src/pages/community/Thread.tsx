@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useNavigate, useOutletContext, useParams } from 'react-router-dom'
 import Avatar from '../../components/ui/Avatar'
 import { Icon } from '../../components/ui/Icon'
@@ -6,6 +6,7 @@ import { cx } from '../../lib/ui'
 import { api } from '../../lib/api'
 import { EMOJIS } from '../../lib/emoji'
 import { formatAgo } from '../../lib/format'
+import { useIsMobile } from '../../lib/useIsMobile'
 import { useAppCtx } from '../../app/AppContext'
 import { useAppData, type Community } from '../../app/AppData'
 import './discussions.css'
@@ -54,6 +55,7 @@ export default function Thread() {
   const community = useOutletContext<Community>()
   const { discussionId = '' } = useParams()
   const nav = useNavigate()
+  const isMobile = useIsMobile()
   const { token, user } = useAppCtx()
   const meId = user.id
   const { nameOf, markDiscussionRead, setActiveDiscussion } = useAppData()
@@ -61,6 +63,8 @@ export default function Thread() {
   const [disc, setDisc] = useState<ThreadDisc | null>(null)
   const [loading, setLoading] = useState(true)
   const [text, setText] = useState('')
+  const [multiline, setMultiline] = useState(false)
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
   const [replyTo, setReplyTo] = useState<ThreadPost | null>(null)
   const [emojiOpen, setEmojiOpen] = useState(false)
   const [pickerFor, setPickerFor] = useState<string | null>(null)
@@ -89,6 +93,16 @@ export default function Thread() {
     markDiscussionRead(discussionId)
     return () => setActiveDiscussion(null)
   }, [discussionId, setActiveDiscussion, markDiscussionRead])
+
+  // Авто-рост поля ответа под текст (до ~6 строк, дальше внутренний скролл) — как в личке.
+  useEffect(() => {
+    const ta = textareaRef.current
+    if (!ta) return
+    ta.style.height = 'auto'
+    const sh = ta.scrollHeight
+    if (text) ta.style.height = Math.min(sh, 140) + 'px'
+    setMultiline(!!text && sh > 34)
+  }, [text])
 
   function toggleReact(postId: string, emoji: string) {
     setPickerFor(null)
@@ -120,8 +134,7 @@ export default function Thread() {
     api.toggleReaction(postId, emoji, token).catch(() => load())
   }
 
-  async function submit(e: FormEvent) {
-    e.preventDefault()
+  async function submit() {
     const content = text.trim()
     if (!content || !disc) return
     try {
@@ -133,6 +146,10 @@ export default function Thread() {
     } catch {
       /* игнор */
     }
+  }
+  function send(e: FormEvent) {
+    e.preventDefault()
+    submit()
   }
 
   async function togglePin() {
@@ -353,7 +370,7 @@ export default function Thread() {
           </div>
         </div>
 
-        <form className="th-composer" onSubmit={submit}>
+        <form className="th-composer" onSubmit={send}>
           {emojiOpen && (
             <div className="th-emoji th-emoji-composer">
               {EMOJIS.map((em) => (
@@ -374,10 +391,20 @@ export default function Thread() {
             </div>
           )}
           <div className="th-comp-row">
-            <div className="th-comp-field">
-              <input
+            <div className={'th-comp-field' + (multiline ? ' multiline' : '')}>
+              <textarea
+                ref={textareaRef}
                 value={text}
+                rows={1}
                 onChange={(e) => setText(e.target.value)}
+                onKeyDown={(e) => {
+                  // Десктоп: Enter — отправить, Shift+Enter — перенос. Мобилка: Enter переносит
+                  // строку (отправка кнопкой). isComposing — не рвать ввод через IME. Как в личке.
+                  if (!isMobile && e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                    e.preventDefault()
+                    submit()
+                  }
+                }}
                 placeholder={replyTo ? `Ответить ${nameOf(replyTo.author)}` : 'Ответить в обсуждении'}
               />
               <button type="button" className="th-comp-emoji" title="Эмодзи" onClick={() => setEmojiOpen((o) => !o)}>
