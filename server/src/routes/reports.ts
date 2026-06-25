@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import { prisma } from '../lib/prisma'
 import { getUserFromHeader, isAdmin } from '../lib/auth'
+import { logAdminAction } from '../lib/audit'
 
 const TARGET_TYPES = new Set(['user', 'message', 'dm', 'discussion', 'post'])
 
@@ -42,7 +43,23 @@ export async function reportsRoutes(app: FastifyInstance) {
         reporter: { select: { id: true, username: true, displayName: true } }
       }
     })
-    return reply.send({ reports })
+
+    // Обогащаем жалобы на пользователя именем цели (на кого жалоба) — одним батч-запросом.
+    const userTargetIds = reports.filter((r) => r.targetType === 'user').map((r) => r.targetId)
+    const targets = userTargetIds.length
+      ? await prisma.user.findMany({
+          where: { id: { in: userTargetIds } },
+          select: { id: true, username: true, displayName: true }
+        })
+      : []
+    const tmap = new Map(targets.map((u) => [u.id, u]))
+
+    return reply.send({
+      reports: reports.map((r) => ({
+        ...r,
+        targetUser: r.targetType === 'user' ? tmap.get(r.targetId) ?? null : null
+      }))
+    })
   })
 
   // Закрыть жалобу (только админ)
@@ -52,6 +69,7 @@ export async function reportsRoutes(app: FastifyInstance) {
     if (!isAdmin(user)) return reply.code(403).send({ error: 'Только для администратора' })
     const { id } = request.params as { id: string }
     await prisma.report.updateMany({ where: { id }, data: { resolved: true } })
+    await logAdminAction(user, 'resolve_report', 'report', id)
     return reply.send({ ok: true })
   })
 }

@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import { prisma } from '../lib/prisma'
 import { getUserFromHeader } from '../lib/auth'
+import { decryptDM } from '../lib/dmCrypto'
 
 export async function dmRoutes(app: FastifyInstance) {
   // Список диалогов: с кем уже переписывался + последнее сообщение (для экрана «Друзья»)
@@ -28,7 +29,7 @@ export async function dmRoutes(app: FastifyInstance) {
       const other = m.senderId === user.userId ? m.recipient : m.sender
       if (seen.has(other.id)) continue
       seen.add(other.id)
-      conversations.push({ user: other, lastContent: m.content, lastAt: m.createdAt })
+      conversations.push({ user: other, lastContent: decryptDM(m.content), lastAt: m.createdAt })
     }
     return reply.send({ conversations })
   })
@@ -63,7 +64,7 @@ export async function dmRoutes(app: FastifyInstance) {
       }
     })
     messages.reverse() // отдаём в хронологическом порядке (сначала старые)
-    return reply.send({ messages })
+    return reply.send({ messages: messages.map((m) => ({ ...m, content: decryptDM(m.content) })) })
   })
 
   // Общие сообщества: серверы, где участники И я, И собеседник.
@@ -133,6 +134,6 @@ export async function dmRoutes(app: FastifyInstance) {
         sender: { select: { id: true, username: true, displayName: true, avatarUrl: true } }
       }
     })
-    return reply.send({ messages })
+    return reply.send({ messages: messages.map((m) => ({ ...m, content: decryptDM(m.content) })) })
   })
 }

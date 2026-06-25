@@ -1,0 +1,385 @@
+import { useEffect, useState } from 'react'
+import { Navigate } from 'react-router-dom'
+import { useAppCtx } from '../app/AppContext'
+import PageShell from '../components/ui/PageShell'
+import Modal from '../components/ui/Modal'
+import Avatar from '../components/ui/Avatar'
+import { Icon } from '../components/ui/Icon'
+import { api } from '../lib/api'
+import { cx } from '../lib/ui'
+import { formatLastSeen, formatAgo, plural } from '../lib/format'
+import './admin.css'
+
+interface AdminUser {
+  id: string
+  username: string
+  displayName?: string | null
+  avatarUrl?: string | null
+  createdAt: string
+  lastSeenAt?: string | null
+  bannedAt?: string | null
+  bannedUntil?: string | null
+  bannedReason?: string | null
+  isAdmin?: boolean
+  _count?: { messages: number; ownedServers: number; memberships: number }
+}
+
+interface ReportTarget {
+  id: string
+  username: string
+  displayName?: string | null
+}
+interface ReportItem {
+  id: string
+  targetType: string
+  targetId: string
+  reason: string
+  resolved: boolean
+  createdAt: string
+  reporter: { id: string; username: string; displayName?: string | null }
+  targetUser?: ReportTarget | null
+}
+
+interface AuditItem {
+  id: string
+  adminName: string
+  action: string
+  targetType: string
+  targetId: string
+  targetName?: string | null
+  details: string
+  createdAt: string
+}
+
+const REPORT_LABELS: Record<string, string> = {
+  user: 'Пользователь',
+  message: 'Сообщение',
+  dm: 'Личное сообщение',
+  discussion: 'Обсуждение',
+  post: 'Пост в обсуждении'
+}
+const ACTION_LABELS: Record<string, string> = {
+  ban: 'Бан',
+  unban: 'Снятие бана',
+  delete_user: 'Удаление пользователя',
+  resolve_report: 'Закрытие жалобы'
+}
+
+// Активен ли бан (срок не истёк или бессрочный) — то же правило, что на сервере.
+function banActive(u: AdminUser): boolean {
+  if (!u.bannedAt) return false
+  if (!u.bannedUntil) return true
+  return new Date(u.bannedUntil).getTime() > Date.now()
+}
+
+type Tab = 'users' | 'reports' | 'audit'
+
+// Админ-панель: единое «пространство» для модерации платформы (только для администратора).
+export default function AdminPage() {
+  const { user, token } = useAppCtx()
+  const [tab, setTab] = useState<Tab>('users')
+  const [users, setUsers] = useState<AdminUser[] | null>(null)
+  const [reports, setReports] = useState<ReportItem[] | null>(null)
+  const [audit, setAudit] = useState<AuditItem[] | null>(null)
+  const [q, setQ] = useState('')
+  const [err, setErr] = useState('')
+
+  // Цель бана для модалки + её параметры
+  const [banTarget, setBanTarget] = useState<AdminUser | null>(null)
+  const [banReason, setBanReason] = useState('')
+  const [banDays, setBanDays] = useState('0') // '0' = бессрочно
+  const [banBusy, setBanBusy] = useState(false)
+
+  useEffect(() => {
+    if (!user.isAdmin) return
+    ;(async () => {
+      try {
+        const [u, r, a] = await Promise.all([
+          api.adminListUsers(token),
+          api.adminListReports(token),
+          api.adminAuditLog(token)
+        ])
+        setUsers(u.users)
+        setReports(r.reports)
+        setAudit(a.actions)
+      } catch (e) {
+        setErr(e instanceof Error ? e.message : 'Не удалось загрузить данные')
+      }
+    })()
+  }, [token, user.isAdmin])
+
+  // Не админ — на главную (на случай прямого захода по /#/admin)
+  if (!user.isAdmin) return <Navigate to="/" replace />
+
+  async function doBan() {
+    if (!banTarget || banBusy) return
+    setBanBusy(true)
+    setErr('')
+    try {
+      const days = Number(banDays) > 0 ? Number(banDays) : null
+      const res = await api.adminBanUser(banTarget.id, banReason.trim(), days, token)
+      const until: string | null = res.bannedUntil ?? null
+      setUsers(
+        (prev) =>
+          prev?.map((u) =>
+            u.id === banTarget.id
+              ? { ...u, bannedAt: new Date().toISOString(), bannedUntil: until, bannedReason: banReason.trim() || null }
+              : u
+          ) ?? null
+      )
+      setBanTarget(null)
+      setBanReason('')
+      setBanDays('0')
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Не удалось забанить')
+    } finally {
+      setBanBusy(false)
+    }
+  }
+
+  async function doUnban(u: AdminUser) {
+    setErr('')
+    try {
+      await api.adminUnbanUser(u.id, token)
+      setUsers(
+        (prev) =>
+          prev?.map((x) => (x.id === u.id ? { ...x, bannedAt: null, bannedUntil: null, bannedReason: null } : x)) ?? null
+      )
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Не удалось снять бан')
+    }
+  }
+
+  async function doDelete(u: AdminUser) {
+    if (!window.confirm(`Удалить «${u.displayName || u.username}» со всеми данными? Это необратимо.`)) return
+    setErr('')
+    try {
+      await api.adminDeleteUser(u.id, token)
+      setUsers((prev) => prev?.filter((x) => x.id !== u.id) ?? null)
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Не удалось удалить')
+    }
+  }
+
+  async function doResolve(id: string) {
+    setErr('')
+    try {
+      await api.adminResolveReport(id, token)
+      setReports((prev) => prev?.filter((r) => r.id !== id) ?? null)
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Не удалось закрыть жалобу')
+    }
+  }
+
+  const ql = q.trim().toLowerCase()
+  const shownUsers = (users ?? []).filter(
+    (u) => !ql || u.username.toLowerCase().includes(ql) || (u.displayName ?? '').toLowerCase().includes(ql)
+  )
+  const bannedCount = (users ?? []).filter(banActive).length
+  const openReports = reports?.length ?? 0
+
+  return (
+    <PageShell centerClassName="adm-center">
+      <div className="adm-wrap">
+        <div className="adm-head">
+          <div>
+            <h1 className="adm-title">
+              <Icon name="shield" size={22} /> Админ-панель
+            </h1>
+            <div className="adm-sub">Модерация платформы — только для администратора</div>
+          </div>
+          <div className="adm-stats">
+            <span className="adm-stat">
+              <b>{users?.length ?? '—'}</b> польз.
+            </span>
+            <span className="adm-stat danger">
+              <b>{bannedCount}</b> в бане
+            </span>
+            <span className="adm-stat warn">
+              <b>{openReports}</b> жалоб
+            </span>
+          </div>
+        </div>
+
+        <div className="adm-tabs">
+          <button className={cx('adm-tab', tab === 'users' && 'active')} onClick={() => setTab('users')}>
+            Пользователи
+          </button>
+          <button className={cx('adm-tab', tab === 'reports' && 'active')} onClick={() => setTab('reports')}>
+            Жалобы {openReports > 0 && <span className="adm-tab-badge">{openReports}</span>}
+          </button>
+          <button className={cx('adm-tab', tab === 'audit' && 'active')} onClick={() => setTab('audit')}>
+            Журнал
+          </button>
+        </div>
+
+        {err && <div className="adm-err">{err}</div>}
+
+        {/* --- Пользователи --- */}
+        {tab === 'users' && (
+          <>
+            <div className="adm-toolbar">
+              <div className="adm-search">
+                <Icon name="search" size={18} />
+                <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Поиск по имени или логину" />
+              </div>
+            </div>
+            {users === null ? (
+              <div className="adm-empty">Загрузка…</div>
+            ) : shownUsers.length === 0 ? (
+              <div className="adm-empty">Никого не найдено</div>
+            ) : (
+              <div className="adm-list">
+                {shownUsers.map((u) => {
+                  const banned = banActive(u)
+                  return (
+                    <div className={cx('adm-row', banned && 'banned')} key={u.id}>
+                      <Avatar name={u.displayName || u.username} url={u.avatarUrl} size={40} />
+                      <div className="adm-meta">
+                        <div className="adm-name">
+                          {u.displayName || u.username}
+                          {u.isAdmin && <span className="adm-badge admin">админ</span>}
+                          {banned && <span className="adm-badge ban">бан</span>}
+                        </div>
+                        <div className="adm-sub2">
+                          @{u.username} · {u._count?.messages ?? 0}{' '}
+                          {plural(u._count?.messages ?? 0, 'сообщение', 'сообщения', 'сообщений')} ·{' '}
+                          {u._count?.ownedServers ?? 0}{' '}
+                          {plural(u._count?.ownedServers ?? 0, 'сообщество', 'сообщества', 'сообществ')} ·{' '}
+                          {formatLastSeen(u.lastSeenAt)}
+                        </div>
+                        {banned && (
+                          <div className="adm-baninfo">
+                            🔒 {u.bannedReason || 'без причины'}
+                            {u.bannedUntil
+                              ? ` · до ${new Date(u.bannedUntil).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', year: 'numeric' })}`
+                              : ' · бессрочно'}
+                          </div>
+                        )}
+                      </div>
+                      {!u.isAdmin && (
+                        <div className="adm-actions">
+                          {banned ? (
+                            <button className="ghost-btn small" onClick={() => doUnban(u)}>
+                              Разбанить
+                            </button>
+                          ) : (
+                            <button className="ghost-btn small" onClick={() => setBanTarget(u)}>
+                              Бан
+                            </button>
+                          )}
+                          <button className="btn-danger small" onClick={() => doDelete(u)}>
+                            Удалить
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </>
+        )}
+
+        {/* --- Жалобы --- */}
+        {tab === 'reports' && (
+          <>
+            {reports === null ? (
+              <div className="adm-empty">Загрузка…</div>
+            ) : reports.length === 0 ? (
+              <div className="adm-empty">Открытых жалоб нет 🎉</div>
+            ) : (
+              <div className="adm-list">
+                {reports.map((r) => (
+                  <div className="adm-row" key={r.id}>
+                    <div className="adm-rep-ic">
+                      <Icon name="bell" size={18} />
+                    </div>
+                    <div className="adm-meta">
+                      <div className="adm-name">
+                        {REPORT_LABELS[r.targetType] || r.targetType}
+                        {r.targetUser && <span className="adm-rep-target">@{r.targetUser.username}</span>}
+                      </div>
+                      {r.reason && <div className="adm-rep-reason">«{r.reason}»</div>}
+                      <div className="adm-sub2">
+                        от @{r.reporter.username} · {formatAgo(r.createdAt)} · {r.targetType}:{r.targetId.slice(0, 8)}
+                      </div>
+                    </div>
+                    <div className="adm-actions">
+                      <button className="primary small" onClick={() => doResolve(r.id)}>
+                        Закрыть
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="adm-note">
+              🔒 Личная переписка зашифрована и НЕ просматривается из панели. Модерация лички — только
+              по тому, что приложил жалующийся.
+            </div>
+          </>
+        )}
+
+        {/* --- Журнал действий --- */}
+        {tab === 'audit' && (
+          <>
+            {audit === null ? (
+              <div className="adm-empty">Загрузка…</div>
+            ) : audit.length === 0 ? (
+              <div className="adm-empty">Действий пока нет</div>
+            ) : (
+              <div className="adm-list">
+                {audit.map((a) => (
+                  <div className="adm-row audit" key={a.id}>
+                    <div className="adm-meta">
+                      <div className="adm-name">
+                        {ACTION_LABELS[a.action] || a.action}
+                        {a.targetName && <span className="adm-rep-target">{a.targetName}</span>}
+                      </div>
+                      {a.details && <div className="adm-rep-reason">{a.details}</div>}
+                      <div className="adm-sub2">
+                        {a.adminName} · {formatAgo(a.createdAt)}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
+      {/* --- Модалка бана --- */}
+      {banTarget && (
+        <Modal title={`Бан · ${banTarget.displayName || banTarget.username}`} onClose={() => setBanTarget(null)} width={420}>
+          <div className="adm-banform">
+            <label className="adm-label">Причина (увидит пользователь при входе)</label>
+            <input
+              className="set-input"
+              value={banReason}
+              onChange={(e) => setBanReason(e.target.value)}
+              placeholder="Например: спам, оскорбления…"
+              maxLength={200}
+            />
+            <label className="adm-label">Срок</label>
+            <select className="settings-select" value={banDays} onChange={(e) => setBanDays(e.target.value)}>
+              <option value="1">1 день</option>
+              <option value="7">7 дней</option>
+              <option value="30">30 дней</option>
+              <option value="0">Бессрочно</option>
+            </select>
+            <div className="adm-banform-actions">
+              <button className="ghost-btn" onClick={() => setBanTarget(null)} disabled={banBusy}>
+                Отмена
+              </button>
+              <button className="btn-danger" onClick={doBan} disabled={banBusy}>
+                {banBusy ? 'Бан…' : 'Забанить'}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+    </PageShell>
+  )
+}

@@ -9,6 +9,7 @@ import {
   usernameError,
   passwordError
 } from '../lib/auth'
+import { banActive, banMessage } from '../lib/ban'
 
 interface AuthBody {
   username?: string
@@ -65,6 +66,8 @@ export async function authRoutes(app: FastifyInstance) {
     if (!user || !(await verifyPassword(password, user.passwordHash))) {
       return reply.code(401).send({ error: 'Неверное имя или пароль' })
     }
+    // Забаненному вход закрыт (с причиной/сроком)
+    if (banActive(user)) return reply.code(403).send({ error: banMessage(user) })
 
     const token = signToken({ userId: user.id, username: user.username })
     return reply.send({

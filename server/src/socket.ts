@@ -5,6 +5,8 @@ import { canManageServer } from './lib/perms'
 import { setIO } from './lib/realtime'
 import { sendPushToUser, pushEnabled } from './lib/push'
 import { grantCallAccess } from './lib/callGrants'
+import { encryptDM } from './lib/dmCrypto'
+import { banActive } from './lib/ban'
 
 interface Attachment {
   url: string
@@ -122,8 +124,11 @@ export function setupSocket(io: Server) {
     socket.data.user = user
     const db = await prisma.user.findUnique({
       where: { id: user.userId },
-      select: { displayName: true, avatarUrl: true, statusText: true }
+      select: { displayName: true, avatarUrl: true, statusText: true, bannedAt: true, bannedUntil: true }
     })
+    if (!db) return next(new Error('unauthorized'))
+    // Забаненный не подключается к реальному времени (чат/голос/звонки)
+    if (banActive(db)) return next(new Error('banned'))
     socket.data.displayName = db?.displayName || user.username
     socket.data.avatarUrl = db?.avatarUrl ?? null
     socket.data.statusText = db?.statusText ?? null
@@ -305,7 +310,7 @@ export function setupSocket(io: Server) {
         data: {
           senderId: user.userId,
           recipientId,
-          content,
+          content: encryptDM(content), // в БД — шифротекст (at-rest); клиентам ниже шлём открытый text
           attachmentUrl: attachment?.url ?? null,
           attachmentName: attachment?.name ?? null,
           attachmentType: attachment?.type ?? null,
@@ -318,7 +323,7 @@ export function setupSocket(io: Server) {
       })
       const out = {
         id: message.id,
-        content: message.content,
+        content, // открытый текст для доставки (в БД лежит зашифрованным)
         createdAt: message.createdAt,
         senderId: message.senderId,
         recipientId: message.recipientId,

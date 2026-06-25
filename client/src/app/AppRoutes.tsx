@@ -12,6 +12,7 @@ import CommunityDiscussions from '../pages/community/Discussions'
 import CommunityThread from '../pages/community/Thread'
 import CommunityVoice from '../pages/community/Voice'
 import CommunityMembers from '../pages/community/Members'
+import AdminPage from '../pages/AdminPage'
 import Chat from '../components/Chat'
 
 // Корень нового интерфейса: контекст приложения + маршруты.
@@ -45,6 +46,7 @@ export default function AppRoutes({
               <Route path="voice" element={<CommunityVoice />} />
               <Route path="members" element={<CommunityMembers />} />
             </Route>
+            <Route path="/admin" element={<AdminPage />} />
           </Route>
           <Route
             path="/legacy"

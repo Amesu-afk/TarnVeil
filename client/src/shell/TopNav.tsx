@@ -309,6 +309,17 @@ export default function TopNav() {
               >
                 <Icon name="gear" size={16} /> Настройки
               </button>
+              {user.isAdmin && (
+                <button
+                  className="user-menu-settings"
+                  onClick={() => {
+                    setUserOpen(false)
+                    nav('/admin')
+                  }}
+                >
+                  <Icon name="shield" size={16} /> Админ-панель
+                </button>
+              )}
               <button className="user-menu-logout" onClick={onLogout}>
                 <Icon name="leave" size={16} /> Выйти
               </button>

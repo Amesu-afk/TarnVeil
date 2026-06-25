@@ -1,0 +1,277 @@
+/* Админ-панель: единое пространство модерации. Префикс классов adm- */
+
+.adm-center {
+  overflow-y: auto;
+}
+.adm-wrap {
+  max-width: 920px;
+  margin: 0 auto;
+  padding: 24px 24px 48px;
+  width: 100%;
+}
+
+.adm-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+.adm-title {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: var(--fs-xl);
+  color: var(--text-bright);
+  margin: 0;
+}
+.adm-title svg {
+  color: var(--brand);
+}
+.adm-sub {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  margin-top: 4px;
+}
+
+.adm-stats {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.adm-stat {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  padding: 5px 12px;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.adm-stat b {
+  color: var(--text-bright);
+}
+.adm-stat.danger b {
+  color: var(--danger);
+}
+.adm-stat.warn b {
+  color: #e6a23c;
+}
+
+/* Табы */
+.adm-tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 16px;
+}
+.adm-tab {
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  font-size: var(--fs-md);
+  font-weight: 600;
+  padding: 10px 14px;
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  transition: color 0.15s;
+}
+.adm-tab:hover {
+  color: var(--text);
+}
+.adm-tab.active {
+  color: var(--brand);
+  border-bottom-color: var(--brand);
+}
+.adm-tab-badge {
+  background: var(--danger);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  min-width: 18px;
+  height: 18px;
+  border-radius: 9px;
+  padding: 0 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.adm-err {
+  background: rgba(237, 66, 69, 0.12);
+  border: 1px solid var(--danger);
+  color: var(--danger);
+  border-radius: var(--r-md);
+  padding: 9px 12px;
+  font-size: var(--fs-sm);
+  margin-bottom: 12px;
+}
+
+.adm-toolbar {
+  margin-bottom: 12px;
+}
+.adm-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--surface-inset);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  padding: 0 12px;
+  max-width: 360px;
+}
+.adm-search svg {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+.adm-search input {
+  background: none;
+  border: none;
+  outline: none;
+  color: var(--text-bright);
+  font-size: var(--fs-md);
+  padding: 9px 0;
+  width: 100%;
+}
+
+/* Списки */
+.adm-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.adm-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  padding: 12px 14px;
+}
+.adm-row.banned {
+  border-color: rgba(237, 66, 69, 0.4);
+  background: rgba(237, 66, 69, 0.06);
+}
+.adm-meta {
+  flex: 1;
+  min-width: 0;
+}
+.adm-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  color: var(--text-bright);
+  font-weight: 600;
+  font-size: var(--fs-md);
+}
+.adm-sub2 {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  margin-top: 3px;
+  word-break: break-word;
+}
+.adm-baninfo {
+  color: var(--danger);
+  font-size: var(--fs-sm);
+  margin-top: 4px;
+}
+
+.adm-badge {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 1px 7px;
+  border-radius: var(--r-pill);
+}
+.adm-badge.admin {
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+.adm-badge.ban {
+  background: rgba(237, 66, 69, 0.15);
+  color: var(--danger);
+}
+
+.adm-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.adm-rep-ic {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--surface-inset);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #e6a23c;
+  flex-shrink: 0;
+}
+.adm-rep-target {
+  color: var(--brand);
+  font-weight: 600;
+}
+.adm-rep-reason {
+  color: var(--text);
+  font-size: var(--fs-sm);
+  margin-top: 3px;
+  font-style: italic;
+}
+
+.adm-empty {
+  text-align: center;
+  color: var(--text-muted);
+  padding: 40px 0;
+  font-size: var(--fs-md);
+}
+.adm-note {
+  margin-top: 16px;
+  padding: 12px 14px;
+  background: var(--surface-inset);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+
+/* Модалка бана */
+.adm-banform {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.adm-label {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  margin-top: 8px;
+}
+.adm-banform-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+@media (max-width: 600px) {
+  .adm-wrap {
+    padding: 16px 14px 40px;
+  }
+  .adm-row {
+    flex-wrap: wrap;
+  }
+  .adm-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}

@@ -138,6 +138,12 @@ export const api = {
     request(`/admin/reports${all ? '?all=1' : ''}`, {}, token),
   adminResolveReport: (id: string, token: string) =>
     request(`/admin/reports/${id}/resolve`, { method: 'POST', body: JSON.stringify({}) }, token),
+  // Бан: days = число дней или null/0 = бессрочно
+  adminBanUser: (userId: string, reason: string, days: number | null, token: string) =>
+    request(`/admin/users/${userId}/ban`, { method: 'POST', body: JSON.stringify({ reason, days }) }, token),
+  adminUnbanUser: (userId: string, token: string) =>
+    request(`/admin/users/${userId}/unban`, { method: 'POST', body: JSON.stringify({}) }, token),
+  adminAuditLog: (token: string) => request('/admin/audit', {}, token),
 
   // --- Блокировки ---
   listBlocks: (token: string) => request('/blocks', {}, token),

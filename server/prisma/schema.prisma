@@ -21,6 +21,12 @@ model User {
   lastSeenAt   DateTime? // когда последний раз был онлайн (обновляем при отключении сокета)
   statusText   String? // кастомный статус («Играю в…», «Слушаю…»); показывается, пока онлайн
 
+  // Бан (модерация). Если bannedAt задано и бан ещё активен (bannedUntil в будущем или null) —
+  // вход и подключение сокета блокируются. bannedUntil=null → бессрочно. Снятие = очистка полей.
+  bannedAt     DateTime?
+  bannedUntil  DateTime?
+  bannedReason String?
+
   ownedServers Server[]     @relation("ServerOwner")
   memberships  Membership[]
   messages     Message[]
@@ -320,4 +326,20 @@ model Report {
   reporter User @relation("ReportReporter", fields: [reporterId], references: [id], onDelete: Cascade)
 
   @@index([resolved, createdAt])
+}
+
+// Журнал действий администратора (аудит модерации). НАМЕРЕННО без FK на User —
+// чтобы запись пережила удаление цели/админа и оставалась читаемой; имена храним строками.
+model AdminAction {
+  id         String   @id @default(cuid())
+  adminId    String
+  adminName  String
+  action     String // ban | unban | delete_user | resolve_report
+  targetType String // user | report
+  targetId   String
+  targetName String? // имя цели для читаемости (напр. username)
+  details    String   @default("") // причина/срок и прочий контекст
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
 }
