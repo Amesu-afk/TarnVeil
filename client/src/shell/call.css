@@ -152,6 +152,149 @@
   color: var(--text-muted);
 }
 
+/* Единая сетка участников звонка — равные блоки по центру (включая себя).
+   Колонки/строки и размер аватара считаем в JS (cols/rows/tileAvatar). */
+.cs-gallery {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: grid;
+  gap: var(--sp-4);
+  /* верхний отступ — чтобы плитки не лезли под абсолютные пилюли статуса */
+  padding: 46px var(--sp-4) var(--sp-4);
+  place-content: center;
+  justify-items: stretch;
+  align-items: stretch;
+}
+.cs-focus {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: 46px var(--sp-3) var(--sp-3);
+}
+.cs-strip {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--sp-2);
+}
+
+/* Плитка участника */
+.cs-tile {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: var(--r-lg);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  cursor: pointer;
+  transition: border-color 0.15s, transform 0.08s, box-shadow 0.15s;
+}
+.cs-tile:hover {
+  border-color: var(--brand);
+}
+.cs-tile.self {
+  border-color: var(--brand-soft);
+}
+.cs-gallery .cs-tile {
+  width: 100%;
+  height: 100%;
+  min-height: 110px;
+  animation: csTileIn 0.2s ease;
+}
+.cs-gallery .cs-tile:active {
+  transform: scale(0.99);
+}
+.cs-tile.focus {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+}
+.cs-tile.strip {
+  width: 124px;
+  height: 74px;
+  flex: none;
+}
+.cs-mobile .cs-tile.strip {
+  width: 96px;
+  height: 60px;
+}
+@keyframes csTileIn {
+  from {
+    opacity: 0;
+    transform: scale(0.86);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+.cs-tile-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.cs-tile-video.mirror {
+  transform: scaleX(-1);
+}
+.cs-tile-av {
+  display: grid;
+  place-items: center;
+  line-height: 0;
+}
+.cs-tile-av .ui-avatar {
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.4);
+}
+.cs-tile-bar {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+}
+.cs-tile.strip .cs-tile-bar {
+  left: 5px;
+  right: 5px;
+  bottom: 5px;
+}
+.cs-tile-name {
+  min-width: 0;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: #fff;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cs-tile.strip .cs-tile-name {
+  font-size: var(--fs-xs);
+}
+.cs-tile-mute {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--danger);
+  color: #fff;
+}
+.cs-tile.strip .cs-tile-mute {
+  width: 18px;
+  height: 18px;
+}
+
 /* Видео на сцене (камера/экран собеседника) */
 .cs-main-video-wrap {
   position: relative;
@@ -300,6 +443,18 @@
   border: 1px solid var(--line-strong);
   border-radius: var(--r-md);
   box-shadow: var(--sh-lg);
+  animation: csDevmenuPop 0.15s ease;
+}
+/* keyframes сохраняют translateX(-50%) — иначе анимация transform сбила бы центрирование */
+@keyframes csDevmenuPop {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
 }
 .cs-devmenu-item {
   display: block;
@@ -432,8 +587,13 @@
   color: var(--idle);
 }
 .cs-chead-actions {
+  flex: none; /* блок кнопок не сжимается — иначе на узком окне кнопки наезжают друг на друга */
   display: flex;
-  gap: var(--sp-2);
+  align-items: center;
+  gap: var(--sp-3);
+}
+.cs-chead-actions .cs-iconbtn {
+  flex: none;
 }
 .cs-badge {
   padding: 2px 9px;
@@ -456,6 +616,14 @@
 .cs-iconbtn:hover {
   background: var(--surface-3);
   color: var(--text-bright);
+}
+/* Рамку фокуса держим ВНУТРИ кнопки — иначе браузерная обводка вылезает на соседнюю */
+.cs-iconbtn:focus {
+  outline: none;
+}
+.cs-iconbtn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--brand) inset;
 }
 .cs-dctls {
   flex: none;
@@ -618,19 +786,36 @@
   color: var(--idle);
 }
 
-/* Выбор устройства (правая панель / шторка) */
+/* Выбор устройства (правая панель / шторка) — кастомный дропдаун */
 .cs-dev {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-3);
-  padding: var(--sp-2) var(--sp-3);
+  position: relative;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--r-md);
   margin-bottom: var(--sp-2);
+  transition: border-color 0.15s, background 0.15s;
+}
+.cs-dev:hover {
+  background: var(--surface-2);
+}
+.cs-dev.open {
+  border-color: var(--brand);
+}
+.cs-dev-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  width: 100%;
+  padding: var(--sp-2) var(--sp-3);
+  background: none;
+  border: none;
+  text-align: left;
+  cursor: pointer;
 }
 .cs-dev-ic {
   flex: none;
+  display: grid;
+  place-items: center;
   color: var(--brand);
 }
 .cs-dev-body {
@@ -644,19 +829,38 @@
   color: var(--text-muted);
   font-weight: 600;
 }
-.cs-dev-select {
-  width: 100%;
-  background: none;
-  border: none;
-  outline: none;
-  color: var(--text-bright);
+.cs-dev-cur {
   font-size: var(--fs-sm);
   font-weight: 600;
-  padding: 0;
-}
-.cs-dev-select option {
-  background: #15151d;
   color: var(--text-bright);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cs-dev-caret {
+  flex: none;
+  color: var(--text-muted);
+  transition: transform 0.2s ease, color 0.2s ease;
+}
+.cs-dev.open .cs-dev-caret {
+  transform: rotate(180deg);
+  color: var(--brand);
+}
+.cs-dev-menu {
+  padding: var(--sp-1);
+  border-top: 1px solid var(--line);
+  transform-origin: top center;
+  animation: csDevMenuIn 0.16s ease;
+}
+@keyframes csDevMenuIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scaleY(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scaleY(1);
+  }
 }
 
 /* ===== Мобилка ===== */
@@ -830,4 +1034,65 @@
   .cs-params {
     display: none;
   }
+}
+
+/* Кнопка «Параметры звонка» в шапке — видна, когда правая панель скрыта (узкое окно).
+   По умолчанию показана; прячем только на широком окне (>900px), где панель и так есть. */
+.cs-params-toggle {
+  display: grid;
+}
+@media (min-width: 901px) {
+  .cs-params-toggle {
+    display: none;
+  }
+}
+
+/* Выезжающее окно «Параметры звонка» (drawer) для узкого окна */
+.cs-pd-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex;
+  justify-content: flex-end;
+}
+.cs-pd {
+  width: min(360px, 88vw);
+  height: 100%;
+  overflow-y: auto;
+  background: var(--bg-app);
+  border-left: 1px solid var(--line-strong);
+  padding: var(--sp-5);
+  box-shadow: -12px 0 40px rgba(0, 0, 0, 0.45);
+  animation: csPdIn 0.2s ease;
+}
+@keyframes csPdIn {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+.cs-pd-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--sp-2);
+}
+.cs-pd-head .cs-params-title {
+  margin-bottom: 0;
+}
+.cs-pd-close {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-sm);
+  color: var(--text-muted);
+  transition: background 0.14s, color 0.14s;
+}
+.cs-pd-close:hover {
+  background: var(--surface-2);
+  color: var(--text-bright);
 }

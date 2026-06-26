@@ -229,6 +229,14 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       loadRequests()
     })
 
+    // живое обновление дружбы на ОБЕИХ сторонах: принятие заявки, удаление из друзей,
+    // блокировка. Сервер шлёт friend_update обоим участникам — обновляем списки.
+    sock.on('friend_update', () => {
+      loadFriends()
+      loadRequests()
+      loadConversations()
+    })
+
     loadFriends()
     loadRequests()
     loadNicknames()
@@ -245,6 +253,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       sock.off('dm_message')
       sock.off('discussion_activity')
       sock.off('friend_request')
+      sock.off('friend_update')
       setSocket(null)
       disconnectSocket()
     }

@@ -1,8 +1,7 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import PageShell from '../components/ui/PageShell'
 import Avatar from '../components/ui/Avatar'
-import Modal from '../components/ui/Modal'
 import { Icon } from '../components/ui/Icon'
 import { cx } from '../lib/ui'
 import { formatTime } from '../lib/format'
@@ -10,17 +9,10 @@ import { useAppData, type Conversation } from '../app/AppData'
 import { useVoiceCtx } from '../app/VoiceProvider'
 import { useIsMobile } from '../lib/useIsMobile'
 import MobileMessages from './mobile/MobileMessages'
+import MessagesSidebar, { isMessagesTab, type MessagesTab } from './MessagesSidebar'
 import './messages.css'
 
-type Tab = 'all' | 'unread' | 'direct' | 'groups' | 'requests'
-
-const FILTERS: { key: Tab; label: string; icon: string }[] = [
-  { key: 'all', label: 'Все', icon: 'chat' },
-  { key: 'unread', label: 'Непрочитанные', icon: 'dot' },
-  { key: 'direct', label: 'Личные', icon: 'friends' },
-  { key: 'groups', label: 'Групповые', icon: 'group' },
-  { key: 'requests', label: 'Запросы', icon: 'user-plus' },
-]
+type Tab = MessagesTab
 
 function convoTime(iso: string): string {
   const d = new Date(iso)
@@ -43,13 +35,15 @@ function dialogsWord(n: number): string {
 function DesktopMessages() {
   const data = useAppData()
   const nav = useNavigate()
+  const location = useLocation()
   const voice = useVoiceCtx()
-  const { conversations, unreadDms, online, nameOf, friends, incoming } = data
+  const { conversations, unreadDms, online, nameOf } = data
 
-  const [tab, setTab] = useState<Tab>('all')
+  const [tab, setTab] = useState<Tab>(() => {
+    const state = location.state as { tab?: unknown } | null
+    return isMessagesTab(state?.tab) ? state.tab : 'all'
+  })
   const [q, setQ] = useState('')
-  const [newOpen, setNewOpen] = useState(false)
-  const [newQ, setNewQ] = useState('')
   // «Убрать из списка» — локально (история на сервере не удаляется): прячем диалог,
   // пока в нём не появится новое сообщение (lastAt станет позже момента скрытия).
   // Храним {userId: когда скрыт} в localStorage — переживает перезагрузку.
@@ -77,16 +71,6 @@ function DesktopMessages() {
 
   let shown = conversations.filter((c) => !isHidden(c) && (!query || nameOf(c.user).toLowerCase().includes(query)))
   if (tab === 'unread') shown = shown.filter((c) => unreadDms[c.user.id])
-
-  const counts: Record<Tab, number> = {
-    all: conversations.length,
-    unread: unreadCount,
-    direct: conversations.length,
-    groups: 0,
-    requests: incoming.length,
-  }
-
-  const newFriends = friends.filter((f) => !newQ.trim() || nameOf(f).toLowerCase().includes(newQ.trim().toLowerCase()))
 
   function renderConvo(c: Conversation) {
     const id = c.user.id
@@ -124,32 +108,7 @@ function DesktopMessages() {
     )
   }
 
-  const sidebar = (
-    <div className="ms-side">
-      <div className="ms-side-top">
-        <div className="ms-side-title">Сообщения</div>
-        <button className="ms-icon-btn" title="Новое сообщение" onClick={() => setNewOpen(true)}>
-          <Icon name="edit" size={18} />
-        </button>
-      </div>
-      <button className="ms-new-btn" onClick={() => setNewOpen(true)}>
-        <Icon name="edit" size={18} /> Новое сообщение
-      </button>
-      <nav className="ms-filters">
-        {FILTERS.map((f) => (
-          <button key={f.key} className={cx('ms-filter', tab === f.key && 'active')} onClick={() => setTab(f.key)}>
-            {f.key === 'unread' ? <span className="ms-dot" /> : <Icon name={f.icon} size={18} />}
-            <span className="ms-filter-label">{f.label}</span>
-            <span className="ms-filter-count">{counts[f.key]}</span>
-          </button>
-        ))}
-      </nav>
-      <div className="ms-side-note">
-        <Icon name="lock" size={18} />
-        <span>Ваши сообщения защищены — их видят только участники диалога.</span>
-      </div>
-    </div>
-  )
+  const sidebar = <MessagesSidebar activeTab={tab} onTabChange={setTab} />
 
   const right = (
     <div>
@@ -181,7 +140,7 @@ function DesktopMessages() {
 
   return (
     <>
-      <PageShell sidebar={sidebar} right={right}>
+      <PageShell sidebar={sidebar} right={right} className="ms-list-shell">
         <div className="ms-head">
           <h1>Личные и групповые диалоги</h1>
         </div>
@@ -213,33 +172,6 @@ function DesktopMessages() {
         )}
       </PageShell>
 
-      {newOpen && (
-        <Modal title="Новое сообщение" onClose={() => setNewOpen(false)}>
-          <div className="ms-new-search">
-            <Icon name="search" size={18} />
-            <input autoFocus value={newQ} onChange={(e) => setNewQ(e.target.value)} placeholder="Найти друга" />
-          </div>
-          <div className="ms-new-list">
-            {newFriends.length === 0 ? (
-              <div className="ms-new-empty">{friends.length === 0 ? 'Сначала добавьте друзей' : 'Никого не нашлось'}</div>
-            ) : (
-              newFriends.map((f) => (
-                <button
-                  key={f.id}
-                  className="ms-new-item"
-                  onClick={() => {
-                    setNewOpen(false)
-                    nav(`/messages/${f.id}`)
-                  }}
-                >
-                  <Avatar name={nameOf(f)} url={f.avatarUrl} size={36} online={online.has(f.id)} />
-                  <span>{nameOf(f)}</span>
-                </button>
-              ))
-            )}
-          </div>
-        </Modal>
-      )}
     </>
   )
 }

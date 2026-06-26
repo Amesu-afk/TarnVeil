@@ -11,6 +11,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import PageShell from '../components/ui/PageShell'
 import Avatar from '../components/ui/Avatar'
 import Modal from '../components/ui/Modal'
+import VoiceMessage from '../components/VoiceMessage'
 import { Icon } from '../components/ui/Icon'
 import { cx } from '../lib/ui'
 import { api, fileUrl } from '../lib/api'
@@ -21,6 +22,7 @@ import { useAppCtx } from '../app/AppContext'
 import { useAppData, type Attachment, type DMMessage, type PersonUser } from '../app/AppData'
 import { useVoiceCtx } from '../app/VoiceProvider'
 import { useIsMobile } from '../lib/useIsMobile'
+import MessagesSidebar from './MessagesSidebar'
 import './messages.css'
 
 // Подсветка совпадений поиска внутри текста сообщения
@@ -73,6 +75,23 @@ export default function DmPage() {
   const typingTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+
+  // Кнопка «вниз»: показываем, когда лента прокручена вверх; считаем пришедшие за это время
+  const [showScrollBtn, setShowScrollBtn] = useState(false)
+  const [newCount, setNewCount] = useState(0)
+  const msgsRef = useRef<HTMLDivElement>(null)
+  const prevLenRef = useRef(0)
+  const justOpenedRef = useRef(true)
+
+  // Голосовые сообщения (MediaRecorder → загрузка как audio-вложение)
+  const [recording, setRecording] = useState(false)
+  const [recordSeconds, setRecordSeconds] = useState(0)
+  const [voiceSending, setVoiceSending] = useState(false)
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null)
+  const recChunksRef = useRef<Blob[]>([])
+  const recStreamRef = useRef<MediaStream | null>(null)
+  const recTimerRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined)
+  const recCancelRef = useRef(false)
 
   // Собеседник: из друзей (там есть lastSeenAt) → из диалогов → из сообщений → заглушка.
   const peer: PersonUser =
@@ -151,10 +170,52 @@ export default function DmPage() {
     }
   }, [socket, userId, meId, markDmRead])
 
-  // Автопрокрутка вниз
+  // Сброс состояния прокрутки при переходе в другой диалог
   useEffect(() => {
+    justOpenedRef.current = true
+    prevLenRef.current = 0
+    setShowScrollBtn(false)
+    setNewCount(0)
+  }, [userId])
+
+  // Умная автопрокрутка: при первом показе диалога и для своих сообщений — всегда вниз;
+  // при чужом сообщении прокручиваем, только если пользователь уже у низа (иначе не
+  // вырываем его из чтения истории — вместо этого копим счётчик на кнопке «вниз»).
+  useEffect(() => {
+    const el = msgsRef.current
+    const grew = messages.length > prevLenRef.current
+    const lastOwn = messages.length > 0 && messages[messages.length - 1].senderId === meId
+    prevLenRef.current = messages.length
+    if (!el) return
+    if (justOpenedRef.current && messages.length > 0) {
+      bottomRef.current?.scrollIntoView() // мгновенно при открытии
+      justOpenedRef.current = false
+      setNewCount(0)
+      setShowScrollBtn(false)
+      return
+    }
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 160
+    if (nearBottom || lastOwn) {
+      bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+      setNewCount(0)
+    } else if (grew) {
+      setNewCount((c) => c + 1)
+    }
+  }, [messages, peerTyping, meId])
+
+  // Слежение за прокруткой ленты — показать/скрыть кнопку «вниз»
+  function onMsgsScroll() {
+    const el = msgsRef.current
+    if (!el) return
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 160
+    setShowScrollBtn(!nearBottom)
+    if (nearBottom) setNewCount(0)
+  }
+  function scrollToBottom() {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages, peerTyping])
+    setNewCount(0)
+    setShowScrollBtn(false)
+  }
 
   // Авто-рост поля ввода под текст (до ~6 строк, дальше — внутренний скролл).
   // Растим только под реальный текст: пустое поле = 1 строка, иначе перенос
@@ -263,6 +324,87 @@ export default function DmPage() {
     }
   }
 
+  // --- Голосовые сообщения ---
+  function recMime(): string {
+    const cands = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4']
+    for (const c of cands) if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported?.(c)) return c
+    return ''
+  }
+  function stopRecTracks() {
+    recStreamRef.current?.getTracks().forEach((t) => t.stop())
+    recStreamRef.current = null
+    clearInterval(recTimerRef.current)
+    setRecording(false)
+  }
+  async function startRecording() {
+    if (recording) return
+    setUploadError('')
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      recStreamRef.current = stream
+      const mime = recMime()
+      const mr = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined)
+      recChunksRef.current = []
+      recCancelRef.current = false
+      mr.ondataavailable = (e) => {
+        if (e.data && e.data.size) recChunksRef.current.push(e.data)
+      }
+      mr.onstop = onRecordStop
+      mediaRecorderRef.current = mr
+      mr.start()
+      setRecording(true)
+      setRecordSeconds(0)
+      let sec = 0
+      recTimerRef.current = setInterval(() => {
+        sec += 1
+        setRecordSeconds(sec)
+        if (sec >= 300) sendRecording() // мягкий предел ~5 мин (и так есть лимит 10 МБ)
+      }, 1000)
+    } catch {
+      setUploadError('Нет доступа к микрофону')
+    }
+  }
+  function cancelRecording() {
+    recCancelRef.current = true
+    mediaRecorderRef.current?.stop() // → onRecordStop (отбросит)
+  }
+  function sendRecording() {
+    if (!recording) return
+    recCancelRef.current = false
+    mediaRecorderRef.current?.stop() // → onRecordStop (загрузит и отправит)
+  }
+  async function onRecordStop() {
+    const mime = mediaRecorderRef.current?.mimeType || 'audio/webm'
+    const cancelled = recCancelRef.current
+    const chunks = recChunksRef.current
+    recChunksRef.current = []
+    stopRecTracks()
+    if (cancelled || chunks.length === 0) return
+    const blob = new Blob(chunks, { type: mime })
+    const ext = mime.includes('ogg') ? 'ogg' : mime.includes('mp4') ? 'm4a' : 'webm'
+    const file = new File([blob], `Голосовое сообщение.${ext}`, { type: mime.split(';')[0] })
+    setVoiceSending(true)
+    try {
+      const res = await api.uploadFile(file, token)
+      sendDm(peer, '', res) // отправляем сразу как голосовое (audio-вложение)
+    } catch {
+      setUploadError('Не удалось отправить голосовое')
+    } finally {
+      setVoiceSending(false)
+    }
+  }
+  function fmtRec(s: number): string {
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+  }
+  const canSendMessage = !!text.trim() || !!pendingFile
+  // Остановить запись/освободить микрофон при уходе со страницы
+  useEffect(() => {
+    return () => {
+      recStreamRef.current?.getTracks().forEach((t) => t.stop())
+      clearInterval(recTimerRef.current)
+    }
+  }, [])
+
   // Файлы и ссылки для инфо-панели
   const files = messages.filter((m) => m.attachmentUrl).slice(-10).reverse()
   const links = messages
@@ -291,6 +433,7 @@ export default function DmPage() {
     }
     const own = m.senderId === meId
     const isImage = m.attachmentUrl && (m.attachmentType || '').startsWith('image')
+    const isAudio = m.attachmentUrl && (m.attachmentType || '').startsWith('audio')
     items.push(
       <div className={cx('ms-row', own && 'own', m.pinned && 'pinned')} key={m.id} data-mid={m.id}>
         <div className="ms-bubble">
@@ -298,6 +441,8 @@ export default function DmPage() {
           {m.attachmentUrl &&
             (isImage ? (
               <img src={fileUrl(m.attachmentUrl)} alt="" onClick={() => window.open(fileUrl(m.attachmentUrl!), '_blank')} />
+            ) : isAudio ? (
+              <VoiceMessage src={fileUrl(m.attachmentUrl)} />
             ) : (
               <a className="ms-file" href={fileUrl(m.attachmentUrl)} target="_blank" rel="noreferrer">
                 <Icon name="link" size={16} /> {m.attachmentName || 'файл'}
@@ -403,10 +548,11 @@ export default function DmPage() {
       )}
     </div>
   )
+  const sidebar = isMobile ? undefined : <MessagesSidebar />
 
   return (
     <>
-      <PageShell right={isMobile ? undefined : right} centerClassName="ms-center">
+      <PageShell sidebar={sidebar} right={isMobile ? undefined : right} centerClassName="ms-center">
         <div className="ms-dlg">
         <div className="ms-dlg-head">
           {isMobile && (
@@ -513,13 +659,21 @@ export default function DmPage() {
           </div>
         )}
 
-        <div className="ms-msgs">
-          {messages.length === 0 && <div className="ms-empty">Начните переписку с {nameOf(peer)} 👋</div>}
-          {messages.length > 0 && sq && shownMessages.length === 0 && (
-            <div className="ms-empty">Ничего не найдено</div>
+        <div className="ms-scrollwrap">
+          <div className="ms-msgs" ref={msgsRef} onScroll={onMsgsScroll}>
+            {messages.length === 0 && <div className="ms-empty">Начните переписку с {nameOf(peer)} 👋</div>}
+            {messages.length > 0 && sq && shownMessages.length === 0 && (
+              <div className="ms-empty">Ничего не найдено</div>
+            )}
+            {items}
+            <div ref={bottomRef} />
+          </div>
+          {showScrollBtn && (
+            <button className="ms-scrolldown" onClick={scrollToBottom} title="Вниз" aria-label="Прокрутить вниз">
+              <Icon name="chevron" size={20} />
+              {newCount > 0 && <span className="ms-scrolldown-badge">{newCount > 9 ? '9+' : newCount}</span>}
+            </button>
           )}
-          {items}
-          <div ref={bottomRef} />
         </div>
 
         {peerTyping && <div className="ms-typing">{nameOf(peer)} печатает…</div>}
@@ -565,49 +719,70 @@ export default function DmPage() {
               )}
             </div>
           )}
-          <div className="ms-comp-row">
-            <button
-              type="button"
-              className="ms-comp-ic"
-              title="Прикрепить файл"
-              onClick={() => fileInputRef.current?.click()}
-            >
-              <Icon name="paperclip" size={20} />
-            </button>
-            <div className={'ms-comp-field' + (multiline ? ' multiline' : '')}>
-              <textarea
-                ref={textareaRef}
-                value={text}
-                rows={1}
-                onChange={(e) => {
-                  setText(e.target.value)
-                  if (e.target.value) notifyDmTyping(userId)
-                }}
-                onKeyDown={(e) => {
-                  // Десктоп: Enter — отправить, Shift+Enter — перенос строки.
-                  // Мобилка: Enter всегда переносит строку (отправка кнопкой), чтобы можно
-                  // было писать в несколько строк. isComposing — не рвать ввод через IME.
-                  if (!isMobile && e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                    e.preventDefault()
-                    submit()
-                  }
-                }}
-                onPaste={handlePaste}
-                placeholder={isMobile ? 'Сообщение…' : `Сообщение для ${nameOf(peer)}`}
-              />
-              <button type="button" className="ms-comp-emoji" title="Эмодзи" onClick={() => setEmojiOpen((o) => !o)}>
-                <Icon name="smile" size={20} />
+          {voiceSending && (
+            <div className="ms-attach">
+              <span className="ms-attach-load">Отправка голосового…</span>
+            </div>
+          )}
+          {recording ? (
+            <div className="ms-rec-bar">
+              <button type="button" className="ms-rec-cancel" title="Отменить запись" onClick={cancelRecording}>
+                <Icon name="trash" size={20} />
+              </button>
+              <div className="ms-rec-info">
+                <span className="ms-rec-dot" />
+                Запись… {fmtRec(recordSeconds)}
+              </div>
+              <button type="button" className="ms-send" title="Отправить голосовое" onClick={sendRecording}>
+                <Icon name="send" size={20} />
               </button>
             </div>
-            <button
-              type="submit"
-              className="ms-send"
-              disabled={uploading || (!text.trim() && !pendingFile)}
-              title="Отправить"
-            >
-              <Icon name="send" size={20} />
-            </button>
-          </div>
+          ) : (
+            <div className="ms-comp-row">
+              <button
+                type="button"
+                className="ms-comp-ic"
+                title="Прикрепить файл"
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <Icon name="paperclip" size={20} />
+              </button>
+              <div className={'ms-comp-field' + (multiline ? ' multiline' : '')}>
+                <textarea
+                  ref={textareaRef}
+                  value={text}
+                  rows={1}
+                  onChange={(e) => {
+                    setText(e.target.value)
+                    if (e.target.value) notifyDmTyping(userId)
+                  }}
+                  onKeyDown={(e) => {
+                    // Десктоп: Enter — отправить, Shift+Enter — перенос строки.
+                    // Мобилка: Enter всегда переносит строку (отправка кнопкой), чтобы можно
+                    // было писать в несколько строк. isComposing — не рвать ввод через IME.
+                    if (!isMobile && e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                      e.preventDefault()
+                      submit()
+                    }
+                  }}
+                  onPaste={handlePaste}
+                  placeholder={isMobile ? 'Сообщение…' : `Сообщение для ${nameOf(peer)}`}
+                />
+                <button type="button" className="ms-comp-emoji" title="Эмодзи" onClick={() => setEmojiOpen((o) => !o)}>
+                  <Icon name="smile" size={20} />
+                </button>
+              </div>
+              <button
+                type={canSendMessage ? 'submit' : 'button'}
+                className="ms-send"
+                disabled={uploading || voiceSending}
+                title={canSendMessage ? 'Отправить' : 'Записать голосовое'}
+                onClick={canSendMessage ? undefined : startRecording}
+              >
+                <Icon name={canSendMessage ? 'send' : 'mic'} size={20} />
+              </button>
+            </div>
+          )}
         </form>
       </div>
       </PageShell>

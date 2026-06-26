@@ -197,6 +197,13 @@ const ICONS: Record<string, ReactNode> = {
       <path d="M9 9.5h.01M15 9.5h.01" />
     </>
   ),
+  play: <path d="M8 5.5v13l11-6.5z" fill="currentColor" stroke="currentColor" strokeWidth={1.5} strokeLinejoin="round" />,
+  pause: (
+    <g fill="currentColor" stroke="none">
+      <rect x="6.5" y="5" width="3.6" height="14" rx="1.3" />
+      <rect x="13.9" y="5" width="3.6" height="14" rx="1.3" />
+    </g>
+  ),
 }
 
 export function Icon({ name, size = 20, className }: { name: string; size?: number; className?: string }) {
