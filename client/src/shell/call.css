@@ -236,15 +236,17 @@
     transform: scale(1);
   }
 }
-/* Видео абсолютно заполняет плитку (position:relative + overflow:hidden у .cs-tile).
-   Без absolute height:100% в сетке не резолвится (родитель — grid-плитка без явной высоты),
-   видео берёт свою портретную высоту, вылезает за плитку и обрезается сверху. */
+/* Видео абсолютно заполняет область плитки (position:relative + overflow:hidden у .cs-tile).
+   Без absolute height:100% в сетке не резолвится (родитель — grid-плитка без явной высоты).
+   object-fit: contain — видео вписывается ЦЕЛИКОМ (ничего не обрезается); у портретного
+   видео с телефона по бокам остаётся фон. На чёрной подложке леттербокс выглядит как у плеера. */
 .cs-tile-video {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
+  background: #000;
 }
 .cs-tile-video.mirror {
   transform: scaleX(-1);
