@@ -48,62 +48,67 @@
   white-space: nowrap;
 }
 
-/* Закрепление сообщений */
-.ms-pin-btn {
-  flex: none;
-  align-self: center;
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  margin: 0 4px;
+/* Действия по сообщению — контекстное меню (клик/правая кнопка/тап по пузырю).
+   Колонку кнопок сбоку убрали: на узком экране она теснила пузыри и ломала раскладку. */
+.ms-ctx-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+}
+.ms-ctx {
+  position: fixed;
+  z-index: 81;
+  min-width: 190px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: #15151d;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  box-shadow: var(--sh-lg);
+  animation: msCtxPop 0.12s ease;
+}
+.ms-ctx button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 10px;
   border: none;
   background: transparent;
-  color: var(--text-muted);
+  text-align: left;
   border-radius: var(--r-sm);
-  cursor: pointer;
-  opacity: 0;
-  transition: opacity 0.14s, color 0.14s, background 0.14s;
-}
-.ms-row:hover .ms-pin-btn {
-  opacity: 1;
-}
-.ms-message-actions {
-  flex: none;
-  align-self: center;
-  display: flex;
-  gap: 1px;
-  margin: 0 4px;
-  opacity: 0;
-  transition: opacity 0.14s;
-}
-.ms-row:hover .ms-message-actions {
-  opacity: 1;
-}
-.ms-message-actions .ms-pin-btn {
-  margin: 0;
-  opacity: 1;
-}
-.ms-pin-btn:hover {
-  background: var(--surface-3);
   color: var(--text-bright);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
 }
-.ms-pin-btn.on {
-  opacity: 1;
-  color: var(--brand);
+.ms-ctx button:hover {
+  background: var(--surface-2);
 }
-.ms-pin-btn.danger:hover {
+.ms-ctx button svg {
+  flex: none;
+  color: var(--text-muted);
+}
+.ms-ctx button.danger {
   color: var(--danger);
+}
+.ms-ctx button.danger svg {
+  color: var(--danger);
+}
+.ms-ctx button.danger:hover {
   background: rgba(240, 67, 106, 0.12);
 }
-.ms-row.own .ms-message-actions {
-  order: -1;
-}
-@media (max-width: 768px) {
-  .ms-message-actions {
-    flex-direction: column;
-    gap: 0;
-    opacity: 0.72;
+@keyframes msCtxPop {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
   }
 }
 .ms-pinned-item {

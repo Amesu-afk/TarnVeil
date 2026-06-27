@@ -6,6 +6,7 @@ import {
   type ChangeEvent,
   type ClipboardEvent,
   type FormEvent,
+  type MouseEvent,
   type ReactNode,
 } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
@@ -124,6 +125,8 @@ export default function DmPage() {
 
   const [messages, setMessages] = useState<DMMessage[]>([])
   const [replyTo, setReplyTo] = useState<DMMessage | null>(null)
+  // Контекстное меню сообщения (действия по клику/правой кнопке/тапу) — позиция у курсора
+  const [menuFor, setMenuFor] = useState<{ msg: DMMessage; x: number; y: number } | null>(null)
   const [editingMessage, setEditingMessage] = useState<DMMessage | null>(null)
   const [editingBusy, setEditingBusy] = useState(false)
   const [editError, setEditError] = useState('')
@@ -507,6 +510,29 @@ export default function DmPage() {
     void enqueueDm(m.content, attachment, m.clientId || undefined, m.replyTo)
   }
 
+  // Открыть меню действий по сообщению (клик/правая кнопка/тап). Не перехватываем клики по
+  // ссылкам/картинкам/плееру/кнопкам и выделение текста; позицию клампим в пределах экрана.
+  function openMessageMenu(e: MouseEvent<HTMLDivElement>, m: DMMessage) {
+    if (m.delivery === 'sending' || m.delivery === 'error' || m.deletedAt) return
+    if ((e.target as HTMLElement).closest('a, img, audio, button')) return
+    if ((window.getSelection()?.toString() ?? '').length > 0) return
+    e.preventDefault()
+    const MW = 210
+    const MH = 200
+    const x = Math.max(8, Math.min(e.clientX, window.innerWidth - MW))
+    const y = Math.max(8, Math.min(e.clientY, window.innerHeight - MH))
+    setMenuFor({ msg: m, x, y })
+  }
+  // Закрытие меню по Esc
+  useEffect(() => {
+    if (!menuFor) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuFor(null)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [menuFor])
+
   function beginReply(m: DMMessage) {
     if (m.delivery === 'sending' || m.delivery === 'error' || m.deletedAt) return
     if (editingMessage) cancelEditing()
@@ -809,11 +835,8 @@ export default function DmPage() {
       <div className={cx('ms-row', own && 'own', m.pinned && 'pinned')} key={m.id} data-mid={m.id}>
         <div
           className={cx('ms-bubble', m.deletedAt && 'deleted')}
-          onDoubleClick={(event) => {
-            const target = event.target as HTMLElement
-            if (target.closest('button, a, img, audio')) return
-            beginReply(m)
-          }}
+          onClick={(event) => openMessageMenu(event, m)}
+          onContextMenu={(event) => openMessageMenu(event, m)}
         >
           {!m.deletedAt && m.replyTo && (
             <button type="button" className="ms-reply-quote" onClick={() => scrollToMessage(m.replyTo!.id)}>
@@ -866,30 +889,6 @@ export default function DmPage() {
             )
           )}
         </div>
-        {m.delivery !== 'sending' && m.delivery !== 'error' && !m.deletedAt && (
-          <div className="ms-message-actions">
-            <button className="ms-pin-btn" title="Ответить" onClick={() => beginReply(m)}>
-              <Icon name="reply" size={14} />
-            </button>
-            {own && !!m.content && (
-              <button className="ms-pin-btn" title="Изменить" onClick={() => beginEdit(m)}>
-                <Icon name="edit" size={14} />
-              </button>
-            )}
-            {own && (
-              <button className="ms-pin-btn danger" title="Удалить" onClick={() => void removeDmMessage(m)}>
-                <Icon name="trash" size={14} />
-              </button>
-            )}
-            <button
-              className={cx('ms-pin-btn', m.pinned && 'on')}
-              title={m.pinned ? 'Открепить' : 'Закрепить'}
-              onClick={() => togglePin(m)}
-            >
-              <Icon name="pin" size={13} />
-            </button>
-          </div>
-        )}
       </div>
     )
   }
@@ -1266,6 +1265,52 @@ export default function DmPage() {
         </form>
       </div>
       </PageShell>
+
+      {menuFor && (
+        <>
+          <div
+            className="ms-ctx-backdrop"
+            onClick={() => setMenuFor(null)}
+            onContextMenu={(e) => {
+              e.preventDefault()
+              setMenuFor(null)
+            }}
+          />
+          <div className="ms-ctx" style={{ left: menuFor.x, top: menuFor.y }} role="menu">
+            <button type="button" onClick={() => { beginReply(menuFor.msg); setMenuFor(null) }}>
+              <Icon name="reply" size={16} /> Ответить
+            </button>
+            {menuFor.msg.senderId === meId && !!menuFor.msg.content && (
+              <button type="button" onClick={() => { beginEdit(menuFor.msg); setMenuFor(null) }}>
+                <Icon name="edit" size={16} /> Изменить
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                const m = menuFor.msg
+                setMenuFor(null)
+                togglePin(m)
+              }}
+            >
+              <Icon name="pin" size={16} /> {menuFor.msg.pinned ? 'Открепить' : 'Закрепить'}
+            </button>
+            {menuFor.msg.senderId === meId && (
+              <button
+                type="button"
+                className="danger"
+                onClick={() => {
+                  const m = menuFor.msg
+                  setMenuFor(null)
+                  void removeDmMessage(m)
+                }}
+              >
+                <Icon name="trash" size={16} /> Удалить
+              </button>
+            )}
+          </div>
+        </>
+      )}
 
       {profileOpen && (
         <Modal title="Профиль" onClose={() => setProfileOpen(false)}>
