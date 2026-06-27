@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 import type { ConnectionQuality } from 'livekit-client'
 import { useVoice, type AudioProcessing, type CallParticipant, type CallVideo } from '../lib/useVoice'
+import { useSpatial, type SpatialApi } from '../lib/useSpatial'
 import { useAppCtx } from './AppContext'
 import { useAppData, type PersonUser } from './AppData'
 
@@ -19,6 +20,8 @@ interface VoiceCtxValue {
   voiceChannelId: string | null
   voiceLabel: string
   joinChannel: (channelId: string, label: string) => void
+  joinSpatial: (roomId: string, label: string) => void
+  spatial: SpatialApi
   leave: () => void
   // аудио-контролы
   muted: boolean
@@ -86,7 +89,7 @@ function readAudioProcessing(): AudioProcessing {
 }
 
 export function VoiceProvider({ children }: { children: ReactNode }) {
-  const { token } = useAppCtx()
+  const { token, user } = useAppCtx()
   const { socket } = useAppData()
 
   const [voiceChannelId, setVoiceChannelId] = useState<string | null>(null)
@@ -133,6 +136,8 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     camId || undefined
   )
   const participants = v.participants
+  // Пространственная аудио-комната: позиции участников + громкость по расстоянию.
+  const spatial = useSpatial(socket, voiceChannelId, user.id, v.setSpatialGains)
 
   const endCallLocal = useCallback(() => {
     setVoiceChannelId(null)
@@ -151,6 +156,13 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     socket?.emit('voice_leave')
     setVoiceChannelId(null)
     setVoiceLabel('')
+  }
+  // Войти в пространственную комнату (roomId = "spatial:<serverId>"). Звук — та же LiveKit-комната;
+  // позиции и громкость по расстоянию подхватит useSpatial (по смене voiceChannelId на spatial:*).
+  function joinSpatial(roomId: string, label: string) {
+    socket?.emit('voice_leave') // покинуть обычный голосовой канал, если был
+    setVoiceChannelId(roomId)
+    setVoiceLabel(label)
   }
 
   // --- звонки: сигналинг (приём) ---
@@ -251,6 +263,8 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     voiceChannelId,
     voiceLabel,
     joinChannel,
+    joinSpatial,
+    spatial,
     leave,
     muted: v.muted,
     toggleMute: v.toggleMute,

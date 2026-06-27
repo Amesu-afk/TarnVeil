@@ -11,6 +11,7 @@ import {
 import type { Socket } from 'socket.io-client'
 import { api } from '../lib/api'
 import { connectSocket, disconnectSocket } from '../lib/socket'
+import { configure as e2eeConfigure, encryptDmContent, decryptDmContent } from '../lib/e2ee'
 import { useAppCtx } from './AppContext'
 
 export interface PersonUser {
@@ -110,6 +111,9 @@ export function useAppData(): AppData {
 export function AppDataProvider({ children }: { children: ReactNode }) {
   const { token, user } = useAppCtx()
   const meId = user.id
+  // Привязываем модуль E2EE к текущей сессии до того, как дочерние страницы начнут
+  // расшифровывать (на перезагрузке приватный ключ поднимется с устройства из IndexedDB).
+  e2eeConfigure(token, meId)
 
   const [onlineUsers, setOnlineUsers] = useState<PersonUser[]>([])
   const [voiceState, setVoiceState] = useState<Record<string, { userId: string }[]>>({})
@@ -165,7 +169,14 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const loadConversations = useCallback(async () => {
     try {
       const d = await api.listConversations(token)
-      setConversations(d.conversations)
+      // Превью последнего сообщения может быть E2E-шифроблобом — расшифровываем на клиенте.
+      const convs: Conversation[] = await Promise.all(
+        (d.conversations as Conversation[]).map(async (c) => ({
+          ...c,
+          lastContent: await decryptDmContent(c.user.id, c.lastContent),
+        }))
+      )
+      setConversations(convs)
     } catch {
       /* игнор */
     }
@@ -187,12 +198,14 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     sock.on('presence', (list: PersonUser[]) => setOnlineUsers(list))
     sock.on('voice_state', (st: Record<string, { userId: string }[]>) => setVoiceState(st || {}))
 
-    sock.on('dm_message', (m: DMMessage) => {
+    sock.on('dm_message', async (m: DMMessage) => {
       const other = m.senderId === meId ? m.recipient : m.sender
       if (!other) return
+      // содержимое может быть E2E-шифроблобом — расшифровываем для превью в списке диалогов
+      const preview = await decryptDmContent(other.id, m.content)
       // поднимаем диалог наверх списка
       setConversations((prev) => [
-        { user: other, lastContent: m.content || (m.attachmentUrl ? '📎 Вложение' : ''), lastAt: m.createdAt },
+        { user: other, lastContent: preview || (m.attachmentUrl ? '📎 Вложение' : ''), lastAt: m.createdAt },
         ...prev.filter((c) => c.user.id !== other.id),
       ])
       // непрочитанное — только если сообщение не от меня и диалог не открыт
@@ -360,8 +373,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     (peer: PersonUser, content: string, attachment?: Attachment) => {
       const text = content.trim()
       if (!text && !attachment) return
-      // сообщение прилетит обратно эхом по 'dm_message' (его отрисует открытый диалог)
-      socket?.emit('dm_send', { recipientId: peer.id, content: text, attachment: attachment ?? undefined })
+      // Оптимистично показываем превью открытым текстом (у себя в списке диалогов).
       setConversations((prev) => [
         {
           user: peer,
@@ -370,6 +382,12 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
         },
         ...prev.filter((c) => c.user.id !== peer.id),
       ])
+      // Шифруем текст для собеседника и отправляем (если ключей ещё нет — уйдёт как обычный текст).
+      // Сообщение прилетит обратно эхом по 'dm_message' (его отрисует открытый диалог).
+      void (async () => {
+        const out = await encryptDmContent(peer.id, text)
+        socket?.emit('dm_send', { recipientId: peer.id, content: out, attachment: attachment ?? undefined })
+      })()
     },
     [socket]
   )

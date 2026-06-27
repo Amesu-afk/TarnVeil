@@ -15,6 +15,7 @@ import VoiceMessage from '../components/VoiceMessage'
 import { Icon } from '../components/ui/Icon'
 import { cx } from '../lib/ui'
 import { api, fileUrl } from '../lib/api'
+import { decryptList, decryptDmContent, canEncryptWith } from '../lib/e2ee'
 import { downscaleImage } from '../lib/image'
 import { EMOJIS } from '../lib/emoji'
 import { formatDayLabel, formatLastSeen, formatSize, formatTime } from '../lib/format'
@@ -102,6 +103,16 @@ export default function DmPage() {
   const isOnline = online.has(userId)
   const isFriend = friends.some((f) => f.id === userId)
 
+  // Активно ли сквозное шифрование с этим собеседником (есть ключи у обеих сторон) — для индикатора.
+  const [e2eOn, setE2eOn] = useState(false)
+  useEffect(() => {
+    let cancelled = false
+    canEncryptWith(userId).then((ok) => !cancelled && setE2eOn(ok))
+    return () => {
+      cancelled = true
+    }
+  }, [userId, messages.length])
+
   // Загрузка истории + пометка «прочитано» + активный диалог
   useEffect(() => {
     if (!userId) return
@@ -110,8 +121,9 @@ export default function DmPage() {
     let cancelled = false
     api
       .getDmMessages(userId, token)
-      .then((d) => {
-        if (!cancelled) setMessages(d.messages)
+      .then(async (d) => {
+        const msgs = await decryptList<DMMessage>(userId, d.messages) // снимаем E2E-шифрование истории
+        if (!cancelled) setMessages(msgs)
       })
       .catch(() => {
         if (!cancelled) setMessages([])
@@ -136,8 +148,9 @@ export default function DmPage() {
       })
     api
       .getPinnedDms(userId, token)
-      .then((d) => {
-        if (!cancelled) setPinnedMsgs(d.messages || [])
+      .then(async (d) => {
+        const msgs = await decryptList<DMMessage>(userId, d.messages || [])
+        if (!cancelled) setPinnedMsgs(msgs)
       })
       .catch(() => {
         if (!cancelled) setPinnedMsgs([])
@@ -150,10 +163,11 @@ export default function DmPage() {
   // Приём сообщений и индикатора «печатает» для ОТКРЫТОГО собеседника
   useEffect(() => {
     if (!socket) return
-    function onMsg(m: DMMessage) {
+    async function onMsg(m: DMMessage) {
       const other = m.senderId === meId ? m.recipientId : m.senderId
       if (other !== userId) return
-      setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]))
+      const content = await decryptDmContent(userId, m.content) // E2E → открытый текст (или как есть)
+      setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, { ...m, content }]))
       if (m.senderId !== meId) markDmRead(userId)
     }
     function onTyping(p: { fromUserId: string }) {
@@ -276,7 +290,7 @@ export default function DmPage() {
       const r = await api.togglePinDm(m.id, token)
       setMessages((prev) => prev.map((x) => (x.id === m.id ? { ...x, pinned: r.pinned } : x)))
       const d = await api.getPinnedDms(userId, token)
-      setPinnedMsgs(d.messages || [])
+      setPinnedMsgs(await decryptList<DMMessage>(userId, d.messages || []))
     } catch {
       /* игнор */
     }
@@ -572,6 +586,11 @@ export default function DmPage() {
             </div>
           </div>
           <div className="ms-dlg-actions">
+            {e2eOn && (
+              <span className="ms-e2e" title="Сквозное шифрование включено — сервер не видит переписку">
+                <Icon name="lock" size={14} />
+              </span>
+            )}
             <button
               className={cx('ms-icon-btn', searchOpen && 'active')}
               title="Поиск по сообщениям"

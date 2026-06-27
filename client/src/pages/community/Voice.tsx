@@ -10,6 +10,7 @@ import { useAppCtx } from '../../app/AppContext'
 import { useAppData, type Community } from '../../app/AppData'
 import { useVoiceCtx } from '../../app/VoiceProvider'
 import CmSection from './CmSection'
+import SpatialRoom from './SpatialRoom'
 
 interface EventItem {
   id: string
@@ -39,6 +40,8 @@ export default function Voice() {
   const myRole = community.members.find((m) => m.id === user.id)?.role
   const canManage = isOwner || !!user.isAdmin || myRole === 'admin'
   const rooms = community.channels.filter((c) => c.type === 'voice')
+  const spatialRoomId = `spatial:${community.id}`
+  const inSpatial = voice.voiceChannelId === spatialRoomId
 
   const [events, setEvents] = useState<EventItem[]>([])
   const [roomOpen, setRoomOpen] = useState(false)
@@ -197,82 +200,119 @@ export default function Voice() {
 
   return (
     <CmSection>
-      <div className="cmu-head cmu-head-row">
-        <div>
-          <h1>Голосовые</h1>
-          <p>Комнаты и встречи сообщества {community.name}</p>
+      <div className={cx('cmu-voice-page', inSpatial && 'in-room')}>
+        <div className="cmu-head cmu-head-row cmu-voice-head">
+          <div>
+            <h1>Голосовые</h1>
+            <p>Комнаты и встречи сообщества {community.name}</p>
+          </div>
+          <div style={{ display: 'flex', gap: 'var(--sp-2)' }}>
+            <button className="cmu-invite-btn" onClick={() => setEvOpen(true)}>
+              <Icon name="bell" size={18} /> Создать встречу
+            </button>
+          </div>
         </div>
-        <div style={{ display: 'flex', gap: 'var(--sp-2)' }}>
-          <button className="cmu-invite-btn" onClick={() => setEvOpen(true)}>
-            <Icon name="bell" size={18} /> Создать встречу
-          </button>
-        </div>
-      </div>
 
-      {liveEvents.length > 0 && (
-        <>
-          <h2 className="cmu-sec">Сейчас идут</h2>
-          <div className="cmu-ev-list">{liveEvents.map(renderEvent)}</div>
-        </>
-      )}
-
-      <h2 className="cmu-sec">Предстоящие встречи</h2>
-      {upcoming.length === 0 ? (
-        <div className="cmu-empty">Запланированных встреч нет — создайте первую.</div>
-      ) : (
-        <div className="cmu-ev-list">{upcoming.map(renderEvent)}</div>
-      )}
-
-      <div className="cmu-sec-head">
-        <h2 className="cmu-sec">Комнаты</h2>
-        {canManage && (
-          <button className="cmu-link" onClick={() => setRoomOpen(true)}>
-            + Комната
-          </button>
-        )}
-      </div>
-      {rooms.length === 0 ? (
-        <div className="cmu-empty">Голосовых комнат пока нет{canManage ? ' — создайте первую.' : '.'}</div>
-      ) : (
-        <div className="cmu-vlist">
-          {rooms.map((c) => {
-            const here = voice.voiceChannelId === c.id
-            return (
-              <div className={cx('cmu-vroom', here && 'active')} key={c.id}>
-                <div className="cmu-vroom-row">
-                  <span className="cmu-vic">
-                    <Icon name="headphones" size={20} />
+        {/* Пространственная аудио-комната — фишка сообщества */}
+        {inSpatial ? (
+          <>
+            <div className="cmu-room-kicker">
+              <div>
+                <h2>Пространственная аудио-комната</h2>
+                <div className="cmu-room-channel">
+                  <span>
+                    <Icon name="headphones" size={18} />
                   </span>
-                  <div className="cmu-vrow-info">
-                    <div className="cmu-vrow-name">{c.name}</div>
-                    <div className="cmu-vrow-sub">{here ? `Вы в комнате · ${voice.participants.length}` : 'Голосовая комната'}</div>
+                  <b>Разговорка</b>
+                  <i>{voice.participants.length || 1} участников</i>
+                </div>
+              </div>
+            </div>
+            <SpatialRoom />
+          </>
+        ) : (
+          <div className="sp-entry">
+            <div className="sp-entry-ic">
+              <Icon name="signal" size={22} />
+            </div>
+            <div className="sp-entry-info">
+              <div className="sp-entry-title">Пространственная аудио-комната</div>
+              <div className="sp-entry-sub">
+                Заходи и двигайся по комнате мышкой — кого ближе, того слышно громче. Отойди в угол, чтобы
+                пошептаться вдвоём.
+              </div>
+            </div>
+            <button className="cmu-vbtn join" onClick={() => voice.joinSpatial(spatialRoomId, 'Пространственная комната')}>
+              Войти
+            </button>
+          </div>
+        )}
+
+        {liveEvents.length > 0 && (
+          <>
+            <h2 className="cmu-sec">Сейчас идут</h2>
+            <div className="cmu-ev-list">{liveEvents.map(renderEvent)}</div>
+          </>
+        )}
+
+        <h2 className="cmu-sec">Предстоящие встречи</h2>
+        {upcoming.length === 0 ? (
+          <div className="cmu-empty">Запланированных встреч нет — создайте первую.</div>
+        ) : (
+          <div className="cmu-ev-list">{upcoming.map(renderEvent)}</div>
+        )}
+
+        <div className="cmu-sec-head">
+          <h2 className="cmu-sec">Комнаты</h2>
+          {canManage && (
+            <button className="cmu-link" onClick={() => setRoomOpen(true)}>
+              + Комната
+            </button>
+          )}
+        </div>
+        {rooms.length === 0 ? (
+          <div className="cmu-empty">Голосовых комнат пока нет{canManage ? ' — создайте первую.' : '.'}</div>
+        ) : (
+          <div className="cmu-vlist">
+            {rooms.map((c) => {
+              const here = voice.voiceChannelId === c.id
+              return (
+                <div className={cx('cmu-vroom', here && 'active')} key={c.id}>
+                  <div className="cmu-vroom-row">
+                    <span className="cmu-vic">
+                      <Icon name="headphones" size={20} />
+                    </span>
+                    <div className="cmu-vrow-info">
+                      <div className="cmu-vrow-name">{c.name}</div>
+                      <div className="cmu-vrow-sub">{here ? `Вы в комнате · ${voice.participants.length}` : 'Голосовая комната'}</div>
+                    </div>
+                    {here ? (
+                      <button className="cmu-vbtn leave" onClick={voice.leave}>
+                        Выйти
+                      </button>
+                    ) : (
+                      <button className="cmu-vbtn join" onClick={() => voice.joinChannel(c.id, c.name)}>
+                        Войти
+                      </button>
+                    )}
                   </div>
-                  {here ? (
-                    <button className="cmu-vbtn leave" onClick={voice.leave}>
-                      Выйти
-                    </button>
-                  ) : (
-                    <button className="cmu-vbtn join" onClick={() => voice.joinChannel(c.id, c.name)}>
-                      Войти
-                    </button>
+                  {here && voice.participants.length > 0 && (
+                    <div className="cmu-vparts">
+                      {voice.participants.map((p) => (
+                        <div className={cx('cmu-vpart', voice.speaking.has(p.username) && 'speaking')} key={p.identity}>
+                          <Avatar name={p.name} url={p.avatarUrl} size={26} />
+                          <span>{p.name}</span>
+                          {p.micMuted && <Icon name="mic-off" size={14} className="cmu-vmute" />}
+                        </div>
+                      ))}
+                    </div>
                   )}
                 </div>
-                {here && voice.participants.length > 0 && (
-                  <div className="cmu-vparts">
-                    {voice.participants.map((p) => (
-                      <div className={cx('cmu-vpart', voice.speaking.has(p.username) && 'speaking')} key={p.identity}>
-                        <Avatar name={p.name} url={p.avatarUrl} size={26} />
-                        <span>{p.name}</span>
-                        {p.micMuted && <Icon name="mic-off" size={14} className="cmu-vmute" />}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )
-          })}
-        </div>
-      )}
+              )
+            })}
+          </div>
+        )}
+      </div>
 
       {evOpen && (
         <Modal title="Новая встреча" onClose={() => setEvOpen(false)}>

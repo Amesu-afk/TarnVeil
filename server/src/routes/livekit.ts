@@ -28,6 +28,15 @@ export async function livekitRoutes(app: FastifyInstance) {
       if (!canAccessCallRoom(room, user.userId)) {
         return reply.code(403).send({ error: 'Нет доступа к этому звонку' })
       }
+    } else if (room.startsWith('spatial:')) {
+      // Пространственная аудио-комната сообщества: room = "spatial:<serverId>", нужен доступ участника.
+      const serverId = room.slice('spatial:'.length)
+      if (!isAdmin(user)) {
+        const member = await prisma.membership.findUnique({
+          where: { userId_serverId: { userId: user.userId, serverId } }
+        })
+        if (!member) return reply.code(403).send({ error: 'Нет доступа к этой комнате' })
+      }
     } else {
       // Голосовой канал: room = id канала, нужен доступ участника сервера (или админа).
       const channel = await prisma.channel.findUnique({

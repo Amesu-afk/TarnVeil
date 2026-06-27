@@ -80,6 +80,8 @@ export function useVoice(
     }
   })
   const volumesRef = useRef<Record<string, number>>(volumes)
+  // Множитель громкости по расстоянию (пространственная комната): username -> [0..1]. 1 = без изменений.
+  const spatialRef = useRef<Record<string, number>>({})
   const roomRef = useRef<Room | null>(null)
   const audioContainerRef = useRef<HTMLDivElement>(null)
   const mutedRef = useRef(false)
@@ -110,11 +112,19 @@ export function useVoice(
   // Заглушить/включить весь входящий звук.
   // desktop/web — мьютим скрытые <audio>; native (webAudioMix) — звук идёт через Web Audio,
   // сам <audio> уже заглушён LiveKit'ом, поэтому глушим громкостью (gain → 0 и обратно).
+  // Итоговая громкость участника = ручная (ползунок) × пространственная (по расстоянию).
+  // На нативе «оглушение» = 0 (там это единственный путь к тишине; на десктопе глушим сам <audio>).
+  function effVol(name: string): number {
+    if (WEB_AUDIO_MIX && deafenedRef.current) return 0
+    const manual = volumesRef.current[name] ?? 1
+    const spatial = spatialRef.current[name] ?? 1
+    return manual * spatial
+  }
+
   function setOutputMuted(mute: boolean) {
     if (WEB_AUDIO_MIX) {
       roomRef.current?.remoteParticipants.forEach((p) => {
-        const name = p.identity.split('__')[0]
-        p.setVolume(mute ? 0 : (volumesRef.current[name] ?? 1))
+        p.setVolume(mute ? 0 : effVol(p.identity.split('__')[0]))
       })
       return
     }
@@ -125,16 +135,19 @@ export function useVoice(
     })
   }
 
-  // Вернуть участнику его громкость (при появлении дорожки и при смене настроек).
-  // На нативе учитываем «оглушение» (если оглушены — 0), т.к. там это единственный путь к тишине.
+  // Вернуть участнику его громкость (при появлении дорожки и при смене настроек) — учитывает
+  // и ручной ползунок, и пространственный множитель. Срабатывает на каждом TrackSubscribed.
   function applyVolume(p: RemoteParticipant) {
-    const name = p.identity.split('__')[0]
-    if (WEB_AUDIO_MIX) {
-      p.setVolume(deafenedRef.current ? 0 : (volumesRef.current[name] ?? 1))
-      return
-    }
-    const vol = volumesRef.current[name]
-    if (vol !== undefined) p.setVolume(vol)
+    p.setVolume(effVol(p.identity.split('__')[0]))
+  }
+
+  // Применить пространственные множители (громкость по расстоянию). Зовётся из spatial-слоя при
+  // каждом движении: gains = username -> множитель [0..1]. Перемножается с ручной громкостью.
+  function setSpatialGains(gains: Record<string, number>) {
+    spatialRef.current = gains
+    roomRef.current?.remoteParticipants.forEach((p) => {
+      p.setVolume(effVol(p.identity.split('__')[0]))
+    })
   }
 
   // Поставить громкость собеседнику (1 = 100%, до 2 = 200%). Сохраняем и применяем сразу.
@@ -149,10 +162,8 @@ export function useVoice(
       }
       return next
     })
-    // на нативе, если сейчас «оглушены», держим 0 — реальная громкость вернётся при снятии оглушения
-    const target = WEB_AUDIO_MIX && deafenedRef.current ? 0 : volume
     roomRef.current?.remoteParticipants.forEach((p) => {
-      if (p.identity.split('__')[0] === username) p.setVolume(target)
+      if (p.identity.split('__')[0] === username) p.setVolume(effVol(username))
     })
   }
 
@@ -517,6 +528,7 @@ export function useVoice(
     ping,
     quality,
     volumes,
-    setUserVolume
+    setUserVolume,
+    setSpatialGains
   }
 }

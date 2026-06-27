@@ -84,6 +84,117 @@ export async function adminRoutes(app: FastifyInstance) {
     return reply.send({ ok: true })
   })
 
+  // Сводная статистика платформы для дашборда: тоталы, активность, график регистраций, топы.
+  app.get('/admin/stats', async (request, reply) => {
+    const user = getUserFromHeader(request.headers.authorization)
+    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    if (!isAdmin(user)) return reply.code(403).send({ error: 'Только для администратора' })
+
+    const now = Date.now()
+    const DAY = 86400000
+    const since24 = new Date(now - DAY)
+    const since7 = new Date(now - 7 * DAY)
+    const since30 = new Date(now - 30 * DAY)
+
+    // Дешёвые счётчики — параллельно.
+    const [
+      users,
+      servers,
+      channels,
+      messages,
+      dms,
+      discussions,
+      posts,
+      events,
+      usersNew7,
+      usersNew30,
+      messages7,
+      reportsOpen
+    ] = await Promise.all([
+      prisma.user.count(),
+      prisma.server.count(),
+      prisma.channel.count(),
+      prisma.message.count(),
+      prisma.directMessage.count(),
+      prisma.discussion.count(),
+      prisma.post.count(),
+      prisma.event.count(),
+      prisma.user.count({ where: { createdAt: { gte: since7 } } }),
+      prisma.user.count({ where: { createdAt: { gte: since30 } } }),
+      prisma.message.count({ where: { createdAt: { gte: since7 } } }),
+      prisma.report.count({ where: { resolved: false } })
+    ])
+
+    // Активность, активные баны и помесячный график — считаем в JS по «лёгким» полям всех юзеров
+    // (для учебного масштаба дешевле, чем несколько отдельных запросов с датами).
+    const allUsers = await prisma.user.findMany({
+      select: { createdAt: true, lastSeenAt: true, bannedAt: true, bannedUntil: true }
+    })
+    let bannedActive = 0
+    let activeDay = 0
+    let activeWeek = 0
+    for (const u of allUsers) {
+      if (u.bannedAt && (!u.bannedUntil || u.bannedUntil.getTime() > now)) bannedActive++
+      if (u.lastSeenAt) {
+        const t = u.lastSeenAt.getTime()
+        if (t >= since24.getTime()) activeDay++
+        if (t >= since7.getTime()) activeWeek++
+      }
+    }
+
+    // Регистрации по дням за 14 дней (UTC-дата YYYY-MM-DD; 0 для «пустых» дней — ровный график).
+    const DAYS = 14
+    const signups: { date: string; count: number }[] = []
+    const idx = new Map<string, number>()
+    for (let i = DAYS - 1; i >= 0; i--) {
+      const key = new Date(now - i * DAY).toISOString().slice(0, 10)
+      idx.set(key, signups.length)
+      signups.push({ date: key, count: 0 })
+    }
+    for (const u of allUsers) {
+      const j = idx.get(u.createdAt.toISOString().slice(0, 10))
+      if (j !== undefined) signups[j].count++
+    }
+
+    // Топ-5 сообществ по числу участников и топ-5 пользователей по числу сообщений.
+    const [topServersRaw, topUsersRaw] = await Promise.all([
+      prisma.server.findMany({
+        take: 5,
+        orderBy: { memberships: { _count: 'desc' } },
+        select: { id: true, name: true, _count: { select: { memberships: true, channels: true } } }
+      }),
+      prisma.user.findMany({
+        take: 5,
+        orderBy: { messages: { _count: 'desc' } },
+        select: { id: true, username: true, displayName: true, _count: { select: { messages: true } } }
+      })
+    ])
+
+    return reply.send({
+      totals: { users, servers, channels, messages, dms, discussions, posts, events },
+      usersNew7,
+      usersNew30,
+      messages7,
+      activeDay,
+      activeWeek,
+      bannedActive,
+      reportsOpen,
+      signups,
+      topServers: topServersRaw.map((s) => ({
+        id: s.id,
+        name: s.name,
+        members: s._count.memberships,
+        channels: s._count.channels
+      })),
+      topUsers: topUsersRaw.map((u) => ({
+        id: u.id,
+        username: u.username,
+        displayName: u.displayName,
+        messages: u._count.messages
+      }))
+    })
+  })
+
   // Журнал действий администраторов (последние 200)
   app.get('/admin/audit', async (request, reply) => {
     const user = getUserFromHeader(request.headers.authorization)

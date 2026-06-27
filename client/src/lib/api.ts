@@ -144,6 +144,15 @@ export const api = {
   adminUnbanUser: (userId: string, token: string) =>
     request(`/admin/users/${userId}/unban`, { method: 'POST', body: JSON.stringify({}) }, token),
   adminAuditLog: (token: string) => request('/admin/audit', {}, token),
+  adminStats: (token: string) => request('/admin/stats', {}, token),
+
+  // --- Ключи E2EE лички ---
+  keysMe: (token: string) => request('/keys/me', {}, token),
+  keysInit: (pubKey: string, encPrivKey: string, token: string) =>
+    request('/keys/init', { method: 'POST', body: JSON.stringify({ pubKey, encPrivKey }) }, token),
+  keysRewrap: (encPrivKey: string, token: string) =>
+    request('/keys/rewrap', { method: 'POST', body: JSON.stringify({ encPrivKey }) }, token),
+  keysOf: (userId: string, token: string) => request(`/keys/${userId}`, {}, token),
 
   // --- Блокировки ---
   listBlocks: (token: string) => request('/blocks', {}, token),

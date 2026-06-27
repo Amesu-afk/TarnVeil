@@ -1,0 +1,78 @@
+import type { FastifyInstance } from 'fastify'
+import { prisma } from '../lib/prisma'
+import { getUserFromHeader } from '../lib/auth'
+
+// Роуты ключей для сквозного шифрования лички (E2EE).
+//
+// Модель: у каждого пользователя пара ECDH-ключей.
+//  • pubKey — открытый ключ (SPKI, base64). Лежит открыто, по нему мне шифруют сообщения.
+//  • encPrivKey — мой приватный ключ (PKCS8), зашифрованный КЛИЕНТОМ на ключе из моего пароля
+//    (PBKDF2). Сервер хранит только этот шифротекст и расшифровать его НЕ может.
+//
+// Сервер тут — лишь «справочник» открытых ключей и «сейф» для зашифрованного приватного
+// (бэкап под паролем, чтобы работало на нескольких устройствах). Сами сообщения сервер
+// видит только в виде шифротекста (см. socket.ts: контент с префиксом e2e: не трогаем).
+
+// Грубая валидация: ожидаем base64-подобную строку разумной длины (не пытаемся разобрать ключ).
+function looksBase64(s: unknown, maxLen: number): s is string {
+  return typeof s === 'string' && s.length > 0 && s.length <= maxLen && /^[A-Za-z0-9+/=]+$/.test(s)
+}
+
+export async function keysRoutes(app: FastifyInstance) {
+  // Мои ключи — фронт зовёт при входе, чтобы расшифровать (unlock) приватный ключ паролем.
+  app.get('/keys/me', async (request, reply) => {
+    const user = getUserFromHeader(request.headers.authorization)
+    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const u = await prisma.user.findUnique({
+      where: { id: user.userId },
+      select: { pubKey: true, encPrivKey: true }
+    })
+    if (!u) return reply.code(404).send({ error: 'Пользователь не найден' })
+    return reply.send({ pubKey: u.pubKey, encPrivKey: u.encPrivKey })
+  })
+
+  // Первичная инициализация пары ключей. Ставим ТОЛЬКО если ключа ещё нет — повторная
+  // отправка не перезатирает существующий (иначе ротация ключа осиротила бы старую переписку).
+  app.post('/keys/init', async (request, reply) => {
+    const user = getUserFromHeader(request.headers.authorization)
+    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const { pubKey, encPrivKey } = (request.body ?? {}) as { pubKey?: string; encPrivKey?: string }
+    if (!looksBase64(pubKey, 500) || !looksBase64(encPrivKey, 4000))
+      return reply.code(400).send({ error: 'Некорректные ключи' })
+
+    const existing = await prisma.user.findUnique({ where: { id: user.userId }, select: { pubKey: true } })
+    if (existing?.pubKey) {
+      // Уже инициализирован — возвращаем как есть (идемпотентно, без ротации).
+      const u = await prisma.user.findUnique({
+        where: { id: user.userId },
+        select: { pubKey: true, encPrivKey: true }
+      })
+      return reply.send({ pubKey: u?.pubKey, encPrivKey: u?.encPrivKey, created: false })
+    }
+    await prisma.user.update({ where: { id: user.userId }, data: { pubKey, encPrivKey } })
+    return reply.send({ pubKey, encPrivKey, created: true })
+  })
+
+  // Пере-шифровать приватный ключ под новым паролем (при смене пароля). pubKey не меняется —
+  // вся прежняя переписка остаётся читаемой. Клиент шлёт уже зашифрованный новым паролём ключ.
+  app.post('/keys/rewrap', async (request, reply) => {
+    const user = getUserFromHeader(request.headers.authorization)
+    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const { encPrivKey } = (request.body ?? {}) as { encPrivKey?: string }
+    if (!looksBase64(encPrivKey, 4000)) return reply.code(400).send({ error: 'Некорректный ключ' })
+    const existing = await prisma.user.findUnique({ where: { id: user.userId }, select: { pubKey: true } })
+    if (!existing?.pubKey) return reply.code(400).send({ error: 'Ключи ещё не созданы' })
+    await prisma.user.update({ where: { id: user.userId }, data: { encPrivKey } })
+    return reply.send({ ok: true })
+  })
+
+  // Открытый ключ другого пользователя — нужен, чтобы зашифровать сообщение ему/расшифровать его.
+  app.get('/keys/:userId', async (request, reply) => {
+    const user = getUserFromHeader(request.headers.authorization)
+    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const { userId } = request.params as { userId: string }
+    const u = await prisma.user.findUnique({ where: { id: userId }, select: { pubKey: true } })
+    if (!u) return reply.code(404).send({ error: 'Пользователь не найден' })
+    return reply.send({ pubKey: u.pubKey })
+  })
+}

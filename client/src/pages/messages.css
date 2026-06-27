@@ -636,6 +636,17 @@
   align-items: center;
   gap: var(--sp-2);
 }
+/* Индикатор сквозного шифрования (E2E) в шапке диалога */
+.ms-e2e {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--r-pill);
+  color: var(--online);
+  background: rgba(45, 212, 111, 0.12);
+}
 /* Узкий десктоп (769–1080px): PageShell рисует плавающий гамбургер правой панели
    (инфо о друге) в правом верхнем углу — резервируем под него место в шапке диалога,
    иначе он наезжает на кнопки поиск/звонок/⋯. */

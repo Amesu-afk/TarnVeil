@@ -263,6 +263,156 @@
   margin-top: 16px;
 }
 
+/* Дашборд */
+.adm-dash {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.adm-dash-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+.adm-metric {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  padding: 14px 16px;
+}
+.adm-metric-label {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+.adm-metric-val {
+  color: var(--text-bright);
+  font-size: var(--fs-2xl);
+  font-weight: 700;
+  line-height: 1.1;
+  margin-top: 6px;
+}
+.adm-metric-sub {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  margin-top: 5px;
+}
+.adm-metric.good .adm-metric-val {
+  color: var(--online);
+}
+.adm-metric.danger .adm-metric-val {
+  color: var(--danger);
+}
+.adm-metric.warn .adm-metric-val {
+  color: #e6a23c;
+}
+
+.adm-dash-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  padding: 16px;
+}
+.adm-dash-h {
+  margin: 0 0 14px;
+  color: var(--text-bright);
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+
+/* Столбчатый график регистраций */
+.adm-dash-chart {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  height: 150px;
+}
+.adm-dash-col {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.adm-dash-barwrap {
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
+}
+.adm-dash-bar {
+  width: 100%;
+  background: var(--brand);
+  border-radius: var(--r-xs) var(--r-xs) 0 0;
+  min-height: 3px;
+  position: relative;
+  transition: height var(--t-base) var(--ease);
+}
+.adm-dash-barval {
+  position: absolute;
+  top: -16px;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.adm-dash-barx {
+  text-align: center;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* Топы */
+.adm-dash-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+.adm-dash-top {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.adm-dash-toprow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.adm-dash-rank {
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.adm-dash-topname {
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.adm-dash-topval {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+.adm-dash-empty {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  padding: 8px 0;
+}
+
 @media (max-width: 600px) {
   .adm-wrap {
     padding: 16px 14px 40px;
@@ -273,5 +423,8 @@
   .adm-actions {
     width: 100%;
     justify-content: flex-end;
+  }
+  .adm-dash-cols {
+    grid-template-columns: 1fr;
   }
 }

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import Modal from '../components/ui/Modal'
 import Avatar from '../components/ui/Avatar'
 import { api } from '../lib/api'
+import { rewrapForNewPassword } from '../lib/e2ee'
 import { downscaleImage } from '../lib/image'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData } from '../app/AppData'
@@ -129,6 +130,9 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
     setPwMsg('')
     try {
       await api.changePassword(pwCur, pwNew, token)
+      // Перешифровать приватный ключ E2EE под новый пароль, иначе после следующего входа
+      // его нельзя будет расшифровать и старая переписка станет недоступна на новых устройствах.
+      await rewrapForNewPassword(pwNew)
       setPwMsg('Пароль изменён ✓')
       setPwCur('')
       setPwNew('')

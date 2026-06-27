@@ -51,6 +51,22 @@ interface AuditItem {
   createdAt: string
 }
 
+interface AdminStats {
+  totals: { users: number; servers: number; channels: number; messages: number; dms: number; discussions: number; posts: number; events: number }
+  usersNew7: number
+  usersNew30: number
+  messages7: number
+  activeDay: number
+  activeWeek: number
+  bannedActive: number
+  reportsOpen: number
+  signups: { date: string; count: number }[]
+  topServers: { id: string; name: string; members: number; channels: number }[]
+  topUsers: { id: string; username: string; displayName?: string | null; messages: number }[]
+}
+
+const nf = new Intl.NumberFormat('ru-RU')
+
 const REPORT_LABELS: Record<string, string> = {
   user: 'Пользователь',
   message: 'Сообщение',
@@ -72,12 +88,13 @@ function banActive(u: AdminUser): boolean {
   return new Date(u.bannedUntil).getTime() > Date.now()
 }
 
-type Tab = 'users' | 'reports' | 'audit'
+type Tab = 'overview' | 'users' | 'reports' | 'audit'
 
 // Админ-панель: единое «пространство» для модерации платформы (только для администратора).
 export default function AdminPage() {
   const { user, token } = useAppCtx()
-  const [tab, setTab] = useState<Tab>('users')
+  const [tab, setTab] = useState<Tab>('overview')
+  const [stats, setStats] = useState<AdminStats | null>(null)
   const [users, setUsers] = useState<AdminUser[] | null>(null)
   const [reports, setReports] = useState<ReportItem[] | null>(null)
   const [audit, setAudit] = useState<AuditItem[] | null>(null)
@@ -94,14 +111,16 @@ export default function AdminPage() {
     if (!user.isAdmin) return
     ;(async () => {
       try {
-        const [u, r, a] = await Promise.all([
+        const [u, r, a, s] = await Promise.all([
           api.adminListUsers(token),
           api.adminListReports(token),
-          api.adminAuditLog(token)
+          api.adminAuditLog(token),
+          api.adminStats(token)
         ])
         setUsers(u.users)
         setReports(r.reports)
         setAudit(a.actions)
+        setStats(s)
       } catch (e) {
         setErr(e instanceof Error ? e.message : 'Не удалось загрузить данные')
       }
@@ -202,6 +221,9 @@ export default function AdminPage() {
         </div>
 
         <div className="adm-tabs">
+          <button className={cx('adm-tab', tab === 'overview' && 'active')} onClick={() => setTab('overview')}>
+            Дашборд
+          </button>
           <button className={cx('adm-tab', tab === 'users' && 'active')} onClick={() => setTab('users')}>
             Пользователи
           </button>
@@ -214,6 +236,125 @@ export default function AdminPage() {
         </div>
 
         {err && <div className="adm-err">{err}</div>}
+
+        {/* --- Дашборд --- */}
+        {tab === 'overview' && (
+          <>
+            {stats === null ? (
+              <div className="adm-empty">Загрузка…</div>
+            ) : (
+              <div className="adm-dash">
+                <div className="adm-dash-grid">
+                  <div className="adm-metric">
+                    <div className="adm-metric-label">Пользователей</div>
+                    <div className="adm-metric-val">{nf.format(stats.totals.users)}</div>
+                    <div className="adm-metric-sub">+{stats.usersNew7} за неделю · +{stats.usersNew30} за месяц</div>
+                  </div>
+                  <div className="adm-metric good">
+                    <div className="adm-metric-label">Активны за сутки</div>
+                    <div className="adm-metric-val">{nf.format(stats.activeDay)}</div>
+                    <div className="adm-metric-sub">{stats.activeWeek} за неделю</div>
+                  </div>
+                  <div className="adm-metric">
+                    <div className="adm-metric-label">Сообщений</div>
+                    <div className="adm-metric-val">{nf.format(stats.totals.messages)}</div>
+                    <div className="adm-metric-sub">+{nf.format(stats.messages7)} за неделю</div>
+                  </div>
+                  <div className="adm-metric">
+                    <div className="adm-metric-label">Сообществ</div>
+                    <div className="adm-metric-val">{nf.format(stats.totals.servers)}</div>
+                    <div className="adm-metric-sub">
+                      {stats.totals.channels} {plural(stats.totals.channels, 'канал', 'канала', 'каналов')}
+                    </div>
+                  </div>
+                  <div className="adm-metric">
+                    <div className="adm-metric-label">Личных сообщений</div>
+                    <div className="adm-metric-val">{nf.format(stats.totals.dms)}</div>
+                    <div className="adm-metric-sub">переписки 1-на-1</div>
+                  </div>
+                  <div className="adm-metric">
+                    <div className="adm-metric-label">Обсуждений</div>
+                    <div className="adm-metric-val">{nf.format(stats.totals.discussions)}</div>
+                    <div className="adm-metric-sub">
+                      {nf.format(stats.totals.posts)} {plural(stats.totals.posts, 'пост', 'поста', 'постов')}
+                    </div>
+                  </div>
+                  <div className={cx('adm-metric', stats.bannedActive > 0 && 'danger')}>
+                    <div className="adm-metric-label">В бане</div>
+                    <div className="adm-metric-val">{nf.format(stats.bannedActive)}</div>
+                    <div className="adm-metric-sub">активных блокировок</div>
+                  </div>
+                  <div className={cx('adm-metric', stats.reportsOpen > 0 && 'warn')}>
+                    <div className="adm-metric-label">Открытых жалоб</div>
+                    <div className="adm-metric-val">{nf.format(stats.reportsOpen)}</div>
+                    <div className="adm-metric-sub">ждут разбора</div>
+                  </div>
+                </div>
+
+                <div className="adm-dash-card">
+                  <h3 className="adm-dash-h">Регистрации за 14 дней</h3>
+                  {(() => {
+                    const max = Math.max(1, ...stats.signups.map((d) => d.count))
+                    return (
+                      <div className="adm-dash-chart">
+                        {stats.signups.map((d) => {
+                          const [, m, day] = d.date.split('-')
+                          return (
+                            <div className="adm-dash-col" key={d.date} title={`${day}.${m} · ${d.count} рег.`}>
+                              <div className="adm-dash-barwrap">
+                                <div className="adm-dash-bar" style={{ height: `${(d.count / max) * 100}%` }}>
+                                  {d.count > 0 && <span className="adm-dash-barval">{d.count}</span>}
+                                </div>
+                              </div>
+                              <span className="adm-dash-barx">{Number(day)}</span>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    )
+                  })()}
+                </div>
+
+                <div className="adm-dash-cols">
+                  <div className="adm-dash-card">
+                    <h3 className="adm-dash-h">Топ сообществ</h3>
+                    {stats.topServers.length === 0 ? (
+                      <div className="adm-dash-empty">Пока пусто</div>
+                    ) : (
+                      <ol className="adm-dash-top">
+                        {stats.topServers.map((s, i) => (
+                          <li className="adm-dash-toprow" key={s.id}>
+                            <span className="adm-dash-rank">{i + 1}</span>
+                            <span className="adm-dash-topname">{s.name}</span>
+                            <span className="adm-dash-topval">
+                              {s.members} {plural(s.members, 'участник', 'участника', 'участников')}
+                            </span>
+                          </li>
+                        ))}
+                      </ol>
+                    )}
+                  </div>
+                  <div className="adm-dash-card">
+                    <h3 className="adm-dash-h">Топ по сообщениям</h3>
+                    {stats.topUsers.length === 0 ? (
+                      <div className="adm-dash-empty">Пока пусто</div>
+                    ) : (
+                      <ol className="adm-dash-top">
+                        {stats.topUsers.map((u, i) => (
+                          <li className="adm-dash-toprow" key={u.id}>
+                            <span className="adm-dash-rank">{i + 1}</span>
+                            <span className="adm-dash-topname">{u.displayName || u.username}</span>
+                            <span className="adm-dash-topval">{nf.format(u.messages)}</span>
+                          </li>
+                        ))}
+                      </ol>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+          </>
+        )}
 
         {/* --- Пользователи --- */}
         {tab === 'users' && (

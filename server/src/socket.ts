@@ -44,6 +44,23 @@ const online = new Map<string, { username: string; displayName: string; statusTe
 // Кто в каких голосовых каналах: channelId -> Map<socketId, {userId, username, displayName}>
 const voiceRooms = new Map<string, Map<string, { userId: string; username: string; displayName: string }>>()
 
+// Пространственные аудио-комнаты: room("spatial:<serverId>") -> Map<socketId, участник+координаты>.
+// Координаты нормированы [0..1] (не зависят от размера холста). Звук участников клиент глушит
+// по расстоянию сам (LiveKit setVolume) — сервер лишь синхронизирует позиции.
+interface SpatialMember {
+  userId: string
+  username: string
+  name: string
+  avatarUrl: string | null
+  x: number
+  y: number
+}
+const spatialRooms = new Map<string, Map<string, SpatialMember>>()
+function clamp01(n: unknown): number {
+  const x = typeof n === 'number' && Number.isFinite(n) ? n : 0.5
+  return x < 0 ? 0 : x > 1 ? 1 : x
+}
+
 // Ожидающие звонки для тех, кто был офлайн в момент вызова (приложение закрыто).
 // Шлём push и держим звонок, пока вызываемый не откроет приложение (доставим incoming_call
 // при подключении) или не выйдет таймаут. calleeId -> данные звонка.
@@ -113,6 +130,23 @@ export function setupSocket(io: Server) {
       }
     }
     return changed
+  }
+
+  // Текущие участники пространственной комнаты (для синхронизации позиций новичку/всем).
+  function spatialList(room: string): SpatialMember[] {
+    const m = spatialRooms.get(room)
+    return m ? Array.from(m.values()) : []
+  }
+  // Убрать сокет из всех пространственных комнат — вернуть список затронутых комнат (для рассылки).
+  function removeFromSpatial(socketId: string): string[] {
+    const rooms: string[] = []
+    for (const [room, members] of spatialRooms) {
+      if (members.delete(socketId)) {
+        rooms.push(room)
+        if (members.size === 0) spatialRooms.delete(room)
+      }
+    }
+    return rooms
   }
 
   // Аутентификация сокета: клиент передаёт JWT в handshake.auth.token.
@@ -301,8 +335,13 @@ export function setupSocket(io: Server) {
       const content = (payload?.content ?? '').trim()
       const recipientId = payload?.recipientId
       const attachment = sanitizeAttachment(payload?.attachment)
+      // E2E-сообщение: клиент уже зашифровал текст (префикс e2e:) — сервер видит только шифроблоб,
+      // прочитать не может. Такой блоб длиннее открытого текста, поэтому лимит для него выше,
+      // и серверный at-rest к нему НЕ применяем (хранить и слать как есть — клиент расшифрует).
+      const isE2E = content.startsWith('e2e:')
+      const maxLen = isE2E ? 8000 : 2000
       // Пустой текст допустим, если есть вложение
-      if ((!content && !attachment) || !recipientId || content.length > 2000 || recipientId === user.userId) return
+      if ((!content && !attachment) || !recipientId || content.length > maxLen || recipientId === user.userId) return
 
       if (!(await areFriends(user.userId, recipientId))) return
 
@@ -310,7 +349,7 @@ export function setupSocket(io: Server) {
         data: {
           senderId: user.userId,
           recipientId,
-          content: encryptDM(content), // в БД — шифротекст (at-rest); клиентам ниже шлём открытый text
+          content: isE2E ? content : encryptDM(content), // E2E-блоб храним как есть; иначе at-rest
           attachmentUrl: attachment?.url ?? null,
           attachmentName: attachment?.name ?? null,
           attachmentType: attachment?.type ?? null,
@@ -340,7 +379,12 @@ export function setupSocket(io: Server) {
       if (!online.has(recipientId)) {
         sendPushToUser(
           recipientId,
-          { title: displayName, body: content || '📎 Вложение', data: { type: 'dm', fromUserId: user.userId } },
+          {
+            title: displayName,
+            // E2E-текст серверу недоступен — шлём обезличенное уведомление (без содержимого)
+            body: isE2E ? '🔒 Новое сообщение' : content || '📎 Вложение',
+            data: { type: 'dm', fromUserId: user.userId }
+          },
           'messages'
         )
       }
@@ -452,6 +496,68 @@ export function setupSocket(io: Server) {
       if (removeFromVoice(socket.id)) io.emit('voice_state', voiceStateList())
     })
 
+    // --- Пространственная аудио-комната ---
+    // Вход: room = "spatial:<serverId>", участник только сообщества (или админ). Шлём всем в
+    // комнате полный список позиций (spatial_state), новичок попадает в общую картину.
+    on('spatial_join', async (p?: { room?: string; x?: number; y?: number }) => {
+      const room = p?.room
+      if (!room || !room.startsWith('spatial:')) return
+      const serverId = room.slice('spatial:'.length)
+      if (!serverId) return
+      if (!isAdmin(user)) {
+        const member = await prisma.membership.findUnique({
+          where: { userId_serverId: { userId: user.userId, serverId } }
+        })
+        if (!member) return
+      }
+      // выйти из предыдущей пространственной комнаты (одна за раз)
+      for (const r of removeFromSpatial(socket.id)) {
+        socket.leave(`spatialroom:${r}`)
+        io.to(`spatialroom:${r}`).emit('spatial_left', { userId: user.userId })
+      }
+      const me: SpatialMember = {
+        userId: user.userId,
+        username: user.username,
+        name: displayName,
+        avatarUrl: (socket.data.avatarUrl as string | null) ?? null,
+        x: clamp01(p?.x),
+        y: clamp01(p?.y)
+      }
+      if (!spatialRooms.has(room)) spatialRooms.set(room, new Map())
+      spatialRooms.get(room)!.set(socket.id, me)
+      socket.data.spatialRoom = room
+      socket.join(`spatialroom:${room}`)
+      io.to(`spatialroom:${room}`).emit('spatial_state', { room, peers: spatialList(room) })
+    })
+
+    // Движение: обновляем свою позицию и шлём остальным лёгкое spatial_moved (без полного списка).
+    on('spatial_move', (p?: { x?: number; y?: number }) => {
+      const room = socket.data.spatialRoom as string | undefined
+      if (!room) return
+      const me = spatialRooms.get(room)?.get(socket.id)
+      if (!me) return
+      me.x = clamp01(p?.x)
+      me.y = clamp01(p?.y)
+      socket.to(`spatialroom:${room}`).emit('spatial_moved', { userId: user.userId, x: me.x, y: me.y })
+    })
+
+    on('spatial_leave', () => {
+      for (const r of removeFromSpatial(socket.id)) {
+        socket.leave(`spatialroom:${r}`)
+        io.to(`spatialroom:${r}`).emit('spatial_left', { userId: user.userId })
+      }
+      socket.data.spatialRoom = undefined
+    })
+
+    // Реакция-эмодзи: всплывает над аватаром у всех в комнате (эфемерно, ничего не храним).
+    on('spatial_react', (p?: { emoji?: string }) => {
+      const room = socket.data.spatialRoom as string | undefined
+      if (!room) return
+      const emoji = typeof p?.emoji === 'string' ? p.emoji.slice(0, 8) : ''
+      if (!emoji) return
+      socket.to(`spatialroom:${room}`).emit('spatial_reaction', { userId: user.userId, emoji })
+    })
+
     on('disconnect', () => {
       const e = online.get(user.userId)
       if (e) {
@@ -465,6 +571,9 @@ export function setupSocket(io: Server) {
       io.emit('presence', presenceList())
 
       if (removeFromVoice(socket.id)) io.emit('voice_state', voiceStateList())
+      for (const r of removeFromSpatial(socket.id)) {
+        io.to(`spatialroom:${r}`).emit('spatial_left', { userId: user.userId })
+      }
 
       console.log(`❌ ${user.username} отключился`)
     })

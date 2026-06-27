@@ -10,15 +10,16 @@ export interface AccentTheme {
 }
 
 // Палитра пресетов (первый — дефолтный фиолетовый, как в базовой теме).
+// Тона приглушённые (ниже насыщенность, выше светлота) — мягче для глаз, чем чистые tailwind-500.
 export const ACCENT_THEMES: AccentTheme[] = [
-  { id: 'violet', name: 'Фиолетовый', hex: '#7c5cff' },
-  { id: 'indigo', name: 'Индиго', hex: '#5b6eff' },
-  { id: 'blue', name: 'Голубой', hex: '#2e9bff' },
-  { id: 'teal', name: 'Бирюзовый', hex: '#14b8a6' },
-  { id: 'green', name: 'Зелёный', hex: '#22c55e' },
-  { id: 'amber', name: 'Оранжевый', hex: '#f59e0b' },
-  { id: 'pink', name: 'Розовый', hex: '#ec4899' },
-  { id: 'red', name: 'Красный', hex: '#f43f5e' },
+  { id: 'violet', name: 'Фиолетовый', hex: '#8b7fe0' },
+  { id: 'indigo', name: 'Индиго', hex: '#7a86dd' },
+  { id: 'blue', name: 'Голубой', hex: '#5fa0d8' },
+  { id: 'teal', name: 'Бирюзовый', hex: '#54b3a6' },
+  { id: 'green', name: 'Зелёный', hex: '#67ba85' },
+  { id: 'amber', name: 'Оранжевый', hex: '#e0a866' },
+  { id: 'pink', name: 'Розовый', hex: '#dd87b0' },
+  { id: 'red', name: 'Красный', hex: '#df8088' },
 ]
 
 const STORAGE_KEY = 'accentTheme'

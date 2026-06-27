@@ -17,6 +17,7 @@ import { readRoutes } from './routes/read'
 import { pushRoutes } from './routes/push'
 import { blocksRoutes } from './routes/blocks'
 import { reportsRoutes } from './routes/reports'
+import { keysRoutes } from './routes/keys'
 import { setupSocket } from './socket'
 import { startUploadCleanup } from './lib/uploadCleanup'
 import fastifyStatic from '@fastify/static'
@@ -75,6 +76,7 @@ fastify.register(readRoutes) // /unread, /read (индикатор непроч�
 fastify.register(pushRoutes) // /push/register, /push/unregister (FCM-токены устройств)
 fastify.register(blocksRoutes) // /blocks (блокировка пользователей)
 fastify.register(reportsRoutes) // /reports, /admin/reports (жалобы на контент)
+fastify.register(keysRoutes) // /keys/me, /keys/init, /keys/:userId (ключи E2EE лички)
 
 // Раздаём загруженные вложения по /uploads/<имя>. Папка должна существовать до регистрации.
 // nosniff + Content-Disposition:attachment для не-картинок — чтобы загруженный HTML/SVG

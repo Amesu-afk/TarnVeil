@@ -737,7 +737,7 @@
 /* ===== Плавающий голос-бар (виден на любой странице, пока в голосе) ===== */
 .voice-float {
   position: fixed;
-  left: var(--sp-5);
+  left: var(--sp-2);
   bottom: var(--sp-5);
   z-index: 80;
   display: flex;

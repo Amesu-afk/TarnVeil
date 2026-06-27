@@ -27,6 +27,13 @@ model User {
   bannedUntil  DateTime?
   bannedReason String?
 
+  // Сквозное шифрование лички (E2EE). pubKey — открытый ключ (SPKI, base64), лежит открыто:
+  // по нему другие шифруют сообщения мне. encPrivKey — мой приватный ключ (PKCS8),
+  // зашифрованный КЛИЕНТОМ на ключе из моего пароля (PBKDF2). Сервер хранит только шифротекст
+  // приватного ключа и НЕ может его расшифровать — это и есть «бэкап ключа под паролем».
+  pubKey     String?
+  encPrivKey String?
+
   ownedServers Server[]     @relation("ServerOwner")
   memberships  Membership[]
   messages     Message[]

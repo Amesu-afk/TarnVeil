@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { api, fileUrl } from '../lib/api'
+import { bootstrapWithPassword } from '../lib/e2ee'
 import { Capacitor } from '@capacitor/core'
 
 interface User {
@@ -30,6 +31,10 @@ export default function Login({ onAuth }: Props) {
         mode === 'login'
           ? await api.login(username, password)
           : await api.register(username, password, displayName)
+      // Подготовить ключи E2EE лички ДО входа в приложение (пароль доступен только тут):
+      // создаём пару при регистрации / расшифровываем приватный ключ при входе. Не критично —
+      // если не выйдет, личка просто будет работать без сквозного шифрования.
+      await bootstrapWithPassword(data.token, data.user.id, password)
       onAuth(data.token, data.user)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Что-то пошло не так')
