@@ -11,7 +11,7 @@ import {
 import type { Socket } from 'socket.io-client'
 import { api } from '../lib/api'
 import { connectSocket, disconnectSocket } from '../lib/socket'
-import { configure as e2eeConfigure, encryptDmContent, decryptDmContent } from '../lib/e2ee'
+import { configure as e2eeConfigure, encryptDmContent, decryptDmContent, decryptList } from '../lib/e2ee'
 import { useAppCtx } from './AppContext'
 
 export interface PersonUser {
@@ -31,14 +31,32 @@ export interface FriendRequest {
 
 export interface Conversation {
   user: PersonUser
+  lastMessageId: string
   lastContent: string
   lastAt: string
 }
 
-export interface DMMessage {
+export interface DMReplyPreview {
   id: string
   content: string
+  senderId: string
+  attachmentUrl?: string | null
+  attachmentName?: string | null
+  attachmentType?: string | null
+  editedAt?: string | null
+  deletedAt?: string | null
+  sender: PersonUser
+}
+
+export interface DMMessage {
+  id: string
+  clientId?: string | null
+  replyToId?: string | null
+  replyTo?: DMReplyPreview | null
+  content: string
   createdAt: string
+  editedAt?: string | null
+  deletedAt?: string | null
   senderId: string
   recipientId?: string
   attachmentUrl?: string | null
@@ -46,6 +64,7 @@ export interface DMMessage {
   attachmentType?: string | null
   attachmentSize?: number | null
   pinned?: boolean
+  delivery?: 'sending' | 'sent' | 'error' | 'read'
   sender: PersonUser
   recipient?: PersonUser
 }
@@ -87,7 +106,15 @@ interface AppData {
   unreadDms: Record<string, number>
   // Непрочитанные обсуждения сообществ (живой счётчик за сессию, по сокету discussion_activity).
   unreadDiscussions: Record<string, { serverId: string; title: string; count: number }>
-  sendDm: (peer: PersonUser, content: string, attachment?: Attachment) => void
+  sendDm: (
+    peer: PersonUser,
+    content: string,
+    attachment?: Attachment,
+    clientId?: string,
+    replyToId?: string
+  ) => Promise<DMMessage>
+  editDm: (peer: PersonUser, messageId: string, content: string) => Promise<DMMessage>
+  deleteDm: (peer: PersonUser, messageId: string) => Promise<DMMessage>
   markDmRead: (userId: string) => void
   markDiscussionRead: (discussionId: string) => void
   setActiveDm: (userId: string | null) => void
@@ -205,13 +232,29 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       const preview = await decryptDmContent(other.id, m.content)
       // поднимаем диалог наверх списка
       setConversations((prev) => [
-        { user: other, lastContent: preview || (m.attachmentUrl ? '📎 Вложение' : ''), lastAt: m.createdAt },
+        { user: other, lastMessageId: m.id, lastContent: preview || (m.attachmentUrl ? '📎 Вложение' : ''), lastAt: m.createdAt },
         ...prev.filter((c) => c.user.id !== other.id),
       ])
       // непрочитанное — только если сообщение не от меня и диалог не открыт
       if (m.senderId !== meId && activeDmRef.current !== other.id) {
         setUnreadDms((prev) => ({ ...prev, [other.id]: (prev[other.id] || 0) + 1 }))
       }
+    })
+
+    sock.on('dm_message_updated', async (m: DMMessage) => {
+      const otherId = m.senderId === meId ? m.recipientId : m.senderId
+      if (!otherId) return
+      const preview = m.deletedAt ? 'Сообщение удалено' : await decryptDmContent(otherId, m.content)
+      setConversations((prev) =>
+        prev.map((conversation) =>
+          conversation.lastMessageId === m.id
+            ? {
+                ...conversation,
+                lastContent: preview || (m.attachmentUrl ? '📎 Вложение' : ''),
+              }
+            : conversation
+        )
+      )
     })
 
     // активность в обсуждениях сообществ (новый пост/тема) — копим непрочитанное для
@@ -264,6 +307,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       sock.off('presence')
       sock.off('voice_state')
       sock.off('dm_message')
+      sock.off('dm_message_updated')
       sock.off('discussion_activity')
       sock.off('friend_request')
       sock.off('friend_update')
@@ -370,24 +414,86 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
 
   // --- личка ---
   const sendDm = useCallback(
-    (peer: PersonUser, content: string, attachment?: Attachment) => {
+    async (
+      peer: PersonUser,
+      content: string,
+      attachment?: Attachment,
+      clientId?: string,
+      replyToId?: string
+    ): Promise<DMMessage> => {
       const text = content.trim()
-      if (!text && !attachment) return
-      // Оптимистично показываем превью открытым текстом (у себя в списке диалогов).
+      if (!text && !attachment) throw new Error('Пустое сообщение')
+      if (!socket?.connected) throw new Error('Нет соединения с сервером')
+      // Шифруем текст для собеседника и отправляем (если ключей ещё нет — уйдёт как обычный текст).
+      const encrypted = await encryptDmContent(peer.id, text)
+      const localId = clientId || `dm:${Date.now()}:${Math.random().toString(36).slice(2, 10)}`
+      const delivered = await new Promise<DMMessage>((resolve, reject) => {
+        socket.timeout(15_000).emit(
+          'dm_send',
+          {
+            clientId: localId,
+            recipientId: peer.id,
+            content: encrypted,
+            attachment: attachment ?? undefined,
+            replyToId: replyToId || undefined,
+          },
+          async (timeoutError: Error | null, result?: { ok: boolean; error?: string; message?: DMMessage }) => {
+            if (timeoutError) return reject(new Error('Сервер не подтвердил отправку'))
+            if (!result?.ok || !result.message) return reject(new Error(result?.error || 'Не удалось отправить сообщение'))
+            const [openMessage] = await decryptList(peer.id, [result.message])
+            resolve({ ...openMessage, delivery: 'sent' })
+          }
+        )
+      })
       setConversations((prev) => [
         {
           user: peer,
+          lastMessageId: delivered.id,
           lastContent: text || (attachment ? '📎 ' + attachment.name : ''),
-          lastAt: new Date().toISOString(),
+          lastAt: delivered.createdAt,
         },
         ...prev.filter((c) => c.user.id !== peer.id),
       ])
-      // Шифруем текст для собеседника и отправляем (если ключей ещё нет — уйдёт как обычный текст).
-      // Сообщение прилетит обратно эхом по 'dm_message' (его отрисует открытый диалог).
-      void (async () => {
-        const out = await encryptDmContent(peer.id, text)
-        socket?.emit('dm_send', { recipientId: peer.id, content: out, attachment: attachment ?? undefined })
-      })()
+      return delivered
+    },
+    [socket]
+  )
+  const editDm = useCallback(
+    async (peer: PersonUser, messageId: string, content: string): Promise<DMMessage> => {
+      const text = content.trim()
+      if (!text) throw new Error('Пустое сообщение')
+      if (!socket?.connected) throw new Error('Нет соединения с сервером')
+      const encrypted = await encryptDmContent(peer.id, text)
+      return new Promise<DMMessage>((resolve, reject) => {
+        socket.timeout(15_000).emit(
+          'dm_edit',
+          { messageId, content: encrypted },
+          async (timeoutError: Error | null, result?: { ok: boolean; error?: string; message?: DMMessage }) => {
+            if (timeoutError) return reject(new Error('Сервер не подтвердил изменение'))
+            if (!result?.ok || !result.message) return reject(new Error(result?.error || 'Не удалось изменить сообщение'))
+            const [openMessage] = await decryptList(peer.id, [result.message])
+            resolve({ ...openMessage, delivery: 'sent' })
+          }
+        )
+      })
+    },
+    [socket]
+  )
+  const deleteDm = useCallback(
+    async (peer: PersonUser, messageId: string): Promise<DMMessage> => {
+      if (!socket?.connected) throw new Error('Нет соединения с сервером')
+      return new Promise<DMMessage>((resolve, reject) => {
+        socket.timeout(15_000).emit(
+          'dm_delete',
+          { messageId },
+          async (timeoutError: Error | null, result?: { ok: boolean; error?: string; message?: DMMessage }) => {
+            if (timeoutError) return reject(new Error('Сервер не подтвердил удаление'))
+            if (!result?.ok || !result.message) return reject(new Error(result?.error || 'Не удалось удалить сообщение'))
+            const [openMessage] = await decryptList(peer.id, [result.message])
+            resolve({ ...openMessage, delivery: 'sent' })
+          }
+        )
+      })
     },
     [socket]
   )
@@ -469,6 +575,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     unreadDms,
     unreadDiscussions,
     sendDm,
+    editDm,
+    deleteDm,
     markDmRead,
     markDiscussionRead,
     setActiveDm,

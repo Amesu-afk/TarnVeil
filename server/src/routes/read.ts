@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import { prisma } from '../lib/prisma'
 import { getUserFromHeader } from '../lib/auth'
+import { emitToUser } from '../lib/realtime'
 
 const EPOCH = new Date(0)
 
@@ -67,11 +68,17 @@ export async function readRoutes(app: FastifyInstance) {
     const { kind, refId } = (request.body ?? {}) as { kind?: string; refId?: string }
     if ((kind !== 'channel' && kind !== 'dm') || !refId) return reply.code(400).send({ error: 'Неверные kind/refId' })
 
+    const now = new Date()
     await prisma.readState.upsert({
       where: { userId_kind_refId: { userId: user.userId, kind, refId } },
-      update: { lastReadAt: new Date() },
-      create: { userId: user.userId, kind, refId }
+      update: { lastReadAt: now },
+      create: { userId: user.userId, kind, refId, lastReadAt: now }
     })
+    // В личке сообщаем автору, что его сообщения прочитаны (для индикатора «прочитано» —
+    // две галочки). refId диалога = id собеседника, чьи сообщения мы только что прочитали.
+    if (kind === 'dm') {
+      emitToUser(refId, 'dm_read', { byUserId: user.userId, at: now.toISOString() })
+    }
     return reply.send({ ok: true })
   })
 }

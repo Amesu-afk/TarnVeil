@@ -184,7 +184,11 @@ export const api = {
 
   // --- Личные сообщения ---
   listConversations: (token: string) => request('/dm', {}, token),
-  getDmMessages: (userId: string, token: string) => request(`/dm/${userId}/messages`, {}, token),
+  getDmMessages: (userId: string, token: string, before?: string, limit = 50) => {
+    const params = new URLSearchParams({ limit: String(limit) })
+    if (before) params.set('before', before)
+    return request(`/dm/${userId}/messages?${params}`, {}, token)
+  },
   getCommonServers: (userId: string, token: string) => request(`/dm/${userId}/common-servers`, {}, token),
   getPinnedDms: (userId: string, token: string) => request(`/dm/${userId}/pinned`, {}, token),
   togglePinDm: (messageId: string, token: string) =>

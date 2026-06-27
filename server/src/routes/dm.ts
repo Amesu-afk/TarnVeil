@@ -3,6 +3,18 @@ import { prisma } from '../lib/prisma'
 import { getUserFromHeader } from '../lib/auth'
 import { decryptDM } from '../lib/dmCrypto'
 
+const replyPreviewSelect = {
+  id: true,
+  content: true,
+  senderId: true,
+  attachmentUrl: true,
+  attachmentName: true,
+  attachmentType: true,
+  editedAt: true,
+  deletedAt: true,
+  sender: { select: { id: true, username: true, displayName: true, avatarUrl: true } }
+} as const
+
 export async function dmRoutes(app: FastifyInstance) {
   // Список диалогов: с кем уже переписывался + последнее сообщение (для экрана «Друзья»)
   app.get('/dm', async (request, reply) => {
@@ -15,8 +27,11 @@ export async function dmRoutes(app: FastifyInstance) {
       orderBy: { createdAt: 'desc' },
       take: 200,
       select: {
+        id: true,
         content: true,
         createdAt: true,
+        editedAt: true,
+        deletedAt: true,
         senderId: true,
         sender: { select: { id: true, username: true, displayName: true, avatarUrl: true } },
         recipient: { select: { id: true, username: true, displayName: true, avatarUrl: true } }
@@ -24,35 +39,61 @@ export async function dmRoutes(app: FastifyInstance) {
     })
 
     const seen = new Set<string>()
-    const conversations: { user: { id: string; username: string }; lastContent: string; lastAt: Date }[] = []
+    const conversations: { user: { id: string; username: string }; lastMessageId: string; lastContent: string; lastAt: Date }[] = []
     for (const m of rows) {
       const other = m.senderId === user.userId ? m.recipient : m.sender
       if (seen.has(other.id)) continue
       seen.add(other.id)
-      conversations.push({ user: other, lastContent: decryptDM(m.content), lastAt: m.createdAt })
+      conversations.push({
+        user: other,
+        lastMessageId: m.id,
+        lastContent: m.deletedAt ? 'Сообщение удалено' : decryptDM(m.content),
+        lastAt: m.createdAt
+      })
     }
     return reply.send({ conversations })
   })
 
-  // История переписки с конкретным пользователем (последние 50)
+  // История переписки с конкретным пользователем. Курсор — id самого старого
+  // сообщения на клиенте; следующая страница продолжает историю перед ним.
   app.get('/dm/:userId/messages', async (request, reply) => {
     const user = getUserFromHeader(request.headers.authorization)
     if (!user) return reply.code(401).send({ error: 'Не авторизован' })
     const { userId } = request.params as { userId: string }
+    const { before, limit: rawLimit } = request.query as { before?: string; limit?: string }
+    const parsedLimit = Number(rawLimit)
+    const limit = Number.isFinite(parsedLimit) ? Math.min(100, Math.max(10, Math.floor(parsedLimit))) : 50
 
-    const messages = await prisma.directMessage.findMany({
+    if (before) {
+      const cursor = await prisma.directMessage.findUnique({
+        where: { id: before },
+        select: { senderId: true, recipientId: true }
+      })
+      const belongsToConversation =
+        cursor &&
+        ((cursor.senderId === user.userId && cursor.recipientId === userId) ||
+          (cursor.senderId === userId && cursor.recipientId === user.userId))
+      if (!belongsToConversation) return reply.code(400).send({ error: 'Некорректный курсор истории' })
+    }
+
+    const rows = await prisma.directMessage.findMany({
       where: {
         OR: [
           { senderId: user.userId, recipientId: userId },
           { senderId: userId, recipientId: user.userId }
         ]
       },
-      orderBy: { createdAt: 'desc' }, // берём 50 САМЫХ НОВЫХ
-      take: 50,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: limit + 1,
+      ...(before ? { cursor: { id: before }, skip: 1 } : {}),
       select: {
         id: true,
+        clientId: true,
+        replyToId: true,
         content: true,
         createdAt: true,
+        editedAt: true,
+        deletedAt: true,
         senderId: true,
         recipientId: true,
         pinned: true,
@@ -60,11 +101,35 @@ export async function dmRoutes(app: FastifyInstance) {
         attachmentName: true,
         attachmentType: true,
         attachmentSize: true,
+        replyTo: { select: replyPreviewSelect },
         sender: { select: { id: true, username: true, displayName: true, avatarUrl: true } }
       }
     })
-    messages.reverse() // отдаём в хронологическом порядке (сначала старые)
-    return reply.send({ messages: messages.map((m) => ({ ...m, content: decryptDM(m.content) })) })
+    const hasMore = rows.length > limit
+    const page = rows.slice(0, limit)
+    const nextCursor = hasMore && page.length > 0 ? page[page.length - 1].id : null
+    page.reverse() // отдаём в хронологическом порядке (сначала старые)
+
+    // «До куда собеседник прочитал» — его отметка о прочтении нашей переписки
+    // (ReadState собеседника: kind='dm', refId=мой id). По ней клиент рисует «прочитано»
+    // (две галочки) у своих сообщений, отправленных раньше этого момента.
+    const peerRead = await prisma.readState.findUnique({
+      where: { userId_kind_refId: { userId, kind: 'dm', refId: user.userId } },
+      select: { lastReadAt: true }
+    })
+
+    return reply.send({
+      messages: page.map((m) => ({
+        ...m,
+        content: m.deletedAt ? '' : decryptDM(m.content),
+        replyTo: m.replyTo
+          ? { ...m.replyTo, content: m.replyTo.deletedAt ? '' : decryptDM(m.replyTo.content) }
+          : null
+      })),
+      hasMore,
+      nextCursor,
+      peerReadAt: peerRead?.lastReadAt ?? null
+    })
   })
 
   // Общие сообщества: серверы, где участники И я, И собеседник.
@@ -126,14 +191,27 @@ export async function dmRoutes(app: FastifyInstance) {
       orderBy: { createdAt: 'desc' },
       select: {
         id: true,
+        clientId: true,
+        replyToId: true,
         content: true,
         createdAt: true,
+        editedAt: true,
+        deletedAt: true,
         senderId: true,
         attachmentUrl: true,
         attachmentName: true,
+        replyTo: { select: replyPreviewSelect },
         sender: { select: { id: true, username: true, displayName: true, avatarUrl: true } }
       }
     })
-    return reply.send({ messages: messages.map((m) => ({ ...m, content: decryptDM(m.content) })) })
+    return reply.send({
+      messages: messages.map((m) => ({
+        ...m,
+        content: m.deletedAt ? '' : decryptDM(m.content),
+        replyTo: m.replyTo
+          ? { ...m.replyTo, content: m.replyTo.deletedAt ? '' : decryptDM(m.replyTo.content) }
+          : null
+      }))
+    })
   })
 }

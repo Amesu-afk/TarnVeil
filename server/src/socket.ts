@@ -1,11 +1,12 @@
 import type { Server } from 'socket.io'
+import type { Prisma } from '@prisma/client'
 import { prisma } from './lib/prisma'
 import { verifyToken, isAdmin, type TokenPayload } from './lib/auth'
 import { canManageServer } from './lib/perms'
 import { setIO } from './lib/realtime'
 import { sendPushToUser, pushEnabled } from './lib/push'
 import { grantCallAccess } from './lib/callGrants'
-import { encryptDM } from './lib/dmCrypto'
+import { decryptDM, encryptDM } from './lib/dmCrypto'
 import { banActive } from './lib/ban'
 
 interface Attachment {
@@ -19,6 +20,73 @@ interface SendMessagePayload {
   channelId: string
   content: string
   attachment?: Attachment
+}
+
+interface DmSendPayload {
+  clientId?: string
+  replyToId?: string
+  recipientId?: string
+  content?: string
+  attachment?: Attachment
+}
+
+type DmSendAck = (result: { ok: true; message: Record<string, unknown> } | { ok: false; error: string }) => void
+
+const dmMessageInclude = {
+  sender: { select: { id: true, username: true, displayName: true, avatarUrl: true } },
+  recipient: { select: { id: true, username: true, displayName: true, avatarUrl: true } },
+  replyTo: {
+    select: {
+      id: true,
+      content: true,
+      senderId: true,
+      attachmentUrl: true,
+      attachmentName: true,
+      attachmentType: true,
+      editedAt: true,
+      deletedAt: true,
+      sender: { select: { id: true, username: true, displayName: true, avatarUrl: true } }
+    }
+  }
+} as const
+
+type DmMessageWithRelations = Prisma.DirectMessageGetPayload<{ include: typeof dmMessageInclude }>
+
+function dmMessageOutput(message: DmMessageWithRelations) {
+  const deliveredContent = message.deletedAt
+    ? ''
+    : message.content.startsWith('e2e:')
+      ? message.content
+      : decryptDM(message.content)
+  const deliveredReply = message.replyTo
+    ? {
+        ...message.replyTo,
+        content: message.replyTo.deletedAt
+          ? ''
+          : message.replyTo.content.startsWith('e2e:')
+            ? message.replyTo.content
+            : decryptDM(message.replyTo.content)
+      }
+    : null
+  return {
+    id: message.id,
+    clientId: message.clientId,
+    replyToId: message.replyToId,
+    replyTo: deliveredReply,
+    content: deliveredContent,
+    createdAt: message.createdAt,
+    editedAt: message.editedAt,
+    deletedAt: message.deletedAt,
+    senderId: message.senderId,
+    recipientId: message.recipientId,
+    pinned: message.pinned,
+    attachmentUrl: message.attachmentUrl,
+    attachmentName: message.attachmentName,
+    attachmentType: message.attachmentType,
+    attachmentSize: message.attachmentSize,
+    sender: message.sender,
+    recipient: message.recipient
+  }
 }
 
 const MAX_ATTACHMENT_SIZE = 10 * 1024 * 1024 // 10 МБ — как лимит загрузки
@@ -331,62 +399,152 @@ export function setupSocket(io: Server) {
     })
 
     // Личное сообщение (текст или вложение). Только между друзьями. Эхо отправителю — как new_message в каналах.
-    on('dm_send', async (payload: { recipientId?: string; content?: string; attachment?: Attachment }) => {
-      const content = (payload?.content ?? '').trim()
-      const recipientId = payload?.recipientId
-      const attachment = sanitizeAttachment(payload?.attachment)
+    on('dm_send', async (payload: DmSendPayload, ack?: DmSendAck) => {
+      const fail = (error: string) => ack?.({ ok: false, error })
+      try {
+        const content = (payload?.content ?? '').trim()
+        const recipientId = payload?.recipientId
+        const attachment = sanitizeAttachment(payload?.attachment)
+        const clientId = typeof payload?.clientId === 'string' ? payload.clientId.trim() : ''
+        const replyToId = typeof payload?.replyToId === 'string' ? payload.replyToId.trim() : ''
+        if (clientId && !/^[A-Za-z0-9:_-]{8,80}$/.test(clientId)) return fail('Некорректный идентификатор сообщения')
+        if (replyToId && !/^[A-Za-z0-9_-]{8,80}$/.test(replyToId)) return fail('Некорректная ссылка на сообщение')
       // E2E-сообщение: клиент уже зашифровал текст (префикс e2e:) — сервер видит только шифроблоб,
       // прочитать не может. Такой блоб длиннее открытого текста, поэтому лимит для него выше,
       // и серверный at-rest к нему НЕ применяем (хранить и слать как есть — клиент расшифрует).
       const isE2E = content.startsWith('e2e:')
       const maxLen = isE2E ? 8000 : 2000
       // Пустой текст допустим, если есть вложение
-      if ((!content && !attachment) || !recipientId || content.length > maxLen || recipientId === user.userId) return
+        if ((!content && !attachment) || !recipientId || content.length > maxLen || recipientId === user.userId)
+          return fail('Некорректное сообщение')
 
-      if (!(await areFriends(user.userId, recipientId))) return
+        if (!(await areFriends(user.userId, recipientId))) return fail('Личные сообщения доступны только друзьям')
 
-      const message = await prisma.directMessage.create({
-        data: {
-          senderId: user.userId,
-          recipientId,
-          content: isE2E ? content : encryptDM(content), // E2E-блоб храним как есть; иначе at-rest
-          attachmentUrl: attachment?.url ?? null,
-          attachmentName: attachment?.name ?? null,
-          attachmentType: attachment?.type ?? null,
-          attachmentSize: attachment?.size ?? null
-        },
-        include: {
-          sender: { select: { id: true, username: true, displayName: true, avatarUrl: true } },
-          recipient: { select: { id: true, username: true, displayName: true, avatarUrl: true } }
+        const existing = clientId
+          ? await prisma.directMessage.findUnique({
+              where: { senderId_clientId: { senderId: user.userId, clientId } },
+              include: dmMessageInclude
+            })
+          : null
+        if (existing && existing.recipientId !== recipientId) return fail('Идентификатор сообщения уже использован')
+
+        if (!existing && replyToId) {
+          const original = await prisma.directMessage.findUnique({
+            where: { id: replyToId },
+            select: { senderId: true, recipientId: true }
+          })
+          const sameConversation =
+            original &&
+            ((original.senderId === user.userId && original.recipientId === recipientId) ||
+              (original.senderId === recipientId && original.recipientId === user.userId))
+          if (!sameConversation) return fail('Исходное сообщение не найдено в этой переписке')
         }
-      })
-      const out = {
-        id: message.id,
-        content, // открытый текст для доставки (в БД лежит зашифрованным)
-        createdAt: message.createdAt,
-        senderId: message.senderId,
-        recipientId: message.recipientId,
-        attachmentUrl: message.attachmentUrl,
-        attachmentName: message.attachmentName,
-        attachmentType: message.attachmentType,
-        attachmentSize: message.attachmentSize,
-        sender: message.sender,
-        recipient: message.recipient
-      }
-      io.to(`user:${recipientId}`).emit('dm_message', out)
-      io.to(`user:${user.userId}`).emit('dm_message', out)
+
+        const created = !existing
+        const message =
+          existing ??
+          (await prisma.directMessage.create({
+            data: {
+              clientId: clientId || null,
+              replyToId: replyToId || null,
+              senderId: user.userId,
+              recipientId,
+              content: isE2E ? content : encryptDM(content), // E2E-блоб храним как есть; иначе at-rest
+              attachmentUrl: attachment?.url ?? null,
+              attachmentName: attachment?.name ?? null,
+              attachmentType: attachment?.type ?? null,
+              attachmentSize: attachment?.size ?? null
+            },
+            include: dmMessageInclude
+          }))
+        const out = dmMessageOutput(message)
+        // Повторная попытка с тем же clientId тоже переотправляет событие:
+        // клиенты дедуплицируют его по id, зато переживают потерянный ack/разрыв сети.
+        io.to(`user:${recipientId}`).emit('dm_message', out)
+        io.to(`user:${user.userId}`).emit('dm_message', out)
+        if (created) {
       // Push получателю — только если он сейчас не онлайн (в приложении и так увидит через сокет)
-      if (!online.has(recipientId)) {
-        sendPushToUser(
-          recipientId,
-          {
-            title: displayName,
-            // E2E-текст серверу недоступен — шлём обезличенное уведомление (без содержимого)
-            body: isE2E ? '🔒 Новое сообщение' : content || '📎 Вложение',
-            data: { type: 'dm', fromUserId: user.userId }
-          },
-          'messages'
-        )
+          if (!online.has(recipientId)) {
+            sendPushToUser(
+              recipientId,
+              {
+                title: displayName,
+                // E2E-текст серверу недоступен — шлём обезличенное уведомление (без содержимого)
+                body: isE2E ? '🔒 Новое сообщение' : content || '📎 Вложение',
+                data: { type: 'dm', fromUserId: user.userId }
+              },
+              'messages'
+            )
+          }
+        }
+        ack?.({ ok: true, message: out })
+      } catch (error) {
+        console.error('socket "dm_send":', error)
+        fail('Не удалось сохранить сообщение')
+      }
+    })
+
+    on('dm_edit', async (payload: { messageId?: string; content?: string }, ack?: DmSendAck) => {
+      const fail = (error: string) => ack?.({ ok: false, error })
+      try {
+        const messageId = typeof payload?.messageId === 'string' ? payload.messageId : ''
+        const content = (payload?.content ?? '').trim()
+        const isE2E = content.startsWith('e2e:')
+        const maxLen = isE2E ? 8000 : 2000
+        if (!messageId || !content || content.length > maxLen) return fail('Некорректный текст сообщения')
+
+        const current = await prisma.directMessage.findUnique({ where: { id: messageId } })
+        if (!current) return fail('Сообщение не найдено')
+        if (current.senderId !== user.userId) return fail('Можно изменять только свои сообщения')
+        if (current.deletedAt) return fail('Удалённое сообщение нельзя изменить')
+
+        const message = await prisma.directMessage.update({
+          where: { id: messageId },
+          data: { content: isE2E ? content : encryptDM(content), editedAt: new Date() },
+          include: dmMessageInclude
+        })
+        const out = dmMessageOutput(message)
+        io.to(`user:${message.recipientId}`).emit('dm_message_updated', out)
+        io.to(`user:${message.senderId}`).emit('dm_message_updated', out)
+        ack?.({ ok: true, message: out })
+      } catch (error) {
+        console.error('socket "dm_edit":', error)
+        fail('Не удалось изменить сообщение')
+      }
+    })
+
+    on('dm_delete', async (payload: { messageId?: string }, ack?: DmSendAck) => {
+      const fail = (error: string) => ack?.({ ok: false, error })
+      try {
+        const messageId = typeof payload?.messageId === 'string' ? payload.messageId : ''
+        if (!messageId) return fail('Некорректное сообщение')
+
+        const current = await prisma.directMessage.findUnique({ where: { id: messageId } })
+        if (!current) return fail('Сообщение не найдено')
+        if (current.senderId !== user.userId) return fail('Можно удалять только свои сообщения')
+
+        const message = current.deletedAt
+          ? await prisma.directMessage.findUniqueOrThrow({ where: { id: messageId }, include: dmMessageInclude })
+          : await prisma.directMessage.update({
+              where: { id: messageId },
+              data: {
+                content: '',
+                deletedAt: new Date(),
+                pinned: false,
+                attachmentUrl: null,
+                attachmentName: null,
+                attachmentType: null,
+                attachmentSize: null
+              },
+              include: dmMessageInclude
+            })
+        const out = dmMessageOutput(message)
+        io.to(`user:${message.recipientId}`).emit('dm_message_updated', out)
+        io.to(`user:${message.senderId}`).emit('dm_message_updated', out)
+        ack?.({ ok: true, message: out })
+      } catch (error) {
+        console.error('socket "dm_delete":', error)
+        fail('Не удалось удалить сообщение')
       }
     })
 

@@ -261,12 +261,25 @@ export async function decryptDmContent(otherUserId: string, stored: string): Pro
   }
 }
 
-// Расшифровать список сообщений ОДНОГО диалога (все с собеседником otherUserId).
-export async function decryptList<T extends { content: string }>(otherUserId: string, list: T[]): Promise<T[]> {
-  if (!list.some((m) => isEncrypted(m.content))) return list
+// Расшифровать список сообщений ОДНОГО диалога (все с собеседником otherUserId),
+// включая короткую цитату исходного сообщения у reply.
+export async function decryptList<T extends { content: string; replyTo?: { content: string } | null }>(
+  otherUserId: string,
+  list: T[]
+): Promise<T[]> {
+  if (!list.some((m) => isEncrypted(m.content) || isEncrypted(m.replyTo?.content || ''))) return list
   return Promise.all(
-    list.map(async (m) =>
-      isEncrypted(m.content) ? { ...m, content: await decryptDmContent(otherUserId, m.content) } : m
-    )
+    list.map(async (m) => {
+      const content = isEncrypted(m.content) ? await decryptDmContent(otherUserId, m.content) : m.content
+      const replyTo = m.replyTo
+        ? {
+            ...m.replyTo,
+            content: isEncrypted(m.replyTo.content)
+              ? await decryptDmContent(otherUserId, m.replyTo.content)
+              : m.replyTo.content,
+          }
+        : m.replyTo
+      return { ...m, content, replyTo } as T
+    })
   )
 }

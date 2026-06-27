@@ -236,7 +236,12 @@
     transform: scale(1);
   }
 }
+/* Видео абсолютно заполняет плитку (position:relative + overflow:hidden у .cs-tile).
+   Без absolute height:100% в сетке не резолвится (родитель — grid-плитка без явной высоты),
+   видео берёт свою портретную высоту, вылезает за плитку и обрезается сверху. */
 .cs-tile-video {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;

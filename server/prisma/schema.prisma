@@ -155,10 +155,14 @@ model Friendship {
 // Личное сообщение один-на-один (текст). Диалог = все сообщения между двумя пользователями.
 model DirectMessage {
   id          String   @id @default(cuid())
+  clientId    String?
+  replyToId   String?
   senderId    String
   recipientId String
   content     String
   createdAt   DateTime @default(now())
+  editedAt    DateTime?
+  deletedAt   DateTime?
   pinned      Boolean  @default(false)
 
   // Необязательное вложение (как у Message): метаданные, сам файл в server/uploads
@@ -169,8 +173,12 @@ model DirectMessage {
 
   sender    User @relation("DMSender", fields: [senderId], references: [id], onDelete: Cascade)
   recipient User @relation("DMRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  replyTo   DirectMessage?  @relation("DMReplies", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies   DirectMessage[] @relation("DMReplies")
 
   @@index([senderId, recipientId, createdAt])
+  @@index([replyToId])
+  @@unique([senderId, clientId])
 }
 
 // Отметка «до куда прочитано» в чате — чтобы показывать непрочитанное между заходами.

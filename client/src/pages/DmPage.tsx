@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ChangeEvent,
@@ -15,7 +16,7 @@ import VoiceMessage from '../components/VoiceMessage'
 import { Icon } from '../components/ui/Icon'
 import { cx } from '../lib/ui'
 import { api, fileUrl } from '../lib/api'
-import { decryptList, decryptDmContent, canEncryptWith } from '../lib/e2ee'
+import { decryptList, canEncryptWith } from '../lib/e2ee'
 import { downscaleImage } from '../lib/image'
 import { EMOJIS } from '../lib/emoji'
 import { formatDayLabel, formatLastSeen, formatSize, formatTime } from '../lib/format'
@@ -47,18 +48,90 @@ function highlight(text: string, q: string): ReactNode {
   return out
 }
 
+function newDmClientId(): string {
+  return `dm:${crypto.randomUUID()}`
+}
+
+function mergeDelivered(list: DMMessage[], delivered: DMMessage): DMMessage[] {
+  let replaced = false
+  const next: DMMessage[] = []
+  for (const item of list) {
+    const sameMessage = item.id === delivered.id || (!!delivered.clientId && item.clientId === delivered.clientId)
+    if (sameMessage) {
+      // не «откатываем» уже прочитанное (две галочки) до простой доставки, если эхо пришло позже
+      if (!replaced) next.push({ ...delivered, delivery: item.delivery === 'read' ? 'read' : 'sent' })
+      replaced = true
+    } else {
+      next.push(item)
+    }
+  }
+  if (!replaced) next.push({ ...delivered, delivery: 'sent' })
+  return next
+}
+
+// При загрузке истории проставляем статус своим сообщениям: «прочитано» (две галочки) тем,
+// что отправлены не позже отметки прочтения собеседника (peerReadAt), остальным — «доставлено».
+function withDeliveryFromRead(list: DMMessage[], meId: string, peerReadAt: string | null): DMMessage[] {
+  const readMs = peerReadAt ? new Date(peerReadAt).getTime() : 0
+  return list.map((m) => ({
+    ...m,
+    delivery: (m.senderId === meId && readMs && new Date(m.createdAt).getTime() <= readMs
+      ? 'read'
+      : 'sent') as DMMessage['delivery'],
+  }))
+}
+
+type ReplySource = DMMessage | NonNullable<DMMessage['replyTo']>
+
+function replyPreviewText(message: ReplySource): string {
+  if (message.deletedAt) return 'Сообщение удалено'
+  return message.content || (message.attachmentName ? `📎 ${message.attachmentName}` : 'Вложение')
+}
+
+function applyMessageUpdate(list: DMMessage[], updated: DMMessage): DMMessage[] {
+  return list.map((message) => {
+    if (message.id === updated.id) return { ...updated, delivery: message.delivery === 'read' ? 'read' : 'sent' }
+    if (message.replyTo?.id === updated.id) {
+      return {
+        ...message,
+        replyTo: {
+          id: updated.id,
+          content: updated.content,
+          senderId: updated.senderId,
+          attachmentUrl: updated.attachmentUrl,
+          attachmentName: updated.attachmentName,
+          attachmentType: updated.attachmentType,
+          editedAt: updated.editedAt,
+          deletedAt: updated.deletedAt,
+          sender: updated.sender,
+        },
+      }
+    }
+    return message
+  })
+}
+
 export default function DmPage() {
   const { userId = '' } = useParams()
   const { token, user } = useAppCtx()
   const meId = user.id
   const data = useAppData()
-  const { socket, friends, conversations, online, nameOf, nicknames, sendDm, markDmRead, setActiveDm, notifyDmTyping, setFriendNickname, favorites, toggleFavorite, removeFriend, statusOf } =
+  const { socket, friends, conversations, online, nameOf, nicknames, sendDm, editDm, deleteDm, markDmRead, setActiveDm, notifyDmTyping, setFriendNickname, favorites, toggleFavorite, removeFriend, statusOf } =
     data
   const voice = useVoiceCtx()
   const nav = useNavigate()
   const isMobile = useIsMobile()
 
   const [messages, setMessages] = useState<DMMessage[]>([])
+  const [replyTo, setReplyTo] = useState<DMMessage | null>(null)
+  const [editingMessage, setEditingMessage] = useState<DMMessage | null>(null)
+  const [editingBusy, setEditingBusy] = useState(false)
+  const [editError, setEditError] = useState('')
+  const [historyLoading, setHistoryLoading] = useState(true)
+  const [loadingOlder, setLoadingOlder] = useState(false)
+  const [historyError, setHistoryError] = useState('')
+  const [hasMore, setHasMore] = useState(false)
+  const [nextCursor, setNextCursor] = useState<string | null>(null)
   const [text, setText] = useState('')
   const [peerTyping, setPeerTyping] = useState(false)
   const [pendingFile, setPendingFile] = useState<Attachment | null>(null)
@@ -83,6 +156,13 @@ export default function DmPage() {
   const msgsRef = useRef<HTMLDivElement>(null)
   const prevLenRef = useRef(0)
   const justOpenedRef = useRef(true)
+  const loadingOlderRef = useRef(false)
+  const restoreScrollHeightRef = useRef<number | null>(null)
+  const skipAutoScrollRef = useRef(false)
+  const activeUserIdRef = useRef(userId)
+  const pendingScrollIdRef = useRef<string | null>(null)
+  const draftBeforeEditRef = useRef('')
+  activeUserIdRef.current = userId
 
   // Голосовые сообщения (MediaRecorder → загрузка как audio-вложение)
   const [recording, setRecording] = useState(false)
@@ -118,15 +198,36 @@ export default function DmPage() {
     if (!userId) return
     setActiveDm(userId)
     markDmRead(userId)
+    setMessages([])
+    setReplyTo(null)
+    setEditingMessage(null)
+    setEditingBusy(false)
+    setEditError('')
+    setHistoryLoading(true)
+    setLoadingOlder(false)
+    setHistoryError('')
+    setHasMore(false)
+    setNextCursor(null)
     let cancelled = false
     api
       .getDmMessages(userId, token)
       .then(async (d) => {
-        const msgs = await decryptList<DMMessage>(userId, d.messages) // снимаем E2E-шифрование истории
-        if (!cancelled) setMessages(msgs)
+        const decrypted = await decryptList<DMMessage>(userId, d.messages) // снимаем E2E-шифрование истории
+        const msgs = withDeliveryFromRead(decrypted, meId, d.peerReadAt ?? null)
+        if (!cancelled) {
+          setMessages(msgs)
+          setHasMore(!!d.hasMore)
+          setNextCursor(d.nextCursor || null)
+        }
       })
       .catch(() => {
-        if (!cancelled) setMessages([])
+        if (!cancelled) {
+          setMessages([])
+          setHistoryError('Не удалось загрузить переписку')
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setHistoryLoading(false)
       })
     return () => {
       cancelled = true
@@ -166,9 +267,24 @@ export default function DmPage() {
     async function onMsg(m: DMMessage) {
       const other = m.senderId === meId ? m.recipientId : m.senderId
       if (other !== userId) return
-      const content = await decryptDmContent(userId, m.content) // E2E → открытый текст (или как есть)
-      setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, { ...m, content }]))
+      const [openMessage] = await decryptList<DMMessage>(userId, [m])
+      setMessages((prev) => mergeDelivered(prev, { ...openMessage, delivery: 'sent' }))
       if (m.senderId !== meId) markDmRead(userId)
+    }
+    async function onUpdated(m: DMMessage) {
+      const other = m.senderId === meId ? m.recipientId : m.senderId
+      if (other !== userId) return
+      const [openMessage] = await decryptList<DMMessage>(userId, [m])
+      setMessages((prev) => applyMessageUpdate(prev, openMessage))
+      setPinnedMsgs((prev) =>
+        openMessage.deletedAt
+          ? prev.filter((item) => item.id !== openMessage.id)
+          : applyMessageUpdate(prev, openMessage)
+      )
+      setReplyTo((current) => (current?.id === openMessage.id ? (openMessage.deletedAt ? null : openMessage) : current))
+      setEditingMessage((current) =>
+        current?.id === openMessage.id ? (openMessage.deletedAt ? null : openMessage) : current
+      )
     }
     function onTyping(p: { fromUserId: string }) {
       if (p.fromUserId !== userId) return
@@ -176,11 +292,30 @@ export default function DmPage() {
       clearTimeout(typingTimer.current)
       typingTimer.current = setTimeout(() => setPeerTyping(false), 4000)
     }
+    // Собеседник прочитал переписку — ставим «прочитано» (две галочки) своим сообщениям
+    // вплоть до момента прочтения. Не трогаем «отправляется»/«ошибка».
+    function onRead(p: { byUserId: string; at: string }) {
+      if (p.byUserId !== userId) return
+      const atMs = new Date(p.at).getTime()
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.senderId === meId &&
+          (m.delivery === 'sent' || m.delivery === 'read') &&
+          new Date(m.createdAt).getTime() <= atMs
+            ? { ...m, delivery: 'read' }
+            : m
+        )
+      )
+    }
     socket.on('dm_message', onMsg)
+    socket.on('dm_message_updated', onUpdated)
     socket.on('dm_typing', onTyping)
+    socket.on('dm_read', onRead)
     return () => {
       socket.off('dm_message', onMsg)
+      socket.off('dm_message_updated', onUpdated)
       socket.off('dm_typing', onTyping)
+      socket.off('dm_read', onRead)
     }
   }, [socket, userId, meId, markDmRead])
 
@@ -188,9 +323,63 @@ export default function DmPage() {
   useEffect(() => {
     justOpenedRef.current = true
     prevLenRef.current = 0
+    loadingOlderRef.current = false
+    restoreScrollHeightRef.current = null
+    skipAutoScrollRef.current = false
+    pendingScrollIdRef.current = null
     setShowScrollBtn(false)
     setNewCount(0)
   }, [userId])
+
+  async function loadOlderMessages() {
+    if (historyLoading || loadingOlderRef.current || !hasMore || !nextCursor) return
+    loadingOlderRef.current = true
+    setLoadingOlder(true)
+    setHistoryError('')
+    const requestedUserId = userId
+    try {
+      const d = await api.getDmMessages(requestedUserId, token, nextCursor)
+      const decrypted = await decryptList<DMMessage>(requestedUserId, d.messages || [])
+      if (activeUserIdRef.current !== requestedUserId) return
+      const older = withDeliveryFromRead(decrypted, meId, d.peerReadAt ?? null)
+      if (older.length > 0) {
+        restoreScrollHeightRef.current = msgsRef.current?.scrollHeight ?? null
+        skipAutoScrollRef.current = true
+        setMessages((prev) => {
+          const known = new Set(prev.map((m) => m.id))
+          return [...older.filter((m) => !known.has(m.id)), ...prev]
+        })
+      }
+      setHasMore(!!d.hasMore)
+      setNextCursor(d.nextCursor || null)
+    } catch {
+      if (activeUserIdRef.current === requestedUserId) setHistoryError('Не удалось загрузить более ранние сообщения')
+    } finally {
+      if (activeUserIdRef.current === requestedUserId) {
+        loadingOlderRef.current = false
+        setLoadingOlder(false)
+      }
+    }
+  }
+
+  // После добавления старой страницы компенсируем выросшую высоту ленты:
+  // пользователь остаётся ровно на том сообщении, которое читал.
+  useLayoutEffect(() => {
+    const el = msgsRef.current
+    const oldHeight = restoreScrollHeightRef.current
+    if (!el || oldHeight === null) return
+    el.scrollTop += el.scrollHeight - oldHeight
+    restoreScrollHeightRef.current = null
+  }, [messages])
+
+  // На высоком экране первая страница может не создать полосу прокрутки.
+  // В таком случае автоматически добираем страницы, пока лента не заполнится.
+  useEffect(() => {
+    const el = msgsRef.current
+    if (!historyLoading && !loadingOlder && hasMore && el && el.scrollHeight <= el.clientHeight + 40) {
+      void loadOlderMessages()
+    }
+  }, [historyLoading, loadingOlder, hasMore, messages.length])
 
   // Умная автопрокрутка: при первом показе диалога и для своих сообщений — всегда вниз;
   // при чужом сообщении прокручиваем, только если пользователь уже у низа (иначе не
@@ -201,6 +390,10 @@ export default function DmPage() {
     const lastOwn = messages.length > 0 && messages[messages.length - 1].senderId === meId
     prevLenRef.current = messages.length
     if (!el) return
+    if (skipAutoScrollRef.current) {
+      skipAutoScrollRef.current = false
+      return
+    }
     if (justOpenedRef.current && messages.length > 0) {
       bottomRef.current?.scrollIntoView() // мгновенно при открытии
       justOpenedRef.current = false
@@ -221,6 +414,7 @@ export default function DmPage() {
   function onMsgsScroll() {
     const el = msgsRef.current
     if (!el) return
+    if (el.scrollTop < 120) void loadOlderMessages()
     const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 160
     setShowScrollBtn(!nearBottom)
     if (nearBottom) setNewCount(0)
@@ -246,10 +440,144 @@ export default function DmPage() {
     setMultiline(!!text && sh > 34)
   }, [text])
 
+  async function enqueueDm(
+    content: string,
+    attachment?: Attachment,
+    existingClientId?: string,
+    reply?: ReplySource | null
+  ): Promise<void> {
+    const openText = content.trim()
+    if (!openText && !attachment) return
+    const clientId = existingClientId || newDmClientId()
+    const optimistic: DMMessage = {
+      id: `pending:${clientId}`,
+      clientId,
+      replyToId: reply?.id ?? null,
+      replyTo: reply
+        ? {
+            id: reply.id,
+            content: reply.content,
+            senderId: reply.senderId,
+            attachmentUrl: reply.attachmentUrl ?? null,
+            attachmentName: reply.attachmentName ?? null,
+            attachmentType: reply.attachmentType ?? null,
+            sender: reply.sender,
+          }
+        : null,
+      content: openText,
+      createdAt: new Date().toISOString(),
+      senderId: meId,
+      recipientId: userId,
+      attachmentUrl: attachment?.url ?? null,
+      attachmentName: attachment?.name ?? null,
+      attachmentType: attachment?.type ?? null,
+      attachmentSize: attachment?.size ?? null,
+      delivery: 'sending',
+      sender: {
+        id: user.id,
+        username: user.username,
+        displayName: user.displayName,
+        avatarUrl: user.avatarUrl,
+      },
+      recipient: peer,
+    }
+    setMessages((prev) => {
+      const exists = prev.some((m) => m.clientId === clientId)
+      return exists
+        ? prev.map((m) => (m.clientId === clientId ? { ...m, delivery: 'sending' as const } : m))
+        : [...prev, optimistic]
+    })
+    try {
+      const delivered = await sendDm(peer, openText, attachment, clientId, reply?.id)
+      if (activeUserIdRef.current === userId) setMessages((prev) => mergeDelivered(prev, delivered))
+    } catch {
+      if (activeUserIdRef.current === userId) {
+        setMessages((prev) =>
+          prev.map((m) => (m.clientId === clientId ? { ...m, delivery: 'error' as const } : m))
+        )
+      }
+    }
+  }
+
+  function retryMessage(m: DMMessage) {
+    const attachment =
+      m.attachmentUrl && m.attachmentName && m.attachmentType && m.attachmentSize
+        ? { url: m.attachmentUrl, name: m.attachmentName, type: m.attachmentType, size: m.attachmentSize }
+        : undefined
+    void enqueueDm(m.content, attachment, m.clientId || undefined, m.replyTo)
+  }
+
+  function beginReply(m: DMMessage) {
+    if (m.delivery === 'sending' || m.delivery === 'error' || m.deletedAt) return
+    if (editingMessage) cancelEditing()
+    setReplyTo(m)
+    setEmojiOpen(false)
+    requestAnimationFrame(() => textareaRef.current?.focus())
+  }
+
+  function finishEditing() {
+    setEditingMessage(null)
+    setEditingBusy(false)
+    setEditError('')
+    setText(draftBeforeEditRef.current)
+    draftBeforeEditRef.current = ''
+    requestAnimationFrame(() => textareaRef.current?.focus())
+  }
+
+  function cancelEditing() {
+    finishEditing()
+  }
+
+  function beginEdit(m: DMMessage) {
+    if (m.senderId !== meId || m.deletedAt || !m.content || recording || voiceSending) return
+    draftBeforeEditRef.current = text
+    setEditingMessage(m)
+    setReplyTo(null)
+    setEditError('')
+    setText(m.content)
+    requestAnimationFrame(() => textareaRef.current?.focus())
+  }
+
+  async function saveEditedMessage() {
+    if (!editingMessage || editingBusy) return
+    const nextText = text.trim()
+    if (!nextText || nextText === editingMessage.content.trim()) return
+    setEditingBusy(true)
+    setEditError('')
+    try {
+      const updated = await editDm(peer, editingMessage.id, nextText)
+      setMessages((prev) => applyMessageUpdate(prev, updated))
+      setPinnedMsgs((prev) => applyMessageUpdate(prev, updated))
+      finishEditing()
+    } catch (error) {
+      setEditingBusy(false)
+      setEditError(error instanceof Error ? error.message : 'Не удалось изменить сообщение')
+    }
+  }
+
+  async function removeDmMessage(m: DMMessage) {
+    if (m.senderId !== meId || m.deletedAt) return
+    if (!window.confirm('Удалить это сообщение для всех?')) return
+    try {
+      const updated = await deleteDm(peer, m.id)
+      setMessages((prev) => applyMessageUpdate(prev, updated))
+      setPinnedMsgs((prev) => prev.filter((item) => item.id !== m.id))
+      if (editingMessage?.id === m.id) finishEditing()
+      if (replyTo?.id === m.id) setReplyTo(null)
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : 'Не удалось удалить сообщение')
+    }
+  }
+
   function submit() {
+    if (editingMessage) {
+      void saveEditedMessage()
+      return
+    }
     if (!text.trim() && !pendingFile) return
-    sendDm(peer, text, pendingFile ?? undefined) // прилетит эхом и отрисуется
+    void enqueueDm(text, pendingFile ?? undefined, undefined, replyTo)
     setText('')
+    setReplyTo(null)
     setPendingFile(null)
     setUploadError('')
     setEmojiOpen(false)
@@ -295,15 +623,39 @@ export default function DmPage() {
       /* игнор */
     }
   }
-  // Прокрутка к закреплённому сообщению в ленте + кратковременная подсветка.
-  // Если сообщение старше загруженных 50 — его нет в DOM, тогда ничего не делаем.
-  function scrollToMessage(id: string) {
+  // Прокрутка к закреплённому сообщению или исходнику ответа. Если оно старше
+  // загруженной истории, страницы будут догружаться до нужного id.
+  function revealMessage(id: string): boolean {
     const el = document.querySelector(`[data-mid="${id}"]`)
-    if (!el) return
+    if (!el) return false
     el.scrollIntoView({ behavior: 'smooth', block: 'center' })
     el.classList.add('ms-row-flash')
     setTimeout(() => el.classList.remove('ms-row-flash'), 1600)
+    return true
   }
+  function scrollToMessage(id: string) {
+    const clearingSearch = !!searchQuery
+    setSearchQuery('')
+    if (revealMessage(id)) return
+    pendingScrollIdRef.current = id
+    if (clearingSearch) return
+    if (hasMore && !loadingOlderRef.current) void loadOlderMessages()
+    else if (!hasMore) pendingScrollIdRef.current = null
+  }
+  useEffect(() => {
+    const id = pendingScrollIdRef.current
+    if (!id) return
+    const frame = requestAnimationFrame(() => {
+      if (revealMessage(id)) {
+        pendingScrollIdRef.current = null
+      } else if (hasMore && !loadingOlder && !historyError) {
+        void loadOlderMessages()
+      } else if (!hasMore) {
+        pendingScrollIdRef.current = null
+      }
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [messages, hasMore, loadingOlder, historyError, searchQuery])
   async function uploadAttachment(file: File) {
     setUploadError('')
     setUploading(true)
@@ -323,6 +675,7 @@ export default function DmPage() {
     if (file) uploadAttachment(file)
   }
   function handlePaste(e: ClipboardEvent<HTMLTextAreaElement>) {
+    if (editingMessage) return
     const items = e.clipboardData?.items
     if (!items) return
     for (let i = 0; i < items.length; i++) {
@@ -400,7 +753,9 @@ export default function DmPage() {
     setVoiceSending(true)
     try {
       const res = await api.uploadFile(file, token)
-      sendDm(peer, '', res) // отправляем сразу как голосовое (audio-вложение)
+      const selectedReply = replyTo
+      setReplyTo(null)
+      await enqueueDm('', res, undefined, selectedReply) // отправляем сразу как голосовое (audio-вложение)
     } catch {
       setUploadError('Не удалось отправить голосовое')
     } finally {
@@ -410,7 +765,9 @@ export default function DmPage() {
   function fmtRec(s: number): string {
     return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
   }
-  const canSendMessage = !!text.trim() || !!pendingFile
+  const canSubmitMessage = editingMessage
+    ? !!text.trim() && text.trim() !== editingMessage.content.trim()
+    : !!text.trim() || !!pendingFile
   // Остановить запись/освободить микрофон при уходе со страницы
   useEffect(() => {
     return () => {
@@ -450,27 +807,89 @@ export default function DmPage() {
     const isAudio = m.attachmentUrl && (m.attachmentType || '').startsWith('audio')
     items.push(
       <div className={cx('ms-row', own && 'own', m.pinned && 'pinned')} key={m.id} data-mid={m.id}>
-        <div className="ms-bubble">
-          {m.content && <span>{sq ? highlight(m.content, sq) : m.content}</span>}
-          {m.attachmentUrl &&
-            (isImage ? (
-              <img src={fileUrl(m.attachmentUrl)} alt="" onClick={() => window.open(fileUrl(m.attachmentUrl!), '_blank')} />
-            ) : isAudio ? (
-              <VoiceMessage src={fileUrl(m.attachmentUrl)} />
-            ) : (
-              <a className="ms-file" href={fileUrl(m.attachmentUrl)} target="_blank" rel="noreferrer">
-                <Icon name="link" size={16} /> {m.attachmentName || 'файл'}
-              </a>
-            ))}
-          <span className="ms-time">{formatTime(m.createdAt)}</span>
-        </div>
-        <button
-          className={cx('ms-pin-btn', m.pinned && 'on')}
-          title={m.pinned ? 'Открепить' : 'Закрепить'}
-          onClick={() => togglePin(m)}
+        <div
+          className={cx('ms-bubble', m.deletedAt && 'deleted')}
+          onDoubleClick={(event) => {
+            const target = event.target as HTMLElement
+            if (target.closest('button, a, img, audio')) return
+            beginReply(m)
+          }}
         >
-          <Icon name="pin" size={13} />
-        </button>
+          {!m.deletedAt && m.replyTo && (
+            <button type="button" className="ms-reply-quote" onClick={() => scrollToMessage(m.replyTo!.id)}>
+              <strong>{nameOf(m.replyTo.sender)}</strong>
+              <span>{replyPreviewText(m.replyTo)}</span>
+            </button>
+          )}
+          {m.deletedAt ? (
+            <span className="ms-deleted-text">Сообщение удалено</span>
+          ) : (
+            <>
+              {m.content && <span>{sq ? highlight(m.content, sq) : m.content}</span>}
+              {m.attachmentUrl &&
+                (isImage ? (
+                  <img src={fileUrl(m.attachmentUrl)} alt="" onClick={() => window.open(fileUrl(m.attachmentUrl!), '_blank')} />
+                ) : isAudio ? (
+                  <VoiceMessage src={fileUrl(m.attachmentUrl)} />
+                ) : (
+                  <a className="ms-file" href={fileUrl(m.attachmentUrl)} target="_blank" rel="noreferrer">
+                    <Icon name="link" size={16} /> {m.attachmentName || 'файл'}
+                  </a>
+                ))}
+            </>
+          )}
+          {m.editedAt && !m.deletedAt && <span className="ms-edited">изменено</span>}
+          <span className="ms-time">{formatTime(m.createdAt)}</span>
+          {own && (
+            m.delivery === 'error' ? (
+              <button
+                type="button"
+                className="ms-delivery error"
+                title="Не отправлено — нажмите, чтобы повторить"
+                aria-label="Повторить отправку"
+                onClick={() => retryMessage(m)}
+              >
+                <Icon name="retry" size={12} />
+              </button>
+            ) : m.delivery === 'sending' ? (
+              <span className="ms-delivery sending" title="Отправляется">
+                <Icon name="clock" size={13} />
+              </span>
+            ) : m.delivery === 'read' ? (
+              <span className="ms-delivery read" title="Прочитано">
+                <Icon name="check-double" size={15} />
+              </span>
+            ) : (
+              <span className="ms-delivery" title="Доставлено">
+                <Icon name="check" size={14} />
+              </span>
+            )
+          )}
+        </div>
+        {m.delivery !== 'sending' && m.delivery !== 'error' && !m.deletedAt && (
+          <div className="ms-message-actions">
+            <button className="ms-pin-btn" title="Ответить" onClick={() => beginReply(m)}>
+              <Icon name="reply" size={14} />
+            </button>
+            {own && !!m.content && (
+              <button className="ms-pin-btn" title="Изменить" onClick={() => beginEdit(m)}>
+                <Icon name="edit" size={14} />
+              </button>
+            )}
+            {own && (
+              <button className="ms-pin-btn danger" title="Удалить" onClick={() => void removeDmMessage(m)}>
+                <Icon name="trash" size={14} />
+              </button>
+            )}
+            <button
+              className={cx('ms-pin-btn', m.pinned && 'on')}
+              title={m.pinned ? 'Открепить' : 'Закрепить'}
+              onClick={() => togglePin(m)}
+            >
+              <Icon name="pin" size={13} />
+            </button>
+          </div>
+        )}
       </div>
     )
   }
@@ -680,7 +1099,13 @@ export default function DmPage() {
 
         <div className="ms-scrollwrap">
           <div className="ms-msgs" ref={msgsRef} onScroll={onMsgsScroll}>
-            {messages.length === 0 && <div className="ms-empty">Начните переписку с {nameOf(peer)} 👋</div>}
+            {(historyLoading || loadingOlder) && (
+              <div className="ms-history-state">{historyLoading ? 'Загрузка переписки…' : 'Загрузка старых сообщений…'}</div>
+            )}
+            {historyError && <div className="ms-history-state error">{historyError}</div>}
+            {!historyLoading && messages.length === 0 && !historyError && (
+              <div className="ms-empty">Начните переписку с {nameOf(peer)} 👋</div>
+            )}
             {messages.length > 0 && sq && shownMessages.length === 0 && (
               <div className="ms-empty">Ничего не найдено</div>
             )}
@@ -699,6 +1124,31 @@ export default function DmPage() {
 
         <form className="ms-composer" onSubmit={send}>
           <input type="file" ref={fileInputRef} hidden onChange={handleFilePick} />
+          {editingMessage ? (
+            <div className="ms-replying editing">
+              <Icon name="edit" size={17} />
+              <div>
+                <strong>Редактирование сообщения</strong>
+                <span className={editError ? 'error' : undefined}>
+                  {editError || 'Enter — сохранить, Esc — отменить'}
+                </span>
+              </div>
+              <button type="button" title="Отменить редактирование" aria-label="Отменить редактирование" onClick={cancelEditing}>
+                <Icon name="close" size={16} />
+              </button>
+            </div>
+          ) : replyTo ? (
+            <div className="ms-replying">
+              <Icon name="reply" size={17} />
+              <div>
+                <strong>Ответ для {nameOf(replyTo.sender)}</strong>
+                <span>{replyPreviewText(replyTo)}</span>
+              </div>
+              <button type="button" title="Отменить ответ" aria-label="Отменить ответ" onClick={() => setReplyTo(null)}>
+                <Icon name="close" size={16} />
+              </button>
+            </div>
+          ) : null}
           {emojiOpen && (
             <div className="ms-emoji">
               {EMOJIS.map((em) => (
@@ -708,7 +1158,7 @@ export default function DmPage() {
               ))}
             </div>
           )}
-          {(pendingFile || uploading || uploadError) && (
+          {!editingMessage && (pendingFile || uploading || uploadError) && (
             <div className="ms-attach">
               {uploading ? (
                 <span className="ms-attach-load">Загрузка…</span>
@@ -762,6 +1212,7 @@ export default function DmPage() {
                 type="button"
                 className="ms-comp-ic"
                 title="Прикрепить файл"
+                disabled={!!editingMessage}
                 onClick={() => fileInputRef.current?.click()}
               >
                 <Icon name="paperclip" size={20} />
@@ -776,6 +1227,16 @@ export default function DmPage() {
                     if (e.target.value) notifyDmTyping(userId)
                   }}
                   onKeyDown={(e) => {
+                    if (e.key === 'Escape' && editingMessage) {
+                      e.preventDefault()
+                      cancelEditing()
+                      return
+                    }
+                    if (e.key === 'Escape' && replyTo) {
+                      e.preventDefault()
+                      setReplyTo(null)
+                      return
+                    }
                     // Десктоп: Enter — отправить, Shift+Enter — перенос строки.
                     // Мобилка: Enter всегда переносит строку (отправка кнопкой), чтобы можно
                     // было писать в несколько строк. isComposing — не рвать ввод через IME.
@@ -785,20 +1246,20 @@ export default function DmPage() {
                     }
                   }}
                   onPaste={handlePaste}
-                  placeholder={isMobile ? 'Сообщение…' : `Сообщение для ${nameOf(peer)}`}
+                  placeholder={editingMessage ? 'Измените сообщение…' : isMobile ? 'Сообщение…' : `Сообщение для ${nameOf(peer)}`}
                 />
                 <button type="button" className="ms-comp-emoji" title="Эмодзи" onClick={() => setEmojiOpen((o) => !o)}>
                   <Icon name="smile" size={20} />
                 </button>
               </div>
               <button
-                type={canSendMessage ? 'submit' : 'button'}
+                type={canSubmitMessage ? 'submit' : 'button'}
                 className="ms-send"
-                disabled={uploading || voiceSending}
-                title={canSendMessage ? 'Отправить' : 'Записать голосовое'}
-                onClick={canSendMessage ? undefined : startRecording}
+                disabled={uploading || voiceSending || editingBusy || (!!editingMessage && !canSubmitMessage)}
+                title={editingMessage ? 'Сохранить изменения' : canSubmitMessage ? 'Отправить' : 'Записать голосовое'}
+                onClick={canSubmitMessage || editingMessage ? undefined : startRecording}
               >
-                <Icon name={canSendMessage ? 'send' : 'mic'} size={20} />
+                <Icon name={editingMessage || canSubmitMessage ? 'send' : 'mic'} size={20} />
               </button>
             </div>
           )}

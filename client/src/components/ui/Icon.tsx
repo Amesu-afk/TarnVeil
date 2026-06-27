@@ -32,6 +32,7 @@ const ICONS: Record<string, ReactNode> = {
   chevron: <path d="m6 9 6 6 6-6" />,
   'chevron-right': <path d="m9 6 6 6-6 6" />,
   'chevron-left': <path d="m15 6-6 6 6 6" />,
+  reply: <path d="M9 17 4 12l5-5v3h4.5c3.6 0 6.5 2.9 6.5 6.5V18c-1.4-2.6-3.5-4-6.5-4H9z" />,
   close: <path d="M6 6l12 12M18 6 6 18" />,
   menu: <path d="M4 7h16M4 12h16M4 17h16" />,
   palette: (
@@ -137,6 +138,24 @@ const ICONS: Record<string, ReactNode> = {
   ),
   phone: <path d="M6.5 4h3l1.4 3.6-1.8 1.3a11 11 0 0 0 4.9 4.9l1.3-1.8L19 13.5v3a2 2 0 0 1-2.2 2A15.5 15.5 0 0 1 4.5 6.2 2 2 0 0 1 6.5 4z" />,
   check: <path d="m5 12.5 4.5 4.5L19 7.5" />,
+  'check-double': (
+    <>
+      <path d="m1.5 12.5 4 4L13 6.5" />
+      <path d="m9.5 12.5 4 4L21 6.5" />
+    </>
+  ),
+  clock: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 7.5v5l3.2 2" />
+    </>
+  ),
+  retry: (
+    <>
+      <path d="M21 12a9 9 0 1 1-3-6.7L21 8" />
+      <path d="M21 3v5h-5" />
+    </>
+  ),
   edit: <path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4" />,
   trash: <path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13M10 11v6M14 11v6" />,
   send: <path d="M22 3 11 14M22 3l-7 19-4-8-8-4z" />,
