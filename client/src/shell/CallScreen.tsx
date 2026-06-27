@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import Avatar from '../components/ui/Avatar'
 import Modal from '../components/ui/Modal'
@@ -72,18 +72,62 @@ function useDevices(active: boolean) {
   return devs
 }
 
-// Видео-плитка: подключает дорожку LiveKit (камера/экран) к <video>
-function VideoTile({ video, className }: { video: CallVideo; className?: string }) {
-  const ref = useRef<HTMLVideoElement>(null)
+// Видео-плитка: подключает дорожку LiveKit (камера/экран) и подгоняет рамку под РЕАЛЬНЫЕ
+// пропорции видео — портрет с телефона / ландшафт с компьютера. Рамка = наибольший
+// прямоугольник этих пропорций, влезающий в доступную область (меряем ResizeObserver'ом);
+// видео заполняет её object-fit:cover (пропорции совпадают → ни обрезки, ни чёрных полей).
+function VideoTile({ video, mirror, children }: { video: CallVideo; mirror?: boolean; children?: ReactNode }) {
+  const wrapRef = useRef<HTMLDivElement>(null)
+  const vidRef = useRef<HTMLVideoElement>(null)
+  const [box, setBox] = useState<{ w: number; h: number } | null>(null)
+  const availRef = useRef({ w: 0, h: 0 })
+  const arRef = useRef(0)
+
   useEffect(() => {
-    const el = ref.current
-    if (!el) return
+    const wrap = wrapRef.current
+    const el = vidRef.current
+    if (!wrap || !el) return
     video.track.attach(el)
+    const recompute = () => {
+      const { w: aw, h: ah } = availRef.current
+      const ar = arRef.current
+      if (!aw || !ah || !ar) return
+      const availR = aw / ah
+      // если видео «шире» области — упираемся в её ширину, иначе — в высоту
+      const [w, h] = ar >= availR ? [aw, aw / ar] : [ah * ar, ah]
+      setBox({ w: Math.round(w), h: Math.round(h) })
+    }
+    const onMeta = () => {
+      if (el.videoWidth && el.videoHeight) {
+        arRef.current = el.videoWidth / el.videoHeight
+        recompute()
+      }
+    }
+    el.addEventListener('loadedmetadata', onMeta)
+    el.addEventListener('resize', onMeta) // смена ориентации/разрешения дорожки на лету
+    onMeta()
+    const ro = new ResizeObserver((entries) => {
+      const r = entries[0].contentRect
+      availRef.current = { w: r.width, h: r.height }
+      recompute()
+    })
+    ro.observe(wrap)
     return () => {
+      el.removeEventListener('loadedmetadata', onMeta)
+      el.removeEventListener('resize', onMeta)
+      ro.disconnect()
       video.track.detach(el)
     }
   }, [video])
-  return <video ref={ref} className={className} autoPlay playsInline muted />
+
+  return (
+    <div className="cs-vfit" ref={wrapRef}>
+      <div className="cs-vframe" style={box ? { width: box.w, height: box.h } : undefined}>
+        <video ref={vidRef} className={cx('cs-tile-video', mirror && 'mirror')} autoPlay playsInline muted />
+        {children}
+      </div>
+    </div>
+  )
 }
 
 export default function CallScreen() {
@@ -208,28 +252,37 @@ export default function CallScreen() {
     const big = variant === 'focus'
     const av = big ? (isMobile ? 132 : 168) : variant === 'strip' ? 34 : tileAvatar
     const label = t.isLocal ? 'Вы' : vid?.source === 'screen' ? `${t.name} · экран` : t.name
+    // подпись (имя + индикатор мьюта). У видео — внутри рамки (чтобы «обнимала» кадр),
+    // у аватара — прямо в плитке.
+    const bar = (
+      <span className="cs-tile-bar">
+        {t.micMuted && (
+          <span className="cs-tile-mute">
+            <Icon name="mic-off" size={13} />
+          </span>
+        )}
+        <span className="cs-tile-name">{label}</span>
+      </span>
+    )
     return (
       <button
         key={t.key}
-        className={cx('cs-tile', big && 'focus', variant === 'strip' && 'strip', t.isLocal && 'self', !vid && 'novideo')}
+        className={cx('cs-tile', big && 'focus', variant === 'strip' && 'strip', t.isLocal && 'self', vid ? 'hasvideo' : 'novideo')}
         onClick={() => setFocusKey(big ? null : t.key)}
         title={big ? 'Свернуть' : 'Развернуть на весь экран'}
       >
         {vid ? (
-          <VideoTile video={vid} className={cx('cs-tile-video', t.isLocal && vid.source === 'camera' && 'mirror')} />
+          <VideoTile video={vid} mirror={t.isLocal && vid.source === 'camera'}>
+            {bar}
+          </VideoTile>
         ) : (
-          <span className="cs-tile-av">
-            <Avatar name={t.name} url={t.avatarUrl} size={av} />
-          </span>
-        )}
-        <span className="cs-tile-bar">
-          {t.micMuted && (
-            <span className="cs-tile-mute">
-              <Icon name="mic-off" size={13} />
+          <>
+            <span className="cs-tile-av">
+              <Avatar name={t.name} url={t.avatarUrl} size={av} />
             </span>
-          )}
-          <span className="cs-tile-name">{label}</span>
-        </span>
+            {bar}
+          </>
+        )}
       </button>
     )
   }
