@@ -132,6 +132,7 @@ interface AppData {
   acceptRequest: (id: string) => Promise<void>
   declineRequest: (id: string) => Promise<void>
   removeFriend: (id: string) => Promise<void>
+  deleteDmConversation: (id: string) => Promise<void>
   reload: () => void
   // личка
   socket: Socket | null
@@ -363,6 +364,19 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       }
     )
 
+    // удалена вся переписка с конкретным пользователем (мы или собеседник
+    // нажали «Удалить из друзей»/«Заблокировать»/«Удалить переписку»). Чистим
+    // диалог из списка и непрочитанное — без дожидания refetch.
+    sock.on('dm_conversation_deleted', ({ userId }: { userId: string }) => {
+      setConversations((prev) => prev.filter((c) => c.user.id !== userId))
+      setUnreadDms((prev) => {
+        if (!(userId in prev)) return prev
+        const next = { ...prev }
+        delete next[userId]
+        return next
+      })
+    })
+
     // живые заявки в друзья
     sock.on('friend_request', () => {
       loadFriends()
@@ -398,6 +412,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       sock.off('discussion_activity')
       sock.off('friend_request')
       sock.off('friend_update')
+      sock.off('dm_conversation_deleted')
       setSocket(null)
       disconnectSocket()
     }
@@ -490,6 +505,14 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       }
     },
     [token, loadFriends]
+  )
+  const deleteDmConversation = useCallback(
+    async (id: string) => {
+      // Сервер сам шлёт `dm_conversation_deleted` обоим — он же чистит локальный state.
+      // Здесь только дергаем эндпоинт; ошибку пробрасываем наружу, чтобы UI показал alert.
+      await api.deleteDmConversation(id, token)
+    },
+    [token]
   )
   const reload = useCallback(() => {
     loadFriends()
@@ -698,6 +721,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     acceptRequest,
     declineRequest,
     removeFriend,
+    deleteDmConversation,
     reload,
     socket,
     conversations,

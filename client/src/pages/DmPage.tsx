@@ -128,7 +128,7 @@ export default function DmPage() {
   const { token, user } = useAppCtx()
   const meId = user.id
   const data = useAppData()
-  const { socket, friends, conversations, online, nameOf, nicknames, sendDm, editDm, deleteDm, markDmRead, setActiveDm, notifyDmTyping, setFriendNickname, favorites, toggleFavorite, removeFriend, statusOf } =
+  const { socket, friends, conversations, online, nameOf, nicknames, sendDm, editDm, deleteDm, markDmRead, setActiveDm, notifyDmTyping, setFriendNickname, favorites, toggleFavorite, removeFriend, deleteDmConversation, statusOf } =
     data
   const voice = useVoiceCtx()
   const nav = useNavigate()
@@ -706,9 +706,19 @@ export default function DmPage() {
   }
   async function removeFriendAndLeave() {
     setMoreOpen(false)
-    if (!window.confirm(`Удалить ${nameOf(peer)} из друзей?`)) return
+    if (!window.confirm(`Удалить ${nameOf(peer)} из друзей? Переписка тоже будет удалена у обоих.`)) return
     await removeFriend(userId)
     nav('/messages')
+  }
+  async function clearConversation() {
+    setMoreOpen(false)
+    if (!window.confirm(`Удалить всю переписку с ${nameOf(peer)}? История исчезнет у обоих.`)) return
+    try {
+      await deleteDmConversation(userId)
+      nav('/messages')
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : 'Не удалось удалить переписку')
+    }
   }
   async function reportUser() {
     setMoreOpen(false)
@@ -1265,6 +1275,9 @@ export default function DmPage() {
                     )}
                     <button onClick={reportUser}>
                       <Icon name="shield" size={16} /> Пожаловаться
+                    </button>
+                    <button className="fr-menu-danger" onClick={clearConversation}>
+                      <Icon name="trash" size={16} /> Удалить переписку
                     </button>
                     {isFriend && (
                       <button className="fr-menu-danger" onClick={removeFriendAndLeave}>

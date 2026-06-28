@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import { prisma } from '../lib/prisma'
 import { getUserFromHeader } from '../lib/auth'
 import { decryptDM } from '../lib/dmCrypto'
+import { purgeDmConversation } from '../lib/dmCleanup'
 
 const replyPreviewSelect = {
   id: true,
@@ -151,6 +152,18 @@ export async function dmRoutes(app: FastifyInstance) {
       nextCursor,
       peerReadAt: peerRead?.lastReadAt ?? null
     })
+  })
+
+  // Удалить ВСЮ переписку с пользователем — у обоих участников.
+  // Сама дружба остаётся (только история стирается); кнопка «Удалить из друзей»
+  // делает обе чистки сразу.
+  app.delete('/dm/:userId', async (request, reply) => {
+    const user = getUserFromHeader(request.headers.authorization)
+    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const { userId } = request.params as { userId: string }
+    if (userId === user.userId) return reply.code(400).send({ error: 'Нельзя удалить переписку с собой' })
+    await purgeDmConversation(user.userId, userId)
+    return reply.send({ ok: true })
   })
 
   // Общие сообщества: серверы, где участники И я, И собеседник.

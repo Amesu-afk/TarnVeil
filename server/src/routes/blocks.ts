@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import { prisma } from '../lib/prisma'
 import { getUserFromHeader } from '../lib/auth'
 import { emitToUser } from '../lib/realtime'
+import { purgeDmConversation } from '../lib/dmCleanup'
 
 const USER_SELECT = { id: true, username: true, displayName: true, avatarUrl: true }
 
@@ -42,6 +43,7 @@ export async function blocksRoutes(app: FastifyInstance) {
         ]
       }
     })
+    await purgeDmConversation(user.userId, userId)
     emitToUser(userId, 'friend_update', {})
     emitToUser(user.userId, 'friend_update', {})
     return reply.send({ ok: true })

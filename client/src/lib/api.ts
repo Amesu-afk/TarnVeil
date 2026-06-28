@@ -184,6 +184,8 @@ export const api = {
 
   // --- Личные сообщения ---
   listConversations: (token: string) => request('/dm', {}, token),
+  deleteDmConversation: (userId: string, token: string) =>
+    request(`/dm/${userId}`, { method: 'DELETE' }, token),
   getDmMessages: (userId: string, token: string, before?: string, limit = 50) => {
     const params = new URLSearchParams({ limit: String(limit) })
     if (before) params.set('before', before)

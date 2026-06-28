@@ -3,6 +3,7 @@ import { prisma } from '../lib/prisma'
 import { getUserFromHeader } from '../lib/auth'
 import { emitToUser } from '../lib/realtime'
 import { isBlocked } from '../lib/blocks'
+import { purgeDmConversation } from '../lib/dmCleanup'
 
 export async function friendsRoutes(app: FastifyInstance) {
   // Список друзей (принятые дружбы) — отдаём «другого» участника пары
@@ -187,6 +188,7 @@ export async function friendsRoutes(app: FastifyInstance) {
     })
     if (!fr) return reply.code(404).send({ error: 'Такого друга нет' })
     await prisma.friendship.delete({ where: { id: fr.id } })
+    await purgeDmConversation(user.userId, userId)
     emitToUser(userId, 'friend_update', {})
     emitToUser(user.userId, 'friend_update', {})
     return reply.send({ ok: true })
