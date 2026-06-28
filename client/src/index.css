@@ -504,6 +504,76 @@ button.link:hover {
   word-wrap: break-word;
 }
 
+/* Упоминания @username */
+.mention {
+  background: rgba(124, 92, 255, 0.25);
+  color: #c4b5fd;
+  padding: 0 3px;
+  border-radius: 3px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.mention:hover {
+  background: rgba(124, 92, 255, 0.45);
+  color: #fff;
+}
+
+/* Автокомплит @упоминаний */
+.mention-popup {
+  position: absolute;
+  bottom: 64px;
+  left: 16px;
+  right: 16px;
+  max-height: 260px;
+  overflow-y: auto;
+  background: var(--bg-channels);
+  border-radius: 8px;
+  box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.45);
+  z-index: 11;
+  padding: 6px 0;
+}
+.mention-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 14px;
+  cursor: pointer;
+  background: none;
+  border: none;
+  width: 100%;
+  text-align: left;
+  color: var(--text);
+  font-size: 14px;
+}
+.mention-item.active,
+.mention-item:hover {
+  background: rgba(124, 92, 255, 0.18);
+  color: var(--text-bright);
+}
+.mention-item-name {
+  font-weight: 500;
+}
+.mention-item-username {
+  opacity: 0.5;
+  font-size: 0.85em;
+}
+.avatar.tiny {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: #fff;
+}
+.avatar.tiny .avatar-img {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+}
+
 /* Поле ввода */
 .composer {
   padding: 0 16px 20px;

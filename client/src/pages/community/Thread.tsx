@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { useNavigate, useOutletContext, useParams } from 'react-router-dom'
 import Avatar from '../../components/ui/Avatar'
 import { Icon } from '../../components/ui/Icon'
@@ -6,7 +6,7 @@ import { cx } from '../../lib/ui'
 import { api, fileUrl } from '../../lib/api'
 import { downscaleImage } from '../../lib/image'
 import { EMOJIS } from '../../lib/emoji'
-import { formatAgo, formatSize } from '../../lib/format'
+import { formatAgo, formatSize, renderContent, displayOf } from '../../lib/format'
 import { useIsMobile } from '../../lib/useIsMobile'
 import { useAppCtx } from '../../app/AppContext'
 import { useAppData, type Community } from '../../app/AppData'
@@ -85,6 +85,12 @@ export default function Thread() {
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState('')
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const [mentionQuery, setMentionQuery] = useState<string | null>(null)
+  const [mentionIdx, setMentionIdx] = useState(0)
+  const [rightOpen, setRightOpen] = useState(false)
+
+  const membersMap = new Map<string, PersonRef>()
+  for (const m of community.members) membersMap.set(m.id, m)
 
   async function load() {
     setLoading(true)
@@ -169,6 +175,41 @@ export default function Thread() {
     e.preventDefault()
     submit()
   }
+  const mentionCandidates = mentionQuery !== null
+    ? community.members
+        .filter((m) => {
+          const q = mentionQuery
+          return m.username.toLowerCase().includes(q) || (m.displayName || '').toLowerCase().includes(q)
+        })
+        .slice(0, 8)
+    : []
+  function detectMention(value: string, cursorPos: number) {
+    const before = value.slice(0, cursorPos)
+    const match = before.match(/@([^\s<@]*)$/)
+    if (match) { setMentionQuery(match[1].toLowerCase()); setMentionIdx(0) }
+    else setMentionQuery(null)
+  }
+  function insertMention(member: PersonRef) {
+    const el = textareaRef.current
+    const cursorPos = el?.selectionStart ?? text.length
+    const before = text.slice(0, cursorPos)
+    const match = before.match(/@([^\s<@]*)$/)
+    if (!match) return
+    const start = cursorPos - match[0].length
+    const token = `<@${member.id}> `
+    const newText = text.slice(0, start) + token + text.slice(cursorPos)
+    setText(newText)
+    setMentionQuery(null)
+    setTimeout(() => { const pos = start + token.length; el?.setSelectionRange(pos, pos); el?.focus() }, 0)
+  }
+  function handleMentionKey(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if (mentionQuery === null || mentionCandidates.length === 0) return
+    if (e.key === 'ArrowDown') { e.preventDefault(); setMentionIdx((i) => Math.min(i + 1, mentionCandidates.length - 1)) }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setMentionIdx((i) => Math.max(i - 1, 0)) }
+    else if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); insertMention(mentionCandidates[mentionIdx]) }
+    else if (e.key === 'Escape') { e.preventDefault(); setMentionQuery(null) }
+  }
+
   async function uploadAttachment(file: File) {
     setUploadError('')
     setUploading(true)
@@ -307,7 +348,7 @@ export default function Thread() {
             <span className="th-post-author">{nameOf(p.author)}</span>
             <span className="th-post-time">{formatAgo(p.createdAt)}</span>
           </div>
-          {p.content && <div className="th-post-content">{p.content}</div>}
+          {p.content && <div className="th-post-content">{renderContent(p.content, membersMap)}</div>}
           {p.attachmentUrl &&
             ((p.attachmentType || '').startsWith('image') ? (
               <img
@@ -370,6 +411,14 @@ export default function Thread() {
 
   return (
     <div className="cmu-2col">
+      <button
+        type="button"
+        className="cmu-right-toggle"
+        onClick={() => setRightOpen(true)}
+        aria-label="Показать панель"
+      >
+        <Icon name="menu" size={18} />
+      </button>
       <main className="th-main">
         <div className="th-scroll">
           {backBtn}
@@ -436,6 +485,17 @@ export default function Thread() {
 
         <form className="th-composer" onSubmit={send}>
           <input type="file" ref={fileInputRef} hidden onChange={handleFilePick} />
+          {mentionQuery !== null && mentionCandidates.length > 0 && (
+            <div className="mention-popup">
+              {mentionCandidates.map((m, idx) => (
+                <button type="button" key={m.id} className={cx('mention-item', idx === mentionIdx && 'active')} onMouseEnter={() => setMentionIdx(idx)} onClick={() => insertMention(m)}>
+                  <Avatar name={displayOf(m)} url={m.avatarUrl} size={26} />
+                  <span className="mention-item-name">{displayOf(m)}</span>
+                  <span className="mention-item-username">{m.username}</span>
+                </button>
+              ))}
+            </div>
+          )}
           {emojiOpen && (
             <div className="th-emoji th-emoji-composer">
               {EMOJIS.map((em) => (
@@ -499,10 +559,9 @@ export default function Thread() {
                 ref={textareaRef}
                 value={text}
                 rows={1}
-                onChange={(e) => setText(e.target.value)}
+                onChange={(e) => { setText(e.target.value); detectMention(e.target.value, e.target.selectionStart ?? e.target.value.length) }}
                 onKeyDown={(e) => {
-                  // Десктоп: Enter — отправить, Shift+Enter — перенос. Мобилка: Enter переносит
-                  // строку (отправка кнопкой). isComposing — не рвать ввод через IME. Как в личке.
+                  if (mentionQuery !== null && mentionCandidates.length > 0) { handleMentionKey(e); if (['ArrowDown','ArrowUp','Tab','Escape'].includes(e.key) || (e.key === 'Enter' && mentionCandidates.length > 0)) return }
                   if (!isMobile && e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                     e.preventDefault()
                     submit()
@@ -557,6 +616,54 @@ export default function Thread() {
           </div>
         </div>
       </aside>
+      {rightOpen && (
+        <>
+          <div className="cmu-right-backdrop" onClick={() => setRightOpen(false)} />
+          <aside className="cmu-right cmu-right-drawer">
+            <button
+              type="button"
+              className="cmu-right-close"
+              onClick={() => setRightOpen(false)}
+              aria-label="Закрыть"
+            >
+              <Icon name="close" size={18} />
+            </button>
+            <div className="th-rp-title">О теме</div>
+            {disc.pinned && (
+              <div className="th-rp-card th-pinned-card">
+                <Icon name="pin" size={16} /> Закреплённая тема
+              </div>
+            )}
+            <div className="th-rp-card">
+              <div className="th-rp-row">
+                <span>Автор</span>
+                <b>{nameOf(disc.author)}</b>
+              </div>
+              <div className="th-rp-row">
+                <span>Создано</span>
+                <b>{formatAgo(disc.createdAt)}</b>
+              </div>
+              <div className="th-rp-row">
+                <span>Сообщений</span>
+                <b>{posts.length}</b>
+              </div>
+              <div className="th-rp-row">
+                <span>Участников</span>
+                <b>{participants.length}</b>
+              </div>
+            </div>
+            <div className="th-rp-title th-rp-sub">Активные участники</div>
+            <div className="th-rp-card">
+              <div className="th-participants">
+                {participants.slice(0, 12).map((m) => (
+                  <Avatar key={m.id} name={nameOf(m)} url={m.avatarUrl} size={32} />
+                ))}
+                {participants.length === 0 && <div className="ds-rp-empty">Пока никого</div>}
+              </div>
+            </div>
+          </aside>
+        </>
+      )}
     </div>
   )
 }

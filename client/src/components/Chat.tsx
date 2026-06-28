@@ -7,6 +7,8 @@ import {
   type ChangeEvent,
   type ClipboardEvent,
   type PointerEvent as ReactPointerEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type RefObject,
   type ReactNode
 } from 'react'
 import { api, fileUrl } from '../lib/api'
@@ -443,24 +445,34 @@ function qualityLabel(q: string | null): { text: string; sub: string; cls: strin
   }
 }
 
-// Текст сообщения с кликабельными ссылками: URL → <a>, остальное — обычный текст
-function linkify(text: string): ReactNode[] {
-  return text.split(/(https?:\/\/[^\s]+)/g).map((part, i) =>
-    i % 2 === 1 ? (
-      <a
-        key={i}
-        href={part}
-        target="_blank"
-        rel="noreferrer noopener"
-        className="msg-link"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {part}
-      </a>
-    ) : (
-      <Fragment key={i}>{part}</Fragment>
-    )
-  )
+// Текст сообщения с кликабельными ссылками и упоминаниями: URL → <a>, <@id> → подсвеченный @ник
+function linkify(text: string, members?: Map<string, NamedUser>): ReactNode[] {
+  return text.split(/(https?:\/\/[^\s]+|<@[a-zA-Z0-9_-]+>)/g).map((part, i) => {
+    if (/^https?:\/\//.test(part)) {
+      return (
+        <a
+          key={i}
+          href={part}
+          target="_blank"
+          rel="noreferrer noopener"
+          className="msg-link"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {part}
+        </a>
+      )
+    }
+    const mentionMatch = part.match(/^<@([a-zA-Z0-9_-]+)>$/)
+    if (mentionMatch) {
+      const u = members?.get(mentionMatch[1])
+      return (
+        <span key={i} className="mention" data-userid={mentionMatch[1]}>
+          @{u ? displayOf(u) : 'неизвестный'}
+        </span>
+      )
+    }
+    return <Fragment key={i}>{part}</Fragment>
+  })
 }
 
 // Аватар: картинка, если задана, иначе цветная буква. children — статус-точка поверх.
@@ -614,6 +626,10 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
     }
   })
   const [emojiOpen, setEmojiOpen] = useState(false)
+  const [mentionQuery, setMentionQuery] = useState<string | null>(null)
+  const [mentionIdx, setMentionIdx] = useState(0)
+  const composerRef = useRef<HTMLInputElement>(null)
+  const dmComposerRef = useRef<HTMLInputElement>(null)
   const [settingsChannel, setSettingsChannel] = useState<Channel | null>(null)
 
   // Вложение, готовое к отправке + статус загрузки
@@ -872,6 +888,8 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
   // Так в панели справа видны только члены ЭТОГО сервера, а не все онлайн подряд.
   const byName = (a: NamedUser, b: NamedUser) => nameOf(a).localeCompare(nameOf(b), 'ru')
   const serverMembers = activeServer?.members ?? []
+  const allMembersMap = new Map<string, NamedUser>()
+  for (const s of servers) for (const m of s.members) allMembersMap.set(m.id, m)
   const onlineMembers = serverMembers.filter((m) => onlineIds.has(m.id)).sort(byName)
   const offlineMembers = serverMembers.filter((m) => !onlineIds.has(m.id)).sort(byName)
   // Друзья с учётом вкладки (Все / только в сети) и поиск по диалогам лички
@@ -941,6 +959,12 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
       const f = focusRef.current
       if (f.view === 'server' && f.channelId === a.channelId) return // открыт — читаем
       setUnreadChannels((prev) => ({ ...prev, [a.channelId]: (prev[a.channelId] || 0) + 1 }))
+    })
+    // Упоминание (@) в канале — помечаем как непрочитанное (если канал не открыт)
+    socket.on('mention', (data: { channelId: string; serverId: string; authorName: string }) => {
+      const f = focusRef.current
+      if (f.view === 'server' && f.channelId === data.channelId) return
+      setUnreadChannels((prev) => ({ ...prev, [data.channelId]: (prev[data.channelId] || 0) + 1 }))
     })
     // Друзья: заявки/изменения — перезагружаем списки
     socket.on('friend_request', () => {
@@ -1603,6 +1627,63 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
     }
   }
 
+  // Упоминания (@): определяем, есть ли незавершённый @-запрос перед курсором
+  function detectMention(value: string, cursorPos: number) {
+    const before = value.slice(0, cursorPos)
+    const match = before.match(/@([^\s<@]*)$/)
+    if (match) {
+      setMentionQuery(match[1].toLowerCase())
+      setMentionIdx(0)
+    } else {
+      setMentionQuery(null)
+    }
+  }
+  // Фильтрованный список для автокомплита (до 8 совпадений)
+  const mentionCandidates = mentionQuery !== null
+    ? serverMembers
+        .filter((m) => {
+          const q = mentionQuery
+          return (
+            m.username.toLowerCase().includes(q) ||
+            (m.displayName || '').toLowerCase().includes(q)
+          )
+        })
+        .slice(0, 8)
+    : []
+  function insertMention(member: NamedUser, inputRef: RefObject<HTMLInputElement | null>, setter: (v: string) => void, currentText: string) {
+    const el = inputRef.current
+    const cursorPos = el?.selectionStart ?? currentText.length
+    const before = currentText.slice(0, cursorPos)
+    const match = before.match(/@([^\s<@]*)$/)
+    if (!match) return
+    const start = cursorPos - match[0].length
+    const token = `<@${member.id}> `
+    const newText = currentText.slice(0, start) + token + currentText.slice(cursorPos)
+    setter(newText)
+    setMentionQuery(null)
+    setTimeout(() => {
+      const pos = start + token.length
+      el?.setSelectionRange(pos, pos)
+      el?.focus()
+    }, 0)
+  }
+  function handleMentionKey(e: ReactKeyboardEvent<HTMLInputElement>, inputRef: RefObject<HTMLInputElement | null>, setter: (v: string) => void, currentText: string) {
+    if (mentionQuery === null || mentionCandidates.length === 0) return
+    if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      setMentionIdx((i) => Math.min(i + 1, mentionCandidates.length - 1))
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      setMentionIdx((i) => Math.max(i - 1, 0))
+    } else if (e.key === 'Enter' || e.key === 'Tab') {
+      e.preventDefault()
+      insertMention(mentionCandidates[mentionIdx], inputRef, setter, currentText)
+    } else if (e.key === 'Escape') {
+      e.preventDefault()
+      setMentionQuery(null)
+    }
+  }
+
   function send(e: FormEvent) {
     e.preventDefault()
     const content = text.trim()
@@ -1616,6 +1697,7 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
     setPendingFile(null)
     setUploadError('')
     setEmojiOpen(false)
+    setMentionQuery(null)
   }
 
   const modalTitle =
@@ -2165,7 +2247,7 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                         <span className="time">{formatTime(m.createdAt)}</span>
                       </div>
                     )}
-                    {m.content && <div className="content">{linkify(m.content)}</div>}
+                    {m.content && <div className="content">{linkify(m.content, allMembersMap)}</div>}
                     {m.attachmentUrl &&
                       (m.attachmentType?.startsWith('image/') ? (
                         <a
@@ -2218,6 +2300,23 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
               ))}
             </div>
           )}
+          {mentionQuery !== null && mentionCandidates.length > 0 && (
+            <div className="mention-popup">
+              {mentionCandidates.map((m, idx) => (
+                <button
+                  type="button"
+                  key={m.id}
+                  className={'mention-item' + (idx === mentionIdx ? ' active' : '')}
+                  onMouseEnter={() => setMentionIdx(idx)}
+                  onClick={() => insertMention(m, composerRef, setText, text)}
+                >
+                  <Avatar name={displayOf(m)} url={m.avatarUrl} className="avatar tiny" />
+                  <span className="mention-item-name">{displayOf(m)}</span>
+                  <span className="mention-item-username">{m.username}</span>
+                </button>
+              ))}
+            </div>
+          )}
           {(pendingFile || uploading || uploadError) && (
             <div className="attachment-preview">
               {uploading ? (
@@ -2254,11 +2353,14 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
               <IconPlusCircle />
             </button>
             <input
+              ref={composerRef}
               value={text}
               onChange={(e) => {
                 setText(e.target.value)
+                detectMention(e.target.value, e.target.selectionStart ?? e.target.value.length)
                 notifyTyping('channel')
               }}
+              onKeyDown={(e) => handleMentionKey(e, composerRef, setText, text)}
               onPaste={handlePaste}
               placeholder={activeChannel ? `Написать в #${activeChannel.name}` : 'Выбери канал'}
               disabled={!activeChannel}
@@ -2532,7 +2634,7 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                             <span className="call-msg-name">{nameOf(m.sender)}</span>
                             <span className="call-msg-time">{formatTime(m.createdAt)}</span>
                           </div>
-                          <div className="call-msg-text">{linkify(m.content)}</div>
+                          <div className="call-msg-text">{linkify(m.content, allMembersMap)}</div>
                         </div>
                       ))}
                       <div ref={dmBottomRef} />
@@ -2710,7 +2812,7 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                             <span className="time">{formatTime(m.createdAt)}</span>
                           </div>
                         )}
-                        {m.content && <div className="content">{linkify(m.content)}</div>}
+                        {m.content && <div className="content">{linkify(m.content, allMembersMap)}</div>}
                         {m.attachmentUrl &&
                           (m.attachmentType?.startsWith('image/') ? (
                             <a

@@ -1,3 +1,5 @@
+import { Fragment, createElement, type ReactNode } from 'react'
+
 // Форматирование имён и времени — вынесено из Chat.tsx, чтобы переиспользовать в новых страницах.
 
 // Имя для отображения: ник, если задан, иначе логин.
@@ -66,6 +68,25 @@ export function plural(n: number, one: string, few: string, many: string): strin
   if (a === 1 && b !== 11) return one
   if (a >= 2 && a <= 4 && (b < 10 || b >= 20)) return few
   return many
+}
+
+// Текст сообщения → ReactNode[]: URL → ссылка, <@userId> → подсвеченный @ник, остальное — текст.
+// members: Map<userId, {username, displayName?}> — для резолва упоминаний (опционально).
+export function renderContent(
+  text: string,
+  members?: Map<string, { username: string; displayName?: string | null }>
+): ReactNode[] {
+  return text.split(/(https?:\/\/[^\s]+|<@[a-zA-Z0-9_-]+>)/g).map((part, i) => {
+    if (/^https?:\/\//.test(part)) {
+      return createElement('a', { key: i, href: part, target: '_blank', rel: 'noreferrer noopener', className: 'msg-link', onClick: (e: Event) => e.stopPropagation() }, part)
+    }
+    const m = part.match(/^<@([a-zA-Z0-9_-]+)>$/)
+    if (m) {
+      const u = members?.get(m[1])
+      return createElement('span', { key: i, className: 'mention', 'data-userid': m[1] }, '@' + (u ? displayOf(u) : 'неизвестный'))
+    }
+    return createElement(Fragment, { key: i }, part)
+  })
 }
 
 // Когда событие: «Сегодня, 20:00» / «Завтра, 18:00» / «5 июн, 19:00».

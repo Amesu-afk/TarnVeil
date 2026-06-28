@@ -6,10 +6,11 @@ import { Icon } from '../../components/ui/Icon'
 import MobileHeader from '../../shell/MobileHeader'
 import { cx } from '../../lib/ui'
 import { formatTime } from '../../lib/format'
-import { useAppData, type Conversation } from '../../app/AppData'
+import { useAppData, type Conversation, type GroupDm } from '../../app/AppData'
 import { useVoiceCtx } from '../../app/VoiceProvider'
 import './mobile-ui.css'
 import './messages.mobile.css'
+import CreateGroupDmModal from '../CreateGroupDmModal'
 
 type Tab = 'all' | 'unread' | 'direct' | 'groups' | 'requests'
 const FILTERS: { key: Tab; label: string }[] = [
@@ -33,28 +34,31 @@ function convoTime(iso: string): string {
 // Мобильный экран «Сообщения» (список диалогов). Данные общие с десктопом.
 export default function MobileMessages() {
   const nav = useNavigate()
-  const { conversations, unreadDms, online, nameOf, friends, incoming, favorites, toggleFavorite } = useAppData()
+  const { conversations, unreadDms, groupDms, unreadGroupDms, online, nameOf, friends, incoming, favorites, toggleFavorite } = useAppData()
   const voice = useVoiceCtx()
 
   const [tab, setTab] = useState<Tab>('all')
   const [searchOpen, setSearchOpen] = useState(false)
   const [q, setQ] = useState('')
   const [newOpen, setNewOpen] = useState(false)
+  const [groupOpen, setGroupOpen] = useState(false)
   const [newQ, setNewQ] = useState('')
 
   const query = q.trim().toLowerCase()
-  const unreadCount = conversations.filter((c) => unreadDms[c.user.id]).length
+  const unreadCount = conversations.filter((c) => unreadDms[c.user.id]).length + Object.keys(unreadGroupDms).length
   const counts: Record<Tab, number> = {
-    all: conversations.length,
+    all: conversations.length + groupDms.length,
     unread: unreadCount,
     direct: conversations.length,
-    groups: 0,
+    groups: groupDms.length,
     requests: incoming.length,
   }
 
   const pinned = conversations.filter((c) => favorites.has(c.user.id))
   let shown = conversations.filter((c) => !query || nameOf(c.user).toLowerCase().includes(query))
   if (tab === 'unread') shown = shown.filter((c) => unreadDms[c.user.id])
+  let shownGroups = groupDms.filter((group) => !query || group.name.toLocaleLowerCase('ru-RU').includes(query))
+  if (tab === 'unread') shownGroups = shownGroups.filter((group) => unreadGroupDms[group.id])
 
   const newFriends = friends.filter(
     (f) => !newQ.trim() || nameOf(f).toLowerCase().includes(newQ.trim().toLowerCase())
@@ -89,6 +93,30 @@ export default function MobileMessages() {
             <Icon name="phone" size={18} />
           </button>
         ) : null}
+      </div>
+    )
+  }
+
+  function groupRow(group: GroupDm) {
+    const unread = unreadGroupDms[group.id]
+    const last = group.lastMessage
+    return (
+      <div className="mm-convo" key={group.id}>
+        <button className="mm-convo-main" onClick={() => nav(`/messages/group/${group.id}`)}>
+          <Avatar name={group.name} size={46} />
+          <div className="mm-convo-info">
+            <div className="mm-convo-top">
+              <span className="mm-convo-name">{group.name}</span>
+              <span className="mm-convo-time">{convoTime(group.updatedAt)}</span>
+            </div>
+            <div className="mm-convo-bottom">
+              <span className="mm-convo-last">
+                {last ? `${nameOf(last.sender)}: ${last.content || '📎 Вложение'}` : `${group.members.length} участников`}
+              </span>
+              {unread ? <span className="m-badge">{unread}</span> : null}
+            </div>
+          </div>
+        </button>
       </div>
     )
   }
@@ -131,9 +159,7 @@ export default function MobileMessages() {
         ))}
       </div>
 
-      {tab === 'groups' ? (
-        <div className="m-empty">Групповые диалоги — скоро 🛠</div>
-      ) : tab === 'requests' ? (
+      {tab === 'requests' ? (
         <div className="m-empty">
           Заявки в друзья — во вкладке «Друзья»
           <button className="mm-empty-link" onClick={() => nav('/friends')}>
@@ -153,13 +179,18 @@ export default function MobileMessages() {
             </>
           )}
 
-          <div className="m-sec-head">
-            <h2>Недавние диалоги</h2>
-          </div>
-          {shown.length ? (
-            <div className="m-card">{shown.map((c) => row(c, false))}</div>
-          ) : (
-            <div className="m-empty">{query ? 'Ничего не найдено' : 'Здесь появятся ваши диалоги'}</div>
+          {tab !== 'groups' && (
+            <>
+              <div className="m-sec-head"><h2>Личные диалоги</h2></div>
+              {shown.length ? <div className="m-card">{shown.map((c) => row(c, false))}</div> : <div className="m-empty">Личных диалогов пока нет</div>}
+            </>
+          )}
+
+          {tab !== 'direct' && (
+            <>
+              <div className="m-sec-head"><h2>Групповые чаты</h2></div>
+              {shownGroups.length ? <div className="m-card">{shownGroups.map(groupRow)}</div> : <div className="m-empty">{query ? 'Группы не найдены' : 'Создайте первый групповой чат'}</div>}
+            </>
           )}
 
           <div className="mm-secure">
@@ -171,6 +202,18 @@ export default function MobileMessages() {
 
       {newOpen && (
         <Modal title="Новое сообщение" onClose={() => setNewOpen(false)}>
+          <button
+            type="button"
+            className="ms-new-group"
+            onClick={() => {
+              setNewOpen(false)
+              setGroupOpen(true)
+            }}
+          >
+            <Icon name="group" size={20} />
+            <span><b>Новый групповой чат</b><small>Выберите от двух друзей</small></span>
+            <Icon name="chevron" size={16} />
+          </button>
           <div className="mm-new-search">
             <Icon name="search" size={18} />
             <input autoFocus value={newQ} onChange={(e) => setNewQ(e.target.value)} placeholder="Найти друга" />
@@ -196,6 +239,7 @@ export default function MobileMessages() {
           </div>
         </Modal>
       )}
+      {groupOpen && <CreateGroupDmModal onClose={() => setGroupOpen(false)} />}
     </div>
   )
 }

@@ -1,4 +1,4 @@
-// Схема базы данных RuDiscord.
+// Схема базы данных TarnVeil.
 // После изменений выполняй: npm run db:migrate
 
 generator client {
@@ -44,6 +44,10 @@ model User {
   // Личные сообщения
   dmSent     DirectMessage[] @relation("DMSender")
   dmReceived DirectMessage[] @relation("DMRecipient")
+  dmReactions DirectMessageReaction[]
+  ownedGroupDms      GroupDm[]        @relation("GroupDmOwner")
+  groupDmMemberships GroupDmMember[]
+  groupDmMessages    GroupDmMessage[] @relation("GroupDmSender")
   // «До куда прочитано» по каналам и личке (для индикатора непрочитанного)
   readStates ReadState[]
   // Персональные ники: которые поставил я (Owner) и которые поставили мне (Target)
@@ -175,10 +179,76 @@ model DirectMessage {
   recipient User @relation("DMRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
   replyTo   DirectMessage?  @relation("DMReplies", fields: [replyToId], references: [id], onDelete: SetNull)
   replies   DirectMessage[] @relation("DMReplies")
+  reactions DirectMessageReaction[]
 
   @@index([senderId, recipientId, createdAt])
   @@index([replyToId])
   @@unique([senderId, clientId])
+}
+
+// Реакция на сообщение в личке. Один пользователь может поставить каждый эмодзи один раз.
+model DirectMessageReaction {
+  id        String   @id @default(cuid())
+  messageId String
+  userId    String
+  emoji     String
+  createdAt DateTime @default(now())
+
+  message DirectMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId, emoji])
+  @@index([userId])
+}
+
+// Небольшой групповой диалог между друзьями (не заменяет полноценное сообщество).
+model GroupDm {
+  id        String   @id @default(cuid())
+  name      String
+  ownerId   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  owner    User             @relation("GroupDmOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  members  GroupDmMember[]
+  messages GroupDmMessage[]
+
+  @@index([ownerId])
+  @@index([updatedAt])
+}
+
+model GroupDmMember {
+  id         String   @id @default(cuid())
+  groupId    String
+  userId     String
+  joinedAt   DateTime @default(now())
+  lastReadAt DateTime @default(now())
+
+  group GroupDm @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user  User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, userId])
+  @@index([userId])
+}
+
+model GroupDmMessage {
+  id          String   @id @default(cuid())
+  clientId    String?
+  groupId     String
+  senderId    String
+  content     String
+  createdAt   DateTime @default(now())
+
+  attachmentUrl  String?
+  attachmentName String?
+  attachmentType String?
+  attachmentSize Int?
+
+  group  GroupDm @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  sender User    @relation("GroupDmSender", fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@unique([senderId, clientId])
+  @@index([groupId, createdAt])
 }
 
 // Отметка «до куда прочитано» в чате — чтобы показывать непрочитанное между заходами.

@@ -194,6 +194,20 @@ export const api = {
   togglePinDm: (messageId: string, token: string) =>
     request(`/dm/messages/${messageId}/pin`, { method: 'POST', body: JSON.stringify({}) }, token),
 
+  // --- Малые групповые диалоги ---
+  listGroupDms: (token: string) => request('/group-dms', {}, token),
+  createGroupDm: (name: string, memberIds: string[], token: string) =>
+    request('/group-dms', { method: 'POST', body: JSON.stringify({ name, memberIds }) }, token),
+  getGroupDmMessages: (groupId: string, token: string, before?: string, limit = 50) => {
+    const params = new URLSearchParams({ limit: String(limit) })
+    if (before) params.set('before', before)
+    return request(`/group-dms/${groupId}/messages?${params}`, {}, token)
+  },
+  markGroupDmRead: (groupId: string, token: string) =>
+    request(`/group-dms/${groupId}/read`, { method: 'POST', body: JSON.stringify({}) }, token),
+  leaveGroupDm: (groupId: string, token: string) =>
+    request(`/group-dms/${groupId}/leave`, { method: 'POST', body: JSON.stringify({}) }, token),
+
   // --- Push-уведомления (FCM, нативная сборка) ---
   registerPush: (token: string, authToken: string) =>
     request('/push/register', { method: 'POST', body: JSON.stringify({ token, platform: 'android' }) }, authToken),

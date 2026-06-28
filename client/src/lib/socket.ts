@@ -1,8 +1,14 @@
 import { io, type Socket } from 'socket.io-client'
+import { Capacitor } from '@capacitor/core'
 
-// В разработке — локальный сервер; в собранной версии — тот же адрес,
-// откуда открыта страница (адрес туннеля/хостинга).
-const SERVER_URL = import.meta.env.DEV ? 'http://127.0.0.1:3001' : window.location.origin
+// Адрес сокет-сервера — та же логика, что и для HTTP в api.ts:
+//  dev → локальный; Android (Capacitor) → абсолютный прод; веб → origin страницы.
+const PROD_API = 'https://tarnveil.ru'
+const SERVER_URL = import.meta.env.DEV
+  ? 'http://127.0.0.1:3001'
+  : Capacitor.isNativePlatform()
+    ? PROD_API
+    : window.location.origin
 
 let socket: Socket | null = null
 

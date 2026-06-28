@@ -20,9 +20,9 @@ import { api, fileUrl } from '../lib/api'
 import { decryptList, canEncryptWith } from '../lib/e2ee'
 import { downscaleImage } from '../lib/image'
 import { EMOJIS } from '../lib/emoji'
-import { formatDayLabel, formatLastSeen, formatSize, formatTime } from '../lib/format'
+import { formatDayLabel, formatLastSeen, formatSize, formatTime, renderContent } from '../lib/format'
 import { useAppCtx } from '../app/AppContext'
-import { useAppData, type Attachment, type DMMessage, type PersonUser } from '../app/AppData'
+import { useAppData, type Attachment, type DMMessage, type DMReactionSummary, type PersonUser } from '../app/AppData'
 import { useVoiceCtx } from '../app/VoiceProvider'
 import { useIsMobile } from '../lib/useIsMobile'
 import MessagesSidebar from './MessagesSidebar'
@@ -52,6 +52,8 @@ function highlight(text: string, q: string): ReactNode {
 function newDmClientId(): string {
   return `dm:${crypto.randomUUID()}`
 }
+
+const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🔥'] as const
 
 function mergeDelivered(list: DMMessage[], delivered: DMMessage): DMMessage[] {
   let replaced = false
@@ -91,7 +93,12 @@ function replyPreviewText(message: ReplySource): string {
 
 function applyMessageUpdate(list: DMMessage[], updated: DMMessage): DMMessage[] {
   return list.map((message) => {
-    if (message.id === updated.id) return { ...updated, delivery: message.delivery === 'read' ? 'read' : 'sent' }
+    if (message.id === updated.id)
+      return {
+        ...updated,
+        reactions: updated.reactions ?? message.reactions,
+        delivery: message.delivery === 'read' ? 'read' : 'sent',
+      }
     if (message.replyTo?.id === updated.id) {
       return {
         ...message,
@@ -110,6 +117,10 @@ function applyMessageUpdate(list: DMMessage[], updated: DMMessage): DMMessage[] 
     }
     return message
   })
+}
+
+function applyReactionUpdate(list: DMMessage[], messageId: string, reactions: DMReactionSummary[]): DMMessage[] {
+  return list.map((message) => (message.id === messageId ? { ...message, reactions } : message))
 }
 
 export default function DmPage() {
@@ -143,6 +154,10 @@ export default function DmPage() {
   const [emojiOpen, setEmojiOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
+  const [searchLoading, setSearchLoading] = useState(false)
+  const [searchScanned, setSearchScanned] = useState(0)
+  const [searchError, setSearchError] = useState('')
+  const [searchRetryKey, setSearchRetryKey] = useState(0)
   const [moreOpen, setMoreOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
   const [infoOpen, setInfoOpen] = useState(false)
@@ -165,6 +180,9 @@ export default function DmPage() {
   const activeUserIdRef = useRef(userId)
   const pendingScrollIdRef = useRef<string | null>(null)
   const draftBeforeEditRef = useRef('')
+  const messageMenuTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const searchLoadingRef = useRef(false)
+  const searchRunRef = useRef(0)
   activeUserIdRef.current = userId
 
   // Голосовые сообщения (MediaRecorder → загрузка как audio-вложение)
@@ -206,6 +224,13 @@ export default function DmPage() {
     setEditingMessage(null)
     setEditingBusy(false)
     setEditError('')
+    setSearchOpen(false)
+    setSearchQuery('')
+    setSearchLoading(false)
+    setSearchScanned(0)
+    setSearchError('')
+    setSearchRetryKey(0)
+    searchLoadingRef.current = false
     setHistoryLoading(true)
     setLoadingOlder(false)
     setHistoryError('')
@@ -310,13 +335,25 @@ export default function DmPage() {
         )
       )
     }
+    function onReactions(p: { messageId: string; reactions: DMReactionSummary[] }) {
+      if (!p?.messageId || !Array.isArray(p.reactions)) return
+      setMessages((prev) => applyReactionUpdate(prev, p.messageId, p.reactions))
+      setPinnedMsgs((prev) => applyReactionUpdate(prev, p.messageId, p.reactions))
+      setMenuFor((current) =>
+        current?.msg.id === p.messageId
+          ? { ...current, msg: { ...current.msg, reactions: p.reactions } }
+          : current
+      )
+    }
     socket.on('dm_message', onMsg)
     socket.on('dm_message_updated', onUpdated)
+    socket.on('dm_reactions_updated', onReactions)
     socket.on('dm_typing', onTyping)
     socket.on('dm_read', onRead)
     return () => {
       socket.off('dm_message', onMsg)
       socket.off('dm_message_updated', onUpdated)
+      socket.off('dm_reactions_updated', onReactions)
       socket.off('dm_typing', onTyping)
       socket.off('dm_read', onRead)
     }
@@ -335,7 +372,7 @@ export default function DmPage() {
   }, [userId])
 
   async function loadOlderMessages() {
-    if (historyLoading || loadingOlderRef.current || !hasMore || !nextCursor) return
+    if (historyLoading || loadingOlderRef.current || searchLoadingRef.current || !hasMore || !nextCursor) return
     loadingOlderRef.current = true
     setLoadingOlder(true)
     setHistoryError('')
@@ -510,19 +547,45 @@ export default function DmPage() {
     void enqueueDm(m.content, attachment, m.clientId || undefined, m.replyTo)
   }
 
-  // Открыть меню действий по сообщению (клик/правая кнопка/тап). Не перехватываем клики по
-  // ссылкам/картинкам/плееру/кнопкам и выделение текста; позицию клампим в пределах экрана.
-  function openMessageMenu(e: MouseEvent<HTMLDivElement>, m: DMMessage) {
-    if (m.delivery === 'sending' || m.delivery === 'error' || m.deletedAt) return
-    if ((e.target as HTMLElement).closest('a, img, audio, button')) return
-    if ((window.getSelection()?.toString() ?? '').length > 0) return
-    e.preventDefault()
-    const MW = 210
-    const MH = 200
-    const x = Math.max(8, Math.min(e.clientX, window.innerWidth - MW))
-    const y = Math.max(8, Math.min(e.clientY, window.innerHeight - MH))
+  // Один клик открывает меню с небольшой задержкой: так двойной клик успевает отменить меню
+  // и сразу включает ответ на сообщение. Правая кнопка открывает меню без задержки.
+  function canOpenMessageMenu(e: MouseEvent<HTMLDivElement>, m: DMMessage) {
+    if (m.delivery === 'sending' || m.delivery === 'error' || m.deletedAt) return false
+    if ((e.target as HTMLElement).closest('a, img, audio, button')) return false
+    return (window.getSelection()?.toString() ?? '').length === 0
+  }
+
+  function showMessageMenu(m: DMMessage, clientX: number, clientY: number) {
+    const MW = 238
+    const MH = 248
+    const x = Math.max(8, Math.min(clientX, window.innerWidth - MW))
+    const y = Math.max(8, Math.min(clientY, window.innerHeight - MH))
     setMenuFor({ msg: m, x, y })
   }
+
+  function scheduleMessageMenu(e: MouseEvent<HTMLDivElement>, m: DMMessage) {
+    clearTimeout(messageMenuTimerRef.current)
+    if (e.detail > 1 || !canOpenMessageMenu(e, m)) return
+    const { clientX, clientY } = e
+    messageMenuTimerRef.current = setTimeout(() => showMessageMenu(m, clientX, clientY), 220)
+  }
+
+  function openMessageMenu(e: MouseEvent<HTMLDivElement>, m: DMMessage) {
+    clearTimeout(messageMenuTimerRef.current)
+    if (!canOpenMessageMenu(e, m)) return
+    e.preventDefault()
+    showMessageMenu(m, e.clientX, e.clientY)
+  }
+
+  function replyOnDoubleClick(e: MouseEvent<HTMLDivElement>, m: DMMessage) {
+    clearTimeout(messageMenuTimerRef.current)
+    if (!canOpenMessageMenu(e, m)) return
+    e.preventDefault()
+    setMenuFor(null)
+    beginReply(m)
+  }
+
+  useEffect(() => () => clearTimeout(messageMenuTimerRef.current), [])
   // Закрытие меню по Esc
   useEffect(() => {
     if (!menuFor) return
@@ -592,6 +655,35 @@ export default function DmPage() {
       if (replyTo?.id === m.id) setReplyTo(null)
     } catch (error) {
       window.alert(error instanceof Error ? error.message : 'Не удалось удалить сообщение')
+    }
+  }
+
+  async function toggleDmReaction(m: DMMessage, emoji: string) {
+    setMenuFor(null)
+    if (!socket?.connected) {
+      window.alert('Нет соединения с сервером')
+      return
+    }
+    try {
+      const result = await new Promise<{ messageId: string; reactions: DMReactionSummary[] }>((resolve, reject) => {
+        socket.timeout(10_000).emit(
+          'dm_reaction_toggle',
+          { messageId: m.id, emoji },
+          (
+            timeoutError: Error | null,
+            response?: { ok: boolean; error?: string; messageId?: string; reactions?: DMReactionSummary[] }
+          ) => {
+            if (timeoutError) return reject(new Error('Сервер не подтвердил реакцию'))
+            if (!response?.ok || !response.messageId || !response.reactions)
+              return reject(new Error(response?.error || 'Не удалось изменить реакцию'))
+            resolve({ messageId: response.messageId, reactions: response.reactions })
+          }
+        )
+      })
+      setMessages((prev) => applyReactionUpdate(prev, result.messageId, result.reactions))
+      setPinnedMsgs((prev) => applyReactionUpdate(prev, result.messageId, result.reactions))
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : 'Не удалось изменить реакцию')
     }
   }
 
@@ -682,6 +774,24 @@ export default function DmPage() {
     })
     return () => cancelAnimationFrame(frame)
   }, [messages, hasMore, loadingOlder, historyError, searchQuery])
+
+  function closeSearch() {
+    searchRunRef.current += 1
+    searchLoadingRef.current = false
+    setSearchOpen(false)
+    setSearchQuery('')
+    setSearchLoading(false)
+    setSearchError('')
+  }
+
+  function openSearchResult(messageId: string) {
+    closeSearch()
+    pendingScrollIdRef.current = messageId
+    requestAnimationFrame(() => {
+      if (revealMessage(messageId)) pendingScrollIdRef.current = null
+    })
+  }
+
   async function uploadAttachment(file: File) {
     setUploadError('')
     setUploading(true)
@@ -802,6 +912,79 @@ export default function DmPage() {
     }
   }, [])
 
+  const sq = searchQuery.trim().toLocaleLowerCase('ru-RU')
+
+  // E2EE не позволяет серверу прочитать запрос и текст сообщений. Поэтому при первом
+  // содержательном запросе догружаем зашифрованные страницы, расшифровываем их здесь и
+  // строим полный индекс только в памяти текущего клиента.
+  useEffect(() => {
+    const runId = ++searchRunRef.current
+    if (!searchOpen || sq.length < 2 || historyLoading || !hasMore || !nextCursor) {
+      if (!searchOpen || sq.length < 2) {
+        searchLoadingRef.current = false
+        setSearchLoading(false)
+        setSearchError('')
+      }
+      return
+    }
+
+    let cancelled = false
+    const requestedUserId = userId
+    const initialCursor = nextCursor
+    searchLoadingRef.current = true
+    setSearchLoading(true)
+    setSearchError('')
+    const timer = setTimeout(() => {
+      void (async () => {
+        let cursor: string | null = initialCursor
+        let more = true
+        let totalScanned = messages.length
+        let olderMessages: DMMessage[] = []
+        setSearchScanned(totalScanned)
+
+        try {
+          while (cursor && more && !cancelled && searchRunRef.current === runId) {
+            const page = await api.getDmMessages(requestedUserId, token, cursor, 100)
+            const decrypted = await decryptList<DMMessage>(requestedUserId, page.messages || [])
+            const older = withDeliveryFromRead(decrypted, meId, page.peerReadAt ?? null)
+            olderMessages = [...older, ...olderMessages]
+            totalScanned += older.length
+            if (!cancelled && searchRunRef.current === runId) setSearchScanned(totalScanned)
+
+            more = !!page.hasMore
+            cursor = page.nextCursor || null
+            if (older.length === 0) break
+          }
+
+          if (cancelled || searchRunRef.current !== runId || activeUserIdRef.current !== requestedUserId) return
+          setMessages((prev) => {
+            const known = new Set(prev.map((message) => message.id))
+            return [...olderMessages.filter((message) => !known.has(message.id)), ...prev]
+          })
+          setHasMore(more)
+          setNextCursor(cursor)
+        } catch {
+          if (!cancelled && searchRunRef.current === runId)
+            setSearchError('Не удалось проверить всю историю')
+        } finally {
+          if (!cancelled && searchRunRef.current === runId) {
+            searchLoadingRef.current = false
+            setSearchLoading(false)
+          }
+        }
+      })()
+    }, 300)
+
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+      if (searchRunRef.current === runId) {
+        searchLoadingRef.current = false
+        setSearchLoading(false)
+      }
+    }
+  }, [searchOpen, sq, userId, token, historyLoading, hasMore, nextCursor, meId, searchRetryKey])
+
   // Файлы и ссылки для инфо-панели
   const files = messages.filter((m) => m.attachmentUrl).slice(-10).reverse()
   const links = messages
@@ -809,16 +992,20 @@ export default function DmPage() {
     .reverse()
     .slice(0, 10)
 
-  // Поиск по переписке: фильтр загруженных сообщений по тексту
-  const sq = searchQuery.trim().toLowerCase()
-  const shownMessages = sq
-    ? messages.filter((m) => m.content && m.content.toLowerCase().includes(sq))
-    : messages
+  const searchResults = sq
+    ? messages
+        .filter((message) => {
+          if (message.deletedAt) return false
+          const searchable = `${message.content}\n${message.attachmentName || ''}`.toLocaleLowerCase('ru-RU')
+          return searchable.includes(sq)
+        })
+        .reverse()
+    : []
 
   // Сборка ленты: разделители по дням + пузырьки
   const items: ReactNode[] = []
   let lastDay = ''
-  for (const m of shownMessages) {
+  for (const m of messages) {
     const day = formatDayLabel(m.createdAt)
     if (day !== lastDay) {
       items.push(
@@ -833,11 +1020,13 @@ export default function DmPage() {
     const isAudio = m.attachmentUrl && (m.attachmentType || '').startsWith('audio')
     items.push(
       <div className={cx('ms-row', own && 'own', m.pinned && 'pinned')} key={m.id} data-mid={m.id}>
-        <div
-          className={cx('ms-bubble', m.deletedAt && 'deleted')}
-          onClick={(event) => openMessageMenu(event, m)}
-          onContextMenu={(event) => openMessageMenu(event, m)}
-        >
+        <div className="ms-message">
+          <div
+            className={cx('ms-bubble', m.deletedAt && 'deleted')}
+            onClick={(event) => scheduleMessageMenu(event, m)}
+            onDoubleClick={(event) => replyOnDoubleClick(event, m)}
+            onContextMenu={(event) => openMessageMenu(event, m)}
+          >
           {!m.deletedAt && m.replyTo && (
             <button type="button" className="ms-reply-quote" onClick={() => scrollToMessage(m.replyTo!.id)}>
               <strong>{nameOf(m.replyTo.sender)}</strong>
@@ -848,7 +1037,7 @@ export default function DmPage() {
             <span className="ms-deleted-text">Сообщение удалено</span>
           ) : (
             <>
-              {m.content && <span>{sq ? highlight(m.content, sq) : m.content}</span>}
+              {m.content && <span>{sq && m.content.toLocaleLowerCase('ru-RU').includes(sq) ? highlight(m.content, sq) : renderContent(m.content)}</span>}
               {m.attachmentUrl &&
                 (isImage ? (
                   <img src={fileUrl(m.attachmentUrl)} alt="" onClick={() => window.open(fileUrl(m.attachmentUrl!), '_blank')} />
@@ -863,30 +1052,47 @@ export default function DmPage() {
           )}
           {m.editedAt && !m.deletedAt && <span className="ms-edited">изменено</span>}
           <span className="ms-time">{formatTime(m.createdAt)}</span>
-          {own && (
-            m.delivery === 'error' ? (
-              <button
-                type="button"
-                className="ms-delivery error"
-                title="Не отправлено — нажмите, чтобы повторить"
-                aria-label="Повторить отправку"
-                onClick={() => retryMessage(m)}
-              >
-                <Icon name="retry" size={12} />
-              </button>
-            ) : m.delivery === 'sending' ? (
-              <span className="ms-delivery sending" title="Отправляется">
-                <Icon name="clock" size={13} />
-              </span>
-            ) : m.delivery === 'read' ? (
-              <span className="ms-delivery read" title="Прочитано">
-                <Icon name="check-double" size={15} />
-              </span>
-            ) : (
-              <span className="ms-delivery" title="Доставлено">
-                <Icon name="check" size={14} />
-              </span>
-            )
+            {own && (
+              m.delivery === 'error' ? (
+                <button
+                  type="button"
+                  className="ms-delivery error"
+                  title="Не отправлено — нажмите, чтобы повторить"
+                  aria-label="Повторить отправку"
+                  onClick={() => retryMessage(m)}
+                >
+                  <Icon name="retry" size={12} />
+                </button>
+              ) : m.delivery === 'sending' ? (
+                <span className="ms-delivery sending" title="Отправляется">
+                  <Icon name="clock" size={13} />
+                </span>
+              ) : m.delivery === 'read' ? (
+                <span className="ms-delivery read" title="Прочитано">
+                  <Icon name="check-double" size={15} />
+                </span>
+              ) : (
+                <span className="ms-delivery" title="Доставлено">
+                  <Icon name="check" size={14} />
+                </span>
+              )
+            )}
+          </div>
+          {!m.deletedAt && !!m.reactions?.length && (
+            <div className="ms-reactions" aria-label="Реакции на сообщение">
+              {m.reactions.map((reaction) => (
+                <button
+                  type="button"
+                  className={cx('ms-reaction', reaction.mine && 'mine')}
+                  key={reaction.emoji}
+                  title={reaction.mine ? 'Убрать реакцию' : 'Добавить реакцию'}
+                  onClick={() => void toggleDmReaction(m, reaction.emoji)}
+                >
+                  <span>{reaction.emoji}</span>
+                  <b>{reaction.count}</b>
+                </button>
+              ))}
+            </div>
           )}
         </div>
       </div>
@@ -926,7 +1132,7 @@ export default function DmPage() {
                 <Icon name="pin" size={14} />
                 <div className="ms-pinned-body" onClick={() => scrollToMessage(m.id)} title="Перейти к сообщению">
                   <div className="ms-pinned-text">
-                    {m.content || (m.attachmentUrl ? `📎 ${m.attachmentName || 'вложение'}` : '')}
+                    {m.content ? renderContent(m.content) : (m.attachmentUrl ? `📎 ${m.attachmentName || 'вложение'}` : '')}
                   </div>
                   <div className="ms-pinned-meta">
                     {nameOf(m.sender)} · {formatTime(m.createdAt)}
@@ -1013,8 +1219,11 @@ export default function DmPage() {
               className={cx('ms-icon-btn', searchOpen && 'active')}
               title="Поиск по сообщениям"
               onClick={() => {
-                setSearchOpen((o) => !o)
+                if (searchOpen) return closeSearch()
+                setSearchOpen(true)
                 setSearchQuery('')
+                setSearchError('')
+                setSearchScanned(messages.length)
               }}
             >
               <Icon name="search" size={18} />
@@ -1081,18 +1290,68 @@ export default function DmPage() {
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={`Поиск по переписке с ${nameOf(peer)}`}
             />
-            {sq && <span className="ms-search-count">{shownMessages.length}</span>}
+            {searchLoading ? (
+              <span className="ms-search-progress" title="История расшифровывается только на этом устройстве">
+                <span className="ms-search-spinner" /> {searchScanned}
+              </span>
+            ) : (
+              sq.length >= 2 && <span className="ms-search-count">{searchResults.length}</span>
+            )}
             <button
               type="button"
               className="ms-search-x"
               title="Закрыть поиск"
-              onClick={() => {
-                setSearchOpen(false)
-                setSearchQuery('')
-              }}
+              onClick={closeSearch}
             >
               <Icon name="close" size={16} />
             </button>
+          </div>
+        )}
+
+        {searchOpen && sq && (
+          <div className="ms-search-results" aria-live="polite">
+            {sq.length < 2 ? (
+              <div className="ms-search-state">Введите хотя бы 2 символа для поиска по всей истории</div>
+            ) : searchLoading ? (
+              <div className="ms-search-state">
+                <span className="ms-search-spinner" /> Проверяем всю переписку на этом устройстве…
+              </div>
+            ) : searchError ? (
+              <div className="ms-search-state error">
+                <span>{searchError}</span>
+                <button type="button" onClick={() => setSearchRetryKey((key) => key + 1)}>
+                  Повторить
+                </button>
+              </div>
+            ) : searchResults.length === 0 ? (
+              <div className="ms-search-state">Ничего не найдено</div>
+            ) : (
+              <>
+                <div className="ms-search-summary">
+                  Найдено: {searchResults.length}
+                  {e2eOn && <span><Icon name="lock" size={12} /> поиск выполнен локально</span>}
+                </div>
+                <div className="ms-search-list">
+                  {searchResults.map((message) => (
+                    <button
+                      type="button"
+                      className="ms-search-result"
+                      key={message.id}
+                      onClick={() => openSearchResult(message.id)}
+                    >
+                      <span className="ms-search-result-meta">
+                        {nameOf(message.sender)} · {formatDayLabel(message.createdAt)}, {formatTime(message.createdAt)}
+                      </span>
+                      <span className="ms-search-result-text">
+                        {message.content.toLocaleLowerCase('ru-RU').includes(sq)
+                          ? highlight(message.content, sq)
+                          : `📎 ${message.attachmentName || 'Вложение'}`}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
           </div>
         )}
 
@@ -1104,9 +1363,6 @@ export default function DmPage() {
             {historyError && <div className="ms-history-state error">{historyError}</div>}
             {!historyLoading && messages.length === 0 && !historyError && (
               <div className="ms-empty">Начните переписку с {nameOf(peer)} 👋</div>
-            )}
-            {messages.length > 0 && sq && shownMessages.length === 0 && (
-              <div className="ms-empty">Ничего не найдено</div>
             )}
             {items}
             <div ref={bottomRef} />
@@ -1277,6 +1533,20 @@ export default function DmPage() {
             }}
           />
           <div className="ms-ctx" style={{ left: menuFor.x, top: menuFor.y }} role="menu">
+            <div className="ms-ctx-reactions" aria-label="Быстрые реакции">
+              {QUICK_REACTIONS.map((emoji) => (
+                <button
+                  type="button"
+                  className={menuFor.msg.reactions?.some((reaction) => reaction.emoji === emoji && reaction.mine) ? 'mine' : ''}
+                  key={emoji}
+                  title={`Реакция ${emoji}`}
+                  onClick={() => void toggleDmReaction(menuFor.msg, emoji)}
+                >
+                  {emoji}
+                </button>
+              ))}
+            </div>
+            <div className="ms-ctx-divider" />
             <button type="button" onClick={() => { beginReply(menuFor.msg); setMenuFor(null) }}>
               <Icon name="reply" size={16} /> Ответить
             </button>

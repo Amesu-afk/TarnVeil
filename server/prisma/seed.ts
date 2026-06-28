@@ -37,7 +37,7 @@ async function main() {
   if (count === 0) {
     await prisma.message.create({
       data: {
-        content: 'Добро пожаловать в Voxgrid! 👋',
+        content: 'Добро пожаловать в TarnVeil! 👋',
         channelId: general.id,
         authorId: system.id
       }

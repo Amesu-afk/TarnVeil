@@ -15,6 +15,22 @@ const replyPreviewSelect = {
   sender: { select: { id: true, username: true, displayName: true, avatarUrl: true } }
 } as const
 
+type DmReactionRow = { emoji: string; userId: string }
+
+function summarizeDmReactions(rows: DmReactionRow[], viewerId: string) {
+  const grouped = new Map<string, { emoji: string; count: number; mine: boolean }>()
+  for (const row of rows) {
+    const current = grouped.get(row.emoji)
+    if (current) {
+      current.count += 1
+      if (row.userId === viewerId) current.mine = true
+    } else {
+      grouped.set(row.emoji, { emoji: row.emoji, count: 1, mine: row.userId === viewerId })
+    }
+  }
+  return Array.from(grouped.values())
+}
+
 export async function dmRoutes(app: FastifyInstance) {
   // Список диалогов: с кем уже переписывался + последнее сообщение (для экрана «Друзья»)
   app.get('/dm', async (request, reply) => {
@@ -101,6 +117,10 @@ export async function dmRoutes(app: FastifyInstance) {
         attachmentName: true,
         attachmentType: true,
         attachmentSize: true,
+        reactions: {
+          select: { emoji: true, userId: true },
+          orderBy: { createdAt: 'asc' }
+        },
         replyTo: { select: replyPreviewSelect },
         sender: { select: { id: true, username: true, displayName: true, avatarUrl: true } }
       }
@@ -122,6 +142,7 @@ export async function dmRoutes(app: FastifyInstance) {
       messages: page.map((m) => ({
         ...m,
         content: m.deletedAt ? '' : decryptDM(m.content),
+        reactions: summarizeDmReactions(m.reactions, user.userId),
         replyTo: m.replyTo
           ? { ...m.replyTo, content: m.replyTo.deletedAt ? '' : decryptDM(m.replyTo.content) }
           : null
@@ -200,6 +221,10 @@ export async function dmRoutes(app: FastifyInstance) {
         senderId: true,
         attachmentUrl: true,
         attachmentName: true,
+        reactions: {
+          select: { emoji: true, userId: true },
+          orderBy: { createdAt: 'asc' }
+        },
         replyTo: { select: replyPreviewSelect },
         sender: { select: { id: true, username: true, displayName: true, avatarUrl: true } }
       }
@@ -208,6 +233,7 @@ export async function dmRoutes(app: FastifyInstance) {
       messages: messages.map((m) => ({
         ...m,
         content: m.deletedAt ? '' : decryptDM(m.content),
+        reactions: summarizeDmReactions(m.reactions, user.userId),
         replyTo: m.replyTo
           ? { ...m.replyTo, content: m.replyTo.deletedAt ? '' : decryptDM(m.replyTo.content) }
           : null

@@ -7,8 +7,8 @@ import { useAppData } from '../app/AppData'
 // непрочитанные ЛС + новые сообщения в обсуждениях сообществ.
 // Используется и для бейджа-счётчика у колокольчика, и для счётчика в шапке панели.
 export function useNotifCount(): number {
-  const { incoming, unreadDms, unreadDiscussions } = useAppData()
-  const unread = Object.values(unreadDms).reduce((a, b) => a + b, 0)
+  const { incoming, unreadDms, unreadGroupDms, unreadDiscussions } = useAppData()
+  const unread = Object.values(unreadDms).reduce((a, b) => a + b, 0) + Object.values(unreadGroupDms).reduce((a, b) => a + b, 0)
   const disc = Object.values(unreadDiscussions).reduce((a, d) => a + d.count, 0)
   return incoming.length + unread + disc
 }
@@ -17,12 +17,13 @@ export function useNotifCount(): number {
 // onClose вызывается при переходе по уведомлению (закрыть панель перед навигацией).
 export function NotificationsList({ onClose }: { onClose: () => void }) {
   const nav = useNavigate()
-  const { incoming, conversations, unreadDms, unreadDiscussions, servers, nameOf, acceptRequest, declineRequest } =
+  const { incoming, conversations, unreadDms, groupDms, unreadGroupDms, unreadDiscussions, servers, nameOf, acceptRequest, declineRequest } =
     useAppData()
   const unreadConvos = conversations.filter((c) => (unreadDms[c.user.id] || 0) > 0)
+  const unreadGroups = groupDms.filter((group) => (unreadGroupDms[group.id] || 0) > 0)
   const unreadDiscList = Object.entries(unreadDiscussions)
 
-  if (incoming.length === 0 && unreadConvos.length === 0 && unreadDiscList.length === 0) {
+  if (incoming.length === 0 && unreadConvos.length === 0 && unreadGroups.length === 0 && unreadDiscList.length === 0) {
     return <div className="nt-empty">Новых уведомлений нет</div>
   }
 
@@ -33,6 +34,10 @@ export function NotificationsList({ onClose }: { onClose: () => void }) {
   function openDiscussion(serverId: string, discussionId: string) {
     onClose()
     nav(`/communities/${serverId}/discussions/${discussionId}`)
+  }
+  function openGroup(id: string) {
+    onClose()
+    nav(`/messages/group/${id}`)
   }
 
   return (
@@ -75,6 +80,24 @@ export function NotificationsList({ onClose }: { onClose: () => void }) {
                 <div className="nt-item-sub">{c.lastContent || '—'}</div>
               </div>
               <span className="nt-badge">{unreadDms[c.user.id]}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {unreadGroups.length > 0 && (
+        <div className="nt-group">
+          <div className="nt-group-title">
+            <Icon name="group" size={14} /> Групповые чаты
+          </div>
+          {unreadGroups.map((group) => (
+            <button className="nt-item nt-item-btn" key={group.id} onClick={() => openGroup(group.id)}>
+              <Avatar name={group.name} size={40} />
+              <div className="nt-item-body">
+                <div className="nt-item-name">{group.name}</div>
+                <div className="nt-item-sub">{group.lastMessage?.content || 'Новое сообщение'}</div>
+              </div>
+              <span className="nt-badge">{unreadGroupDms[group.id]}</span>
             </button>
           ))}
         </div>

@@ -48,6 +48,12 @@ export interface DMReplyPreview {
   sender: PersonUser
 }
 
+export interface DMReactionSummary {
+  emoji: string
+  count: number
+  mine: boolean
+}
+
 export interface DMMessage {
   id: string
   clientId?: string | null
@@ -64,6 +70,7 @@ export interface DMMessage {
   attachmentType?: string | null
   attachmentSize?: number | null
   pinned?: boolean
+  reactions?: DMReactionSummary[]
   delivery?: 'sending' | 'sent' | 'error' | 'read'
   sender: PersonUser
   recipient?: PersonUser
@@ -74,6 +81,32 @@ export interface Attachment {
   name: string
   type: string
   size: number
+}
+
+export interface GroupDmMessage {
+  id: string
+  clientId?: string | null
+  groupId: string
+  senderId: string
+  content: string
+  createdAt: string
+  attachmentUrl?: string | null
+  attachmentName?: string | null
+  attachmentType?: string | null
+  attachmentSize?: number | null
+  delivery?: 'sending' | 'sent' | 'error'
+  sender: PersonUser
+}
+
+export interface GroupDm {
+  id: string
+  name: string
+  ownerId: string
+  createdAt: string
+  updatedAt: string
+  members: PersonUser[]
+  unreadCount: number
+  lastMessage?: GroupDmMessage | null
 }
 
 export interface Community {
@@ -104,6 +137,8 @@ interface AppData {
   socket: Socket | null
   conversations: Conversation[]
   unreadDms: Record<string, number>
+  groupDms: GroupDm[]
+  unreadGroupDms: Record<string, number>
   // Непрочитанные обсуждения сообществ (живой счётчик за сессию, по сокету discussion_activity).
   unreadDiscussions: Record<string, { serverId: string; title: string; count: number }>
   sendDm: (
@@ -115,15 +150,24 @@ interface AppData {
   ) => Promise<DMMessage>
   editDm: (peer: PersonUser, messageId: string, content: string) => Promise<DMMessage>
   deleteDm: (peer: PersonUser, messageId: string) => Promise<DMMessage>
+  sendGroupDm: (
+    groupId: string,
+    content: string,
+    attachment?: Attachment,
+    clientId?: string
+  ) => Promise<GroupDmMessage>
   markDmRead: (userId: string) => void
+  markGroupDmRead: (groupId: string) => void
   markDiscussionRead: (discussionId: string) => void
   setActiveDm: (userId: string | null) => void
+  setActiveGroupDm: (groupId: string | null) => void
   setActiveDiscussion: (discussionId: string | null) => void
   notifyDmTyping: (userId: string) => void
   nicknames: Record<string, string>
   setFriendNickname: (userId: string, value: string) => void
   statusOf: (id: string) => string | null
   setStatus: (text: string) => void
+  reloadGroupDms: () => void
 }
 
 const Ctx = createContext<AppData | null>(null)
@@ -151,6 +195,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const [nicknames, setNicknames] = useState<Record<string, string>>({})
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [unreadDms, setUnreadDms] = useState<Record<string, number>>({})
+  const [groupDms, setGroupDms] = useState<GroupDm[]>([])
+  const [unreadGroupDms, setUnreadGroupDms] = useState<Record<string, number>>({})
   const [unreadDiscussions, setUnreadDiscussions] = useState<
     Record<string, { serverId: string; title: string; count: number }>
   >({})
@@ -164,6 +210,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   })
 
   const activeDmRef = useRef<string | null>(null)
+  const activeGroupDmRef = useRef<string | null>(null)
   const activeDiscussionRef = useRef<string | null>(null)
   const typingSentRef = useRef(0)
   const nickSaveTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
@@ -204,6 +251,18 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
         }))
       )
       setConversations(convs)
+    } catch {
+      /* игнор */
+    }
+  }, [token])
+  const loadGroupDms = useCallback(async () => {
+    try {
+      const data = await api.listGroupDms(token)
+      const groups = (data.groups || []) as GroupDm[]
+      setGroupDms(groups)
+      setUnreadGroupDms(
+        Object.fromEntries(groups.filter((group) => group.unreadCount > 0).map((group) => [group.id, group.unreadCount]))
+      )
     } catch {
       /* игнор */
     }
@@ -257,6 +316,31 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       )
     })
 
+    sock.on('group_dm_message', (message: GroupDmMessage) => {
+      const unread = message.senderId !== meId && activeGroupDmRef.current !== message.groupId
+      setGroupDms((prev) => {
+        const current = prev.find((group) => group.id === message.groupId)
+        if (!current) {
+          void loadGroupDms()
+          return prev
+        }
+        const updated: GroupDm = {
+          ...current,
+          updatedAt: message.createdAt,
+          lastMessage: message,
+          unreadCount: unread ? current.unreadCount + 1 : current.unreadCount,
+        }
+        return [updated, ...prev.filter((group) => group.id !== message.groupId)]
+      })
+      if (unread) {
+        setUnreadGroupDms((prev) => ({ ...prev, [message.groupId]: (prev[message.groupId] || 0) + 1 }))
+      }
+    })
+
+    sock.on('group_dm_update', () => {
+      loadGroupDms()
+    })
+
     // активность в обсуждениях сообществ (новый пост/тема) — копим непрочитанное для
     // индикатора на колокольчике. Приходит только по серверам, где я состою (комнаты server:),
     // поэтому членство дополнительно не проверяем. Своё авторство и открытое обсуждение пропускаем.
@@ -297,6 +381,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     loadRequests()
     loadNicknames()
     loadConversations()
+    loadGroupDms()
     loadServers()
     api
       .getUnread(token)
@@ -308,13 +393,15 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       sock.off('voice_state')
       sock.off('dm_message')
       sock.off('dm_message_updated')
+      sock.off('group_dm_message')
+      sock.off('group_dm_update')
       sock.off('discussion_activity')
       sock.off('friend_request')
       sock.off('friend_update')
       setSocket(null)
       disconnectSocket()
     }
-  }, [token, meId, loadFriends, loadRequests, loadNicknames, loadConversations, loadServers])
+  }, [token, meId, loadFriends, loadRequests, loadNicknames, loadConversations, loadGroupDms, loadServers])
 
   const online = useMemo(() => new Set(onlineUsers.map((u) => u.id)), [onlineUsers])
   const statuses = useMemo(() => {
@@ -409,8 +496,9 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     loadRequests()
     loadNicknames()
     loadConversations()
+    loadGroupDms()
     loadServers()
-  }, [loadFriends, loadRequests, loadNicknames, loadConversations, loadServers])
+  }, [loadFriends, loadRequests, loadNicknames, loadConversations, loadGroupDms, loadServers])
 
   // --- личка ---
   const sendDm = useCallback(
@@ -497,6 +585,31 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     },
     [socket]
   )
+  const sendGroupDm = useCallback(
+    async (
+      groupId: string,
+      content: string,
+      attachment?: Attachment,
+      clientId?: string
+    ): Promise<GroupDmMessage> => {
+      const text = content.trim()
+      if (!text && !attachment) throw new Error('Пустое сообщение')
+      if (!socket?.connected) throw new Error('Нет соединения с сервером')
+      const localId = clientId || `groupdm:${Date.now()}:${Math.random().toString(36).slice(2, 10)}`
+      return new Promise<GroupDmMessage>((resolve, reject) => {
+        socket.timeout(15_000).emit(
+          'group_dm_send',
+          { groupId, content: text, attachment: attachment ?? undefined, clientId: localId },
+          (timeoutError: Error | null, result?: { ok: boolean; error?: string; message?: GroupDmMessage }) => {
+            if (timeoutError) return reject(new Error('Сервер не подтвердил отправку'))
+            if (!result?.ok || !result.message) return reject(new Error(result?.error || 'Не удалось отправить сообщение'))
+            resolve({ ...result.message, delivery: 'sent' })
+          }
+        )
+      })
+    },
+    [socket]
+  )
   const markDmRead = useCallback(
     (userId: string) => {
       api.markRead('dm', userId, token).catch(() => {})
@@ -511,6 +624,22 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   )
   const setActiveDm = useCallback((userId: string | null) => {
     activeDmRef.current = userId
+  }, [])
+  const markGroupDmRead = useCallback(
+    (groupId: string) => {
+      api.markGroupDmRead(groupId, token).catch(() => {})
+      setUnreadGroupDms((prev) => {
+        if (!prev[groupId]) return prev
+        const next = { ...prev }
+        delete next[groupId]
+        return next
+      })
+      setGroupDms((prev) => prev.map((group) => (group.id === groupId ? { ...group, unreadCount: 0 } : group)))
+    },
+    [token]
+  )
+  const setActiveGroupDm = useCallback((groupId: string | null) => {
+    activeGroupDmRef.current = groupId
   }, [])
   const markDiscussionRead = useCallback((discussionId: string) => {
     setUnreadDiscussions((prev) => {
@@ -573,19 +702,25 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     socket,
     conversations,
     unreadDms,
+    groupDms,
+    unreadGroupDms,
     unreadDiscussions,
     sendDm,
     editDm,
     deleteDm,
+    sendGroupDm,
     markDmRead,
+    markGroupDmRead,
     markDiscussionRead,
     setActiveDm,
+    setActiveGroupDm,
     setActiveDiscussion,
     notifyDmTyping,
     nicknames,
     setFriendNickname,
     statusOf,
     setStatus,
+    reloadGroupDms: loadGroupDms,
   }
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>

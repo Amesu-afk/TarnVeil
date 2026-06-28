@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import { prisma } from '../lib/prisma'
 import { getUserFromHeader, isAdmin } from '../lib/auth'
 import { canModerateServer } from '../lib/perms'
-import { emitToServer } from '../lib/realtime'
+import { emitToServer, emitToUser } from '../lib/realtime'
 import { sanitizeAttachment } from '../lib/attachment'
 
 // Поля вложения поста — общий select, чтобы не дублировать
@@ -196,6 +196,30 @@ export async function discussionsRoutes(app: FastifyInstance) {
       title: disc.title,
       authorId: user.userId
     })
+
+    // Упоминания: парсим <@userId> и шлём персональное уведомление каждому
+    const mentionRe = /<@([a-zA-Z0-9_-]+)>/g
+    const mentionedIds = new Set<string>()
+    let mentionMatch: RegExpExecArray | null
+    while ((mentionMatch = mentionRe.exec(content)) !== null) mentionedIds.add(mentionMatch[1])
+    if (mentionedIds.size > 0) {
+      const validMembers = await prisma.membership.findMany({
+        where: { serverId: disc.serverId, userId: { in: [...mentionedIds] } },
+        select: { userId: true }
+      })
+      const authorName = (post as { author: { displayName?: string | null; username: string } }).author.displayName
+        || (post as { author: { username: string } }).author.username
+      for (const mem of validMembers) {
+        if (mem.userId === user.userId) continue
+        emitToUser(mem.userId, 'mention', {
+          discussionId: id,
+          serverId: disc.serverId,
+          authorName,
+          content: content.slice(0, 100)
+        })
+      }
+    }
+
     return reply.send({ post: { ...post, reactions: [] } })
   })
 

@@ -20,7 +20,7 @@ export default function AppShell() {
   const location = useLocation()
   // На мобилке в самом диалоге (/messages/:id) прячем нижний таб-бар: это «погружённый»
   // экран со своим композером и кнопкой «назад», а не вкладка верхнего уровня.
-  const immersive = /^\/messages\/[^/]+$/.test(location.pathname)
+  const immersive = /^\/messages\/(?:group\/)?[^/]+$/.test(location.pathname)
   // Раздел верхнего уровня (первый сегмент пути): home/messages/friends/communities.
   // Меняем key только при смене РАЗДЕЛА → плавный fade контента при переключении
   // вкладок навбара, но без переанимации/перемонтирования при заходе внутрь

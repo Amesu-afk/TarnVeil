@@ -64,7 +64,7 @@ function DesktopHome() {
   const nav = useNavigate()
   const { user, token } = useAppCtx()
   const voice = useVoiceCtx()
-  const { conversations, unreadDms, online, nameOf, friends, servers, statusOf, voiceChannelOf } = useAppData()
+  const { conversations, unreadDms, unreadGroupDms, online, nameOf, friends, servers, statusOf, voiceChannelOf } = useAppData()
 
   const [events, setEvents] = useState<UpcomingEvent[]>([])
   useEffect(() => {
@@ -119,7 +119,7 @@ function DesktopHome() {
   }
 
   const meName = user.displayName || user.username
-  const totalUnread = Object.values(unreadDms).reduce((a, b) => a + b, 0)
+  const totalUnread = Object.values(unreadDms).reduce((a, b) => a + b, 0) + Object.values(unreadGroupDms).reduce((a, b) => a + b, 0)
   const recentConvos = conversations.slice(0, 4)
   const onlineFriends = friends.filter((f) => online.has(f.id))
 
@@ -264,7 +264,7 @@ function DesktopHome() {
             <Icon name="chat" size={22} />
           </span>
           <div className="hm-card-main">
-            <div className="hm-card-label">Личные сообщения</div>
+            <div className="hm-card-label">Сообщения</div>
             <div className="hm-card-num">{totalUnread}</div>
             <div className="hm-card-sub">непрочитанных</div>
           </div>

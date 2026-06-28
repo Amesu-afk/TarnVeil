@@ -5,7 +5,7 @@ import Avatar from '../components/ui/Avatar'
 import { Icon } from '../components/ui/Icon'
 import { cx } from '../lib/ui'
 import { formatTime } from '../lib/format'
-import { useAppData, type Conversation } from '../app/AppData'
+import { useAppData, type Conversation, type GroupDm } from '../app/AppData'
 import { useVoiceCtx } from '../app/VoiceProvider'
 import { useIsMobile } from '../lib/useIsMobile'
 import MobileMessages from './mobile/MobileMessages'
@@ -37,7 +37,7 @@ function DesktopMessages() {
   const nav = useNavigate()
   const location = useLocation()
   const voice = useVoiceCtx()
-  const { conversations, unreadDms, online, nameOf } = data
+  const { conversations, unreadDms, groupDms, unreadGroupDms, online, nameOf } = data
 
   const [tab, setTab] = useState<Tab>(() => {
     const state = location.state as { tab?: unknown } | null
@@ -67,10 +67,12 @@ function DesktopMessages() {
     const h = hidden[c.user.id]
     return !!h && new Date(c.lastAt).getTime() <= new Date(h).getTime()
   }
-  const unreadCount = conversations.filter((c) => unreadDms[c.user.id]).length
+  const unreadCount = conversations.filter((c) => unreadDms[c.user.id]).length + Object.keys(unreadGroupDms).length
 
   let shown = conversations.filter((c) => !isHidden(c) && (!query || nameOf(c.user).toLowerCase().includes(query)))
   if (tab === 'unread') shown = shown.filter((c) => unreadDms[c.user.id])
+  let shownGroups = groupDms.filter((group) => !query || group.name.toLocaleLowerCase('ru-RU').includes(query))
+  if (tab === 'unread') shownGroups = shownGroups.filter((group) => unreadGroupDms[group.id])
 
   function renderConvo(c: Conversation) {
     const id = c.user.id
@@ -108,6 +110,37 @@ function DesktopMessages() {
     )
   }
 
+  function renderGroup(group: GroupDm) {
+    const unread = unreadGroupDms[group.id]
+    const last = group.lastMessage
+    return (
+      <div className={cx('ms-convo', !!unread && 'unread')} key={group.id}>
+        <button className="ms-convo-main" onClick={() => nav(`/messages/group/${group.id}`)}>
+          <Avatar name={group.name} size={48} />
+          <div className="ms-convo-info">
+            <div className="ms-convo-top">
+              <span className="ms-convo-name">{group.name}</span>
+              <span className="ms-group-size"><Icon name="group" size={12} /> {group.members.length}</span>
+              {unread ? <span className="ms-new-badge">новое</span> : null}
+              <span className="ms-convo-time">{convoTime(group.updatedAt)}</span>
+            </div>
+            <div className="ms-convo-bottom">
+              <span className="ms-convo-last">
+                {last ? `${nameOf(last.sender)}: ${last.content || (last.attachmentUrl ? '📎 Вложение' : '')}` : 'Группа создана'}
+              </span>
+              {unread ? <span className="ms-unread">{unread > 99 ? '99+' : unread}</span> : null}
+            </div>
+          </div>
+        </button>
+        <div className="ms-convo-actions">
+          <button className="ms-act write" onClick={() => nav(`/messages/group/${group.id}`)}>
+            <Icon name="chat" size={16} /> <span>Открыть</span>
+          </button>
+        </div>
+      </div>
+    )
+  }
+
   const sidebar = <MessagesSidebar activeTab={tab} onTabChange={setTab} />
 
   const right = (
@@ -130,7 +163,7 @@ function DesktopMessages() {
             <Icon name="communities" />
           </span>
           <div>
-            <b>{conversations.length}</b>
+            <b>{conversations.length + groupDms.length}</b>
             <span>Активных диалогов</span>
           </div>
         </div>
@@ -149,23 +182,27 @@ function DesktopMessages() {
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Найти диалог" />
         </div>
 
-        {tab === 'groups' ? (
-          <div className="ms-empty">Групповые диалоги — скоро 🛠</div>
-        ) : tab === 'requests' ? (
+        {tab === 'requests' ? (
           <div className="ms-empty">Заявки в друзья находятся во вкладке «Друзья»</div>
         ) : (
           <>
-            <div className="ms-section">Недавние диалоги</div>
-            <div className="ms-convos">
-              {shown.length ? (
-                shown.map(renderConvo)
-              ) : (
-                <div className="ms-empty">{query ? 'Ничего не найдено' : 'Здесь появятся ваши диалоги'}</div>
-              )}
-            </div>
-            {shown.length > 0 && (
+            {tab !== 'groups' && (
+              <>
+                <div className="ms-section">Личные диалоги</div>
+                <div className="ms-convos">{shown.length ? shown.map(renderConvo) : <div className="ms-empty">Личных диалогов пока нет</div>}</div>
+              </>
+            )}
+            {tab !== 'direct' && (
+              <>
+                <div className="ms-section ms-section-groups">Групповые чаты</div>
+                <div className="ms-convos">
+                  {shownGroups.length ? shownGroups.map(renderGroup) : <div className="ms-empty">{query ? 'Группы не найдены' : 'Создайте первый групповой чат'}</div>}
+                </div>
+              </>
+            )}
+            {shown.length + shownGroups.length > 0 && (
               <div className="ms-convo-foot">
-                {shown.length} {dialogsWord(shown.length)}
+                {shown.length + shownGroups.length} {dialogsWord(shown.length + shownGroups.length)}
               </div>
             )}
           </>

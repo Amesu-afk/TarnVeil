@@ -5,6 +5,7 @@ import Modal from '../components/ui/Modal'
 import { Icon } from '../components/ui/Icon'
 import { useAppData } from '../app/AppData'
 import { cx } from '../lib/ui'
+import CreateGroupDmModal from './CreateGroupDmModal'
 
 export type MessagesTab = 'all' | 'unread' | 'direct' | 'groups' | 'requests'
 
@@ -28,16 +29,17 @@ export default function MessagesSidebar({
   onTabChange?: (tab: MessagesTab) => void
 }) {
   const nav = useNavigate()
-  const { conversations, unreadDms, friends, incoming, online, nameOf } = useAppData()
+  const { conversations, unreadDms, groupDms, unreadGroupDms, friends, incoming, online, nameOf } = useAppData()
   const [newOpen, setNewOpen] = useState(false)
+  const [groupOpen, setGroupOpen] = useState(false)
   const [newQ, setNewQ] = useState('')
 
-  const unreadCount = conversations.filter((c) => unreadDms[c.user.id]).length
+  const unreadCount = conversations.filter((c) => unreadDms[c.user.id]).length + Object.keys(unreadGroupDms).length
   const counts: Record<MessagesTab, number> = {
-    all: conversations.length,
+    all: conversations.length + groupDms.length,
     unread: unreadCount,
     direct: conversations.length,
-    groups: 0,
+    groups: groupDms.length,
     requests: incoming.length,
   }
   const newFriends = friends.filter((f) => !newQ.trim() || nameOf(f).toLowerCase().includes(newQ.trim().toLowerCase()))
@@ -76,6 +78,18 @@ export default function MessagesSidebar({
 
       {newOpen && (
         <Modal title="Новое сообщение" onClose={() => setNewOpen(false)}>
+          <button
+            type="button"
+            className="ms-new-group"
+            onClick={() => {
+              setNewOpen(false)
+              setGroupOpen(true)
+            }}
+          >
+            <Icon name="group" size={20} />
+            <span><b>Новый групповой чат</b><small>Выберите от двух друзей</small></span>
+            <Icon name="chevron" size={16} />
+          </button>
           <div className="ms-new-search">
             <Icon name="search" size={18} />
             <input autoFocus value={newQ} onChange={(e) => setNewQ(e.target.value)} placeholder="Найти друга" />
@@ -101,6 +115,7 @@ export default function MessagesSidebar({
           </div>
         </Modal>
       )}
+      {groupOpen && <CreateGroupDmModal onClose={() => setGroupOpen(false)} />}
     </>
   )
 }

@@ -17,9 +17,9 @@ const RIGHT = [
 
 // Нижняя навигация мобильной версии: 4 вкладки + центральная FAB-кнопка «Создать».
 export default function MobileNav() {
-  const { unreadDms } = useAppData()
+  const { unreadDms, unreadGroupDms } = useAppData()
   const [createOpen, setCreateOpen] = useState(false)
-  const totalUnread = Object.values(unreadDms).reduce((a, b) => a + b, 0)
+  const totalUnread = Object.values(unreadDms).reduce((a, b) => a + b, 0) + Object.values(unreadGroupDms).reduce((a, b) => a + b, 0)
 
   function tab(n: { to: string; label: string; icon: string; end?: boolean; badge?: string }) {
     const count = n.badge === 'dms' ? totalUnread : 0

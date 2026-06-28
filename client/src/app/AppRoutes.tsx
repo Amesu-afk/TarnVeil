@@ -5,6 +5,7 @@ import HomePage from '../pages/HomePage'
 import FriendsPage from '../pages/FriendsPage'
 import MessagesPage from '../pages/MessagesPage'
 import DmPage from '../pages/DmPage'
+import GroupDmPage from '../pages/GroupDmPage'
 import CommunitiesPage from '../pages/CommunitiesPage'
 import CommunityLayout from '../pages/community/CommunityLayout'
 import CommunityOverview from '../pages/community/Overview'
@@ -36,6 +37,7 @@ export default function AppRoutes({
           <Route element={<AppShell />}>
             <Route path="/" element={<HomePage />} />
             <Route path="/messages" element={<MessagesPage />} />
+            <Route path="/messages/group/:groupId" element={<GroupDmPage />} />
             <Route path="/messages/:userId" element={<DmPage />} />
             <Route path="/friends" element={<FriendsPage />} />
             <Route path="/communities" element={<CommunitiesPage />} />

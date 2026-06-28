@@ -11,6 +11,7 @@ import { uploadRoutes, UPLOAD_DIR } from './routes/upload'
 import { adminRoutes } from './routes/admin'
 import { friendsRoutes } from './routes/friends'
 import { dmRoutes } from './routes/dm'
+import { groupDmRoutes } from './routes/groupDms'
 import { discussionsRoutes } from './routes/discussions'
 import { eventsRoutes } from './routes/events'
 import { readRoutes } from './routes/read'
@@ -62,7 +63,7 @@ fastify.register(multipart, {
 })
 
 // HTTP-роуты
-fastify.get('/health', async () => ({ status: 'ok', service: 'voxgrid-server' }))
+fastify.get('/health', async () => ({ status: 'ok', service: 'tarnveil-server' }))
 fastify.register(authRoutes) // /auth/register, /auth/login, /auth/me
 fastify.register(dataRoutes) // /servers, /channels/:id/messages
 fastify.register(livekitRoutes) // /livekit/token
@@ -70,6 +71,7 @@ fastify.register(uploadRoutes) // /upload
 fastify.register(adminRoutes) // /admin/users (только администратор)
 fastify.register(friendsRoutes) // /friends, /friends/requests
 fastify.register(dmRoutes) // /dm, /dm/:id/messages (личка)
+fastify.register(groupDmRoutes) // /group-dms (малые групповые диалоги)
 fastify.register(discussionsRoutes) // /servers/:id/discussions, /discussions/:id, /posts/:id/reactions (форум)
 fastify.register(eventsRoutes) // /servers/:id/events, /events/:id/rsvp, /events/upcoming (события)
 fastify.register(readRoutes) // /unread, /read (индикатор непрочитанного)
@@ -145,7 +147,7 @@ startUploadCleanup(UPLOAD_DIR)
 const start = async () => {
   try {
     await fastify.listen({ port: PORT, host: '127.0.0.1' })
-    fastify.log.info(`🚀 Voxgrid server слушает на http://localhost:${PORT}`)
+    fastify.log.info(`🚀 TarnVeil server слушает на http://localhost:${PORT}`)
   } catch (err) {
     fastify.log.error(err)
     process.exit(1)

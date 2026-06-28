@@ -1,25 +1,28 @@
-# Voxgrid
+# TarnVeil
 
-Учебное desktop-приложение типа Discord.
+Учебное приложение типа Discord (desktop + Android).
 
 ## Стек
 
 | Часть | Технологии |
 |-------|-----------|
 | Клиент (десктоп) | Electron + React + Vite + TypeScript |
+| Клиент (Android) | Capacitor (тот же React-код) |
 | Сервер | Node.js + Fastify + Socket.IO + TypeScript |
-| Реальное время | Socket.IO (WebSocket) |
-| База данных | SQLite + Prisma *(добавим в Фазе 1)* |
-| Голос | WebRTC P2P *(добавим в Фазе 3)* |
+| Реальное время | Socket.IO (WebSocket) + LiveKit (голос/видео) |
+| База данных | SQLite + Prisma |
+| Уведомления | Firebase Cloud Messaging |
+| E2EE | AES-256-GCM для личных сообщений |
 
 ## Структура
 
 ```
-RuDiscord_test/
-├─ server/        бэкенд (API + Socket.IO)
+TarnVeil/
+├─ server/        бэкенд (API + Socket.IO + Prisma)
 │  └─ src/index.ts
-├─ client/        десктоп-приложение
+├─ client/        десктоп/мобильное приложение
 │  ├─ electron/   главный процесс Electron (окно)
+│  ├─ android/    Capacitor-обёртка для APK
 │  └─ src/        React-интерфейс
 └─ package.json   общие команды
 ```
@@ -41,10 +44,3 @@ npm run dev
 ```
 
 Откроется окно приложения. Сервер слушает на `http://localhost:3001`.
-
-## Дорожная карта
-
-- [x] **Фаза 0** — скелет: окно Electron + сервер + связь
-- [ ] **Фаза 1** — аккаунты, серверы/каналы, текстовый чат в реальном времени
-- [ ] **Фаза 2** — статусы онлайн, аватарки, UX
-- [ ] **Фаза 3** — голосовые каналы (WebRTC)
