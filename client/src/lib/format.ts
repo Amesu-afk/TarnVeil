@@ -70,20 +70,72 @@ export function plural(n: number, one: string, few: string, many: string): strin
   return many
 }
 
-// Текст сообщения → ReactNode[]: URL → ссылка, <@userId> → подсвеченный @ник, остальное — текст.
-// members: Map<userId, {username, displayName?}> — для резолва упоминаний (опционально).
+// Текст сообщения → ReactNode[]: URL → ссылка, <@userId> → подсвеченный @ник, <#channelId> → канал, <@&role> → роль
 export function renderContent(
   text: string,
-  members?: Map<string, { username: string; displayName?: string | null }>
+  members?: Map<string, { username: string; displayName?: string | null }>,
+  channels?: Map<string, { id: string; name: string; serverId: string }>,
+  onUserClick?: (userId: string) => void,
+  onChannelClick?: (channelId: string, serverId: string) => void
 ): ReactNode[] {
-  return text.split(/(https?:\/\/[^\s]+|<@[a-zA-Z0-9_-]+>)/g).map((part, i) => {
+  return text.split(/(https?:\/\/[^\s]+|<@[a-zA-Z0-9_-]+>|<#[a-zA-Z0-9_-]+>|<@&[a-zA-Z0-9_-]+>)/g).map((part, i) => {
     if (/^https?:\/\//.test(part)) {
       return createElement('a', { key: i, href: part, target: '_blank', rel: 'noreferrer noopener', className: 'msg-link', onClick: (e: Event) => e.stopPropagation() }, part)
     }
     const m = part.match(/^<@([a-zA-Z0-9_-]+)>$/)
     if (m) {
       const u = members?.get(m[1])
-      return createElement('span', { key: i, className: 'mention', 'data-userid': m[1] }, '@' + (u ? displayOf(u) : 'неизвестный'))
+      return createElement(
+        'span',
+        {
+          key: i,
+          className: 'mention',
+          style: onUserClick ? { cursor: 'pointer' } : undefined,
+          onClick: onUserClick
+            ? (e: Event) => {
+                e.stopPropagation()
+                onUserClick(m[1])
+              }
+            : undefined
+        },
+        '@' + (u ? displayOf(u) : 'неизвестный')
+      )
+    }
+    const c = part.match(/^<#([a-zA-Z0-9_-]+)>$/)
+    if (c) {
+      const chan = channels?.get(c[1])
+      return createElement(
+        'span',
+        {
+          key: i,
+          className: 'mention channel-mention',
+          style: onChannelClick && chan ? { cursor: 'pointer' } : undefined,
+          onClick: onChannelClick && chan
+            ? (e: Event) => {
+                e.stopPropagation()
+                onChannelClick(chan.id, chan.serverId)
+              }
+            : undefined
+        },
+        '#' + (chan ? chan.name : 'удаленный-канал')
+      )
+    }
+    const r = part.match(/^<@&([a-zA-Z0-9_-]+)>$/)
+    if (r) {
+      const role = r[1]
+      let label = role
+      if (role === 'owner') label = 'владелец'
+      else if (role === 'admin') label = 'админ'
+      else if (role === 'moderator') label = 'модератор'
+      else if (role === 'member') label = 'участник'
+      return createElement(
+        'span',
+        {
+          key: i,
+          className: 'mention role-mention'
+        },
+        '@' + label
+      )
     }
     return createElement(Fragment, { key: i }, part)
   })

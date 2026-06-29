@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, useMemo, type ChangeEvent, type ClipboardEvent, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { useNavigate, useOutletContext, useParams } from 'react-router-dom'
 import Avatar from '../../components/ui/Avatar'
 import { Icon } from '../../components/ui/Icon'
@@ -90,8 +90,19 @@ export default function Thread() {
   const [mentionIdx, setMentionIdx] = useState(0)
   const [rightOpen, setRightOpen] = useState(false)
 
-  const membersMap = new Map<string, PersonRef>()
-  for (const m of community.members) membersMap.set(m.id, m)
+  const membersMap = useMemo(() => {
+    const map = new Map<string, PersonRef>()
+    for (const m of community.members) map.set(m.id, m)
+    return map
+  }, [community.members])
+
+  const channelsMap = useMemo(() => {
+    const map = new Map<string, { id: string; name: string; serverId: string }>()
+    for (const c of community.channels) {
+      map.set(c.id, { id: c.id, name: c.name, serverId: community.id })
+    }
+    return map
+  }, [community.channels, community.id])
 
   async function load() {
     setLoading(true)
@@ -353,7 +364,24 @@ export default function Thread() {
             <span className="th-post-author">{nameOf(p.author)}</span>
             <span className="th-post-time">{formatAgo(p.createdAt)}</span>
           </div>
-          {p.content && <div className="th-post-content">{renderContent(p.content, membersMap)}</div>}
+          {p.content && (
+            <div className="th-post-content">
+              {renderContent(
+                p.content,
+                membersMap,
+                channelsMap,
+                (userId) => nav(`/messages/${userId}`),
+                (channelId) => {
+                  const chan = community.channels.find(c => c.id === channelId)
+                  if (chan?.type === 'voice') {
+                    nav(`/communities/${community.id}/voice`)
+                  } else {
+                    nav(`/communities/${community.id}/discussions`)
+                  }
+                }
+              )}
+            </div>
+          )}
           {p.attachmentUrl &&
             ((p.attachmentType || '').startsWith('image') ? (
               <img

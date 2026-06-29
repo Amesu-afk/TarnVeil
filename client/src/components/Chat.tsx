@@ -461,7 +461,8 @@ function linkify(
   text: string,
   members?: Map<string, NamedUser>,
   channels?: Map<string, { id: string; name: string; serverId: string }>,
-  onChannelClick?: (channelId: string, serverId: string) => void
+  onChannelClick?: (channelId: string, serverId: string) => void,
+  onUserClick?: (userId: string) => void
 ): ReactNode[] {
   return text.split(/(https?:\/\/[^\s]+|<@[a-zA-Z0-9_-]+>|<#[a-zA-Z0-9_-]+>|<@&[a-zA-Z0-9_-]+>)/g).map((part, i) => {
     if (/^https?:\/\//.test(part)) {
@@ -480,9 +481,19 @@ function linkify(
     }
     const mentionMatch = part.match(/^<@([a-zA-Z0-9_-]+)>$/)
     if (mentionMatch) {
-      const u = members?.get(mentionMatch[1])
+      const userId = mentionMatch[1]
+      const u = members?.get(userId)
       return (
-        <span key={i} className="mention" data-userid={mentionMatch[1]}>
+        <span
+          key={i}
+          className="mention"
+          style={onUserClick ? { cursor: 'pointer' } : undefined}
+          onClick={onUserClick ? (e) => {
+            e.stopPropagation()
+            onUserClick(userId)
+          } : undefined}
+          data-userid={userId}
+        >
           @{u ? displayOf(u) : 'неизвестный'}
         </span>
       )
@@ -2375,7 +2386,7 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                         <span className="time">{formatTime(m.createdAt)}</span>
                       </div>
                     )}
-                    {m.content && <div className="content">{linkify(m.content, allMembersMap, allChannelsMap, handleChannelClick)}</div>}
+                    {m.content && <div className="content">{linkify(m.content, allMembersMap, allChannelsMap, handleChannelClick, openDm)}</div>}
                     {m.attachmentUrl &&
                       (m.attachmentType?.startsWith('image/') ? (
                         <a
@@ -2762,7 +2773,7 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                             <span className="call-msg-name">{nameOf(m.sender)}</span>
                             <span className="call-msg-time">{formatTime(m.createdAt)}</span>
                           </div>
-                          <div className="call-msg-text">{linkify(m.content, allMembersMap, allChannelsMap, handleChannelClick)}</div>
+                          <div className="call-msg-text">{linkify(m.content, allMembersMap, allChannelsMap, handleChannelClick, openDm)}</div>
                         </div>
                       ))}
                       <div ref={dmBottomRef} />
@@ -2940,7 +2951,7 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                             <span className="time">{formatTime(m.createdAt)}</span>
                           </div>
                         )}
-                        {m.content && <div className="content">{linkify(m.content, allMembersMap, allChannelsMap, handleChannelClick)}</div>}
+                        {m.content && <div className="content">{linkify(m.content, allMembersMap, allChannelsMap, handleChannelClick, openDm)}</div>}
                         {m.attachmentUrl &&
                           (m.attachmentType?.startsWith('image/') ? (
                             <a
