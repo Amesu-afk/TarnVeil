@@ -2562,3 +2562,67 @@
 .sp-stage:fullscreen .sp-floor {
   height: calc(100vh - 150px);
 }
+
+/* Настройки сообщества (модальное окно) */
+.cmu-settings-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+.cmu-set-header {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  background: var(--surface-2);
+  padding: var(--sp-4);
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+}
+.cmu-set-actions {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+.cmu-set-row {
+  display: flex;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+}
+.cmu-set-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.cmu-set-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-transform: uppercase;
+}
+.cmu-set-input, .cmu-set-textarea {
+  width: 100%;
+  padding: 10px 12px;
+  background: var(--bg-app, var(--surface));
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  color: var(--text-bright);
+  font-size: var(--fs-md);
+  transition: border-color 0.15s;
+}
+.cmu-set-input:focus, .cmu-set-textarea:focus {
+  border-color: var(--brand);
+  outline: none;
+}
+.cmu-set-textarea {
+  resize: vertical;
+  min-height: 80px;
+}
+.cmu-set-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--sp-3);
+  margin-top: var(--sp-2);
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--line);
+}

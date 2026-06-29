@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import { prisma } from '../lib/prisma'
 import { getUserFromHeader, isAdmin } from '../lib/auth'
 import { canModerateServer } from '../lib/perms'
+import { isUserMuted } from '../lib/perms'
 import { emitToServer, emitToUser } from '../lib/realtime'
 import { sanitizeAttachment } from '../lib/attachment'
 
@@ -23,11 +24,15 @@ function aggregateReactions(reactions: { emoji: string; userId: string }[], meId
 }
 
 export async function discussionsRoutes(app: FastifyInstance) {
-  // Доступ к форуму сервера: членство в сервере или роль администратора
+  // Доступ к форуму сервера: членство в сервере или роль администратора + проверка онбординга
   async function canAccess(userId: string, serverId: string, admin: boolean): Promise<boolean> {
     if (admin) return true
+    const server = await prisma.server.findUnique({ where: { id: serverId }, select: { onboardingEnabled: true, ownerId: true } })
     const m = await prisma.membership.findUnique({ where: { userId_serverId: { userId, serverId } } })
-    return !!m
+    if (!m) return false
+    if (server?.ownerId === userId || m.role === 'admin' || m.role === 'moderator') return true
+    if (server?.onboardingEnabled && !m.rulesAccepted) return false
+    return true
   }
 
   // Список обсуждений сообщества (закреплённые сверху, дальше по активности)
@@ -173,6 +178,9 @@ export async function discussionsRoutes(app: FastifyInstance) {
     const disc = await prisma.discussion.findUnique({ where: { id }, select: { serverId: true, title: true } })
     if (!disc) return reply.code(404).send({ error: 'Не найдено' })
     if (!(await canAccess(user.userId, disc.serverId, isAdmin(user)))) return reply.code(403).send({ error: 'Нет доступа' })
+
+    const muteCheck = await isUserMuted(user.userId, disc.serverId)
+    if (muteCheck.muted) return reply.code(403).send({ error: 'Вы замучены в этом сообществе' })
 
     const post = await prisma.post.create({
       data: {

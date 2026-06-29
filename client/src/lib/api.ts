@@ -1,5 +1,44 @@
 import { Capacitor } from '@capacitor/core'
 
+export interface Category {
+  id: string
+  name: string
+  serverId: string
+  position?: number
+}
+
+export interface Channel {
+  id: string
+  name: string
+  type: string
+  serverId: string
+  categoryId?: string | null
+  isPrivate?: boolean
+}
+
+export interface Membership {
+  id?: string
+  userId: string
+  serverId: string
+  role: 'owner' | 'admin' | 'moderator' | 'member'
+  rulesAccepted?: boolean
+}
+
+export interface Server {
+  id: string
+  name: string
+  description?: string | null
+  avatarUrl?: string | null
+  bannerUrl?: string | null
+  ownerId: string
+  onboardingEnabled?: boolean
+  rules?: string | null
+  channels: Channel[]
+  categories?: Category[]
+  members: Membership[]
+}
+
+
 // Обёртка над fetch для общения с сервером по HTTP.
 // Адрес сервера зависит от того, где запущен клиент:
 //  - разработка                 → локальный сервер 127.0.0.1:3001
@@ -97,11 +136,20 @@ export const api = {
   createServer: (name: string, token: string) =>
     request('/servers', { method: 'POST', body: JSON.stringify({ name }) }, token),
 
-  createChannel: (serverId: string, name: string, token: string, type: string = 'text') =>
-    request(`/servers/${serverId}/channels`, { method: 'POST', body: JSON.stringify({ name, type }) }, token),
+  createChannel: (serverId: string, name: string, token: string, type: string = 'text', categoryId?: string | null, isPrivate?: boolean) =>
+    request(`/servers/${serverId}/channels`, { method: 'POST', body: JSON.stringify({ name, type, categoryId, isPrivate }) }, token),
 
-  createInvite: (serverId: string, token: string) =>
-    request(`/servers/${serverId}/invites`, { method: 'POST', body: JSON.stringify({}) }, token),
+  createCategory: (serverId: string, name: string, token: string) =>
+    request(`/servers/${serverId}/categories`, { method: 'POST', body: JSON.stringify({ name }) }, token),
+
+  acceptRules: (serverId: string, token: string) =>
+    request(`/servers/${serverId}/accept-rules`, { method: 'POST', body: JSON.stringify({}) }, token),
+
+  createInvite: (serverId: string, token: string, data?: { maxUses?: number; expiresIn?: number }) =>
+    request(`/servers/${serverId}/invites`, { method: 'POST', body: JSON.stringify(data || {}) }, token),
+
+  getAuditLog: (serverId: string, token: string) =>
+    request(`/servers/${serverId}/audit`, {}, token),
 
   joinByCode: (code: string, token: string) =>
     request(`/invites/${code}/join`, { method: 'POST', body: JSON.stringify({}) }, token),
@@ -117,8 +165,26 @@ export const api = {
   deleteServer: (serverId: string, token: string) =>
     request(`/servers/${serverId}`, { method: 'DELETE' }, token),
 
-  renameServer: (serverId: string, name: string, token: string) =>
-    request(`/servers/${serverId}`, { method: 'PATCH', body: JSON.stringify({ name }) }, token),
+  updateServer: (serverId: string, data: { name?: string; description?: string | null; avatarUrl?: string | null; bannerUrl?: string | null; onboardingEnabled?: boolean; rules?: string | null }, token: string) =>
+    request(`/servers/${serverId}`, { method: 'PATCH', body: JSON.stringify(data) }, token),
+  transferServerOwner: (serverId: string, newOwnerId: string, token: string) =>
+    request(`/servers/${serverId}/transfer-owner`, { method: 'POST', body: JSON.stringify({ newOwnerId }) }, token),
+  addServerMembers: (serverId: string, memberIds: string[], token: string) =>
+    request(`/servers/${serverId}/members`, { method: 'POST', body: JSON.stringify({ memberIds }) }, token),
+  removeServerMember: (serverId: string, userId: string, token: string) =>
+    request(`/servers/${serverId}/members/${userId}`, { method: 'DELETE' }, token),
+  muteServerMember: (serverId: string, userId: string, data: { reason?: string; duration?: number }, token: string) =>
+    request(`/servers/${serverId}/members/${userId}/mute`, { method: 'POST', body: JSON.stringify(data) }, token),
+  unmuteServerMember: (serverId: string, userId: string, token: string) =>
+    request(`/servers/${serverId}/members/${userId}/unmute`, { method: 'POST', body: JSON.stringify({}) }, token),
+  banServerMember: (serverId: string, userId: string, data: { reason?: string; duration?: number }, token: string) =>
+    request(`/servers/${serverId}/members/${userId}/ban`, { method: 'POST', body: JSON.stringify(data) }, token),
+  unbanServerMember: (serverId: string, userId: string, token: string) =>
+    request(`/servers/${serverId}/members/${userId}/unban`, { method: 'POST', body: JSON.stringify({}) }, token),
+  kickServerMember: (serverId: string, userId: string, data: { reason?: string }, token: string) =>
+    request(`/servers/${serverId}/members/${userId}/kick`, { method: 'POST', body: JSON.stringify(data) }, token),
+  getServerBans: (serverId: string, token: string) =>
+    request(`/servers/${serverId}/bans`, {}, token),
 
   renameChannel: (channelId: string, name: string, token: string) =>
     request(`/channels/${channelId}`, { method: 'PATCH', body: JSON.stringify({ name }) }, token),
@@ -209,6 +275,14 @@ export const api = {
     request(`/group-dms/${groupId}/read`, { method: 'POST', body: JSON.stringify({}) }, token),
   leaveGroupDm: (groupId: string, token: string) =>
     request(`/group-dms/${groupId}/leave`, { method: 'POST', body: JSON.stringify({}) }, token),
+  updateGroupDm: (groupId: string, data: { name?: string; avatarUrl?: string | null }, token: string) =>
+    request(`/group-dms/${groupId}`, { method: 'PATCH', body: JSON.stringify(data) }, token),
+  addGroupDmMembers: (groupId: string, memberIds: string[], token: string) =>
+    request(`/group-dms/${groupId}/members`, { method: 'POST', body: JSON.stringify({ memberIds }) }, token),
+  removeGroupDmMember: (groupId: string, userId: string, token: string) =>
+    request(`/group-dms/${groupId}/members/${userId}`, { method: 'DELETE' }, token),
+  deleteGroupDm: (groupId: string, token: string) =>
+    request(`/group-dms/${groupId}`, { method: 'DELETE' }, token),
 
   // --- Push-уведомления (FCM, нативная сборка) ---
   registerPush: (token: string, authToken: string) =>

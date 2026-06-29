@@ -72,12 +72,18 @@ model User {
 // Сервер (как «гильдия» в Discord) — контейнер для каналов
 model Server {
   id        String   @id @default(cuid())
-  name      String
-  ownerId   String
+  name        String
+  description String?
+  avatarUrl   String?
+  bannerUrl   String?
+  ownerId     String
+  rules             String   @default("")
+  onboardingEnabled Boolean  @default(false)
   createdAt DateTime @default(now())
 
   owner       User         @relation("ServerOwner", fields: [ownerId], references: [id])
   channels    Channel[]
+  categories  Category[]
   memberships Membership[]
   invites     Invite[]
   discussions Discussion[]
@@ -91,6 +97,7 @@ model Membership {
   serverId String
   role     String   @default("member") // member | moderator | admin (владелец — по Server.ownerId)
   joinedAt DateTime @default(now())
+  rulesAccepted Boolean @default(false)
 
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
   server Server @relation(fields: [serverId], references: [id], onDelete: Cascade)
@@ -104,9 +111,12 @@ model Channel {
   name      String
   type      String   @default("text") // text | voice (голос — в Фазе 3)
   serverId  String
+  categoryId String?
+  isPrivate Boolean  @default(false)
   createdAt DateTime @default(now())
 
   server   Server    @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  category Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   messages Message[]
 }
 
@@ -138,6 +148,9 @@ model Invite {
   serverId  String
   createdBy String
   createdAt DateTime @default(now())
+  maxUses   Int      @default(0)
+  uses      Int      @default(0)
+  expiresAt DateTime?
 
   server Server @relation(fields: [serverId], references: [id], onDelete: Cascade)
 }
@@ -205,6 +218,7 @@ model DirectMessageReaction {
 model GroupDm {
   id        String   @id @default(cuid())
   name      String
+  avatarUrl String?
   ownerId   String
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -417,6 +431,7 @@ model Report {
 // чтобы запись пережила удаление цели/админа и оставалась читаемой; имена храним строками.
 model AdminAction {
   id         String   @id @default(cuid())
+  serverId   String?
   adminId    String
   adminName  String
   action     String // ban | unban | delete_user | resolve_report
@@ -426,5 +441,32 @@ model AdminAction {
   details    String   @default("") // причина/срок и прочий контекст
   createdAt  DateTime @default(now())
 
-  @@index([createdAt])
+  @@index([serverId, createdAt])
+}
+
+// Наказание участника сообщества (мут, бан, кик). Хранит историю.
+model Punishment {
+  id         String    @id @default(cuid())
+  serverId   String
+  userId     String
+  moderatorId String
+  type       String    // 'mute' | 'ban' | 'kick'
+  reason     String    @default("")
+  expiresAt  DateTime?
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([serverId, userId, type])
+}
+
+// Категория каналов на сервере
+model Category {
+  id        String   @id @default(cuid())
+  serverId  String
+  name      String
+  position  Int      @default(0)
+  createdAt DateTime @default(now())
+
+  server   Server    @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  channels Channel[]
 }

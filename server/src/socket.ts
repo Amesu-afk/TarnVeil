@@ -3,6 +3,7 @@ import type { Prisma } from '@prisma/client'
 import { prisma } from './lib/prisma'
 import { verifyToken, isAdmin, type TokenPayload } from './lib/auth'
 import { canManageServer } from './lib/perms'
+import { isUserMuted } from './lib/perms'
 import { setIO } from './lib/realtime'
 import { sendPushToUser, pushEnabled } from './lib/push'
 import { grantCallAccess } from './lib/callGrants'
@@ -366,7 +367,7 @@ export function setupSocket(io: Server) {
 
       const channel = await prisma.channel.findUnique({
         where: { id: channelId },
-        select: { serverId: true }
+        include: { server: { select: { onboardingEnabled: true, ownerId: true } } }
       })
       if (!channel) return
 
@@ -374,6 +375,15 @@ export function setupSocket(io: Server) {
         where: { userId_serverId: { userId: user.userId, serverId: channel.serverId } }
       })
       if (!member && !isAdmin(user)) return
+
+      const isServerOwner = channel.server.ownerId === user.userId
+      const isMod = isServerOwner || isAdmin(user) || (member && (member.role === 'admin' || member.role === 'moderator'))
+
+      if (channel.isPrivate && !isMod) return
+      if (channel.server.onboardingEnabled && member && !member.rulesAccepted && !isServerOwner && !isAdmin(user)) return
+
+      const muteCheck = await isUserMuted(user.userId, channel.serverId)
+      if (muteCheck.muted) return
 
       const message = await prisma.message.create({
         data: {

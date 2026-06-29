@@ -33,16 +33,25 @@ interface User {
   avatarUrl?: string | null
   isAdmin?: boolean
 }
-interface Channel {
+export interface Channel {
   id: string
   name: string
-  type: string
+  type: 'text' | 'voice'
+  categoryId?: string | null
+  isPrivate?: boolean
 }
-interface Server {
+
+export interface Category {
+  id: string
+  name: string
+}
+
+export interface Server {
   id: string
   name: string
   ownerId: string
   channels: Channel[]
+  categories?: Category[]
   members: NamedUser[]
 }
 interface Attachment {
@@ -714,6 +723,8 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
   const [modalValue, setModalValue] = useState('')
   const [modalError, setModalError] = useState('')
   const [channelType, setChannelType] = useState<'text' | 'voice'>('text')
+  const [channelCategory, setChannelCategory] = useState<string | null>(null)
+  const [isChannelPrivate, setIsChannelPrivate] = useState(false)
   const [inviteCode, setInviteCode] = useState('')
   const [copied, setCopied] = useState(false)
   const [adminUsers, setAdminUsers] = useState<AdminUser[]>([]) // список для панели «Пользователи»
@@ -1493,7 +1504,10 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
         setActiveServerId(server.id)
         setActiveChannelId(server.channels[0]?.id ?? null)
       } else if (modal === 'channel' && activeServerId) {
-        await api.createChannel(activeServerId, value, token, channelType)
+        await api.createChannel(activeServerId, value, token, channelType, channelCategory, isChannelPrivate)
+        await refreshServers()
+      } else if (modal === 'category' && activeServerId) {
+        await api.createCategory(activeServerId, value, token)
         await refreshServers()
       } else if (modal === 'join') {
         const { server } = await api.joinByCode(value, token)
@@ -1701,7 +1715,7 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
   }
 
   const modalTitle =
-    modal === 'server' ? 'Новый сервер' : modal === 'channel' ? 'Новый канал' : modal === 'join' ? 'Войти по коду' : ''
+    modal === 'server' ? 'Новый сервер' : modal === 'channel' ? 'Новый канал' : modal === 'category' ? 'Новая категория' : modal === 'join' ? 'Войти по коду' : ''
 
   return (
     <div
@@ -1775,6 +1789,9 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
               <button className="icon-btn" title="Пригласить" onClick={() => openModal('invite')}>
                 🔗
               </button>
+              <button className="icon-btn" title="Создать категорию" onClick={() => openModal('category')}>
+                📁
+              </button>
               <button className="icon-btn" title="Создать канал" onClick={() => openModal('channel')}>
                 +
               </button>
@@ -1793,21 +1810,12 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
         </div>
 
         <div className="channel-list">
-          {/* Текстовые каналы */}
-          <div className="channel-category">
-            <button
-              className="channel-category-label"
-              onClick={() => setCollapsedCats((s) => ({ ...s, text: !s.text }))}
-            >
-              <span className={'cat-chevron' + (collapsedCats.text ? ' collapsed' : '')}>⌄</span>
-              Текстовые каналы
-            </button>
-            <button className="channel-category-add" title="Создать канал" onClick={() => openModal('channel')}>
-              +
-            </button>
-          </div>
-          {!collapsedCats.text &&
-            textChannels.map((c) => {
+          {(() => {
+            const categories = activeServer?.categories ?? []
+            const uncategorizedText = textChannels.filter(c => !c.categoryId)
+            const uncategorizedVoice = voiceChannels.filter(c => !c.categoryId)
+
+            const renderTextChannel = (c: any) => {
               const gear = canManage ? (
                 <button className="channel-gear" title="Настройки канала" onClick={() => openChannelSettings(c)}>
                   ⚙
@@ -1823,32 +1831,16 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                       setSidebarOpen(false)
                     }}
                   >
-                    <span className="hash">#</span>
+                    <span className="hash">{c.isPrivate ? '🔒' : '#'}</span>
                     {c.name}
                     {unread ? <span className="unread-badge">{unread}</span> : null}
                   </button>
                   {gear}
                 </div>
               )
-            })}
+            }
 
-          {/* Голосовые каналы */}
-          {voiceChannels.length > 0 && (
-            <div className="channel-category">
-              <button
-                className="channel-category-label"
-                onClick={() => setCollapsedCats((s) => ({ ...s, voice: !s.voice }))}
-              >
-                <span className={'cat-chevron' + (collapsedCats.voice ? ' collapsed' : '')}>⌄</span>
-                Голосовые каналы
-              </button>
-              <button className="channel-category-add" title="Создать канал" onClick={() => openModal('channel')}>
-                +
-              </button>
-            </div>
-          )}
-          {!collapsedCats.voice &&
-            voiceChannels.map((c) => {
+            const renderVoiceChannel = (c: any) => {
               const gear = canManage ? (
                 <button className="channel-gear" title="Настройки канала" onClick={() => openChannelSettings(c)}>
                   ⚙
@@ -1866,12 +1858,12 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                         setSidebarOpen(false)
                       }}
                     >
-                      <span className="vicon">🔊</span>
+                      <span className="vicon">{c.isPrivate ? '🔒' : '🔊'}</span>
                       {c.name}
                     </button>
                     {gear}
                   </div>
-                  {members.map((m) => {
+                  {members.map((m: any) => {
                     const isSelf = m.userId === user.id
                     const canVol = here && !isSelf // громкость можно крутить только тем, кого реально слышим
                     const vol = Math.round((volumes[m.username] ?? 1) * 100)
@@ -1918,7 +1910,63 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                   })}
                 </div>
               )
-            })}
+            }
+
+            return (
+              <>
+                <div className="channel-category">
+                  <button
+                    className="channel-category-label"
+                    onClick={() => setCollapsedCats((s) => ({ ...s, text: !s.text }))}
+                  >
+                    <span className={'cat-chevron' + (collapsedCats.text ? ' collapsed' : '')}>⌄</span>
+                    Без категории
+                  </button>
+                  {canManage && (
+                    <button className="channel-category-add" title="Создать канал" onClick={() => { setChannelCategory(null); openModal('channel') }}>
+                      +
+                    </button>
+                  )}
+                </div>
+                {!collapsedCats.text && (
+                  <>
+                    {uncategorizedText.map(renderTextChannel)}
+                    {uncategorizedVoice.map(renderVoiceChannel)}
+                  </>
+                )}
+                
+                {categories.map((cat: any) => {
+                  const catText = textChannels.filter(c => c.categoryId === cat.id)
+                  const catVoice = voiceChannels.filter(c => c.categoryId === cat.id)
+                  const isCollapsed = collapsedCats[cat.id]
+                  return (
+                    <div key={cat.id}>
+                      <div className="channel-category">
+                        <button
+                          className="channel-category-label"
+                          onClick={() => setCollapsedCats((s) => ({ ...s, [cat.id]: !s[cat.id] }))}
+                        >
+                          <span className={'cat-chevron' + (isCollapsed ? ' collapsed' : '')}>⌄</span>
+                          {cat.name.toUpperCase()}
+                        </button>
+                        {canManage && (
+                          <button className="channel-category-add" title="Создать канал" onClick={() => { setChannelCategory(cat.id); openModal('channel') }}>
+                            +
+                          </button>
+                        )}
+                      </div>
+                      {!isCollapsed && (
+                        <>
+                          {catText.map(renderTextChannel)}
+                          {catVoice.map(renderVoiceChannel)}
+                        </>
+                      )}
+                    </div>
+                  )
+                })}
+              </>
+            )
+          })()}
         </div>
 
         {/* Карточка приглашения внизу сайдбара */}
@@ -2189,6 +2237,13 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                   <span className="welcome-card-icon blue">#</span>
                   <span className="welcome-card-text">
                     <span className="welcome-card-title">Создать канал</span>
+                  </span>
+                  <span className="welcome-card-arrow">›</span>
+                </button>
+                <button className="welcome-card" onClick={() => openModal('category')}>
+                  <span className="welcome-card-icon green">📁</span>
+                  <span className="welcome-card-text">
+                    <span className="welcome-card-title">Создать категорию</span>
                     <span className="welcome-card-sub">Организуйте общение по темам</span>
                   </span>
                   <span className="welcome-card-arrow">›</span>
@@ -3576,25 +3631,39 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
                       ? 'Название сервера'
                       : modal === 'channel'
                         ? 'название-канала'
+                        : modal === 'category'
+                        ? 'название-категории'
                         : 'вставь код приглашения'
                   }
                 />
                 {modal === 'channel' && (
-                  <div className="type-toggle">
-                    <button
-                      type="button"
-                      className={'type-opt' + (channelType === 'text' ? ' active' : '')}
-                      onClick={() => setChannelType('text')}
-                    >
-                      # Текстовый
-                    </button>
-                    <button
-                      type="button"
-                      className={'type-opt' + (channelType === 'voice' ? ' active' : '')}
-                      onClick={() => setChannelType('voice')}
-                    >
-                      🔊 Голосовой
-                    </button>
+                  <div className="type-toggle" style={{ flexDirection: 'column', gap: 12 }}>
+                    <div style={{ display: 'flex', gap: 8, width: '100%' }}>
+                      <button
+                        type="button"
+                        className={'type-opt' + (channelType === 'text' ? ' active' : '')}
+                        onClick={() => setChannelType('text')}
+                      >
+                        # Текстовый
+                      </button>
+                      <button
+                        type="button"
+                        className={'type-opt' + (channelType === 'voice' ? ' active' : '')}
+                        onClick={() => setChannelType('voice')}
+                      >
+                        🔊 Голосовой
+                      </button>
+                    </div>
+                    {activeServer?.categories && activeServer.categories.length > 0 && (
+                      <select className="cmu-set-input" value={channelCategory || ''} onChange={e => setChannelCategory(e.target.value || null)} style={{ padding: '12px', borderRadius: '4px', background: 'var(--bg-input)', color: 'var(--text-base)', border: 'none', width: '100%' }}>
+                        <option value="">Без категории</option>
+                        {activeServer.categories.map(cat => <option key={cat.id} value={cat.id}>{cat.name}</option>)}
+                      </select>
+                    )}
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', color: 'var(--text-bright)', marginTop: 8 }}>
+                      <input type="checkbox" checked={isChannelPrivate} onChange={e => setIsChannelPrivate(e.target.checked)} style={{ width: 18, height: 18 }} />
+                      Приватный канал (Админы/Модераторы)
+                    </label>
                   </div>
                 )}
                 {modalError && <div className="error">{modalError}</div>}

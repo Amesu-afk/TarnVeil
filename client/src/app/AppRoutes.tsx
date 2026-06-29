@@ -13,6 +13,7 @@ import CommunityDiscussions from '../pages/community/Discussions'
 import CommunityThread from '../pages/community/Thread'
 import CommunityVoice from '../pages/community/Voice'
 import CommunityMembers from '../pages/community/Members'
+import CommunityAudit from '../pages/community/Audit'
 import AdminPage from '../pages/AdminPage'
 import Chat from '../components/Chat'
 
@@ -47,6 +48,7 @@ export default function AppRoutes({
               <Route path="discussions/:discussionId" element={<CommunityThread />} />
               <Route path="voice" element={<CommunityVoice />} />
               <Route path="members" element={<CommunityMembers />} />
+              <Route path="audit" element={<CommunityAudit />} />
             </Route>
             <Route path="/admin" element={<AdminPage />} />
           </Route>

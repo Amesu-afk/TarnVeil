@@ -22,6 +22,7 @@ export interface PersonUser {
   lastSeenAt?: string | null
   role?: 'owner' | 'admin' | 'moderator' | 'member' // только в участниках сообщества
   statusText?: string | null // кастомный статус (приходит в presence, пока онлайн)
+  rulesAccepted?: boolean // прошел ли онбординг
 }
 
 export interface FriendRequest {
@@ -101,6 +102,7 @@ export interface GroupDmMessage {
 export interface GroupDm {
   id: string
   name: string
+  avatarUrl?: string | null
   ownerId: string
   createdAt: string
   updatedAt: string
@@ -112,8 +114,14 @@ export interface GroupDm {
 export interface Community {
   id: string
   name: string
+  description?: string | null
+  avatarUrl?: string | null
+  bannerUrl?: string | null
   ownerId: string
-  channels: { id: string; name: string; type: string }[]
+  onboardingEnabled?: boolean
+  rules?: string | null
+  channels: { id: string; name: string; type: string; categoryId?: string | null; isPrivate?: boolean }[]
+  categories?: { id: string; name: string; position?: number }[]
   members: PersonUser[]
 }
 
@@ -391,6 +399,10 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       loadConversations()
     })
 
+    sock.on('server_updated', (data: Partial<Community> & { serverId: string }) => {
+      setServers((prev) => prev.map((s) => (s.id === data.serverId ? { ...s, ...data } : s)))
+    })
+
     loadFriends()
     loadRequests()
     loadNicknames()
@@ -413,6 +425,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       sock.off('friend_request')
       sock.off('friend_update')
       sock.off('dm_conversation_deleted')
+      sock.off('server_updated')
       setSocket(null)
       disconnectSocket()
     }

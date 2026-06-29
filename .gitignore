@@ -33,3 +33,14 @@ downloads/
 # системное
 .DS_Store
 Thumbs.db
+
+# БД-логи и служебные файлы
+*.db-shm
+*.db-wal
+
+# Временные папки и IDE
+tmp/
+.claude/
+.agents/
+.codex/
+

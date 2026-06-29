@@ -4,6 +4,7 @@ import PageShell from '../components/ui/PageShell'
 import Avatar from '../components/ui/Avatar'
 import VoiceMessage from '../components/VoiceMessage'
 import { Icon } from '../components/ui/Icon'
+import Modal from '../components/ui/Modal'
 import { api, fileUrl } from '../lib/api'
 import { downscaleImage } from '../lib/image'
 import { formatDayLabel, formatTime, renderContent } from '../lib/format'
@@ -32,6 +33,7 @@ export default function GroupDmPage() {
   const {
     socket,
     groupDms,
+    friends,
     sendGroupDm,
     markGroupDmRead,
     setActiveGroupDm,
@@ -60,6 +62,14 @@ export default function GroupDmPage() {
   const restoreHeightRef = useRef<number | null>(null)
   const activeGroupRef = useRef(groupId)
   activeGroupRef.current = groupId
+
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [addMembersOpen, setAddMembersOpen] = useState(false)
+  const [editName, setEditName] = useState('')
+  const [editAvatarUrl, setEditAvatarUrl] = useState<string | null>(null)
+  const [selectedFriends, setSelectedFriends] = useState<string[]>([])
+  const [isUpdating, setIsUpdating] = useState(false)
+  const groupAvatarRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -212,6 +222,72 @@ export default function GroupDmPage() {
     }
   }
 
+  async function handleUpdateGroup(e: FormEvent) {
+    e.preventDefault()
+    if (!group) return
+    setIsUpdating(true)
+    try {
+      await api.updateGroupDm(group.id, { name: editName, avatarUrl: editAvatarUrl }, token)
+      setSettingsOpen(false)
+      reloadGroupDms()
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Ошибка')
+    } finally {
+      setIsUpdating(false)
+    }
+  }
+
+  async function handleAddMembers() {
+    if (!group || selectedFriends.length === 0) return
+    setIsUpdating(true)
+    try {
+      await api.addGroupDmMembers(group.id, selectedFriends, token)
+      setAddMembersOpen(false)
+      setSelectedFriends([])
+      reloadGroupDms()
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Ошибка')
+    } finally {
+      setIsUpdating(false)
+    }
+  }
+
+  async function handleRemoveMember(userId: string) {
+    if (!group || !window.confirm('Удалить участника?')) return
+    try {
+      await api.removeGroupDmMember(group.id, userId, token)
+      reloadGroupDms()
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Ошибка')
+    }
+  }
+
+  async function handleDeleteGroup() {
+    if (!group || !window.confirm(`Удалить группу «${group.name}» навсегда?`)) return
+    try {
+      await api.deleteGroupDm(group.id, token)
+      reloadGroupDms()
+      nav('/messages', { state: { tab: 'groups' } })
+    } catch (reason) {
+      window.alert(reason instanceof Error ? reason.message : 'Не удалось удалить группу')
+    }
+  }
+
+  async function uploadGroupAvatar(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    if (!file) return
+    if (file.size > 5 * 1024 * 1024) return alert('Файл слишком большой (до 5 МБ)')
+    try {
+      setIsUpdating(true)
+      const res = await api.uploadFile(file, token)
+      setEditAvatarUrl(res.url)
+    } catch (err) {
+      alert('Не удалось загрузить аватар')
+    } finally {
+      setIsUpdating(false)
+    }
+  }
+
   if (!group && groupChecked) {
     return (
       <PageShell sidebar={isMobile ? undefined : <MessagesSidebar activeTab="groups" />} centerClassName="ms-center">
@@ -256,24 +332,51 @@ export default function GroupDmPage() {
     )
   }
 
+  const isOwner = group?.ownerId === user.id
+
   const right = group ? (
     <div>
       <div className="ms-info-head">
-        <Avatar name={group.name} size={64} />
+        <Avatar name={group.name} url={group.avatarUrl} size={64} />
         <div className="ms-info-name">{group.name}</div>
         <div className="ms-info-status">{group.members.length} участников</div>
+        {isOwner && (
+          <button className="gdm-action-btn" style={{ marginTop: 8, padding: '6px 12px', background: 'var(--bg-3)', borderRadius: 4 }} onClick={() => {
+            setEditName(group.name)
+            setEditAvatarUrl(group.avatarUrl || null)
+            setSettingsOpen(true)
+          }}>
+            Настройки
+          </button>
+        )}
       </div>
-      <div className="ms-info-sec">Участники</div>
+      <div className="ms-info-sec" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <span>Участники</span>
+        {isOwner && group.members.length < 10 && (
+          <button className="ms-icon-btn" title="Добавить" onClick={() => {
+            setSelectedFriends([])
+            setAddMembersOpen(true)
+          }}><Icon name="user-plus" size={16} /></button>
+        )}
+      </div>
       <div className="gdm-members">
         {group.members.map((member) => (
-          <div className="gdm-member" key={member.id}>
-            <Avatar name={nameOf(member)} url={member.avatarUrl} size={32} online={online.has(member.id)} />
-            <span>{nameOf(member)}</span>
-            {member.id === group.ownerId && <small>создатель</small>}
+          <div className="gdm-member" key={member.id} style={{ display: 'flex', alignItems: 'center' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: 1 }}>
+              <Avatar name={nameOf(member)} url={member.avatarUrl} size={32} online={online.has(member.id)} />
+              <span style={{ textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }}>{nameOf(member)}</span>
+              {member.id === group.ownerId && <small>создатель</small>}
+            </div>
+            {isOwner && member.id !== user.id && (
+              <button className="ms-icon-btn" onClick={() => handleRemoveMember(member.id)} title="Удалить">
+                <Icon name="close" size={16} />
+              </button>
+            )}
           </div>
         ))}
       </div>
       <button className="gdm-leave" onClick={() => void leave()}>Выйти из группы</button>
+      {isOwner && <button className="gdm-leave" style={{ color: 'var(--red)', marginTop: 8 }} onClick={() => void handleDeleteGroup()}>Удалить группу</button>}
     </div>
   ) : null
 
@@ -282,7 +385,7 @@ export default function GroupDmPage() {
       <div className="ms-dlg">
         <div className="ms-dlg-head">
           {isMobile && <button className="ms-back" onClick={() => nav('/messages')} aria-label="Назад"><Icon name="chevron-left" size={22} /></button>}
-          <Avatar name={group?.name || 'Группа'} size={40} />
+          <Avatar name={group?.name || 'Группа'} url={group?.avatarUrl} size={40} />
           <div className="ms-dlg-meta">
             <div className="ms-dlg-name">{group?.name || 'Групповой чат'}</div>
             <div className="ms-dlg-status">{group?.members.length || 0} участников</div>
@@ -335,6 +438,66 @@ export default function GroupDmPage() {
           </div>
         </form>
       </div>
+
+      {settingsOpen && group && (
+        <Modal title="Настройки группы" onClose={() => setSettingsOpen(false)}>
+          <form className="ms-settings-form" onSubmit={handleUpdateGroup} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+              <Avatar name={editName || group.name} url={editAvatarUrl} size={64} />
+              <div>
+                <input type="file" hidden accept="image/png, image/jpeg, image/webp" ref={groupAvatarRef} onChange={uploadGroupAvatar} />
+                <button type="button" className="fr-btn" disabled={isUpdating} onClick={() => groupAvatarRef.current?.click()}>
+                  Изменить аватар
+                </button>
+                {editAvatarUrl && (
+                  <button type="button" className="fr-btn-ghost" style={{ marginLeft: 8 }} onClick={() => setEditAvatarUrl(null)}>
+                    Удалить
+                  </button>
+                )}
+              </div>
+            </div>
+            <div>
+              <label style={{ display: 'block', marginBottom: 4, color: 'var(--fg-3)', fontSize: 12 }}>НАЗВАНИЕ</label>
+              <input value={editName} onChange={e => setEditName(e.target.value)} required minLength={2} maxLength={50} style={{ width: '100%', padding: '8px 12px', background: 'var(--bg-1)', border: '1px solid var(--bg-3)', borderRadius: 4, color: 'var(--fg-1)' }} />
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
+              <button type="button" className="fr-btn" onClick={() => setSettingsOpen(false)}>Отмена</button>
+              <button type="submit" className="fr-btn-primary" disabled={isUpdating || editName.trim().length < 2}>Сохранить</button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {addMembersOpen && group && (
+        <Modal title="Добавить участников" onClose={() => setAddMembersOpen(false)}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <div style={{ maxHeight: 300, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {friends.filter(f => !group.members.some(m => m.id === f.id)).length === 0 ? (
+                <div className="ms-empty">Нет друзей для добавления</div>
+              ) : (
+                friends.filter(f => !group.members.some(m => m.id === f.id)).map(f => (
+                  <label key={f.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 12px', cursor: 'pointer', background: 'var(--bg-3)', borderRadius: 4 }}>
+                    <input type="checkbox" checked={selectedFriends.includes(f.id)} onChange={(e) => {
+                      if (e.target.checked) {
+                        if (group.members.length + selectedFriends.length >= 10) return alert('Максимум 10 участников')
+                        setSelectedFriends(prev => [...prev, f.id])
+                      } else {
+                        setSelectedFriends(prev => prev.filter(id => id !== f.id))
+                      }
+                    }} />
+                    <Avatar name={nameOf(f)} url={f.avatarUrl} size={32} online={online.has(f.id)} />
+                    <span>{nameOf(f)}</span>
+                  </label>
+                ))
+              )}
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
+              <button type="button" className="fr-btn" onClick={() => setAddMembersOpen(false)}>Отмена</button>
+              <button type="button" className="fr-btn-primary" disabled={isUpdating || selectedFriends.length === 0} onClick={handleAddMembers}>Добавить</button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </PageShell>
   )
 }
