@@ -517,6 +517,24 @@ button.link:hover {
   background: rgba(124, 92, 255, 0.45);
   color: #fff;
 }
+.mention.channel-mention {
+  background: rgba(46, 204, 113, 0.15);
+  color: #58d68d;
+}
+.mention.channel-mention:hover {
+  background: rgba(46, 204, 113, 0.3);
+  color: #fff;
+  text-decoration: underline;
+}
+.mention.role-mention {
+  background: rgba(241, 196, 15, 0.15);
+  color: #f4d03f;
+  cursor: default;
+}
+.mention.role-mention:hover {
+  background: rgba(241, 196, 15, 0.3);
+  color: #fff;
+}
 
 /* Автокомплит @упоминаний */
 .mention-popup {

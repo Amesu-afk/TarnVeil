@@ -435,6 +435,73 @@ export function setupSocket(io: Server) {
             authorName: message.author.displayName || message.author.username,
             content: content.slice(0, 100)
           })
+          // Отправка пуш-уведомления (если получатель оффлайн)
+          if (!online.has(mem.userId)) {
+            sendPushToUser(
+              mem.userId,
+              {
+                title: `${message.author.displayName || message.author.username} упомянул вас`,
+                body: content.slice(0, 100) || '📎 Вложение',
+                data: { type: 'mention', serverId: channel.serverId, channelId }
+              },
+              'messages'
+            ).catch(() => {})
+          }
+        }
+      }
+
+      // Упоминания ролей: парсим <@&roleName> и уведомляем участников с этой ролью
+      const roleRe = /<@&([a-zA-Z0-9_-]+)>/g
+      const mentionedRoles = new Set<string>()
+      let roleMatch: RegExpExecArray | null
+      while ((roleMatch = roleRe.exec(content)) !== null) mentionedRoles.add(roleMatch[1])
+      if (mentionedRoles.size > 0) {
+        const rolesList = [...mentionedRoles]
+        const rolesToQuery = rolesList.filter(r => r === 'admin' || r === 'moderator' || r === 'member')
+        
+        const conds: any[] = []
+        if (rolesToQuery.length > 0) {
+          conds.push({ role: { in: rolesToQuery } })
+        }
+        
+        const roleMembers = await prisma.membership.findMany({
+          where: {
+            serverId: channel.serverId,
+            OR: conds.length > 0 ? conds : undefined
+          },
+          select: { userId: true }
+        })
+        
+        const notifyUserIds = new Set<string>(roleMembers.map(m => m.userId))
+        if (mentionedRoles.has('owner')) {
+          notifyUserIds.add(channel.server.ownerId)
+        }
+
+        for (const targetUserId of notifyUserIds) {
+          if (targetUserId === user.userId) continue
+          // Избегаем повторного уведомления, если пользователь уже упомянут лично
+          if (mentionedIds.has(targetUserId)) continue
+
+          io.to(`user:${targetUserId}`).emit('mention', {
+            messageId: message.id,
+            channelId,
+            serverId: channel.serverId,
+            authorName: message.author.displayName || message.author.username,
+            content: content.slice(0, 100)
+          })
+
+          // Отправка пуш-уведомления (если получатель оффлайн)
+          if (!online.has(targetUserId)) {
+            sendPushToUser(
+              targetUserId,
+              {
+                title: `${message.author.displayName || message.author.username} упомянул роль`,
+                body: content.slice(0, 100) || '📎 Вложение',
+                data: { type: 'mention', serverId: channel.serverId, channelId }
+              },
+              'messages'
+            ).catch(() => {})
+          }
         }
       }
     })
