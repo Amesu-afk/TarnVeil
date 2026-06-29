@@ -524,6 +524,35 @@ function linkify(
   })
 }
 
+// Заменяет человекочитаемые @username и @роль на <@userId> и <@&roleId> перед отправкой на бэкенд
+function replaceMentionsWithIds(text: string, members: NamedUser[]): string {
+  let result = text
+  
+  // 1. Сначала заменяем роли
+  const roles = [
+    { label: 'владелец', id: 'owner' },
+    { label: 'админ', id: 'admin' },
+    { label: 'модератор', id: 'moderator' },
+    { label: 'участник', id: 'member' },
+    { label: 'owner', id: 'owner' },
+    { label: 'admin', id: 'admin' },
+    { label: 'moderator', id: 'moderator' },
+    { label: 'member', id: 'member' }
+  ]
+  for (const r of roles) {
+    const regex = new RegExp(`@${r.label}\\b`, 'g')
+    result = result.replace(regex, `<@&${r.id}>`)
+  }
+
+  // 2. Затем заменяем участников
+  const sorted = [...members].sort((a, b) => b.username.length - a.username.length)
+  for (const m of sorted) {
+    const regex = new RegExp(`@${m.username}\\b`, 'g')
+    result = result.replace(regex, `<@${m.id}>`)
+  }
+  return result
+}
+
 // Аватар: картинка, если задана, иначе цветная буква. children — статус-точка поверх.
 function Avatar({
   name,
@@ -1737,7 +1766,7 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
     const match = before.match(/@([^\s<@]*)$/)
     if (!match) return
     const start = cursorPos - match[0].length
-    const token = `<@${member.id}> `
+    const token = `@${member.username} `
     const newText = currentText.slice(0, start) + token + currentText.slice(cursorPos)
     setter(newText)
     setMentionQuery(null)
@@ -1768,9 +1797,13 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
     e.preventDefault()
     const content = text.trim()
     if ((!content && !pendingFile) || !activeChannelId) return
+    
+    // Преобразуем @username в <@userId> перед отправкой на бэкенд
+    const resolvedContent = replaceMentionsWithIds(content, serverMembers)
+    
     getSocket()?.emit('send_message', {
       channelId: activeChannelId,
-      content,
+      content: resolvedContent,
       attachment: pendingFile ?? undefined
     })
     setText('')
