@@ -135,12 +135,13 @@ export async function dataRoutes(app: FastifyInstance) {
     return reply.send({ role })
   })
 
-  // История сообщений канала (последние 50)
+  // История сообщений канала (последние 50 или результаты поиска)
   app.get('/channels/:channelId/messages', async (request, reply) => {
     const user = getUserFromHeader(request.headers.authorization)
     if (!user) return reply.code(401).send({ error: 'Не авторизован' })
 
     const { channelId } = request.params as { channelId: string }
+    const { search } = request.query as { search?: string }
 
     // Читать историю канала может только участник его сервера (или админ) —
     // иначе любой авторизованный мог бы вытащить переписку чужого сервера по id канала.
@@ -160,10 +161,11 @@ export async function dataRoutes(app: FastifyInstance) {
     const messages = await prisma.message.findMany({
       where: { 
         channelId,
+        ...(search ? { content: { contains: search } } : {}),
         ...(member ? { createdAt: { gte: member.joinedAt } } : {})
       },
-      orderBy: { createdAt: 'desc' }, // берём 50 САМЫХ НОВЫХ
-      take: 50,
+      orderBy: { createdAt: 'desc' }, // берём 50 САМЫХ НОВЫХ (или 100 при поиске)
+      take: search ? 100 : 50,
       select: {
         id: true,
         content: true,

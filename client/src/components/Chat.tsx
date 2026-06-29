@@ -842,7 +842,15 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
 
   // Поиск по сообщениям открытого чата
   const [search, setSearch] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
   const [searchOpen, setSearchOpen] = useState(false)
+
+  useEffect(() => {
+    const handler = setTimeout(() => {
+      setDebouncedSearch(search)
+    }, 300)
+    return () => clearTimeout(handler)
+  }, [search])
   // Отключённые уведомления (mute) по чатам: ключи 'c:'+channelId / 'd:'+userId
   const [mutedChats, setMutedChats] = useState<string[]>(() => {
     try {
@@ -985,9 +993,7 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
   // Поиск: фильтрация сообщений открытого чата
   const searchQuery = search.trim().toLowerCase()
   const searching = searchQuery.length > 0
-  const shownMessages = searching
-    ? messages.filter((m) => (m.content || '').toLowerCase().includes(searchQuery))
-    : messages
+  const shownMessages = messages
   const shownDms = searching
     ? dmMessages.filter((m) => (m.content || '').toLowerCase().includes(searchQuery))
     : dmMessages
@@ -1155,19 +1161,23 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
     dmBottomRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [dmMessages])
 
-  // 2) Текстовый канал: история + комната + подписка на новые сообщения
+  // Загрузка сообщений канала (с поддержкой поиска)
   useEffect(() => {
     if (!activeChannelId) {
       setMessages([])
       return
     }
-    const socket = getSocket()
-    if (!socket) return
-
     api
-      .getMessages(activeChannelId, token)
+      .getMessages(activeChannelId, token, debouncedSearch || undefined)
       .then((data) => setMessages(data.messages))
       .catch(() => setMessages([]))
+  }, [activeChannelId, debouncedSearch, token])
+
+  // 2) Текстовый канал: комната + подписка на новые сообщения
+  useEffect(() => {
+    if (!activeChannelId) return
+    const socket = getSocket()
+    if (!socket) return
 
     socket.emit('join_channel', activeChannelId)
 
@@ -2319,11 +2329,11 @@ export default function Chat({ token, user, onLogout, onUserUpdate }: Props) {
               </div>
             </div>
           )}
-          {messages.length === 0 && (
+          {!searching && messages.length === 0 && (
             <div className="empty">Здесь пока пусто. Напиши первое сообщение! ✍️</div>
           )}
-          {searching && shownMessages.length === 0 && messages.length > 0 && (
-            <div className="empty">Ничего не найдено</div>
+          {searching && messages.length === 0 && (
+            <div className="empty">Ничего не найдено 🔍</div>
           )}
           {shownMessages.map((m, i) => {
             const prev = shownMessages[i - 1]

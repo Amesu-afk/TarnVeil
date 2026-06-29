@@ -130,8 +130,8 @@ export const api = {
 
   getServers: (token: string) => request('/servers', {}, token),
 
-  getMessages: (channelId: string, token: string) =>
-    request(`/channels/${channelId}/messages`, {}, token),
+  getMessages: (channelId: string, token: string, search?: string) =>
+    request(`/channels/${channelId}/messages${search ? `?search=${encodeURIComponent(search)}` : ''}`, {}, token),
 
   createServer: (name: string, token: string) =>
     request('/servers', { method: 'POST', body: JSON.stringify({ name }) }, token),
