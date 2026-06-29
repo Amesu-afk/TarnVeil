@@ -381,6 +381,17 @@ export function useVoice(
       if (since >= 5000) apply()
       else qualityTimer = setTimeout(apply, 5000 - since)
     })
+    room.on(RoomEvent.Reconnecting, () => {
+      if (!cancelled) {
+        setQuality(ConnectionQuality.Lost)
+        setPing(null)
+      }
+    })
+    room.on(RoomEvent.Reconnected, () => {
+      if (!cancelled) {
+        setQuality(ConnectionQuality.Excellent)
+      }
+    })
 
     // Пинг (RTT) — раз в 2с из статистики WebRTC исходящего аудио, сглаживаем средним
     // по последним замерам, чтобы число не дёргалось.
