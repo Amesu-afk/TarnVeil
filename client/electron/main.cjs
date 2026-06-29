@@ -1,6 +1,6 @@
 // Главный процесс Electron — создаёт окно приложения.
 // Это обычный Node-процесс (CommonJS), поэтому файл с расширением .cjs.
-const { app, BrowserWindow, session, shell } = require('electron')
+const { app, BrowserWindow, session, shell, ipcMain, safeStorage } = require('electron')
 const path = require('path')
 
 function createWindow() {
@@ -14,7 +14,8 @@ function createWindow() {
     webPreferences: {
       // Безопасные настройки по умолчанию:
       contextIsolation: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      preload: path.join(__dirname, 'preload.cjs')
     }
   })
 
@@ -62,4 +63,29 @@ app.whenReady().then(() => {
 // Закрыть приложение, когда закрыты все окна (кроме macOS)
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
+})
+
+// IPC-обработчики безопасного шифрования ключей (safeStorage)
+ipcMain.handle('safe-encrypt', async (event, plaintext) => {
+  try {
+    if (!safeStorage.isEncryptionAvailable()) return plaintext
+    const encryptedBuffer = safeStorage.encryptString(plaintext)
+    return encryptedBuffer.toString('base64')
+  } catch (err) {
+    return plaintext
+  }
+})
+
+ipcMain.handle('safe-decrypt', async (event, ciphertextB64) => {
+  try {
+    if (!safeStorage.isEncryptionAvailable()) return ciphertextB64
+    const encryptedBuffer = Buffer.from(ciphertextB64, 'base64')
+    return safeStorage.decryptString(encryptedBuffer)
+  } catch (err) {
+    return ciphertextB64
+  }
+})
+
+ipcMain.handle('safe-is-available', async () => {
+  return safeStorage.isEncryptionAvailable()
 })

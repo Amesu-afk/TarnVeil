@@ -152,14 +152,64 @@ async function getSharedKey(otherUserId: string): Promise<CryptoKey | null> {
   return shared
 }
 
+// Сериализовать и зашифровать ключ с помощью safeStorage (если доступно)
+async function saveKeySecurely(uid: string, privKey: CryptoKey): Promise<void> {
+  const electronSafeStorage = (window as any).electronSafeStorage
+  if (electronSafeStorage) {
+    try {
+      const isAvail = await electronSafeStorage.isAvailable()
+      if (isAvail) {
+        const jwk = await subtle().exportKey('jwk', privKey)
+        const encrypted = await electronSafeStorage.encrypt(JSON.stringify(jwk))
+        await idbSet('self_encrypted', { uid, encryptedPriv: encrypted })
+        // Удаляем незашифрованную копию из соображений безопасности
+        try {
+          const db = await idb()
+          const tx = db.transaction(IDB_STORE, 'readwrite')
+          tx.objectStore(IDB_STORE).delete('self')
+        } catch {}
+        return
+      }
+    } catch (e) {
+      console.error('Failed to save key with safeStorage:', e)
+    }
+  }
+  await idbSet('self', { uid, priv: privKey })
+}
+
+// Загрузить и дешифровать ключ
+async function loadKeySecurely(uid: string): Promise<CryptoKey | null> {
+  const electronSafeStorage = (window as any).electronSafeStorage
+  if (electronSafeStorage) {
+    try {
+      const isAvail = await electronSafeStorage.isAvailable()
+      if (isAvail) {
+        const stored = await idbGet<{ uid: string; encryptedPriv: string }>('self_encrypted')
+        if (stored && stored.uid === uid && stored.encryptedPriv) {
+          const decrypted = await electronSafeStorage.decrypt(stored.encryptedPriv)
+          const jwk = JSON.parse(decrypted)
+          return await subtle().importKey('jwk', jwk, { name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey', 'deriveBits'])
+        }
+      }
+    } catch (e) {
+      console.error('Failed to load key with safeStorage:', e)
+    }
+  }
+  const stored = await idbGet<{ uid: string; priv: CryptoKey }>('self')
+  if (stored && stored.uid === uid && stored.priv) {
+    return stored.priv
+  }
+  return null
+}
+
 // Восстановить приватный ключ с устройства (без пароля) — для перезагрузок.
 async function ensureLoaded(): Promise<void> {
   if (myPriv) return
   if (!loadPromise) {
     loadPromise = (async () => {
       try {
-        const stored = await idbGet<{ uid: string; priv: CryptoKey }>('self')
-        if (stored && stored.uid === meId && stored.priv) myPriv = stored.priv
+        const loaded = await loadKeySecurely(meId)
+        if (loaded) myPriv = loaded
       } catch {
         /* ключа на устройстве нет — E2E будет неактивен до входа с паролем */
       }
@@ -197,7 +247,7 @@ export async function bootstrapWithPassword(t: string, uid: string, password: st
       const encPriv = await wrapPriv(pair.privateKey, password)
       await api.keysInit(pubB64, encPriv, token)
     }
-    await idbSet('self', { uid: meId, priv: myPriv })
+    await saveKeySecurely(meId, myPriv)
   } catch {
     /* не вышло — личка продолжит работать без E2E (как раньше) */
   }
@@ -210,7 +260,7 @@ export async function rewrapForNewPassword(newPassword: string): Promise<void> {
   if (!myPriv) return
   const encPriv = await wrapPriv(myPriv, newPassword)
   await api.keysRewrap(encPriv, token)
-  await idbSet('self', { uid: meId, priv: myPriv })
+  await saveKeySecurely(meId, myPriv)
 }
 
 export function isEncrypted(stored: string): boolean {
