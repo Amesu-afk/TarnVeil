@@ -14,10 +14,40 @@ export function onPushTap(h: TapHandler): void {
 
 let started = false
 let currentToken: string | null = null
+let currentAuthToken: string | null = null
+let lastRegisteredToken: string | null = null
+
+async function sendTokenToServer(token: string) {
+  if (!currentAuthToken) return
+  try {
+    await api.registerPush(token, currentAuthToken)
+    lastRegisteredToken = token
+  } catch (err) {
+    console.error('Failed to register push token on server:', err)
+  }
+}
+
+// Слушатель для повторной отправки токена при появлении сети
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => {
+    if (currentToken && currentToken !== lastRegisteredToken) {
+      sendTokenToServer(currentToken)
+    }
+  })
+}
 
 // Инициализация push на устройстве: каналы, разрешение, регистрация токена на сервере.
 export async function initPush(authToken: string): Promise<void> {
-  if (started || !Capacitor.isNativePlatform()) return
+  currentAuthToken = authToken
+  if (!Capacitor.isNativePlatform()) return
+
+  if (started) {
+    if (currentToken && currentToken !== lastRegisteredToken) {
+      sendTokenToServer(currentToken)
+    }
+    return
+  }
+
   started = true
   try {
     // Каналы уведомлений Android: у звонков выше важность и свой звук
@@ -27,9 +57,11 @@ export async function initPush(authToken: string): Promise<void> {
     await PushNotifications.removeAllListeners()
     await PushNotifications.addListener('registration', (t: Token) => {
       currentToken = t.value
-      api.registerPush(t.value, authToken).catch(() => {})
+      sendTokenToServer(t.value)
     })
-    await PushNotifications.addListener('registrationError', () => {})
+    await PushNotifications.addListener('registrationError', (err) => {
+      console.error('Push registration error:', err)
+    })
     // Тап по уведомлению, когда приложение было свёрнуто/закрыто
     await PushNotifications.addListener('pushNotificationActionPerformed', (action: ActionPerformed) => {
       tapHandler?.(action.notification.data || {})
@@ -41,7 +73,8 @@ export async function initPush(authToken: string): Promise<void> {
       return
     }
     await PushNotifications.register()
-  } catch {
+  } catch (err) {
+    console.error('Push init failed:', err)
     started = false
   }
 }
