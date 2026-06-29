@@ -2626,3 +2626,59 @@
   padding-top: var(--sp-4);
   border-top: 1px solid var(--line);
 }
+
+/* Вкладки в настройках */
+.cmu-settings-tabs {
+  display: flex;
+  gap: var(--sp-2);
+  margin-bottom: 20px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 8px;
+}
+.cmu-settings-tab {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: var(--r-sm);
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.cmu-settings-tab:hover {
+  color: var(--text-bright);
+  background: var(--surface-2);
+}
+.cmu-settings-tab.active {
+  color: #fff;
+  background: var(--brand);
+  border-color: var(--brand);
+}
+.cmu-settings-tab svg {
+  opacity: 0.7;
+  transition: opacity 0.15s;
+}
+.cmu-settings-tab:hover svg,
+.cmu-settings-tab.active svg {
+  opacity: 1;
+}
+
+/* Предпросмотр карточки сообщества */
+.cmu-settings-preview-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  margin-bottom: 8px;
+}
+.cmu-settings-preview {
+  border-radius: var(--r-md);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  margin-bottom: 20px;
+}
+

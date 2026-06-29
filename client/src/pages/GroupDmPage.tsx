@@ -341,12 +341,13 @@ export default function GroupDmPage() {
         <div className="ms-info-name">{group.name}</div>
         <div className="ms-info-status">{group.members.length} участников</div>
         {isOwner && (
-          <button className="gdm-action-btn" style={{ marginTop: 8, padding: '6px 12px', background: 'var(--bg-3)', borderRadius: 4 }} onClick={() => {
+          <button className="gdm-action-btn" style={{ marginTop: 8, padding: '6px 12px', background: 'var(--bg-3)', borderRadius: 4, display: 'flex', alignItems: 'center', gap: 6, justifyContent: 'center' }} onClick={() => {
             setEditName(group.name)
             setEditAvatarUrl(group.avatarUrl || null)
             setSettingsOpen(true)
           }}>
-            Настройки
+            <Icon name="gear" size={16} />
+            <span>Настройки</span>
           </button>
         )}
       </div>

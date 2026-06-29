@@ -227,7 +227,7 @@ export default function CommunityLayout() {
                     </button>
                     {canManageCommunity && (
                       <button onClick={() => { setMenuOpen(false); setEditName(community.name); setEditDescription(community.description || ''); setEditAvatarUrl(community.avatarUrl || null); setEditBannerUrl(community.bannerUrl || null); setEditOnboardingEnabled(community.onboardingEnabled || false); setEditRules(community.rules || ''); setSettingsTab('general'); setSettingsOpen(true); }}>
-                        <Icon name="settings" size={16} /> Настройки
+                        <Icon name="gear" size={16} /> Настройки
                       </button>
                     )}
                     <button className="fr-menu-danger" onClick={leaveCommunity}>
@@ -301,32 +301,65 @@ export default function CommunityLayout() {
         {settingsOpen && (
           <Modal title="Настройки сообщества" onClose={() => setSettingsOpen(false)}>
             <form className="cmu-settings-form" onSubmit={handleUpdateCommunity}>
-              <div style={{ display: 'flex', gap: 16, marginBottom: 20, borderBottom: '1px solid var(--border)', paddingBottom: 8 }}>
-                <button type="button" className={cx('fr-btn-ghost', settingsTab === 'general' && 'active')} onClick={() => setSettingsTab('general')}>Общие</button>
-                <button type="button" className={cx('fr-btn-ghost', settingsTab === 'onboarding' && 'active')} onClick={() => setSettingsTab('onboarding')}>Онбординг</button>
+              <div className="cmu-settings-tabs">
+                <button type="button" className={cx('cmu-settings-tab', settingsTab === 'general' && 'active')} onClick={() => setSettingsTab('general')}>
+                  <Icon name="gear" size={16} />
+                  <span>Общие</span>
+                </button>
+                <button type="button" className={cx('cmu-settings-tab', settingsTab === 'onboarding' && 'active')} onClick={() => setSettingsTab('onboarding')}>
+                  <Icon name="friends" size={16} />
+                  <span>Онбординг</span>
+                </button>
               </div>
               
               {settingsTab === 'general' ? (
                 <>
-                  <div className="cmu-set-header">
-                    <Avatar name={editName || community.name} url={editAvatarUrl} size={64} />
-                    <div className="cmu-set-actions">
-                      <div className="cmu-set-row">
+                  <div className="cmu-settings-preview-title">Предпросмотр карточки сообщества</div>
+                  <div className="cmu-settings-preview">
+                    <div className="cmu-srv" style={{
+                      backgroundImage: editBannerUrl ? `linear-gradient(rgba(0,0,0,0.5), rgba(0,0,0,0.8)), url(${editBannerUrl})` : undefined,
+                      backgroundSize: 'cover',
+                      backgroundPosition: 'center',
+                      borderBottom: editBannerUrl ? 'none' : undefined,
+                      textShadow: editBannerUrl ? '0 1px 2px rgba(0,0,0,0.8)' : undefined,
+                      marginBottom: 0,
+                      borderRadius: 0,
+                      border: 'none'
+                    }}>
+                      <Avatar name={editName || community.name} url={editAvatarUrl} size={44} />
+                      <div className="cmu-srv-meta" style={{ flex: 1 }}>
+                        <div className="cmu-srv-name">{editName || community.name}</div>
+                        <div className="cmu-srv-sub">
+                          {community.members.length} {plural(community.members.length, 'участник', 'участника', 'участников')}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="cmu-set-header" style={{ background: 'var(--surface-2)', border: '1px solid var(--line)', borderRadius: 'var(--r-md)', padding: '16px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-bright)' }}>Аватар сообщества</span>
+                      <div style={{ display: 'flex', gap: 8 }}>
                         <input type="file" hidden accept="image/png, image/jpeg, image/webp" ref={groupAvatarRef} onChange={uploadCommunityAvatar} />
-                        <button type="button" className="fr-btn" disabled={isUpdating} onClick={() => groupAvatarRef.current?.click()}>Изменить аватар</button>
+                        <button type="button" className="fr-btn" disabled={isUpdating} onClick={() => groupAvatarRef.current?.click()}>Загрузить</button>
                         {editAvatarUrl && (
                           <button type="button" className="fr-btn-ghost" onClick={() => setEditAvatarUrl(null)}>Удалить</button>
                         )}
                       </div>
-                      <div className="cmu-set-row">
+                    </div>
+                    <div style={{ height: 1, background: 'var(--line)' }} />
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-bright)' }}>Баннер сообщества</span>
+                      <div style={{ display: 'flex', gap: 8 }}>
                         <input type="file" hidden accept="image/png, image/jpeg, image/webp" ref={groupBannerRef} onChange={uploadCommunityBanner} />
-                        <button type="button" className="fr-btn" disabled={isUpdating} onClick={() => groupBannerRef.current?.click()}>Изменить баннер</button>
+                        <button type="button" className="fr-btn" disabled={isUpdating} onClick={() => groupBannerRef.current?.click()}>Загрузить</button>
                         {editBannerUrl && (
                           <button type="button" className="fr-btn-ghost" onClick={() => setEditBannerUrl(null)}>Удалить</button>
                         )}
                       </div>
                     </div>
                   </div>
+
                   <div className="cmu-set-field">
                     <label className="cmu-set-label">НАЗВАНИЕ СООБЩЕСТВА</label>
                     <input className="cmu-set-input" value={editName} onChange={e => setEditName(e.target.value)} required minLength={2} maxLength={50} />
@@ -398,7 +431,7 @@ export default function CommunityLayout() {
                   </button>
                   {canManageCommunity && (
                     <button onClick={() => { setMenuOpen(false); setEditName(community.name); setEditDescription(community.description || ''); setEditAvatarUrl(community.avatarUrl || null); setEditBannerUrl(community.bannerUrl || null); setSettingsOpen(true); }}>
-                      <Icon name="settings" size={16} /> Настройки
+                      <Icon name="gear" size={16} /> Настройки
                     </button>
                   )}
                   <button className="fr-menu-danger" onClick={leaveCommunity}>
@@ -469,32 +502,65 @@ export default function CommunityLayout() {
     {settingsOpen && (
       <Modal title="Настройки сообщества" onClose={() => setSettingsOpen(false)}>
         <form className="cmu-settings-form" onSubmit={handleUpdateCommunity}>
-          <div style={{ display: 'flex', gap: 16, marginBottom: 20, borderBottom: '1px solid var(--border)', paddingBottom: 8 }}>
-            <button type="button" className={cx('fr-btn-ghost', settingsTab === 'general' && 'active')} onClick={() => setSettingsTab('general')}>Общие</button>
-            <button type="button" className={cx('fr-btn-ghost', settingsTab === 'onboarding' && 'active')} onClick={() => setSettingsTab('onboarding')}>Онбординг</button>
+          <div className="cmu-settings-tabs">
+            <button type="button" className={cx('cmu-settings-tab', settingsTab === 'general' && 'active')} onClick={() => setSettingsTab('general')}>
+              <Icon name="gear" size={16} />
+              <span>Общие</span>
+            </button>
+            <button type="button" className={cx('cmu-settings-tab', settingsTab === 'onboarding' && 'active')} onClick={() => setSettingsTab('onboarding')}>
+              <Icon name="friends" size={16} />
+              <span>Онбординг</span>
+            </button>
           </div>
           
           {settingsTab === 'general' ? (
             <>
-              <div className="cmu-set-header">
-                <Avatar name={editName || community.name} url={editAvatarUrl} size={64} />
-                <div className="cmu-set-actions">
-                  <div className="cmu-set-row">
+              <div className="cmu-settings-preview-title">Предпросмотр карточки сообщества</div>
+              <div className="cmu-settings-preview">
+                <div className="cmu-srv" style={{
+                  backgroundImage: editBannerUrl ? `linear-gradient(rgba(0,0,0,0.5), rgba(0,0,0,0.8)), url(${editBannerUrl})` : undefined,
+                  backgroundSize: 'cover',
+                  backgroundPosition: 'center',
+                  borderBottom: editBannerUrl ? 'none' : undefined,
+                  textShadow: editBannerUrl ? '0 1px 2px rgba(0,0,0,0.8)' : undefined,
+                  marginBottom: 0,
+                  borderRadius: 0,
+                  border: 'none'
+                }}>
+                  <Avatar name={editName || community.name} url={editAvatarUrl} size={44} />
+                  <div className="cmu-srv-meta" style={{ flex: 1 }}>
+                    <div className="cmu-srv-name">{editName || community.name}</div>
+                    <div className="cmu-srv-sub">
+                      {community.members.length} {plural(community.members.length, 'участник', 'участника', 'участников')}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="cmu-set-header" style={{ background: 'var(--surface-2)', border: '1px solid var(--line)', borderRadius: 'var(--r-md)', padding: '16px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-bright)' }}>Аватар сообщества</span>
+                  <div style={{ display: 'flex', gap: 8 }}>
                     <input type="file" hidden accept="image/png, image/jpeg, image/webp" ref={groupAvatarRef} onChange={uploadCommunityAvatar} />
-                    <button type="button" className="fr-btn" disabled={isUpdating} onClick={() => groupAvatarRef.current?.click()}>Изменить аватар</button>
+                    <button type="button" className="fr-btn" disabled={isUpdating} onClick={() => groupAvatarRef.current?.click()}>Загрузить</button>
                     {editAvatarUrl && (
                       <button type="button" className="fr-btn-ghost" onClick={() => setEditAvatarUrl(null)}>Удалить</button>
                     )}
                   </div>
-                  <div className="cmu-set-row">
+                </div>
+                <div style={{ height: 1, background: 'var(--line)' }} />
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-bright)' }}>Баннер сообщества</span>
+                  <div style={{ display: 'flex', gap: 8 }}>
                     <input type="file" hidden accept="image/png, image/jpeg, image/webp" ref={groupBannerRef} onChange={uploadCommunityBanner} />
-                    <button type="button" className="fr-btn" disabled={isUpdating} onClick={() => groupBannerRef.current?.click()}>Изменить баннер</button>
+                    <button type="button" className="fr-btn" disabled={isUpdating} onClick={() => groupBannerRef.current?.click()}>Загрузить</button>
                     {editBannerUrl && (
                       <button type="button" className="fr-btn-ghost" onClick={() => setEditBannerUrl(null)}>Удалить</button>
                     )}
                   </div>
                 </div>
               </div>
+
               <div className="cmu-set-field">
                 <label className="cmu-set-label">НАЗВАНИЕ СООБЩЕСТВА</label>
                 <input className="cmu-set-input" value={editName} onChange={e => setEditName(e.target.value)} required minLength={2} maxLength={50} />
