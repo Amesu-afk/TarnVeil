@@ -4,6 +4,7 @@ import Avatar from '../../components/ui/Avatar'
 import { Icon } from '../../components/ui/Icon'
 import { cx } from '../../lib/ui'
 import { api, fileUrl } from '../../lib/api'
+import { replaceMentionsWithIds } from '../../lib/mentions'
 import { downscaleImage } from '../../lib/image'
 import { EMOJIS } from '../../lib/emoji'
 import { formatAgo, formatSize, renderContent, displayOf } from '../../lib/format'
@@ -159,8 +160,12 @@ export default function Thread() {
   async function submit() {
     const content = text.trim()
     if ((!content && !pendingFile) || !disc) return
+    
+    // Преобразуем @username в <@userId> перед отправкой на бэкенд
+    const resolvedContent = replaceMentionsWithIds(content, community.members)
+    
     try {
-      const r = await api.addPost(disc.id, { content, parentId: replyTo?.id, attachment: pendingFile ?? undefined }, token)
+      const r = await api.addPost(disc.id, { content: resolvedContent, parentId: replyTo?.id, attachment: pendingFile ?? undefined }, token)
       setDisc((prev) => (prev ? { ...prev, posts: [...prev.posts, r.post] } : prev))
       setText('')
       setReplyTo(null)
@@ -196,7 +201,7 @@ export default function Thread() {
     const match = before.match(/@([^\s<@]*)$/)
     if (!match) return
     const start = cursorPos - match[0].length
-    const token = `<@${member.id}> `
+    const token = `@${member.username} `
     const newText = text.slice(0, start) + token + text.slice(cursorPos)
     setText(newText)
     setMentionQuery(null)
