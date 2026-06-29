@@ -2,9 +2,8 @@ import type { Server } from 'socket.io'
 import type { Prisma } from '@prisma/client'
 import { prisma } from './lib/prisma'
 import { verifyToken, isAdmin, type TokenPayload } from './lib/auth'
-import { canManageServer } from './lib/perms'
-import { isUserMuted } from './lib/perms'
-import { setIO } from './lib/realtime'
+import { canManageServer, isUserMuted, logAudit } from './lib/perms'
+import { setIO, emitToServer } from './lib/realtime'
 import { sendPushToUser, pushEnabled } from './lib/push'
 import { grantCallAccess } from './lib/callGrants'
 import { decryptDM, encryptDM } from './lib/dmCrypto'
@@ -215,6 +214,8 @@ async function areFriends(a: string, b: string): Promise<boolean> {
   return !!fr
 }
 
+const spamTracker = new Map<string, number[]>()
+
 export function setupSocket(io: Server) {
   setIO(io) // дать REST-роутам возможность слать события через сокет (друзья/личка)
 
@@ -384,6 +385,55 @@ export function setupSocket(io: Server) {
 
       const muteCheck = await isUserMuted(user.userId, channel.serverId)
       if (muteCheck.muted) return
+
+      // Авто-модерация: Защита от спама (rate limit: не более 5 сообщений за 5 секунд)
+      const spamKey = `${user.userId}:${channel.serverId}`
+      const spamNow = Date.now()
+      const userTicks = spamTracker.get(spamKey) || []
+      const recentTicks = userTicks.filter(t => spamNow - t < 5000)
+      recentTicks.push(spamNow)
+      spamTracker.set(spamKey, recentTicks)
+
+      if (recentTicks.length > 5) {
+        // Участник спамит! Автоматически выдаём мут на 5 минут
+        const durationMin = 5
+        const expiresAt = new Date(spamNow + durationMin * 60 * 1000)
+        
+        await prisma.punishment.create({
+          data: {
+            serverId: channel.serverId,
+            userId: user.userId,
+            moderatorId: 'system', // Системный мут
+            type: 'mute',
+            reason: 'Авто-модерация: Спам сообщениями',
+            expiresAt
+          }
+        })
+        
+        // Логируем в аудит
+        await logAudit(
+          channel.serverId,
+          'system',
+          'System',
+          'mute',
+          'user',
+          user.userId,
+          user.username,
+          'Auto-Moderation: Spamming messages (5 min mute)'
+        ).catch(() => {})
+
+        // Сообщаем всем в комнате
+        emitToServer(channel.serverId, 'member_punished', {
+          serverId: channel.serverId,
+          userId: user.userId,
+          type: 'mute',
+          expiresAt
+        })
+
+        // Отправляем системное сообщение об ошибке пользователю
+        socket.emit('error', { message: 'Вы замучены на 5 минут за спам сообщениями.' })
+        return
+      }
 
       const message = await prisma.message.create({
         data: {
