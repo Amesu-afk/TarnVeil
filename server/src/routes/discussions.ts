@@ -79,6 +79,9 @@ export async function discussionsRoutes(app: FastifyInstance) {
     const { serverId } = request.params as { serverId: string }
     if (!(await canAccess(user.userId, serverId, isAdmin(user)))) return reply.code(403).send({ error: 'Нет доступа' })
 
+    const muteCheck = await isUserMuted(user.userId, serverId)
+    if (muteCheck.muted) return reply.code(403).send({ error: 'Вы замучены в этом сообществе' })
+
     const body = request.body as { title?: string; content?: string; tags?: string[] | string }
     const title = (body.title || '').trim().slice(0, 120)
     if (!title) return reply.code(400).send({ error: 'Нужен заголовок' })
