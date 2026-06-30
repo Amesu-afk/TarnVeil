@@ -116,6 +116,7 @@ export default function Members() {
 
   // Управлять ролями может владелец сообщества, глобальный админ сервиса
   // или участник с ролью «администратор».
+  const roleRank = (r?: string) => (r === 'owner' ? 0 : r === 'admin' ? 1 : r === 'moderator' ? 2 : 3)
   const myRole = community.members.find((m) => m.id === user.id)?.role
   const canManage = community.ownerId === user.id || !!user.isAdmin || myRole === 'admin'
   const canModerate = canManage || myRole === 'moderator'
@@ -128,7 +129,6 @@ export default function Members() {
 
   const query = q.trim().toLowerCase()
   const byName = (a: PersonUser, b: PersonUser) => nameOf(a).localeCompare(nameOf(b), 'ru')
-  const roleRank = (r?: string) => (r === 'owner' ? 0 : r === 'admin' ? 1 : r === 'moderator' ? 2 : 3)
   const members = community.members
     .filter((m) => !query || nameOf(m).toLowerCase().includes(query))
     .sort((a, b) => roleRank(a.role) - roleRank(b.role) || byName(a, b))

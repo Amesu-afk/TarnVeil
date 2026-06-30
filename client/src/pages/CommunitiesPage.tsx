@@ -5,7 +5,7 @@ import Avatar from '../components/ui/Avatar'
 import Modal from '../components/ui/Modal'
 import { Icon } from '../components/ui/Icon'
 import { avatarColor, cx } from '../lib/ui'
-import { api } from '../lib/api'
+import { api, fileUrl } from '../lib/api'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData, type Community } from '../app/AppData'
 import { useIsMobile } from '../lib/useIsMobile'
@@ -81,11 +81,24 @@ function DesktopCommunities() {
   function renderCard(s: Community) {
     const owner = s.ownerId === meId
     const channelCount = s.channels.length
+    const themed = Boolean(s.bannerUrl)
     return (
-      <div className="cm-card" key={s.id}>
+      <div
+        className={cx('cm-card', themed && 'themed')}
+        key={s.id}
+        style={
+          themed
+            ? {
+                backgroundImage: `linear-gradient(90deg, rgba(14,14,20,0.52) 0%, rgba(14,14,20,0.44) 42%, rgba(14,14,20,0.74) 100%), url(${fileUrl(s.bannerUrl)})`,
+                backgroundSize: 'cover',
+                backgroundPosition: 'center',
+              }
+            : undefined
+        }
+      >
         <div className="cm-accent" style={{ background: avatarColor(s.name) }} />
         <div className="cm-card-row">
-          <Avatar name={s.name} size={56} />
+          <Avatar name={s.name} url={s.avatarUrl} size={56} />
           <div className="cm-card-info">
             <div className="cm-card-name">
               {s.name}

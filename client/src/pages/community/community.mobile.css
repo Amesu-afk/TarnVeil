@@ -1,7 +1,3 @@
-/* ===== Сообщество на мобилке: шапка + горизонтальные вкладки + контент.
-   Шелл — префикс cmm-; контент разделов переиспользует cmu-* с мобильными
-   оверрайдами (выше по специфичности через .cmm-body). ===== */
-
 .cmm-layout {
   height: 100%;
   display: flex;
@@ -9,14 +5,26 @@
   background: var(--bg-app);
 }
 
-/* Шапка сообщества */
+.cmm-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background:
+    linear-gradient(180deg, rgba(10, 11, 18, 0.98), rgba(10, 11, 18, 0.92)),
+    radial-gradient(circle at top center, rgba(124, 92, 255, 0.14), transparent 58%);
+  backdrop-filter: blur(16px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18);
+}
+
 .cmm-header {
   flex: none;
   display: flex;
   align-items: center;
   gap: var(--sp-2);
-  padding: calc(env(safe-area-inset-top) + 10px) var(--sp-3) 10px;
+  padding: calc(env(safe-area-inset-top) + 10px) var(--sp-3) 8px;
 }
+
 .cmm-back {
   flex: none;
   width: 36px;
@@ -27,10 +35,12 @@
   border-radius: var(--r-md);
   color: var(--text-muted);
 }
+
 .cmm-back:active {
   background: var(--surface-2);
   color: var(--text-bright);
 }
+
 .cmm-srv-name {
   flex: 1;
   min-width: 0;
@@ -41,117 +51,438 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
 .cmm-more-wrap {
   position: relative;
   flex: none;
 }
 
-/* Горизонтальные вкладки */
-.cmm-tabs {
-  flex: none;
+.cmm-tabs-row {
+  position: relative;
   display: flex;
-  gap: 4px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  padding: 0 var(--sp-3) 8px;
-  /* Подсказка прокрутки: правый край затухает, если вкладки не влезают */
-  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
-  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+  align-items: center;
+  gap: 10px;
+  padding: 0 var(--sp-3) 10px;
 }
+
+.cmm-tabs-rail {
+  position: relative;
+  display: block;
+  flex: 1;
+  min-width: 0;
+  padding: 4px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 18px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
+}
+
+.cmm-actions-slot {
+  flex: none;
+  width: 103px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.cmm-tabs {
+  display: flex;
+  width: 100%;
+  gap: 6px;
+  overflow-x: auto;
+  margin: 0;
+  min-width: 0;
+  padding: 0;
+  scroll-behavior: smooth;
+  scrollbar-width: none;
+  scroll-padding-inline: 4px;
+  border-radius: 14px;
+}
+
 .cmm-tabs::-webkit-scrollbar {
   display: none;
 }
-.cmm-tab {
-  flex: none;
-  padding: 8px 14px;
-  border-radius: var(--r-md);
-  color: var(--text-muted);
-  font-size: var(--fs-md);
-  font-weight: 600;
-  text-decoration: none;
-  white-space: nowrap;
-}
-.cmm-tab.active {
-  background: var(--brand);
+
+.cmm-tabs-arrow {
+  position: absolute;
+  top: 50%;
+  z-index: 3;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  transform: translateY(-50%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  background: linear-gradient(135deg, rgba(143, 122, 255, 0.96), rgba(122, 92, 255, 0.92));
   color: #fff;
+  box-shadow: 0 0 0 4px rgba(18, 19, 28, 0.9), 0 10px 18px rgba(124, 92, 255, 0.24);
+  transition: background 0.14s ease, border-color 0.14s ease, opacity 0.14s ease, transform 0.14s ease;
 }
 
-/* Тело раздела (Outlet) */
+.cmm-tabs-arrow.prev {
+  left: 6px;
+}
+
+.cmm-tabs-arrow.next {
+  right: 6px;
+}
+
+.cmm-tabs-arrow:not(:disabled):hover,
+.cmm-tabs-arrow:not(:disabled):active {
+  background: linear-gradient(135deg, rgba(157, 138, 255, 1), rgba(135, 108, 255, 0.98));
+  border-color: rgba(143, 122, 255, 0.5);
+}
+
+.cmm-tabs-arrow:not(:disabled):active {
+  transform: translateY(-50%) scale(0.94);
+}
+
+.cmm-tabs-arrow:disabled {
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.cmm-tab {
+  flex: none;
+  padding: 9px 12px;
+  border-radius: 14px;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.cmm-tab:hover,
+.cmm-tab:active {
+  color: var(--text-bright);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.cmm-tab.active {
+  background: linear-gradient(135deg, rgba(143, 122, 255, 0.96), rgba(122, 92, 255, 0.92));
+  color: #fff;
+  box-shadow: 0 10px 20px rgba(124, 92, 255, 0.22);
+}
+
 .cmm-body {
   flex: 1;
   min-height: 0;
   overflow: hidden;
 }
 
-/* Контент разделов на мобилке: одна колонка, без правой панели */
 .cmm-body .cmu-2col {
   grid-template-columns: minmax(0, 1fr);
 }
-.cmm-body .cmu-right {
+
+.cmm-body .cmu-right:not(.cmu-right-drawer) {
   display: none;
 }
+
+.cmm-body .cmu-right-drawer {
+  display: block;
+  overflow-y: auto;
+  padding: var(--sp-5);
+}
+
 .cmm-body .cmu-center {
   padding: var(--sp-4) var(--sp-4) calc(var(--sp-8) + env(safe-area-inset-bottom));
 }
 
-/* Обзор: баннер компактнее, «Пригласить» на всю ширину */
+.cmm-body .cmu-mobile-tools {
+  padding: 0 var(--sp-4);
+  margin: 2px 0 12px;
+}
+
+.cmm-actions-slot .cmu-right-toggle,
+.cmm-body .cmu-right-toggle {
+  min-height: 36px;
+  padding-inline: 13px;
+  background: rgba(255, 255, 255, 0.04);
+  backdrop-filter: blur(8px);
+}
+
+.cmm-actions-slot .cmu-right-toggle {
+  position: static;
+  width: auto;
+  height: auto;
+  gap: 8px;
+  padding: 0 14px;
+  border-radius: 999px;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.16);
+}
+
 .cmm-body .cmu-banner {
   flex-wrap: wrap;
   gap: var(--sp-3);
   padding: var(--sp-4);
 }
+
 .cmm-body .cmu-banner-info h1 {
   font-size: var(--fs-xl);
 }
+
 .cmm-body .cmu-invite-btn {
   flex-basis: 100%;
   justify-content: center;
   padding: 11px;
 }
 
-/* Заголовки разделов компактнее */
 .cmm-body .cmu-head h1,
 .cmm-body .ds-head h1,
 .cmm-body .th-header-main h1 {
   font-size: var(--fs-xl);
 }
 
-/* Обсуждения (список): шапка стопкой, «Начать обсуждение» на всю ширину */
 .cmm-body .ds-head {
   flex-direction: column;
   align-items: stretch;
   gap: var(--sp-3);
 }
+
 .cmm-body .ds-new {
   justify-content: center;
 }
 
-/* Голосовые: шапка стопкой, действия события переносятся под карточку */
 .cmm-body .cmu-head-row {
   flex-direction: column;
   align-items: stretch;
   gap: var(--sp-3);
 }
+
 .cmm-body .cmu-head-row .cmu-invite-btn {
   flex: 1;
   justify-content: center;
 }
+
+.cmm-body .cmu-voice-head {
+  margin-bottom: 12px;
+}
+
+.cmm-body .cmu-voice-page.in-room .cmu-voice-head {
+  display: none;
+}
+
+@media (min-width: 480px) and (max-width: 819px) {
+  .cmm-tabs-row {
+    padding-bottom: 6px;
+  }
+
+  .cmm-body .cmu-center {
+    padding-top: 10px;
+  }
+}
+
+@media (max-width: 420px) {
+  .cmm-tabs-row {
+    gap: 8px;
+    padding-inline: 10px;
+  }
+
+  .cmm-tabs {
+    gap: 4px;
+  }
+
+  .cmm-tabs-rail {
+    border-radius: 16px;
+  }
+
+  .cmm-tab {
+    padding: 8px 10px;
+    font-size: 12px;
+    line-height: 1.1;
+  }
+
+  .cmm-tabs-arrow {
+    width: 26px;
+    height: 26px;
+  }
+
+  .cmm-tabs-arrow.prev {
+    left: 5px;
+  }
+
+  .cmm-tabs-arrow.next {
+    right: 5px;
+  }
+
+  .cmm-actions-slot {
+    width: 98px;
+  }
+
+  .cmm-actions-slot .cmu-right-toggle {
+    min-height: 34px;
+    padding-inline: 11px;
+  }
+
+  .cmm-body .sp-entry {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 10px 12px;
+    margin-top: 0;
+    padding: 14px;
+  }
+
+  .cmm-body .sp-entry-ic {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .cmm-body .sp-entry-info {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .cmm-body .sp-entry-title {
+    font-size: var(--fs-sm);
+    line-height: 1.3;
+  }
+
+  .cmm-body .sp-entry-sub {
+    margin-top: 4px;
+    font-size: var(--fs-xs);
+    line-height: 1.4;
+  }
+
+  .cmm-body .sp-entry .cmu-vbtn {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-content: center;
+    width: 100%;
+    min-height: 40px;
+  }
+
+  .cmm-body .cmu-room-kicker h2 {
+    font-size: 19px;
+  }
+
+  .cmm-body .cmu-room-channel {
+    flex-wrap: wrap;
+  }
+
+  .cmm-body .cmu-room-channel i {
+    padding: 4px 8px;
+  }
+}
+
+@media (max-width: 360px) {
+  .cmm-tabs-row {
+    gap: 6px;
+  }
+
+  .cmm-tabs {
+    gap: 3px;
+  }
+
+  .cmm-tabs-rail {
+    padding: 3px;
+  }
+
+  .cmm-tab {
+    padding: 7px 8px;
+    font-size: 11px;
+  }
+
+  .cmm-tabs-arrow {
+    width: 24px;
+    height: 24px;
+  }
+
+  .cmm-tabs-arrow.prev {
+    left: 4px;
+  }
+
+  .cmm-tabs-arrow.next {
+    right: 4px;
+  }
+
+  .cmm-actions-slot {
+    width: 34px;
+  }
+
+  .cmm-actions-slot .cmu-right-toggle {
+    width: 100%;
+    min-width: 34px;
+    min-height: 34px;
+    padding: 0;
+  }
+
+  .cmm-actions-slot .cmu-right-toggle span {
+    display: none;
+  }
+}
+
+@container spatial-stage (max-width: 460px) {
+  .sp-room .sp-zone-label {
+    max-width: 112px;
+    justify-content: center;
+    text-align: center;
+    line-height: 1.15;
+  }
+
+  .sp-room .sp-zone-desk {
+    left: 2%;
+    top: 3%;
+    width: 118px;
+    height: 105px;
+  }
+
+  .sp-room .sp-zone-center {
+    right: 1%;
+    left: auto;
+    top: 2%;
+    width: 138px;
+    height: 110px;
+    margin-left: 0;
+  }
+
+  .sp-room .sp-zone-music {
+    right: 2%;
+    top: auto;
+    bottom: 4%;
+    width: 108px;
+    height: 98px;
+  }
+
+  .sp-room .sp-zone-quiet {
+    left: 1%;
+    bottom: 2%;
+    width: 138px;
+    height: 124px;
+  }
+
+  .sp-room .sp-hint {
+    right: 50%;
+    bottom: 9px;
+    max-width: 116px;
+    transform: translateX(50%);
+    text-align: center;
+  }
+}
+
 .cmm-body .cmu-ev-card {
   flex-wrap: wrap;
 }
+
 .cmm-body .cmu-ev-actions {
   flex-basis: 100%;
   flex-wrap: wrap;
   margin-top: var(--sp-2);
 }
 
-/* Тред: компактные отступы, меньший заголовок и отступ ответов */
 .cmm-body .th-scroll {
   padding: var(--sp-4);
 }
+
 .cmm-body .th-post.reply {
   margin-left: var(--sp-5);
 }
+
 .cmm-body .th-composer {
   padding: var(--sp-3) var(--sp-4) var(--sp-4);
 }

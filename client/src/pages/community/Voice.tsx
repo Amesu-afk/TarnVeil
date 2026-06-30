@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import Avatar from '../../components/ui/Avatar'
 import Modal from '../../components/ui/Modal'
@@ -32,6 +32,7 @@ function durLabel(min: number): string {
 }
 
 export default function Voice() {
+  const pageRef = useRef<HTMLDivElement>(null)
   const community = useOutletContext<Community>()
   const { token, user } = useAppCtx()
   const data = useAppData()
@@ -69,6 +70,11 @@ export default function Voice() {
     loadEvents()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [community.id, token])
+
+  useEffect(() => {
+    if (!inSpatial) return
+    pageRef.current?.closest<HTMLElement>('.cmu-center')?.scrollTo({ top: 0, behavior: 'auto' })
+  }, [inSpatial])
 
   async function createRoom(e: FormEvent) {
     e.preventDefault()
@@ -200,7 +206,7 @@ export default function Voice() {
 
   return (
     <CmSection>
-      <div className={cx('cmu-voice-page', inSpatial && 'in-room')}>
+      <div ref={pageRef} className={cx('cmu-voice-page', inSpatial && 'in-room')}>
         <div className="cmu-head cmu-head-row cmu-voice-head">
           <div>
             <h1>Голосовые</h1>

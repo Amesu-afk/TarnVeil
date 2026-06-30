@@ -22,6 +22,33 @@
   background: var(--bg-app);
 }
 
+/* Голосовая плашка занимает собственную полосу над нижней навигацией. */
+.app-root.mobile:has(> .voice-float) .app-main {
+  padding-bottom: 68px;
+}
+
+.app-root.mobile > .voice-float {
+  right: 8px;
+  bottom: calc(var(--m-nav-h) + env(safe-area-inset-bottom) + 8px);
+  max-width: calc(100vw - 16px);
+}
+
+@media (max-width: 360px) {
+  .app-root.mobile > .voice-float {
+    gap: 8px;
+    padding: 8px 10px;
+  }
+
+  .app-root.mobile > .voice-float .voice-float-label {
+    max-width: 132px;
+  }
+
+  .app-root.mobile > .voice-float .voice-float-btn {
+    width: 36px;
+    height: 36px;
+  }
+}
+
 /* ===== Шапка экрана ===== */
 .m-header {
   display: flex;

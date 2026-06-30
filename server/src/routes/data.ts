@@ -314,7 +314,7 @@ export async function dataRoutes(app: FastifyInstance) {
     const user = getUserFromHeader(request.headers.authorization)
     if (!user) return reply.code(401).send({ error: 'Не авторизован' })
     const { serverId } = request.params as { serverId: string }
-    const { name, description, avatarUrl, bannerUrl } = (request.body ?? {}) as { name?: string; description?: string | null; avatarUrl?: string | null; bannerUrl?: string | null }
+    const { name, description, avatarUrl, bannerUrl, onboardingEnabled, rules } = (request.body ?? {}) as { name?: string; description?: string | null; avatarUrl?: string | null; bannerUrl?: string | null; onboardingEnabled?: boolean; rules?: string | null }
     
     const server = await prisma.server.findUnique({ where: { id: serverId }, select: { ownerId: true } })
     if (!server) return reply.code(404).send({ error: 'Сервер не найден' })
@@ -329,12 +329,14 @@ export async function dataRoutes(app: FastifyInstance) {
     if (description !== undefined) updateData.description = description
     if (avatarUrl !== undefined) updateData.avatarUrl = avatarUrl
     if (bannerUrl !== undefined) updateData.bannerUrl = bannerUrl
+    if (typeof onboardingEnabled === 'boolean') updateData.onboardingEnabled = onboardingEnabled
+    if (rules !== undefined) updateData.rules = rules
 
     if (Object.keys(updateData).length > 0) {
       const updated = await prisma.server.update({
         where: { id: serverId },
         data: updateData,
-        select: { id: true, name: true, description: true, avatarUrl: true, bannerUrl: true }
+        select: { id: true, name: true, description: true, avatarUrl: true, bannerUrl: true, onboardingEnabled: true, rules: true }
       })
       emitToServer(serverId, 'server_updated', { serverId, ...updated })
       return reply.send({ server: updated })

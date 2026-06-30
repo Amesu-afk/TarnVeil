@@ -3,7 +3,7 @@
 set -e
 export DEBIAN_FRONTEND=noninteractive
 APP=/opt/rudiscord
-DOMAIN=89.169.4.34.sslip.io
+DOMAIN=tarnveil.ru
 
 echo "== [1/6] Зависимости сервера =="
 cd "$APP/server"

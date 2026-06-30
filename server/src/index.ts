@@ -52,8 +52,13 @@ fastify.register(rateLimit, {
   timeWindow: '1 minute'
 })
 
-// CORS — чтобы рендерер Electron (другой origin) мог обращаться к HTTP API
-fastify.register(cors, { origin: true })
+// CORS — dev-клиент на :5173 ходит к API на :3001, поэтому нужны не только GET/POST,
+// но и PATCH/DELETE/OPTIONS для настроек сообществ, удаления и прочих мутаций.
+fastify.register(cors, {
+  origin: true,
+  methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
+})
 
 // Загрузка файлов (вложения в чат): один файл за раз, максимум 10 МБ.
 // throwFileSizeLimit: false — при превышении поток обрезается (truncated), без исключения.

@@ -142,6 +142,7 @@ interface AppData {
   removeFriend: (id: string) => Promise<void>
   deleteDmConversation: (id: string) => Promise<void>
   reload: () => void
+  reloadServers: () => Promise<void>
   // личка
   socket: Socket | null
   conversations: Conversation[]
@@ -279,7 +280,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const loadServers = useCallback(async () => {
     try {
       const d = await api.getServers(token)
-      setServers(d.servers)
+      if (Array.isArray(d.servers)) setServers(d.servers)
     } catch {
       /* игнор */
     }
@@ -758,6 +759,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     statusOf,
     setStatus,
     reloadGroupDms: loadGroupDms,
+    reloadServers: loadServers,
   }
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>

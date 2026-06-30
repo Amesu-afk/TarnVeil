@@ -46,16 +46,55 @@ export interface Server {
 //                                 грузится с https://localhost, и origin указал бы не туда
 //  - веб (сервер сам отдаёт билд) → тот же origin, откуда открыта страница
 const PROD_API = 'https://tarnveil.ru'
+const DEV_HOST =
+  typeof window !== 'undefined' && window.location.hostname
+    ? window.location.hostname
+    : 'localhost'
+const DEV_API = `http://${DEV_HOST}:3001`
 const BASE = import.meta.env.DEV
-  ? 'http://127.0.0.1:3001'
+  ? DEV_API
   : Capacitor.isNativePlatform()
     ? PROD_API
     : window.location.origin
+let activeBase = BASE
+
+function unique<T>(items: T[]): T[] {
+  return [...new Set(items)]
+}
+
+function devBaseCandidates(): string[] {
+  if (!import.meta.env.DEV) return [activeBase]
+  return unique([activeBase, DEV_API, 'http://127.0.0.1:3001', 'http://localhost:3001'])
+}
+
+async function fetchWithBaseFallback(
+  path: string,
+  makeOptions: (signal: AbortSignal) => RequestInit,
+): Promise<Response> {
+  let lastError: unknown = null
+
+  for (const base of devBaseCandidates()) {
+    const ctrl = new AbortController()
+    const timer = setTimeout(() => ctrl.abort(), 20000)
+    try {
+      const res = await fetch(`${base}${path}`, makeOptions(ctrl.signal))
+      activeBase = base
+      return res
+    } catch (err) {
+      lastError = err
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  throw lastError
+}
 
 // Абсолютный адрес файла на сервере. В dev страница на :5173, а файлы на :3001 —
 // относительный «/uploads/..» вёл бы не туда, поэтому префиксим BASE.
 export function fileUrl(path: string): string {
-  return `${BASE}${path}`
+  if (/^(?:https?:|data:|blob:)/i.test(path)) return path
+  return `${BASE}${path.startsWith('/') ? path : `/${path}`}`
 }
 
 // Ошибка запроса с HTTP-статусом — чтобы отличать 401 (токен невалиден → на логин)
@@ -77,13 +116,14 @@ async function request(path: string, options: RequestInit = {}, token: string | 
   if (token) headers.Authorization = `Bearer ${token}`
 
   // Таймаут, чтобы запрос не висел вечно на перегруженном сервере
-  const ctrl = new AbortController()
-  const timer = setTimeout(() => ctrl.abort(), 20000)
   let res: Response
   try {
-    res = await fetch(`${BASE}${path}`, { ...options, headers, signal: ctrl.signal })
-  } finally {
-    clearTimeout(timer)
+    res = await fetchWithBaseFallback(path, (signal) => ({ ...options, headers, signal }))
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new ApiError('Сервер слишком долго не отвечает', 0)
+    }
+    throw new ApiError('Не удалось связаться с сервером', 0)
   }
   const data = await res.json().catch(() => ({}))
   if (!res.ok) throw new ApiError(data.error || `Ошибка ${res.status}`, res.status)
@@ -118,11 +158,20 @@ export const api = {
   uploadFile: async (file: File, token: string) => {
     const form = new FormData()
     form.append('file', file)
-    const res = await fetch(`${BASE}/upload`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
-      body: form
-    })
+    let res: Response
+    try {
+      res = await fetchWithBaseFallback('/upload', (signal) => ({
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: form,
+        signal,
+      }))
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        throw new Error('Сервер слишком долго принимает файл')
+      }
+      throw new Error('Не удалось загрузить файл на сервер')
+    }
     const data = await res.json().catch(() => ({}))
     if (!res.ok) throw new Error(data.error || `Ошибка ${res.status}`)
     return data as { url: string; name: string; type: string; size: number }

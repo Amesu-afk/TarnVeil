@@ -4,8 +4,12 @@ import { Capacitor } from '@capacitor/core'
 // Адрес сокет-сервера — та же логика, что и для HTTP в api.ts:
 //  dev → локальный; Android (Capacitor) → абсолютный прод; веб → origin страницы.
 const PROD_API = 'https://tarnveil.ru'
+const DEV_HOST =
+  typeof window !== 'undefined' && window.location.hostname
+    ? window.location.hostname
+    : 'localhost'
 const SERVER_URL = import.meta.env.DEV
-  ? 'http://127.0.0.1:3001'
+  ? `http://${DEV_HOST}:3001`
   : Capacitor.isNativePlatform()
     ? PROD_API
     : window.location.origin

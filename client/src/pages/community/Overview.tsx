@@ -4,6 +4,7 @@ import Avatar from '../../components/ui/Avatar'
 import Modal from '../../components/ui/Modal'
 import { Icon } from '../../components/ui/Icon'
 import { api } from '../../lib/api'
+import { fileUrl } from '../../lib/api'
 import { formatAgo } from '../../lib/format'
 import { useAppCtx } from '../../app/AppContext'
 import { useAppData, type Community } from '../../app/AppData'
@@ -105,8 +106,19 @@ export default function Overview() {
 
   return (
     <CmSection right={right}>
-      <div className="cmu-banner">
-        <Avatar name={community.name} size={64} />
+      <div
+        className="cmu-banner"
+        style={{
+          backgroundImage: community.bannerUrl
+            ? `linear-gradient(rgba(0,0,0,0.5), rgba(0,0,0,0.8)), url(${fileUrl(community.bannerUrl)})`
+            : undefined,
+          backgroundSize: 'cover',
+          backgroundPosition: 'center',
+          borderBottom: community.bannerUrl ? 'none' : undefined,
+          textShadow: community.bannerUrl ? '0 1px 2px rgba(0,0,0,0.8)' : undefined,
+        }}
+      >
+        <Avatar name={community.name} url={community.avatarUrl} size={64} />
         <div className="cmu-banner-info">
           <h1>{community.name}</h1>
           <div className="cmu-banner-stats">

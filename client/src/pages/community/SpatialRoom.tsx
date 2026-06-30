@@ -36,14 +36,14 @@ export default function SpatialRoom() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [volFor, setVolFor] = useState<string | null>(null)
   const [fscale, setFscale] = useState(1) // масштаб мебели под ширину пола (чтобы не наслаивалась)
-  const actorScale = Math.max(0.42, Math.pow(fscale, 1.5))
+  const actorScale = Math.max(0.62, Math.pow(fscale, 1.5))
 
   // Подгоняем размер мебели под фактическую ширину пола — на узком экране она не «налезает».
   useEffect(() => {
     const el = floorRef.current
     if (!el) return
     const ro = new ResizeObserver(() => {
-      setFscale(Math.max(0.5, Math.min(1, el.clientWidth / 760)))
+      setFscale(Math.max(0.72, Math.min(1, el.clientWidth / 760)))
     })
     ro.observe(el)
     return () => ro.disconnect()
@@ -242,7 +242,7 @@ export default function SpatialRoom() {
             </div>
 
             <div className="sp-hint">
-              <Icon name="signal" size={14} /> Перетащите себя мышкой
+              <Icon name="signal" size={14} /> Нажмите или перетащите себя
             </div>
           </div>
 

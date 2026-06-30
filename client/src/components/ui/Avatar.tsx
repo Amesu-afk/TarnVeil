@@ -10,6 +10,7 @@ export default function Avatar({
   square = true,
   online,
   className,
+  style: extraStyle,
 }: {
   name: string
   url?: string | null
@@ -17,6 +18,7 @@ export default function Avatar({
   square?: boolean
   online?: boolean
   className?: string
+  style?: React.CSSProperties
 }) {
   const radius = square ? Math.round(size * 0.32) : Math.round(size / 2)
   return (
@@ -28,6 +30,7 @@ export default function Avatar({
         borderRadius: radius,
         fontSize: Math.round(size * 0.42),
         background: url ? undefined : avatarColor(name),
+        ...extraStyle,
       }}
     >
       {url ? <img src={fileUrl(url)} alt="" /> : initial(name)}

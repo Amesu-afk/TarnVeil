@@ -1,10 +1,10 @@
-import { useState, useRef, type ChangeEvent, type FormEvent } from 'react'
-import { NavLink, Outlet, useNavigate, useParams } from 'react-router-dom'
+import { useEffect, useState, useRef, type ChangeEvent, type FormEvent } from 'react'
+import { NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router-dom'
 import Avatar from '../../components/ui/Avatar'
 import Modal from '../../components/ui/Modal'
 import { Icon } from '../../components/ui/Icon'
 import { cx } from '../../lib/ui'
-import { api } from '../../lib/api'
+import { api, fileUrl } from '../../lib/api'
 import { useAppCtx } from '../../app/AppContext'
 import { useAppData } from '../../app/AppData'
 import { useIsMobile } from '../../lib/useIsMobile'
@@ -17,8 +17,9 @@ import './community.mobile.css'
 export default function CommunityLayout() {
   const { id = '' } = useParams()
   const nav = useNavigate()
+  const location = useLocation()
   const isMobile = useIsMobile()
-  const { servers, reload } = useAppData()
+  const { servers, reload, reloadServers } = useAppData()
   const { token, user } = useAppCtx()
   const [menuOpen, setMenuOpen] = useState(false)
   const [inviteOpen, setInviteOpen] = useState(false)
@@ -36,11 +37,64 @@ export default function CommunityLayout() {
   const [editRules, setEditRules] = useState('')
   const [settingsTab, setSettingsTab] = useState<'general' | 'onboarding'>('general')
   const [isUpdating, setIsUpdating] = useState(false)
+  const [uploadingMedia, setUploadingMedia] = useState<'avatar' | 'banner' | null>(null)
   const [isAcceptingRules, setIsAcceptingRules] = useState(false)
   const groupAvatarRef = useRef<HTMLInputElement>(null)
   const groupBannerRef = useRef<HTMLInputElement>(null)
+  const mobileTabsRef = useRef<HTMLElement | null>(null)
+  const [tabsScrollState, setTabsScrollState] = useState({ canScrollPrev: false, canScrollNext: false })
 
   const community = servers.find((s) => s.id === id)
+
+  useEffect(() => {
+    if (!isMobile) {
+      setTabsScrollState({ canScrollPrev: false, canScrollNext: false })
+      return
+    }
+
+    const el = mobileTabsRef.current
+    if (!el) return
+
+    const sync = () => {
+      const activeTab = el.querySelector<HTMLElement>('.cmm-tab.active')
+      if (activeTab) {
+        const bounds = el.getBoundingClientRect()
+        const activeBounds = activeTab.getBoundingClientRect()
+        const activeLeft = activeTab.offsetLeft - el.offsetLeft
+        if (activeBounds.left < bounds.left) {
+          el.scrollLeft = Math.max(0, activeLeft - 4)
+        } else if (activeBounds.right > bounds.right) {
+          el.scrollLeft = activeLeft + activeTab.offsetWidth - el.clientWidth + 4
+        }
+      }
+      updateMobileTabsState()
+    }
+
+    sync()
+
+    const frame = window.requestAnimationFrame(sync)
+
+    const onScroll = () => updateMobileTabsState()
+    const onResize = () => sync()
+    const actionsHost = document.getElementById('community-mobile-actions')
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => sync())
+        : null
+
+    el.addEventListener('scroll', onScroll, { passive: true })
+    window.addEventListener('resize', onResize)
+    resizeObserver?.observe(el)
+    if (el.parentElement) resizeObserver?.observe(el.parentElement)
+    if (actionsHost) resizeObserver?.observe(actionsHost)
+
+    return () => {
+      window.cancelAnimationFrame(frame)
+      el.removeEventListener('scroll', onScroll)
+      window.removeEventListener('resize', onResize)
+      resizeObserver?.disconnect()
+    }
+  }, [isMobile, location.pathname, community])
 
   if (!community) {
     return (
@@ -54,6 +108,7 @@ export default function CommunityLayout() {
     )
   }
 
+  const activeCommunity = community
   const base = `/communities/${id}`
   const myRole = community.members.find((m: any) => m.id === user.id)?.role
   const myRulesAccepted = community.members.find((m: any) => m.id === user.id)?.rulesAccepted
@@ -70,6 +125,44 @@ export default function CommunityLayout() {
   if (canManageCommunity) {
     sections.push({ to: `${base}/audit`, label: 'Журнал', icon: 'shield', end: false })
   }
+  function updateMobileTabsState() {
+    const el = mobileTabsRef.current
+    if (!el) return
+    const maxScrollLeft = Math.max(0, el.scrollWidth - el.clientWidth)
+    const nextState = {
+      canScrollPrev: el.scrollLeft > 6,
+      canScrollNext: el.scrollLeft < maxScrollLeft - 6,
+    }
+    setTabsScrollState((current) =>
+      current.canScrollPrev === nextState.canScrollPrev && current.canScrollNext === nextState.canScrollNext
+        ? current
+        : nextState,
+    )
+  }
+
+  function scrollMobileTabs(direction: 'prev' | 'next') {
+    const el = mobileTabsRef.current
+    if (!el) return
+    const tabs = Array.from(el.querySelectorAll<HTMLElement>('.cmm-tab'))
+    const currentLeft = el.scrollLeft
+    const currentRight = currentLeft + el.clientWidth
+    const tabLeft = (tab: HTMLElement) => tab.offsetLeft - el.offsetLeft
+    const hiddenTab = direction === 'next'
+      ? tabs.find((tab) => tabLeft(tab) + tab.offsetWidth > currentRight + 4)
+      : [...tabs].reverse().find((tab) => tabLeft(tab) < currentLeft - 4)
+
+    if (!hiddenTab) return
+
+    const targetLeft = direction === 'next'
+      ? tabLeft(hiddenTab) + hiddenTab.offsetWidth - el.clientWidth + 4
+      : tabLeft(hiddenTab) - 4
+
+    el.scrollTo({ left: Math.max(0, targetLeft), behavior: 'smooth' })
+
+    window.requestAnimationFrame(() => updateMobileTabsState())
+    window.setTimeout(() => updateMobileTabsState(), 240)
+  }
+
   async function generateInvite(maxUses = inviteMaxUses, expiresIn = inviteExpiresIn) {
     setIsGeneratingInvite(true)
     try {
@@ -131,6 +224,7 @@ export default function CommunityLayout() {
         onboardingEnabled: editOnboardingEnabled,
         rules: editRules
       }, token)
+      await reloadServers()
       setSettingsOpen(false)
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Ошибка')
@@ -140,32 +234,42 @@ export default function CommunityLayout() {
   }
 
   async function uploadCommunityAvatar(e: ChangeEvent<HTMLInputElement>) {
+    const input = e.currentTarget
     const file = e.target.files?.[0]
     if (!file) return
-    if (file.size > 5 * 1024 * 1024) return alert('Файл слишком большой (до 5 МБ)')
+    if (file.size > 5 * 1024 * 1024) {
+      input.value = ''
+      return alert('Файл слишком большой (до 5 МБ)')
+    }
     try {
-      setIsUpdating(true)
+      setUploadingMedia('avatar')
       const res = await api.uploadFile(file, token)
       setEditAvatarUrl(res.url)
     } catch (err) {
       alert('Не удалось загрузить аватар')
     } finally {
-      setIsUpdating(false)
+      setUploadingMedia(null)
+      input.value = ''
     }
   }
 
   async function uploadCommunityBanner(e: ChangeEvent<HTMLInputElement>) {
+    const input = e.currentTarget
     const file = e.target.files?.[0]
     if (!file) return
-    if (file.size > 5 * 1024 * 1024) return alert('Файл слишком большой (до 5 МБ)')
+    if (file.size > 5 * 1024 * 1024) {
+      input.value = ''
+      return alert('Файл слишком большой (до 5 МБ)')
+    }
     try {
-      setIsUpdating(true)
+      setUploadingMedia('banner')
       const res = await api.uploadFile(file, token)
       setEditBannerUrl(res.url)
     } catch (err) {
       alert('Не удалось загрузить баннер')
     } finally {
-      setIsUpdating(false)
+      setUploadingMedia(null)
+      input.value = ''
     }
   }
 
@@ -173,12 +277,182 @@ export default function CommunityLayout() {
     setIsAcceptingRules(true)
     try {
       await api.acceptRules(community!.id, token)
-      reload()
+      await reloadServers()
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Ошибка')
     } finally {
       setIsAcceptingRules(false)
     }
+  }
+
+  function openSettings() {
+    setMenuOpen(false)
+    setEditName(activeCommunity.name)
+    setEditDescription(activeCommunity.description || '')
+    setEditAvatarUrl(activeCommunity.avatarUrl || null)
+    setEditBannerUrl(activeCommunity.bannerUrl || null)
+    setEditOnboardingEnabled(activeCommunity.onboardingEnabled || false)
+    setEditRules(activeCommunity.rules || '')
+    setSettingsTab('general')
+    setSettingsOpen(true)
+  }
+
+  function renderSettingsModal() {
+    return (
+      <Modal title="Настройки сообщества" onClose={() => setSettingsOpen(false)} width={560} className="cmu-settings-modal">
+        <form className="cmu-settings-form" onSubmit={handleUpdateCommunity}>
+          <div className="cmu-settings-tabs" role="tablist" aria-label="Разделы настроек">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={settingsTab === 'general'}
+              className={cx('cmu-settings-tab', settingsTab === 'general' && 'active')}
+              onClick={() => setSettingsTab('general')}
+            >
+              <Icon name="gear" size={17} />
+              <span>Общие</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={settingsTab === 'onboarding'}
+              className={cx('cmu-settings-tab', settingsTab === 'onboarding' && 'active')}
+              onClick={() => setSettingsTab('onboarding')}
+            >
+              <Icon name="friends" size={17} />
+              <span>Онбординг</span>
+            </button>
+          </div>
+
+          {settingsTab === 'general' ? (
+            <div className="cmu-settings-pane">
+              <div className="cmu-settings-section-head">
+                <div>
+                  <h3>Карточка сообщества</h3>
+                  <p>Так сообщество увидят участники.</p>
+                </div>
+                <span>Предпросмотр</span>
+              </div>
+
+              <div className="cmu-settings-preview">
+                <div
+                  className={cx('cmu-settings-preview-cover', !editBannerUrl && 'empty')}
+                  style={{ backgroundImage: editBannerUrl ? `linear-gradient(180deg, rgba(8, 9, 15, 0.04), rgba(8, 9, 15, 0.72)), url(${fileUrl(editBannerUrl)})` : undefined }}
+                >
+                  {!editBannerUrl && <Icon name="image" size={24} />}
+                </div>
+                <div className="cmu-settings-preview-info">
+                  <Avatar name={editName || activeCommunity.name} url={editAvatarUrl} size={58} />
+                  <div>
+                    <div className="cmu-settings-preview-name">{editName || activeCommunity.name}</div>
+                    <div className="cmu-settings-preview-members">
+                      <i /> {activeCommunity.members.length} {plural(activeCommunity.members.length, 'участник', 'участника', 'участников')}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="cmu-media-grid">
+                <div className="cmu-media-card">
+                  <div className="cmu-media-card-head">
+                    <div className="cmu-media-thumb avatar">
+                      <Avatar name={editName || activeCommunity.name} url={editAvatarUrl} size={42} />
+                    </div>
+                    <div>
+                      <b>Аватар</b>
+                      <span>PNG, JPG или WebP · до 5 МБ</span>
+                    </div>
+                  </div>
+                  <div className="cmu-media-actions">
+                    <input type="file" hidden accept="image/png, image/jpeg, image/webp" ref={groupAvatarRef} onChange={uploadCommunityAvatar} />
+                    <button type="button" className="cmu-media-action" disabled={isUpdating || uploadingMedia !== null} onClick={() => groupAvatarRef.current?.click()}>
+                      <Icon name="image" size={16} /> {uploadingMedia === 'avatar' ? 'Загрузка…' : editAvatarUrl ? 'Заменить' : 'Загрузить'}
+                    </button>
+                    {editAvatarUrl && (
+                      <button type="button" className="cmu-media-action danger" onClick={() => setEditAvatarUrl(null)} aria-label="Удалить аватар">
+                        <Icon name="trash" size={16} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="cmu-media-card">
+                  <div className="cmu-media-card-head">
+                    <div
+                      className={cx('cmu-media-thumb', 'banner', !editBannerUrl && 'empty')}
+                      style={{ backgroundImage: editBannerUrl ? `url(${fileUrl(editBannerUrl)})` : undefined }}
+                    >
+                      {!editBannerUrl && <Icon name="image" size={20} />}
+                    </div>
+                    <div>
+                      <b>Обложка</b>
+                      <span>Лучше всего 1200 × 400 px</span>
+                    </div>
+                  </div>
+                  <div className="cmu-media-actions">
+                    <input type="file" hidden accept="image/png, image/jpeg, image/webp" ref={groupBannerRef} onChange={uploadCommunityBanner} />
+                    <button type="button" className="cmu-media-action" disabled={isUpdating || uploadingMedia !== null} onClick={() => groupBannerRef.current?.click()}>
+                      <Icon name="image" size={16} /> {uploadingMedia === 'banner' ? 'Загрузка…' : editBannerUrl ? 'Заменить' : 'Загрузить'}
+                    </button>
+                    {editBannerUrl && (
+                      <button type="button" className="cmu-media-action danger" onClick={() => setEditBannerUrl(null)} aria-label="Удалить обложку">
+                        <Icon name="trash" size={16} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="cmu-set-field">
+                <label className="cmu-set-label" htmlFor="community-name">
+                  <span>Название сообщества</span>
+                  <small>{editName.length}/50</small>
+                </label>
+                <input id="community-name" className="cmu-set-input" value={editName} onChange={e => setEditName(e.target.value)} required minLength={2} maxLength={50} placeholder="Например, Команда мечты" />
+              </div>
+              <div className="cmu-set-field">
+                <label className="cmu-set-label" htmlFor="community-description">
+                  <span>Описание <em>необязательно</em></span>
+                  <small>{editDescription.length}/200</small>
+                </label>
+                <textarea id="community-description" className="cmu-set-textarea" value={editDescription} onChange={e => setEditDescription(e.target.value)} maxLength={200} rows={3} placeholder="Расскажите, для кого это сообщество и что здесь происходит" />
+              </div>
+            </div>
+          ) : (
+            <div className="cmu-settings-pane">
+              <div className="cmu-settings-section-head">
+                <div>
+                  <h3>Знакомство с сообществом</h3>
+                  <p>Покажите правила новым участникам до входа.</p>
+                </div>
+              </div>
+              <label className="cmu-onboarding-card">
+                <span className="cmu-onboarding-icon"><Icon name="shield" size={22} /></span>
+                <span className="cmu-onboarding-copy">
+                  <b>Проверка правил при входе</b>
+                  <span>Новые участники должны подтвердить правила сообщества.</span>
+                </span>
+                <input type="checkbox" checked={editOnboardingEnabled} onChange={e => setEditOnboardingEnabled(e.target.checked)} />
+                <i />
+              </label>
+              {editOnboardingEnabled && (
+                <div className="cmu-set-field cmu-rules-field">
+                  <label className="cmu-set-label" htmlFor="community-rules"><span>Правила сообщества</span></label>
+                  <textarea id="community-rules" className="cmu-set-textarea" value={editRules} onChange={e => setEditRules(e.target.value)} rows={7} placeholder={'1. Будьте вежливы\n2. Не публикуйте спам\n3. Уважайте личные границы'} />
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="cmu-set-footer">
+            <button type="button" className="fr-btn" onClick={() => setSettingsOpen(false)}>Отмена</button>
+            <button type="submit" className="fr-btn-primary" disabled={isUpdating || uploadingMedia !== null || editName.trim().length < 2}>
+              {isUpdating ? 'Сохраняем…' : uploadingMedia ? 'Загружаем файл…' : 'Сохранить изменения'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+    )
   }
 
   if (needsOnboarding) {
@@ -203,8 +477,9 @@ export default function CommunityLayout() {
     return (
       <>
         <div className="cmm-layout">
-          <header className="cmm-header" style={{
-            backgroundImage: community.bannerUrl ? `linear-gradient(rgba(0,0,0,0.5), rgba(0,0,0,0.8)), url(${community.bannerUrl})` : undefined,
+          <div className="cmm-topbar">
+            <header className="cmm-header" style={{
+            backgroundImage: community.bannerUrl ? `linear-gradient(rgba(0,0,0,0.5), rgba(0,0,0,0.8)), url(${fileUrl(community.bannerUrl)})` : undefined,
             backgroundSize: 'cover',
             backgroundPosition: 'center',
             textShadow: community.bannerUrl ? '0 1px 2px rgba(0,0,0,0.8)' : undefined
@@ -212,7 +487,7 @@ export default function CommunityLayout() {
             <button className="cmm-back" onClick={() => nav('/communities')} aria-label="Назад">
               <Icon name="chevron-left" size={22} />
             </button>
-            <Avatar name={community.name} size={30} />
+            <Avatar name={community.name} url={community.avatarUrl} size={30} />
             <div className="cmm-srv-name">{community.name}</div>
             <div className="cmm-more-wrap">
               <button className="m-iconbtn" aria-label="Ещё" onClick={() => setMenuOpen((o) => !o)}>
@@ -226,7 +501,7 @@ export default function CommunityLayout() {
                       <Icon name="user-plus" size={16} /> Пригласить
                     </button>
                     {canManageCommunity && (
-                      <button onClick={() => { setMenuOpen(false); setEditName(community.name); setEditDescription(community.description || ''); setEditAvatarUrl(community.avatarUrl || null); setEditBannerUrl(community.bannerUrl || null); setEditOnboardingEnabled(community.onboardingEnabled || false); setEditRules(community.rules || ''); setSettingsTab('general'); setSettingsOpen(true); }}>
+                      <button onClick={openSettings}>
                         <Icon name="gear" size={16} /> Настройки
                       </button>
                     )}
@@ -242,19 +517,43 @@ export default function CommunityLayout() {
                 </>
               )}
             </div>
-          </header>
-          <nav className="cmm-tabs">
-            {sections.map((s) => (
-              <NavLink
-                key={s.to}
-                to={s.to}
-                end={s.end}
-                className={({ isActive }) => cx('cmm-tab', isActive && 'active')}
-              >
-                {s.label}
-              </NavLink>
-            ))}
-          </nav>
+            </header>
+            <div className="cmm-tabs-row">
+              <div className="cmm-tabs-rail">
+                <button
+                  type="button"
+                  className="cmm-tabs-arrow prev"
+                  onClick={() => scrollMobileTabs('prev')}
+                  disabled={!tabsScrollState.canScrollPrev}
+                  aria-label="Показать предыдущие вкладки"
+                >
+                  <Icon name="chevron-left" size={16} />
+                </button>
+                <nav ref={mobileTabsRef} className="cmm-tabs">
+                  {sections.map((s) => (
+                    <NavLink
+                      key={s.to}
+                      to={s.to}
+                      end={s.end}
+                      className={({ isActive }) => cx('cmm-tab', isActive && 'active')}
+                    >
+                      {s.label}
+                    </NavLink>
+                  ))}
+                </nav>
+                <button
+                  type="button"
+                  className="cmm-tabs-arrow next"
+                  onClick={() => scrollMobileTabs('next')}
+                  disabled={!tabsScrollState.canScrollNext}
+                  aria-label="Показать следующие вкладки"
+                >
+                  <Icon name="chevron-right" size={16} />
+                </button>
+              </div>
+              <div id="community-mobile-actions" className="cmm-actions-slot" />
+            </div>
+          </div>
           <div className="cmm-body">
             <Outlet context={community} />
           </div>
@@ -298,101 +597,7 @@ export default function CommunityLayout() {
             </div>
           </Modal>
         )}
-        {settingsOpen && (
-          <Modal title="Настройки сообщества" onClose={() => setSettingsOpen(false)}>
-            <form className="cmu-settings-form" onSubmit={handleUpdateCommunity}>
-              <div className="cmu-settings-tabs">
-                <button type="button" className={cx('cmu-settings-tab', settingsTab === 'general' && 'active')} onClick={() => setSettingsTab('general')}>
-                  <Icon name="gear" size={16} />
-                  <span>Общие</span>
-                </button>
-                <button type="button" className={cx('cmu-settings-tab', settingsTab === 'onboarding' && 'active')} onClick={() => setSettingsTab('onboarding')}>
-                  <Icon name="friends" size={16} />
-                  <span>Онбординг</span>
-                </button>
-              </div>
-              
-              {settingsTab === 'general' ? (
-                <>
-                  <div className="cmu-settings-preview-title">Предпросмотр карточки сообщества</div>
-                  <div className="cmu-settings-preview">
-                    <div className="cmu-srv" style={{
-                      backgroundImage: editBannerUrl ? `linear-gradient(rgba(0,0,0,0.5), rgba(0,0,0,0.8)), url(${editBannerUrl})` : undefined,
-                      backgroundSize: 'cover',
-                      backgroundPosition: 'center',
-                      borderBottom: editBannerUrl ? 'none' : undefined,
-                      textShadow: editBannerUrl ? '0 1px 2px rgba(0,0,0,0.8)' : undefined,
-                      marginBottom: 0,
-                      borderRadius: 0,
-                      border: 'none'
-                    }}>
-                      <Avatar name={editName || community.name} url={editAvatarUrl} size={44} />
-                      <div className="cmu-srv-meta" style={{ flex: 1 }}>
-                        <div className="cmu-srv-name">{editName || community.name}</div>
-                        <div className="cmu-srv-sub">
-                          {community.members.length} {plural(community.members.length, 'участник', 'участника', 'участников')}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="cmu-set-header" style={{ background: 'var(--surface-2)', border: '1px solid var(--line)', borderRadius: 'var(--r-md)', padding: '16px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-bright)' }}>Аватар сообщества</span>
-                      <div style={{ display: 'flex', gap: 8 }}>
-                        <input type="file" hidden accept="image/png, image/jpeg, image/webp" ref={groupAvatarRef} onChange={uploadCommunityAvatar} />
-                        <button type="button" className="fr-btn" disabled={isUpdating} onClick={() => groupAvatarRef.current?.click()}>Загрузить</button>
-                        {editAvatarUrl && (
-                          <button type="button" className="fr-btn-ghost" onClick={() => setEditAvatarUrl(null)}>Удалить</button>
-                        )}
-                      </div>
-                    </div>
-                    <div style={{ height: 1, background: 'var(--line)' }} />
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-bright)' }}>Баннер сообщества</span>
-                      <div style={{ display: 'flex', gap: 8 }}>
-                        <input type="file" hidden accept="image/png, image/jpeg, image/webp" ref={groupBannerRef} onChange={uploadCommunityBanner} />
-                        <button type="button" className="fr-btn" disabled={isUpdating} onClick={() => groupBannerRef.current?.click()}>Загрузить</button>
-                        {editBannerUrl && (
-                          <button type="button" className="fr-btn-ghost" onClick={() => setEditBannerUrl(null)}>Удалить</button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="cmu-set-field">
-                    <label className="cmu-set-label">НАЗВАНИЕ СООБЩЕСТВА</label>
-                    <input className="cmu-set-input" value={editName} onChange={e => setEditName(e.target.value)} required minLength={2} maxLength={50} />
-                  </div>
-                  <div className="cmu-set-field">
-                    <label className="cmu-set-label">ОПИСАНИЕ (ОПЦИОНАЛЬНО)</label>
-                    <textarea className="cmu-set-textarea" value={editDescription} onChange={e => setEditDescription(e.target.value)} maxLength={200} rows={3} />
-                  </div>
-                </>
-              ) : (
-                <>
-                  <div className="cmu-set-field" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <div>
-                      <div style={{ fontWeight: 600, color: 'var(--text-bright)' }}>Включить Онбординг</div>
-                      <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>Новые участники должны будут принять правила сервера</div>
-                    </div>
-                    <input type="checkbox" checked={editOnboardingEnabled} onChange={e => setEditOnboardingEnabled(e.target.checked)} style={{ width: 20, height: 20 }} />
-                  </div>
-                  {editOnboardingEnabled && (
-                    <div className="cmu-set-field" style={{ marginTop: 20 }}>
-                      <label className="cmu-set-label">ПРАВИЛА СООБЩЕСТВА</label>
-                      <textarea className="cmu-set-textarea" value={editRules} onChange={e => setEditRules(e.target.value)} rows={6} placeholder="1. Будьте вежливы..." />
-                    </div>
-                  )}
-                </>
-              )}
-              <div className="cmu-set-footer">
-                <button type="button" className="fr-btn" onClick={() => setSettingsOpen(false)}>Отмена</button>
-                <button type="submit" className="fr-btn-primary" disabled={isUpdating || editName.trim().length < 2}>Сохранить</button>
-              </div>
-            </form>
-          </Modal>
-        )}
+        {settingsOpen && renderSettingsModal()}
       </>
     )
   }
@@ -405,7 +610,7 @@ export default function CommunityLayout() {
           <Icon name="chevron-right" size={16} className="cmu-back-ic" /> Все сообщества
         </button>
         <div className="cmu-srv" style={{
-          backgroundImage: community.bannerUrl ? `linear-gradient(rgba(0,0,0,0.5), rgba(0,0,0,0.8)), url(${community.bannerUrl})` : undefined,
+          backgroundImage: community.bannerUrl ? `linear-gradient(rgba(0,0,0,0.5), rgba(0,0,0,0.8)), url(${fileUrl(community.bannerUrl)})` : undefined,
           backgroundSize: 'cover',
           backgroundPosition: 'center',
           borderBottom: community.bannerUrl ? 'none' : undefined,
@@ -430,7 +635,7 @@ export default function CommunityLayout() {
                     <Icon name="user-plus" size={16} /> Пригласить
                   </button>
                   {canManageCommunity && (
-                    <button onClick={() => { setMenuOpen(false); setEditName(community.name); setEditDescription(community.description || ''); setEditAvatarUrl(community.avatarUrl || null); setEditBannerUrl(community.bannerUrl || null); setSettingsOpen(true); }}>
+                    <button onClick={openSettings}>
                       <Icon name="gear" size={16} /> Настройки
                     </button>
                   )}
@@ -499,101 +704,7 @@ export default function CommunityLayout() {
         </div>
       </Modal>
     )}
-    {settingsOpen && (
-      <Modal title="Настройки сообщества" onClose={() => setSettingsOpen(false)}>
-        <form className="cmu-settings-form" onSubmit={handleUpdateCommunity}>
-          <div className="cmu-settings-tabs">
-            <button type="button" className={cx('cmu-settings-tab', settingsTab === 'general' && 'active')} onClick={() => setSettingsTab('general')}>
-              <Icon name="gear" size={16} />
-              <span>Общие</span>
-            </button>
-            <button type="button" className={cx('cmu-settings-tab', settingsTab === 'onboarding' && 'active')} onClick={() => setSettingsTab('onboarding')}>
-              <Icon name="friends" size={16} />
-              <span>Онбординг</span>
-            </button>
-          </div>
-          
-          {settingsTab === 'general' ? (
-            <>
-              <div className="cmu-settings-preview-title">Предпросмотр карточки сообщества</div>
-              <div className="cmu-settings-preview">
-                <div className="cmu-srv" style={{
-                  backgroundImage: editBannerUrl ? `linear-gradient(rgba(0,0,0,0.5), rgba(0,0,0,0.8)), url(${editBannerUrl})` : undefined,
-                  backgroundSize: 'cover',
-                  backgroundPosition: 'center',
-                  borderBottom: editBannerUrl ? 'none' : undefined,
-                  textShadow: editBannerUrl ? '0 1px 2px rgba(0,0,0,0.8)' : undefined,
-                  marginBottom: 0,
-                  borderRadius: 0,
-                  border: 'none'
-                }}>
-                  <Avatar name={editName || community.name} url={editAvatarUrl} size={44} />
-                  <div className="cmu-srv-meta" style={{ flex: 1 }}>
-                    <div className="cmu-srv-name">{editName || community.name}</div>
-                    <div className="cmu-srv-sub">
-                      {community.members.length} {plural(community.members.length, 'участник', 'участника', 'участников')}
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div className="cmu-set-header" style={{ background: 'var(--surface-2)', border: '1px solid var(--line)', borderRadius: 'var(--r-md)', padding: '16px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-bright)' }}>Аватар сообщества</span>
-                  <div style={{ display: 'flex', gap: 8 }}>
-                    <input type="file" hidden accept="image/png, image/jpeg, image/webp" ref={groupAvatarRef} onChange={uploadCommunityAvatar} />
-                    <button type="button" className="fr-btn" disabled={isUpdating} onClick={() => groupAvatarRef.current?.click()}>Загрузить</button>
-                    {editAvatarUrl && (
-                      <button type="button" className="fr-btn-ghost" onClick={() => setEditAvatarUrl(null)}>Удалить</button>
-                    )}
-                  </div>
-                </div>
-                <div style={{ height: 1, background: 'var(--line)' }} />
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-bright)' }}>Баннер сообщества</span>
-                  <div style={{ display: 'flex', gap: 8 }}>
-                    <input type="file" hidden accept="image/png, image/jpeg, image/webp" ref={groupBannerRef} onChange={uploadCommunityBanner} />
-                    <button type="button" className="fr-btn" disabled={isUpdating} onClick={() => groupBannerRef.current?.click()}>Загрузить</button>
-                    {editBannerUrl && (
-                      <button type="button" className="fr-btn-ghost" onClick={() => setEditBannerUrl(null)}>Удалить</button>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              <div className="cmu-set-field">
-                <label className="cmu-set-label">НАЗВАНИЕ СООБЩЕСТВА</label>
-                <input className="cmu-set-input" value={editName} onChange={e => setEditName(e.target.value)} required minLength={2} maxLength={50} />
-              </div>
-              <div className="cmu-set-field">
-                <label className="cmu-set-label">ОПИСАНИЕ (ОПЦИОНАЛЬНО)</label>
-                <textarea className="cmu-set-textarea" value={editDescription} onChange={e => setEditDescription(e.target.value)} maxLength={200} rows={3} />
-              </div>
-            </>
-          ) : (
-            <>
-              <div className="cmu-set-field" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                <div>
-                  <div style={{ fontWeight: 600, color: 'var(--text-bright)' }}>Включить Онбординг</div>
-                  <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>Новые участники должны будут принять правила сервера</div>
-                </div>
-                <input type="checkbox" checked={editOnboardingEnabled} onChange={e => setEditOnboardingEnabled(e.target.checked)} style={{ width: 20, height: 20 }} />
-              </div>
-              {editOnboardingEnabled && (
-                <div className="cmu-set-field" style={{ marginTop: 20 }}>
-                  <label className="cmu-set-label">ПРАВИЛА СООБЩЕСТВА</label>
-                  <textarea className="cmu-set-textarea" value={editRules} onChange={e => setEditRules(e.target.value)} rows={6} placeholder="1. Будьте вежливы..." />
-                </div>
-              )}
-            </>
-          )}
-          <div className="cmu-set-footer">
-            <button type="button" className="fr-btn" onClick={() => setSettingsOpen(false)}>Отмена</button>
-            <button type="submit" className="fr-btn-primary" disabled={isUpdating || editName.trim().length < 2}>Сохранить</button>
-          </div>
-        </form>
-      </Modal>
-    )}
+    {settingsOpen && renderSettingsModal()}
     </>
   )
 }

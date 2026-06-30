@@ -7,11 +7,13 @@ export default function Modal({
   onClose,
   children,
   width,
+  className,
 }: {
   title?: string
   onClose: () => void
   children: ReactNode
   width?: number
+  className?: string
 }) {
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -23,7 +25,7 @@ export default function Modal({
 
   return (
     <div className="ui-modal-overlay" onMouseDown={onClose}>
-      <div className="ui-modal" style={width ? { width } : undefined} onMouseDown={(e) => e.stopPropagation()}>
+      <div className={`ui-modal${className ? ` ${className}` : ''}`} style={width ? { width } : undefined} onMouseDown={(e) => e.stopPropagation()}>
         <button className="ui-modal-x" onClick={onClose} aria-label="Закрыть">
           <Icon name="close" size={18} />
         </button>
