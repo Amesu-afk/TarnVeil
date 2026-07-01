@@ -404,6 +404,21 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       setServers((prev) => prev.map((s) => (s.id === data.serverId ? { ...s, ...data } : s)))
     })
 
+    const onServerAccessRevoked = ({ serverId }: { serverId: string }) => {
+      setServers((prev) => prev.filter((server) => server.id !== serverId))
+      setUnreadDiscussions((prev) => {
+        const next = { ...prev }
+        for (const [discussionId, unread] of Object.entries(next)) {
+          if (unread.serverId === serverId) delete next[discussionId]
+        }
+        return next
+      })
+      loadServers()
+    }
+    sock.on('server_access_revoked', onServerAccessRevoked)
+    sock.on('server_kicked', onServerAccessRevoked)
+    sock.on('server_structure_changed', loadServers)
+
     loadFriends()
     loadRequests()
     loadNicknames()
@@ -427,6 +442,9 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       sock.off('friend_update')
       sock.off('dm_conversation_deleted')
       sock.off('server_updated')
+      sock.off('server_access_revoked', onServerAccessRevoked)
+      sock.off('server_kicked', onServerAccessRevoked)
+      sock.off('server_structure_changed', loadServers)
       setSocket(null)
       disconnectSocket()
     }

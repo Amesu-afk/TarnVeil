@@ -3,9 +3,14 @@ import type { Prisma } from '@prisma/client'
 import { prisma } from './lib/prisma'
 import { verifyToken, isAdmin, type TokenPayload } from './lib/auth'
 import { canManageServer, isUserMuted, logAudit } from './lib/perms'
-import { setIO, emitToServer } from './lib/realtime'
+import { setIO, setRealtimeVoiceHandlers, emitToServer } from './lib/realtime'
 import { sendPushToUser, pushEnabled } from './lib/push'
-import { grantCallAccess } from './lib/callGrants'
+import {
+  grantCallAccess,
+  revokeCallAccess,
+  revokeCallRoom
+} from './lib/callGrants'
+import { deleteLivekitRoom, removeUserFromLivekitRoom } from './lib/livekitAdmin'
 import { decryptDM, encryptDM } from './lib/dmCrypto'
 import { banActive } from './lib/ban'
 
@@ -141,6 +146,15 @@ const online = new Map<string, { username: string; displayName: string; statusTe
 // Кто в каких голосовых каналах: channelId -> Map<socketId, {userId, username, displayName}>
 const voiceRooms = new Map<string, Map<string, { userId: string; username: string; displayName: string }>>()
 
+interface CallState {
+  room: string
+  participants: Set<string> // userId
+  sockets: Set<string>      // socketId
+  invites: Map<string, string> // invitee userId -> inviter userId
+  inviteTimers: Map<string, NodeJS.Timeout>
+}
+const activeCalls = new Map<string, CallState>()
+
 // Пространственные аудио-комнаты: room("spatial:<serverId>") -> Map<socketId, участник+координаты>.
 // Координаты нормированы [0..1] (не зависят от размера холста). Звук участников клиент глушит
 // по расстоянию сам (LiveKit setVolume) — сервер лишь синхронизирует позиции.
@@ -180,17 +194,48 @@ function presenceList() {
 }
 
 // Состояние голосовых каналов: { channelId: [{socketId, userId, username, displayName}] }
-function voiceStateList() {
-  const obj: Record<string, { socketId: string; userId: string; username: string; displayName: string }[]> = {}
-  for (const [channelId, members] of voiceRooms) {
-    obj[channelId] = Array.from(members.entries()).map(([socketId, v]) => ({
-      socketId,
-      userId: v.userId,
-      username: v.username,
-      displayName: v.displayName
-    }))
+// Приватная рассылка: пользователь видит участников голосовых каналов только тех серверов,
+// членом которых он является (или если он админ).
+async function sendVoiceStateToSocket(socket: any) {
+  const sUser = socket.data.user
+  if (!sUser) return
+  try {
+    const activeChannelIds = Array.from(voiceRooms.keys())
+    const channels = await prisma.channel.findMany({
+      where: { id: { in: activeChannelIds } },
+      select: { id: true, serverId: true }
+    })
+    const channelToServerMap = new Map(channels.map(c => [c.id, c.serverId]))
+
+    const memberships = await prisma.membership.findMany({
+      where: { userId: sUser.userId },
+      select: { serverId: true }
+    })
+    const myServerIds = new Set(memberships.map(m => m.serverId))
+    const isUserAdmin = isAdmin(sUser)
+
+    const obj: Record<string, { socketId: string; userId: string; username: string; displayName: string }[]> = {}
+    for (const [channelId, members] of voiceRooms) {
+      const serverId = channelToServerMap.get(channelId)
+      if (isUserAdmin || (serverId && myServerIds.has(serverId))) {
+        obj[channelId] = Array.from(members.entries()).map(([socketId, v]) => ({
+          socketId,
+          userId: v.userId,
+          username: v.username,
+          displayName: v.displayName
+        }))
+      }
+    }
+    socket.emit('voice_state', obj)
+  } catch (e) {
+    console.error('Error in sendVoiceStateToSocket:', e)
   }
-  return obj
+}
+
+function broadcastVoiceState(io: Server) {
+  for (const s of io.sockets.sockets.values()) {
+    sendVoiceStateToSocket(s).catch(() => {})
+  }
 }
 
 // Имя LiveKit-комнаты для звонка пары (детерминированно — обе стороны вычисляют одинаково)
@@ -218,6 +263,73 @@ const spamTracker = new Map<string, number[]>()
 
 export function setupSocket(io: Server) {
   setIO(io) // дать REST-роутам возможность слать события через сокет (друзья/личка)
+
+  function clearCallInvite(call: CallState, inviteeId: string) {
+    const timer = call.inviteTimers.get(inviteeId)
+    if (timer) clearTimeout(timer)
+    call.inviteTimers.delete(inviteeId)
+    call.invites.delete(inviteeId)
+    revokeCallAccess(call.room, inviteeId)
+
+    const pending = pendingCalls.get(inviteeId)
+    if (pending?.room === call.room) {
+      clearTimeout(pending.timer)
+      pendingCalls.delete(inviteeId)
+    }
+  }
+
+  function closeCall(call: CallState, fromUserId: string, notify = true) {
+    for (const timer of call.inviteTimers.values()) clearTimeout(timer)
+    for (const inviteeId of call.invites.keys()) {
+      const pending = pendingCalls.get(inviteeId)
+      if (pending?.room === call.room) pendingCalls.delete(inviteeId)
+    }
+    call.inviteTimers.clear()
+    call.invites.clear()
+
+    if (notify) io.to(`call:${call.room}`).emit('call_ended', { from: fromUserId, room: call.room })
+    for (const socketId of call.sockets) {
+      io.sockets.sockets.get(socketId)?.leave(`call:${call.room}`)
+    }
+    activeCalls.delete(call.room)
+    revokeCallRoom(call.room)
+    void deleteLivekitRoom(call.room)
+  }
+
+  function removeCallSocket(call: CallState, socketId: string, userId: string, username?: string): boolean {
+    call.sockets.delete(socketId)
+    const hasAnotherSocket = Array.from(call.sockets).some(
+      (id) => io.sockets.sockets.get(id)?.data.user?.userId === userId
+    )
+    if (hasAnotherSocket) return false
+
+    call.participants.delete(userId)
+    revokeCallAccess(call.room, userId)
+    void removeUserFromLivekitRoom(call.room, userId, username)
+    return true
+  }
+
+  function cancelInvitesFrom(call: CallState, inviterId: string) {
+    for (const [inviteeId, senderId] of Array.from(call.invites.entries())) {
+      if (senderId !== inviterId) continue
+      io.to(`user:${inviteeId}`).emit('call_canceled', { from: inviterId, room: call.room })
+      clearCallInvite(call, inviteeId)
+    }
+  }
+
+  function scheduleInviteTimeout(call: CallState, inviteeId: string, inviterId: string): NodeJS.Timeout {
+    const previous = call.inviteTimers.get(inviteeId)
+    if (previous) clearTimeout(previous)
+    const timer = setTimeout(() => {
+      if (call.invites.get(inviteeId) !== inviterId) return
+      clearCallInvite(call, inviteeId)
+      io.to(`user:${inviterId}`).emit('call_unavailable', { toUserId: inviteeId, reason: 'timeout' })
+      io.to(`user:${inviteeId}`).emit('call_canceled', { from: inviterId, room: call.room })
+      if (call.participants.size <= 1 && call.invites.size === 0) closeCall(call, inviterId, false)
+    }, PENDING_CALL_TTL)
+    call.inviteTimers.set(inviteeId, timer)
+    return timer
+  }
 
   // Убрать сокет из всех голосовых комнат + уведомить оставшихся (voice_peer_left)
   function removeFromVoice(socketId: string): boolean {
@@ -247,6 +359,91 @@ export function setupSocket(io: Server) {
     }
     return rooms
   }
+
+  // Убрать ВСЕ другие подключения пользователя (userId) из голосовых и пространственных комнат,
+  // принудительно отключив их через сокет, чтобы не было конфликтов при переподключении с новой вкладки.
+  function ejectUserFromVoiceAndSpatial(userId: string, currentSocketId: string): boolean {
+    let changed = false
+    // 1. Проверяем обычные голосовые комнаты
+    for (const [channelId, members] of voiceRooms) {
+      for (const [socketId, member] of members) {
+        if (member.userId === userId && socketId !== currentSocketId) {
+          members.delete(socketId)
+          if (members.size === 0) voiceRooms.delete(channelId)
+          io.to(socketId).emit('voice_force_leave', { channelId })
+          changed = true
+          const otherSocket = io.sockets.sockets.get(socketId)
+          if (otherSocket) {
+            otherSocket.leave(`channel:${channelId}`)
+          }
+        }
+      }
+    }
+
+    // 2. Проверяем пространственные комнаты
+    for (const [room, members] of spatialRooms) {
+      for (const [socketId, member] of members) {
+        if (member.userId === userId && socketId !== currentSocketId) {
+          members.delete(socketId)
+          if (members.size === 0) spatialRooms.delete(room)
+          io.to(socketId).emit('spatial_force_leave', { room })
+          io.to(`spatialroom:${room}`).emit('spatial_left', { userId })
+          const otherSocket = io.sockets.sockets.get(socketId)
+          if (otherSocket) {
+            otherSocket.leave(`spatialroom:${room}`)
+          }
+        }
+      }
+    }
+    return changed
+  }
+
+  function ejectUserFromServerVoice(userId: string, serverId: string, channelIds: string[]) {
+    const allowedChannels = new Set(channelIds)
+    let voiceChanged = false
+    for (const [channelId, members] of voiceRooms) {
+      if (!allowedChannels.has(channelId)) continue
+      for (const [socketId, member] of members) {
+        if (member.userId !== userId) continue
+        members.delete(socketId)
+        io.to(socketId).emit('voice_force_leave', { channelId, reason: 'kicked' })
+        voiceChanged = true
+      }
+      if (members.size === 0) voiceRooms.delete(channelId)
+    }
+
+    const spatialRoom = `spatial:${serverId}`
+    const spatialMembers = spatialRooms.get(spatialRoom)
+    if (spatialMembers) {
+      for (const [socketId, member] of spatialMembers) {
+        if (member.userId !== userId) continue
+        spatialMembers.delete(socketId)
+        const targetSocket = io.sockets.sockets.get(socketId)
+        if (targetSocket) {
+          targetSocket.data.spatialRoom = undefined
+          targetSocket.leave(`spatialroom:${spatialRoom}`)
+        }
+        io.to(`spatialroom:${spatialRoom}`).emit('spatial_left', { userId })
+      }
+      if (spatialMembers.size === 0) spatialRooms.delete(spatialRoom)
+    }
+    if (voiceChanged) broadcastVoiceState(io)
+  }
+
+  function closeVoiceChannelState(channelId: string) {
+    const members = voiceRooms.get(channelId)
+    if (!members) return
+    for (const socketId of members.keys()) {
+      io.to(socketId).emit('voice_force_leave', { channelId, reason: 'channel_deleted' })
+    }
+    voiceRooms.delete(channelId)
+    broadcastVoiceState(io)
+  }
+
+  setRealtimeVoiceHandlers({
+    ejectUser: ejectUserFromServerVoice,
+    closeChannel: closeVoiceChannelState
+  })
 
   // Аутентификация сокета: клиент передаёт JWT в handshake.auth.token.
   // Заодно достаём ник для отображения из БД (в токене его нет).
@@ -318,7 +515,7 @@ export function setupSocket(io: Server) {
         count: 1
       })
     io.emit('presence', presenceList())
-    socket.emit('voice_state', voiceStateList())
+    sendVoiceStateToSocket(socket).catch(() => {})
 
     // Кастомный статус: сохраняем в БД + обновляем presence живьём для всех
     on('set_status', async ({ text }: { text?: string }) => {
@@ -336,9 +533,11 @@ export function setupSocket(io: Server) {
     // доставляем входящий звонок сейчас, когда соединение установлено.
     const pending = pendingCalls.get(user.userId)
     if (pending) {
-      clearTimeout(pending.timer)
       pendingCalls.delete(user.userId)
-      if (online.has(pending.from.id)) socket.emit('incoming_call', { from: pending.from, room: pending.room })
+      const call = activeCalls.get(pending.room)
+      if (call?.invites.get(user.userId) === pending.from.id && online.has(pending.from.id)) {
+        socket.emit('incoming_call', { from: pending.from, room: pending.room })
+      }
     }
 
     on('join_channel', async (channelId?: string) => {
@@ -854,14 +1053,47 @@ export function setupSocket(io: Server) {
       const existingRoom = p?.room
       if (!toUserId || toUserId === user.userId) return
       if (!(await areFriends(user.userId, toUserId))) return // звать можно только своих друзей
-      // Если приглашающий уже в звонке — зовём в ТУ ЖЕ комнату (групповой звонок),
-      // иначе создаём комнату пары. Любой участник может добавлять своих друзей.
-      const room =
-        existingRoom && existingRoom.startsWith('dmcall:') ? existingRoom : dmRoom(user.userId, toUserId)
-      // Разрешаем обеим сторонам взять LiveKit-токен на эту комнату (см. callGrants):
-      // приглашённого может не быть в имени комнаты при групповом звонке.
+
+      const callersCall = Array.from(activeCalls.values()).find((call) => call.participants.has(user.userId))
+      let room = dmRoom(user.userId, toUserId)
+      if (existingRoom?.startsWith('dmcall:')) {
+        const existingCall = activeCalls.get(existingRoom)
+        if (!existingCall?.participants.has(user.userId)) return
+        room = existingRoom
+      } else if (callersCall) {
+        // Уже находясь в звонке, нельзя незаметно открыть вторую комнату.
+        socket.emit('call_unavailable', { toUserId, reason: 'already_in_call' })
+        return
+      }
+
+      const targetBusy = Array.from(activeCalls.values()).some(
+        (call) => call.participants.has(toUserId) || call.invites.has(toUserId)
+      )
+      if (targetBusy) {
+        socket.emit('call_unavailable', { toUserId, reason: 'busy' })
+        return
+      }
+
+      let call = activeCalls.get(room)
+      if (!call) {
+        call = {
+          room,
+          participants: new Set<string>(),
+          sockets: new Set<string>(),
+          invites: new Map<string, string>(),
+          inviteTimers: new Map<string, NodeJS.Timeout>()
+        }
+        activeCalls.set(room, call)
+      }
+
+      call.invites.set(toUserId, user.userId)
+      socket.join(`call:${room}`)
+      call.participants.add(user.userId)
+      call.sockets.add(socket.id)
+
       grantCallAccess(room, user.userId)
       grantCallAccess(room, toUserId)
+
       const from: CallFrom = {
         id: user.userId,
         username: user.username,
@@ -869,18 +1101,13 @@ export function setupSocket(io: Server) {
         avatarUrl: socket.data.avatarUrl ?? null
       }
       if (!online.has(toUserId)) {
-        // Вызываемый офлайн (приложение закрыто). Без Firebase — как раньше, «не в сети».
-        // С push — шлём уведомление и держим звонок, пока он не откроет приложение.
         if (!pushEnabled()) {
-          socket.emit('call_unavailable', { toUserId })
+          clearCallInvite(call, toUserId)
+          closeCall(call, user.userId, false)
+          socket.emit('call_unavailable', { toUserId, reason: 'offline' })
           return
         }
-        const prev = pendingCalls.get(toUserId)
-        if (prev) clearTimeout(prev.timer)
-        const timer = setTimeout(() => {
-          pendingCalls.delete(toUserId)
-          io.to(`user:${user.userId}`).emit('call_unavailable', { toUserId })
-        }, PENDING_CALL_TTL)
+        const timer = scheduleInviteTimeout(call, toUserId, user.userId)
         pendingCalls.set(toUserId, { from, room, timer })
         sendPushToUser(
           toUserId,
@@ -890,55 +1117,124 @@ export function setupSocket(io: Server) {
         socket.emit('call_ringing', { toUserId, room })
         return
       }
+
+      scheduleInviteTimeout(call, toUserId, user.userId)
       io.to(`user:${toUserId}`).emit('incoming_call', { from, room })
       socket.emit('call_ringing', { toUserId, room })
     })
-    on('call_accept', async (p?: { toUserId?: string }) => {
+    on('call_accept', async (p?: { toUserId?: string; room?: string }) => {
       const toUserId = p?.toUserId
-      if (!toUserId || !(await areFriends(user.userId, toUserId))) return
-      io.to(`user:${toUserId}`).emit('call_accepted', { from: user.userId, room: dmRoom(user.userId, toUserId) })
-    })
-    on('call_decline', async (p?: { toUserId?: string }) => {
-      const toUserId = p?.toUserId
-      if (!toUserId || !(await areFriends(user.userId, toUserId))) return
-      io.to(`user:${toUserId}`).emit('call_declined', { from: user.userId })
-    })
-    on('call_cancel', async (p?: { toUserId?: string }) => {
-      const toUserId = p?.toUserId
-      if (!toUserId || !(await areFriends(user.userId, toUserId))) return
-      const pc = pendingCalls.get(toUserId)
-      if (pc) {
-        clearTimeout(pc.timer)
-        pendingCalls.delete(toUserId)
+      let room = p?.room
+      if (!toUserId) return
+      if (!room) {
+        room = dmRoom(user.userId, toUserId)
       }
-      io.to(`user:${toUserId}`).emit('call_canceled', { from: user.userId })
+      if (!room.startsWith('dmcall:')) return
+      if (!(await areFriends(user.userId, toUserId))) return
+
+      const call = activeCalls.get(room)
+      if (!call || call.invites.get(user.userId) !== toUserId) return
+
+      clearCallInvite(call, user.userId)
+      grantCallAccess(room, user.userId)
+      socket.join(`call:${room}`)
+      call.participants.add(user.userId)
+      call.sockets.add(socket.id)
+
+      socket.to(`call:${room}`).emit('call_accepted', { from: user.userId, room })
     })
-    on('call_end', async (p?: { toUserId?: string }) => {
+    on('call_decline', async (p?: { toUserId?: string; room?: string }) => {
       const toUserId = p?.toUserId
-      if (!toUserId || !(await areFriends(user.userId, toUserId))) return
-      io.to(`user:${toUserId}`).emit('call_ended', { from: user.userId })
+      let room = p?.room || (toUserId ? dmRoom(user.userId, toUserId) : undefined)
+      if (!toUserId || !room) return
+      if (!(await areFriends(user.userId, toUserId))) return
+
+      const call = activeCalls.get(room)
+      if (!call || call.invites.get(user.userId) !== toUserId) return
+
+      clearCallInvite(call, user.userId)
+      io.to(`user:${toUserId}`).emit('call_declined', { from: user.userId, room })
+      if (call.participants.size <= 1 && call.invites.size === 0) closeCall(call, user.userId, false)
+    })
+    on('call_cancel', async (p?: { toUserId?: string; room?: string }) => {
+      const toUserId = p?.toUserId
+      let room = p?.room || (toUserId ? dmRoom(user.userId, toUserId) : undefined)
+      if (!toUserId || !room) return
+      if (!(await areFriends(user.userId, toUserId))) return
+
+      const call = activeCalls.get(room)
+      if (!call || !call.participants.has(user.userId) || !call.sockets.has(socket.id)) return
+
+      if (call.invites.get(toUserId) === user.userId) {
+        clearCallInvite(call, toUserId)
+        io.to(`user:${toUserId}`).emit('call_canceled', { from: user.userId, room })
+        if (call.participants.size <= 1 && call.invites.size === 0) closeCall(call, user.userId, false)
+        return
+      }
+
+      // Ответ мог прийти одновременно с локальной ошибкой LiveKit. В этом случае
+      // cancel превращается в обычный выход инициатора из уже принятого звонка.
+      const participantLeft = removeCallSocket(call, socket.id, user.userId, user.username)
+      if (!participantLeft) return
+      cancelInvitesFrom(call, user.userId)
+      if (call.participants.size <= 1) closeCall(call, user.userId)
+      else socket.to(`call:${call.room}`).emit('call_participant_left', { userId: user.userId, room: call.room })
+    })
+    on('call_end', async (p?: { toUserId?: string; room?: string }) => {
+      const room = p?.room
+
+      let call: CallState | undefined
+      if (room) {
+        call = activeCalls.get(room)
+      } else {
+        for (const c of activeCalls.values()) {
+          if (c.sockets.has(socket.id)) {
+            call = c
+            break
+          }
+        }
+      }
+
+      if (!call) return
+      if (!call.sockets.has(socket.id) || !call.participants.has(user.userId)) return
+
+      socket.leave(`call:${call.room}`)
+      const participantLeft = removeCallSocket(call, socket.id, user.userId, user.username)
+      if (!participantLeft) return
+      cancelInvitesFrom(call, user.userId)
+
+      if (call.participants.size <= 1) {
+        closeCall(call, user.userId)
+      } else {
+        socket.to(`call:${call.room}`).emit('call_participant_left', { userId: user.userId, room: call.room })
+      }
     })
 
     // --- Голос ---
     on('voice_join', async (channelId?: string) => {
       if (!channelId) return
       // Встать в голосовой канал может только участник его сервера (или админ).
-      const channel = await prisma.channel.findUnique({ where: { id: channelId }, select: { serverId: true } })
-      if (!channel) return
+      // Защита: проверяем также тип канала (должен быть 'voice')
+      const channel = await prisma.channel.findUnique({
+        where: { id: channelId },
+        select: { serverId: true, type: true }
+      })
+      if (!channel || channel.type !== 'voice') return
       if (!isAdmin(user)) {
         const member = await prisma.membership.findUnique({
           where: { userId_serverId: { userId: user.userId, serverId: channel.serverId } }
         })
         if (!member) return
       }
+      ejectUserFromVoiceAndSpatial(user.userId, socket.id)
       removeFromVoice(socket.id) // выйти из предыдущего голосового канала
       if (!voiceRooms.has(channelId)) voiceRooms.set(channelId, new Map())
       voiceRooms.get(channelId)!.set(socket.id, { userId: user.userId, username: user.username, displayName })
-      io.emit('voice_state', voiceStateList())
+      broadcastVoiceState(io)
     })
 
     on('voice_leave', () => {
-      if (removeFromVoice(socket.id)) io.emit('voice_state', voiceStateList())
+      if (removeFromVoice(socket.id)) broadcastVoiceState(io)
     })
 
     // --- Пространственная аудио-комната ---
@@ -955,6 +1251,16 @@ export function setupSocket(io: Server) {
         })
         if (!member) return
       }
+
+      // Защита: ограничение на 50 участников в пространственной комнате
+      if (!spatialRooms.has(room)) spatialRooms.set(room, new Map())
+      const sRoom = spatialRooms.get(room)!
+      if (sRoom.size >= 50 && !sRoom.has(socket.id)) {
+        socket.emit('spatial_force_leave', { room, reason: 'room_full' })
+        return
+      }
+
+      const ejected = ejectUserFromVoiceAndSpatial(user.userId, socket.id)
       // выйти из предыдущей пространственной комнаты (одна за раз)
       for (const r of removeFromSpatial(socket.id)) {
         socket.leave(`spatialroom:${r}`)
@@ -968,11 +1274,13 @@ export function setupSocket(io: Server) {
         x: clamp01(p?.x),
         y: clamp01(p?.y)
       }
-      if (!spatialRooms.has(room)) spatialRooms.set(room, new Map())
-      spatialRooms.get(room)!.set(socket.id, me)
+      sRoom.set(socket.id, me)
       socket.data.spatialRoom = room
       socket.join(`spatialroom:${room}`)
       io.to(`spatialroom:${room}`).emit('spatial_state', { room, peers: spatialList(room) })
+      if (ejected) {
+        broadcastVoiceState(io)
+      }
     })
 
     // Движение: обновляем свою позицию и шлём остальным лёгкое spatial_moved (без полного списка).
@@ -1015,9 +1323,25 @@ export function setupSocket(io: Server) {
       }
       io.emit('presence', presenceList())
 
-      if (removeFromVoice(socket.id)) io.emit('voice_state', voiceStateList())
+      if (removeFromVoice(socket.id)) broadcastVoiceState(io)
       for (const r of removeFromSpatial(socket.id)) {
         io.to(`spatialroom:${r}`).emit('spatial_left', { userId: user.userId })
+      }
+
+      for (const call of Array.from(activeCalls.values())) {
+        if (!call.sockets.has(socket.id)) continue
+        const participantLeft = removeCallSocket(call, socket.id, user.userId, user.username)
+        if (!participantLeft) continue
+        cancelInvitesFrom(call, user.userId)
+
+        if (call.participants.size <= 1) {
+          closeCall(call, user.userId)
+        } else {
+          socket.to(`call:${call.room}`).emit('call_participant_left', {
+            userId: user.userId,
+            room: call.room
+          })
+        }
       }
 
       console.log(`❌ ${user.username} отключился`)

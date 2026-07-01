@@ -1,16 +1,24 @@
 import { useEffect, useRef, useState } from 'react'
-import {
+import type {
   Room,
-  RoomEvent,
   Track,
   ConnectionQuality,
-  type RemoteTrack,
-  type RemoteParticipant,
-  type Participant,
-  type LocalTrackPublication
+  RemoteTrack,
+  RemoteParticipant,
+  Participant,
+  LocalTrackPublication
 } from 'livekit-client'
 import { api } from './api'
 import { Capacitor } from '@capacitor/core'
+
+// livekit-client — самая тяжёлая зависимость клиента (медиа/WebRTC-движок), а нужна только
+// тем, кто реально заходит в голос. Грузим её динамически при первом подключении, а не
+// вместе со стартовым бандлом — см. память по оптимизации бандла.
+let livekitModulePromise: Promise<typeof import('livekit-client')> | null = null
+function loadLivekit() {
+  if (!livekitModulePromise) livekitModulePromise = import('livekit-client')
+  return livekitModulePromise
+}
 
 // На нативе (Android WebView) HTMLMediaElement.volume для WebRTC-звука игнорируется —
 // громкость уходит в системный поток «звонка». Поэтому на нативе включаем webAudioMix:
@@ -22,7 +30,7 @@ const WEB_AUDIO_MIX = Capacitor.isNativePlatform()
 // Видео-дорожка участника (камера или демонстрация экрана) для отрисовки в окне звонка
 export interface CallVideo {
   id: string
-  identity: string // username (часть до "__")
+  identity: string // username из metadata LiveKit
   source: 'camera' | 'screen'
   isLocal: boolean
   track: Track
@@ -31,8 +39,8 @@ export interface CallVideo {
 // Участник звонка/комнаты — для списка в окне звонка. Имя/аватар берём из metadata токена
 // (см. /livekit/token), чтобы показать даже не-друзей в групповом звонке.
 export interface CallParticipant {
-  identity: string // полный identity LiveKit ("username__rand") — уникальный ключ строки
-  username: string // часть до "__" — ключ для громкости/мьюта
+  identity: string // полный identity LiveKit ("userId__rand") — уникальный ключ строки
+  username: string // username из metadata — ключ для громкости/мьюта
   name: string // displayName из metadata или username
   avatarUrl: string | null
   isLocal: boolean
@@ -49,13 +57,40 @@ export interface AudioProcessing {
   autoGainControl: boolean // автоусиление громкости микрофона
 }
 
+interface VoiceParticipantMetadata {
+  userId?: string
+  username?: string
+  displayName?: string
+  avatarUrl?: string | null
+}
+
+function participantMetadata(participant: Participant): VoiceParticipantMetadata {
+  try {
+    return participant.metadata ? JSON.parse(participant.metadata) as VoiceParticipantMetadata : {}
+  } catch {
+    return {}
+  }
+}
+
+function legacyIdentityName(identity: string): string {
+  const separator = identity.lastIndexOf('__')
+  return separator > 0 ? identity.slice(0, separator) : identity
+}
+
+function participantUsername(participant: Participant): string {
+  const metadata = participantMetadata(participant)
+  return metadata.username || participant.name || legacyIdentityName(participant.identity)
+}
+
 export function useVoice(
   voiceChannelId: string | null,
   authToken: string,
   micId?: string,
   spkId?: string,
   audioProcessing?: AudioProcessing,
-  camId?: string
+  camId?: string,
+  onConnectSuccess?: () => void,
+  onConnectError?: (err: Error) => void
 ) {
   // Флаги обработки микрофона (по умолчанию всё включено — как в браузере по дефолту)
   const ec = audioProcessing?.echoCancellation ?? true
@@ -63,6 +98,7 @@ export function useVoice(
   const agc = audioProcessing?.autoGainControl ?? true
   const [muted, setMuted] = useState(false)
   const [micError, setMicError] = useState(false)
+  const [isConnected, setIsConnected] = useState(false)
   const [speaking, setSpeaking] = useState<Set<string>>(new Set()) // username'ы тех, кто сейчас говорит
   const [cameraOn, setCameraOn] = useState(false)
   const [screenOn, setScreenOn] = useState(false)
@@ -124,7 +160,7 @@ export function useVoice(
   function setOutputMuted(mute: boolean) {
     if (WEB_AUDIO_MIX) {
       roomRef.current?.remoteParticipants.forEach((p) => {
-        p.setVolume(mute ? 0 : effVol(p.identity.split('__')[0]))
+        p.setVolume(mute ? 0 : effVol(participantUsername(p)))
       })
       return
     }
@@ -138,7 +174,7 @@ export function useVoice(
   // Вернуть участнику его громкость (при появлении дорожки и при смене настроек) — учитывает
   // и ручной ползунок, и пространственный множитель. Срабатывает на каждом TrackSubscribed.
   function applyVolume(p: RemoteParticipant) {
-    p.setVolume(effVol(p.identity.split('__')[0]))
+    p.setVolume(effVol(participantUsername(p)))
   }
 
   // Применить пространственные множители (громкость по расстоянию). Зовётся из spatial-слоя при
@@ -146,7 +182,7 @@ export function useVoice(
   function setSpatialGains(gains: Record<string, number>) {
     spatialRef.current = gains
     roomRef.current?.remoteParticipants.forEach((p) => {
-      p.setVolume(effVol(p.identity.split('__')[0]))
+      p.setVolume(effVol(participantUsername(p)))
     })
   }
 
@@ -163,7 +199,7 @@ export function useVoice(
       return next
     })
     roomRef.current?.remoteParticipants.forEach((p) => {
-      if (p.identity.split('__')[0] === username) p.setVolume(effVol(username))
+      if (participantUsername(p) === username) p.setVolume(effVol(username))
     })
   }
 
@@ -185,19 +221,22 @@ export function useVoice(
   useEffect(() => {
     const room = roomRef.current
     if (!room) return
-    const track = room.localParticipant.getTrackPublication(Track.Source.Microphone)?.audioTrack
-    track
-      ?.restartTrack({
-        echoCancellation: ec,
-        noiseSuppression: ns,
-        autoGainControl: agc,
-        ...(micIdRef.current ? { deviceId: micIdRef.current } : {})
-      })
-      .catch(() => {})
+    loadLivekit().then(({ Track }) => {
+      const track = room.localParticipant.getTrackPublication(Track.Source.Microphone)?.audioTrack
+      track
+        ?.restartTrack({
+          echoCancellation: ec,
+          noiseSuppression: ns,
+          autoGainControl: agc,
+          ...(micIdRef.current ? { deviceId: micIdRef.current } : {})
+        })
+        .catch(() => {})
+    })
   }, [ec, ns, agc])
 
   useEffect(() => {
     if (!voiceChannelId) return
+    const channelId = voiceChannelId
     let cancelled = false
     setMuted(false)
     setMicError(false)
@@ -208,251 +247,300 @@ export function useVoice(
     setParticipants([])
     setPing(null)
     setQuality(null)
+    setIsConnected(false)
 
-    const room = new Room({
-      // На нативе — проигрывание через Web Audio, чтобы работала per-user громкость (см. WEB_AUDIO_MIX)
-      webAudioMix: WEB_AUDIO_MIX,
-      // Начальные ограничения захвата микрофона (шумодав/эходав/автоусиление)
-      audioCaptureDefaults: {
-        echoCancellation: audioProcRef.current.echoCancellation,
-        noiseSuppression: audioProcRef.current.noiseSuppression,
-        autoGainControl: audioProcRef.current.autoGainControl,
-        ...(micIdRef.current ? { deviceId: micIdRef.current } : {})
-      }
-    })
-    roomRef.current = room
+    // Тело настройки комнаты дожидается динамической подгрузки livekit-client (см. loadLivekit
+    // выше) — поэтому teardown собираем в переменную и наполняем её ПОСЛЕ того, как комната
+    // реально создана. Если эффект размонтируют до того, как модуль подгрузится, `cancelled`
+    // не даст .then() ничего создать — teardown() останется пустышкой, чистить нечего.
+    let teardown = () => {}
 
-    // Пересобрать список видео-дорожек (камеры/экраны) со всех участников
-    function refreshVideos() {
-      const list: CallVideo[] = []
-      const collect = (p: Participant, isLocal: boolean) => {
-        p.trackPublications.forEach((pub) => {
-          const t = pub.track
-          if (!t || t.kind !== Track.Kind.Video || pub.isMuted) return
-          const source =
-            pub.source === Track.Source.ScreenShare ? 'screen' : pub.source === Track.Source.Camera ? 'camera' : null
-          if (!source) return
-          list.push({ id: pub.trackSid, identity: p.identity.split('__')[0], source, isLocal, track: t })
-        })
-      }
-      collect(room.localParticipant, true)
-      room.remoteParticipants.forEach((p) => collect(p, false))
-      setVideos(list)
-    }
+    loadLivekit().then(({ Room, RoomEvent, Track, ConnectionQuality, DisconnectReason }) => {
+      if (cancelled) return
 
-    // Пересобрать список участников комнаты (для панели/сетки в окне звонка)
-    function refreshParticipants() {
-      const build = (p: Participant, isLocal: boolean): CallParticipant => {
-        let name = p.identity.split('__')[0]
-        let avatarUrl: string | null = null
-        try {
-          if (p.metadata) {
-            const m = JSON.parse(p.metadata) as { displayName?: string; avatarUrl?: string | null }
-            if (m.displayName) name = m.displayName
-            avatarUrl = m.avatarUrl ?? null
-          }
-        } catch {
-          /* кривой metadata — оставляем username */
+      const room = new Room({
+        // На нативе — проигрывание через Web Audio, чтобы работала per-user громкость (см. WEB_AUDIO_MIX)
+        webAudioMix: WEB_AUDIO_MIX,
+        // Начальные ограничения захвата микрофона (шумодав/эходав/автоусиление)
+        audioCaptureDefaults: {
+          echoCancellation: audioProcRef.current.echoCancellation,
+          noiseSuppression: audioProcRef.current.noiseSuppression,
+          autoGainControl: audioProcRef.current.autoGainControl,
+          ...(micIdRef.current ? { deviceId: micIdRef.current } : {})
         }
-        const micPub = p.getTrackPublication(Track.Source.Microphone)
-        return {
-          identity: p.identity,
-          username: p.identity.split('__')[0],
-          name,
-          avatarUrl,
-          isLocal,
-          micMuted: isLocal ? mutedRef.current : micPub ? micPub.isMuted : true
-        }
-      }
-      const list: CallParticipant[] = [build(room.localParticipant, true)]
-      room.remoteParticipants.forEach((p) => list.push(build(p, false)))
-      setParticipants(list)
-    }
+      })
+      roomRef.current = room
 
-    // --- Wake Lock: не даём экрану гаснуть во время звонка ---
-    // На телефоне при блокировке экрана ОС приостанавливает микрофон: собеседника
-    // перестаёт быть слышно, хотя из голосового канала он не выходил. Пока мы в
-    // канале — держим экран включённым (где API поддерживается).
-    let wakeLock: WakeLockSentinel | null = null
-    async function acquireWakeLock() {
-      if (cancelled || !('wakeLock' in navigator)) return
-      try {
-        wakeLock = await navigator.wakeLock.request('screen')
-        wakeLock.addEventListener('release', () => {
-          wakeLock = null
-        })
-      } catch {
-        /* нет поддержки/прав — не критично */
-      }
-    }
-    function releaseWakeLock() {
-      wakeLock?.release().catch(() => {})
-      wakeLock = null
-    }
-
-    // Возврат вкладки на передний план: wake lock авто-снимается при уходе в фон,
-    // поэтому берём заново. Заодно возобновляем воспроизведение звука и
-    // переподтверждаем микрофон — мобильная ОС могла их приглушить за время в фоне.
-    async function onVisibilityChange() {
-      if (cancelled || document.visibilityState !== 'visible') return
-      await acquireWakeLock()
-      try {
-        await room.startAudio()
-        await room.localParticipant.setMicrophoneEnabled(!mutedRef.current)
-      } catch {
-        /* игнорируем */
-      }
-    }
-    document.addEventListener('visibilitychange', onVisibilityChange)
-
-    // Мобильный WebView блокирует автоплей входящего звука до жеста пользователя.
-    // startAudio() требует пользовательского жеста — добиваем по первому касанию.
-    const resumeAudioOnGesture = () => {
-      roomRef.current?.startAudio().catch(() => {})
-    }
-    document.addEventListener('pointerdown', resumeAudioOnGesture)
-    document.addEventListener('touchstart', resumeAudioOnGesture)
-
-    // Появилась чужая аудио-дорожка — подключаем её к скрытому <audio>; видео — в список.
-    // ВАЖНО: тут же возвращаем участнику его сохранённую громкость. Это событие
-    // срабатывает при каждом появлении аудио — переподключился участник, мы перезашли
-    // в комнату, LiveKit пересоздал элемент, обновили страницу, участник сменил дорожку —
-    // поэтому громкость не «слетает» к 100%, а каждый раз восстанавливается.
-    room.on(RoomEvent.TrackSubscribed, (track, _pub, participant) => {
-      if (track.kind === Track.Kind.Audio) {
-        const el = track.attach()
-        el.autoplay = true
-        // на нативе сам элемент глушит LiveKit (звук идёт через Web Audio), оглушение — через gain (applyVolume ниже);
-        // на десктопе/вебе глушим элемент напрямую
-        if (!WEB_AUDIO_MIX) el.muted = deafenedRef.current
-        // Вывод в выбранный динамик (где поддерживается setSinkId — Chromium/Electron)
-        if (spkIdRef.current) {
-          const audioEl = el as HTMLMediaElement & { setSinkId?: (id: string) => Promise<void> }
-          audioEl.setSinkId?.(spkIdRef.current)?.catch(() => {})
-        }
-        audioContainerRef.current?.appendChild(el)
-        applyVolume(participant)
-        refreshParticipants()
-      } else {
-        refreshVideos()
-      }
-    })
-    room.on(RoomEvent.TrackUnsubscribed, (track: RemoteTrack) => {
-      if (track.kind === Track.Kind.Audio) track.detach().forEach((el) => el.remove())
-      else refreshVideos()
-    })
-    room.on(RoomEvent.TrackMuted, () => {
-      refreshVideos()
-      refreshParticipants()
-    })
-    room.on(RoomEvent.TrackUnmuted, () => {
-      refreshVideos()
-      refreshParticipants()
-    })
-    room.on(RoomEvent.ParticipantConnected, () => refreshParticipants())
-    room.on(RoomEvent.ParticipantDisconnected, () => refreshParticipants())
-    room.on(RoomEvent.LocalTrackPublished, (pub: LocalTrackPublication) => {
-      if (pub.source === Track.Source.Camera) setCameraOn(true)
-      if (pub.source === Track.Source.ScreenShare) setScreenOn(true)
-      refreshVideos()
-    })
-    room.on(RoomEvent.LocalTrackUnpublished, (pub: LocalTrackPublication) => {
-      // экран можно остановить через системную плашку браузера — синхронизируем состояние
-      if (pub.source === Track.Source.Camera) setCameraOn(false)
-      if (pub.source === Track.Source.ScreenShare) setScreenOn(false)
-      refreshVideos()
-    })
-    // Кто сейчас говорит — для индикации (identity = "username__rand")
-    room.on(RoomEvent.ActiveSpeakersChanged, (speakers: Participant[]) => {
-      setSpeaking(new Set(speakers.map((p) => p.identity.split('__')[0])))
-    })
-    // Качество связи нашего участника. Троттлим (не чаще раза в ~5с), чтобы подпись
-    // не «скакала» при пограничном качестве — показываем последнее значение на границе окна.
-    let lastQualityAt = 0
-    let qualityTimer: ReturnType<typeof setTimeout> | undefined
-    room.on(RoomEvent.ConnectionQualityChanged, (q: ConnectionQuality, participant: Participant) => {
-      if (participant.identity !== room.localParticipant.identity) return
-      const apply = () => {
-        lastQualityAt = Date.now()
-        if (!cancelled) setQuality(q)
-      }
-      const since = Date.now() - lastQualityAt
-      clearTimeout(qualityTimer)
-      if (since >= 5000) apply()
-      else qualityTimer = setTimeout(apply, 5000 - since)
-    })
-    room.on(RoomEvent.Reconnecting, () => {
-      if (!cancelled) {
-        setQuality(ConnectionQuality.Lost)
-        setPing(null)
-      }
-    })
-    room.on(RoomEvent.Reconnected, () => {
-      if (!cancelled) {
-        setQuality(ConnectionQuality.Excellent)
-      }
-    })
-
-    // Пинг (RTT) — раз в 2с из статистики WebRTC исходящего аудио, сглаживаем средним
-    // по последним замерам, чтобы число не дёргалось.
-    const pingSamples: number[] = []
-    const statsTimer = setInterval(async () => {
-      const r = roomRef.current
-      if (!r) return
-      try {
-        const pub = r.localParticipant.getTrackPublication(Track.Source.Microphone)
-        const report = await pub?.track?.getRTCStatsReport()
-        if (!report) return
-        let rtt: number | undefined
-        report.forEach((s: { type?: string; roundTripTime?: number }) => {
-          if (s.type === 'remote-inbound-rtp' && typeof s.roundTripTime === 'number') rtt = s.roundTripTime
-        })
-        if (rtt === undefined) {
-          report.forEach((s: { type?: string; nominated?: boolean; currentRoundTripTime?: number }) => {
-            if (s.type === 'candidate-pair' && s.nominated && typeof s.currentRoundTripTime === 'number')
-              rtt = s.currentRoundTripTime
+      // Пересобрать список видео-дорожек (камеры/экраны) со всех участников
+      function refreshVideos() {
+        const list: CallVideo[] = []
+        const collect = (p: Participant, isLocal: boolean) => {
+          p.trackPublications.forEach((pub) => {
+            const t = pub.track
+            if (!t || t.kind !== Track.Kind.Video || pub.isMuted) return
+            const source =
+              pub.source === Track.Source.ScreenShare ? 'screen' : pub.source === Track.Source.Camera ? 'camera' : null
+            if (!source) return
+            list.push({ id: pub.trackSid, identity: participantUsername(p), source, isLocal, track: t })
           })
         }
-        if (rtt !== undefined && !cancelled) {
-          pingSamples.push(rtt * 1000)
-          if (pingSamples.length > 4) pingSamples.shift()
-          const avg = pingSamples.reduce((a, b) => a + b, 0) / pingSamples.length
-          setPing(Math.round(avg))
-        }
-      } catch {
-        /* статистика недоступна — пропускаем тик */
+        collect(room.localParticipant, true)
+        room.remoteParticipants.forEach((p) => collect(p, false))
+        setVideos(list)
       }
-    }, 2000)
 
-    ;(async () => {
-      try {
-        const { token, url } = await api.livekitToken(voiceChannelId, authToken)
-        if (cancelled || !token) return
-        await room.connect(url, token)
-        if (micIdRef.current) await room.switchActiveDevice('audioinput', micIdRef.current).catch(() => {})
-        if (spkIdRef.current) await room.switchActiveDevice('audiooutput', spkIdRef.current).catch(() => {})
-        await room.localParticipant.setMicrophoneEnabled(!mutedRef.current)
-        refreshParticipants()
-        await acquireWakeLock()
-        // Пробуем запустить воспроизведение входящего звука сразу (на десктопе
-        // сработает; в мобильном WebView добьём по касанию — см. resumeAudioOnGesture).
-        room.startAudio().catch(() => {})
-      } catch (err) {
-        console.error('Ошибка голоса (LiveKit):', err)
-        if (!cancelled) setMicError(true)
+      // Пересобрать список участников комнаты (для панели/сетки в окне звонка)
+      function refreshParticipants() {
+        const build = (p: Participant, isLocal: boolean): CallParticipant => {
+          const metadata = participantMetadata(p)
+          const username = participantUsername(p)
+          const name = metadata.displayName || username
+          const avatarUrl = metadata.avatarUrl ?? null
+          const micPub = p.getTrackPublication(Track.Source.Microphone)
+          return {
+            identity: p.identity,
+            username,
+            name,
+            avatarUrl,
+            isLocal,
+            micMuted: isLocal ? mutedRef.current : micPub ? micPub.isMuted : true
+          }
+        }
+        const list: CallParticipant[] = [build(room.localParticipant, true)]
+        room.remoteParticipants.forEach((p) => list.push(build(p, false)))
+        setParticipants(list)
       }
-    })()
+
+      // --- Wake Lock: не даём экрану гаснуть во время звонка ---
+      // На телефоне при блокировке экрана ОС приостанавливает микрофон: собеседника
+      // перестаёт быть слышно, хотя из голосового канала он не выходил. Пока мы в
+      // канале — держим экран включённым (где API поддерживается).
+      let wakeLock: WakeLockSentinel | null = null
+      async function acquireWakeLock() {
+        if (cancelled || !('wakeLock' in navigator)) return
+        try {
+          wakeLock = await navigator.wakeLock.request('screen')
+          wakeLock.addEventListener('release', () => {
+            wakeLock = null
+          })
+        } catch {
+          /* нет поддержки/прав — не критично */
+        }
+      }
+      function releaseWakeLock() {
+        wakeLock?.release().catch(() => {})
+        wakeLock = null
+      }
+
+      // Возврат вкладки на передний план: wake lock авто-снимается при уходе в фон,
+      // поэтому берём заново. Заодно возобновляем воспроизведение звука и
+      // переподтверждаем микрофон — мобильная ОС могла их приглушить за время в фоне.
+      async function onVisibilityChange() {
+        if (cancelled || document.visibilityState !== 'visible') return
+        await acquireWakeLock()
+        try {
+          await room.startAudio()
+          await room.localParticipant.setMicrophoneEnabled(!mutedRef.current)
+        } catch {
+          /* игнорируем */
+        }
+      }
+      document.addEventListener('visibilitychange', onVisibilityChange)
+
+      // Мобильный WebView блокирует автоплей входящего звука до жеста пользователя.
+      // startAudio() требует пользовательского жеста — добиваем по первому касанию.
+      const resumeAudioOnGesture = () => {
+        roomRef.current?.startAudio().catch(() => {})
+      }
+      document.addEventListener('pointerdown', resumeAudioOnGesture)
+      document.addEventListener('touchstart', resumeAudioOnGesture)
+
+      // Появилась чужая аудио-дорожка — подключаем её к скрытому <audio>; видео — в список.
+      // ВАЖНО: тут же возвращаем участнику его сохранённую громкость. Это событие
+      // срабатывает при каждом появлении аудио — переподключился участник, мы перезашли
+      // в комнату, LiveKit пересоздал элемент, обновили страницу, участник сменил дорожку —
+      // поэтому громкость не «слетает» к 100%, а каждый раз восстанавливается.
+      room.on(RoomEvent.TrackSubscribed, (track, _pub, participant) => {
+        if (track.kind === Track.Kind.Audio) {
+          const el = track.attach()
+          el.autoplay = true
+          // на нативе сам элемент глушит LiveKit (звук идёт через Web Audio), оглушение — через gain (applyVolume ниже);
+          // на десктопе/вебе глушим элемент напрямую
+          if (!WEB_AUDIO_MIX) el.muted = deafenedRef.current
+          // Вывод в выбранный динамик (где поддерживается setSinkId — Chromium/Electron)
+          if (spkIdRef.current) {
+            const audioEl = el as HTMLMediaElement & { setSinkId?: (id: string) => Promise<void> }
+            audioEl.setSinkId?.(spkIdRef.current)?.catch(() => {})
+          }
+          audioContainerRef.current?.appendChild(el)
+          applyVolume(participant)
+          refreshParticipants()
+        } else {
+          refreshVideos()
+        }
+      })
+      room.on(RoomEvent.TrackUnsubscribed, (track: RemoteTrack) => {
+        if (track.kind === Track.Kind.Audio) track.detach().forEach((el) => el.remove())
+        else refreshVideos()
+      })
+      room.on(RoomEvent.TrackMuted, () => {
+        refreshVideos()
+        refreshParticipants()
+      })
+      room.on(RoomEvent.TrackUnmuted, () => {
+        refreshVideos()
+        refreshParticipants()
+      })
+      room.on(RoomEvent.ParticipantConnected, () => refreshParticipants())
+      room.on(RoomEvent.ParticipantDisconnected, () => refreshParticipants())
+      room.on(RoomEvent.LocalTrackPublished, (pub: LocalTrackPublication) => {
+        if (pub.source === Track.Source.Camera) setCameraOn(true)
+        if (pub.source === Track.Source.ScreenShare) setScreenOn(true)
+        refreshVideos()
+      })
+      room.on(RoomEvent.LocalTrackUnpublished, (pub: LocalTrackPublication) => {
+        // экран можно остановить через системную плашку браузера — синхронизируем состояние
+        if (pub.source === Track.Source.Camera) setCameraOn(false)
+        if (pub.source === Track.Source.ScreenShare) setScreenOn(false)
+        refreshVideos()
+      })
+      // Кто сейчас говорит — для индикации (username берём из metadata токена).
+      room.on(RoomEvent.ActiveSpeakersChanged, (speakers: Participant[]) => {
+        setSpeaking(new Set(speakers.map(participantUsername)))
+      })
+      // Качество связи нашего участника. Троттлим (не чаще раза в ~5с), чтобы подпись
+      // не «скакала» при пограничном качестве — показываем последнее значение на границе окна.
+      let lastQualityAt = 0
+      let qualityTimer: ReturnType<typeof setTimeout> | undefined
+      room.on(RoomEvent.ConnectionQualityChanged, (q: ConnectionQuality, participant: Participant) => {
+        if (participant.identity !== room.localParticipant.identity) return
+        const apply = () => {
+          lastQualityAt = Date.now()
+          if (!cancelled) setQuality(q)
+        }
+        const since = Date.now() - lastQualityAt
+        clearTimeout(qualityTimer)
+        if (since >= 5000) apply()
+        else qualityTimer = setTimeout(apply, 5000 - since)
+      })
+      room.on(RoomEvent.Reconnecting, () => {
+        if (!cancelled) {
+          setQuality(ConnectionQuality.Lost)
+          setPing(null)
+        }
+      })
+      room.on(RoomEvent.Reconnected, () => {
+        if (!cancelled) {
+          setQuality(ConnectionQuality.Excellent)
+        }
+      })
+
+      // Пинг (RTT) — раз в 2с из статистики WebRTC исходящего аудио, сглаживаем средним
+      // по последним замерам, чтобы число не дёргалось.
+      const pingSamples: number[] = []
+      const statsTimer = setInterval(async () => {
+        const r = roomRef.current
+        if (!r) return
+        try {
+          const pub = r.localParticipant.getTrackPublication(Track.Source.Microphone)
+          const report = await pub?.track?.getRTCStatsReport()
+          if (!report) return
+          let rtt: number | undefined
+          report.forEach((s: { type?: string; roundTripTime?: number }) => {
+            if (s.type === 'remote-inbound-rtp' && typeof s.roundTripTime === 'number') rtt = s.roundTripTime
+          })
+          if (rtt === undefined) {
+            report.forEach((s: { type?: string; nominated?: boolean; currentRoundTripTime?: number }) => {
+              if (s.type === 'candidate-pair' && s.nominated && typeof s.currentRoundTripTime === 'number')
+                rtt = s.currentRoundTripTime
+            })
+          }
+          if (rtt !== undefined && !cancelled) {
+            pingSamples.push(rtt * 1000)
+            if (pingSamples.length > 4) pingSamples.shift()
+            const avg = pingSamples.reduce((a, b) => a + b, 0) / pingSamples.length
+            setPing(Math.round(avg))
+          }
+        } catch {
+          /* статистика недоступна — пропускаем тик */
+        }
+      }, 2000)
+
+      async function connectRoom() {
+        try {
+          const tokenData = await api.livekitToken(channelId, authToken)
+          const { token, url } = tokenData
+          if (cancelled) return
+          if (!token || !url) throw new Error('Сервер не выдал параметры подключения LiveKit')
+
+          await room.connect(url, token)
+
+          if (!cancelled) {
+            setIsConnected(true)
+            onConnectSuccess?.()
+          }
+
+          try {
+            if (micIdRef.current) await room.switchActiveDevice('audioinput', micIdRef.current)
+          } catch (e) {
+            console.warn('Не удалось выбрать микрофон:', e)
+          }
+
+          try {
+            if (spkIdRef.current) await room.switchActiveDevice('audiooutput', spkIdRef.current)
+          } catch (e) {
+            console.warn('Не удалось выбрать динамики:', e)
+          }
+
+          try {
+            await room.localParticipant.setMicrophoneEnabled(!mutedRef.current)
+          } catch (err) {
+            console.error('Не удалось включить микрофон:', err)
+            if (!cancelled) setMicError(true)
+          }
+
+          refreshParticipants()
+          await acquireWakeLock()
+          room.startAudio().catch(() => {})
+        } catch (err) {
+          console.error('Ошибка подключения голоса (LiveKit):', err)
+          if (!cancelled) {
+            setIsConnected(false)
+            onConnectError?.(err instanceof Error ? err : new Error('Неизвестная ошибка LiveKit'))
+          }
+        }
+      }
+
+      room.on(RoomEvent.Disconnected, (reason) => {
+        console.warn('LiveKit room disconnected. Reason:', reason)
+        // Если отключились не по своей инициативе и не из-за дублирующего подключения (вытеснения):
+        if (!cancelled && reason !== DisconnectReason.DUPLICATE_IDENTITY && reason !== DisconnectReason.CLIENT_INITIATED) {
+          console.log('Попытка автоматического переподключения к LiveKit и обновления токена...')
+          setTimeout(() => {
+            if (!cancelled && voiceChannelId) {
+              connectRoom()
+            }
+          }, 3000)
+        }
+      })
+
+      connectRoom()
+
+      teardown = () => {
+        clearInterval(statsTimer)
+        clearTimeout(qualityTimer)
+        document.removeEventListener('visibilitychange', onVisibilityChange)
+        document.removeEventListener('pointerdown', resumeAudioOnGesture)
+        document.removeEventListener('touchstart', resumeAudioOnGesture)
+        releaseWakeLock()
+        room.disconnect()
+        roomRef.current = null
+      }
+    })
 
     return () => {
       cancelled = true
-      clearInterval(statsTimer)
-      clearTimeout(qualityTimer)
-      document.removeEventListener('visibilitychange', onVisibilityChange)
-      document.removeEventListener('pointerdown', resumeAudioOnGesture)
-      document.removeEventListener('touchstart', resumeAudioOnGesture)
-      releaseWakeLock()
-      room.disconnect()
-      roomRef.current = null
+      teardown()
       setSpeaking(new Set())
       setVideos([])
       setParticipants([])
@@ -461,9 +549,10 @@ export function useVoice(
       setCameraOn(false)
       setScreenOn(false)
       setDeafened(false)
+      setIsConnected(false)
       if (audioContainerRef.current) audioContainerRef.current.innerHTML = ''
     }
-  }, [voiceChannelId, authToken])
+  }, [voiceChannelId, authToken, onConnectSuccess, onConnectError])
 
   async function toggleMute() {
     const room = roomRef.current
@@ -540,6 +629,7 @@ export function useVoice(
     quality,
     volumes,
     setUserVolume,
-    setSpatialGains
+    setSpatialGains,
+    isConnected
   }
 }

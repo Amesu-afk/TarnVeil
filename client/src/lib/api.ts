@@ -244,6 +244,9 @@ export const api = {
   clearChannelMessages: (channelId: string, token: string) =>
     request(`/channels/${channelId}/messages`, { method: 'DELETE' }, token),
 
+  getLinkPreview: (url: string, token: string) =>
+    request(`/og-preview?url=${encodeURIComponent(url)}`, {}, token),
+
   // --- Администрирование (доступно только админу) ---
   adminListUsers: (token: string) => request('/admin/users', {}, token),
 

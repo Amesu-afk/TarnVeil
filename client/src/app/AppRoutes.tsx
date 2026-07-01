@@ -15,11 +15,9 @@ import CommunityVoice from '../pages/community/Voice'
 import CommunityMembers from '../pages/community/Members'
 import CommunityAudit from '../pages/community/Audit'
 import AdminPage from '../pages/AdminPage'
-import Chat from '../components/Chat'
 
 // Корень нового интерфейса: контекст приложения + маршруты.
 // HashRouter — чтобы работало одинаково и в Electron (file://), и на VPS без серверных rewrite-правил.
-// Маршрут /legacy временно отдаёт старый рабочий Chat на время постраничной миграции.
 export default function AppRoutes({
   token,
   user,
@@ -52,10 +50,7 @@ export default function AppRoutes({
             </Route>
             <Route path="/admin" element={<AdminPage />} />
           </Route>
-          <Route
-            path="/legacy"
-            element={<Chat token={token} user={user} onLogout={onLogout} onUserUpdate={onUserUpdate} />}
-          />
+
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </HashRouter>

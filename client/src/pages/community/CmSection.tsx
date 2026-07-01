@@ -35,13 +35,14 @@ export default function CmSection({ children, right }: { children: ReactNode; ri
     <div className={cx('cmu-2col', !right && 'no-right')}>
       {right && isMobile && mobileActionsHost && panelButton ? createPortal(panelButton, mobileActionsHost) : null}
 
-      {right && (!isMobile || !mobileActionsHost) && panelButton ? (
-        <div className="cmu-mobile-tools">
-          {panelButton}
-        </div>
-      ) : null}
-
-      <main className="cmu-center">{children}</main>
+      <main className="cmu-center">
+        {right && (!isMobile || !mobileActionsHost) && panelButton ? (
+          <div className="cmu-mobile-tools">
+            {panelButton}
+          </div>
+        ) : null}
+        {children}
+      </main>
       {right && <aside className="cmu-right">{right}</aside>}
 
       {right && open && (

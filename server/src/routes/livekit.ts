@@ -41,9 +41,10 @@ export async function livekitRoutes(app: FastifyInstance) {
       // Голосовой канал: room = id канала, нужен доступ участника сервера (или админа).
       const channel = await prisma.channel.findUnique({
         where: { id: room },
-        select: { serverId: true }
+        select: { serverId: true, type: true }
       })
       if (!channel) return reply.code(404).send({ error: 'Канал не найден' })
+      if (channel.type !== 'voice') return reply.code(400).send({ error: 'Канал не является голосовым' })
       if (!isAdmin(user)) {
         const member = await prisma.membership.findUnique({
           where: { userId_serverId: { userId: user.userId, serverId: channel.serverId } }
@@ -61,12 +62,14 @@ export async function livekitRoutes(app: FastifyInstance) {
 
     // Уникальный identity на каждое подключение — чтобы один пользователь
     // мог зайти с нескольких устройств без «выкидывания» предыдущего.
-    const identity = `${user.username}__${Math.random().toString(36).slice(2, 8)}`
+    const identity = `${user.userId}__${Math.random().toString(36).slice(2, 8)}`
     const at = new AccessToken(LIVEKIT_API_KEY, LIVEKIT_API_SECRET, {
       identity,
       name: user.username,
-      ttl: '2h',
+      ttl: '15m',
       metadata: JSON.stringify({
+        userId: user.userId,
+        username: user.username,
         displayName: profile?.displayName ?? user.username,
         avatarUrl: profile?.avatarUrl ?? null
       })

@@ -1,7 +1,6 @@
 /* ============================================================
-   Оболочка нового интерфейса: навбар, меню «Создать», каркас
-   страницы (3 колонки), аватар, заглушки.
-   Стили старого Chat.tsx — в index.css, их не трогаем.
+   Оболочка интерфейса: навбар, меню «Создать», каркас
+   страницы (3 колонки), аватар и общие компоненты.
    ============================================================ */
 
 .app-root {
@@ -1274,4 +1273,120 @@
   .nav-item {
     padding: 8px 10px;
   }
+}
+
+/* ===== OpenGraph Превью Ссылок ===== */
+.msg-link {
+  color: #7ca8ff;
+  text-decoration: none;
+  word-break: break-all;
+}
+.msg-link:hover {
+  text-decoration: underline;
+}
+.mention {
+  background: rgba(124, 92, 255, 0.25);
+  color: #c4b5fd;
+  padding: 0 3px;
+  border-radius: 3px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.mention:hover {
+  background: rgba(124, 92, 255, 0.45);
+  color: #fff;
+}
+.mention.channel-mention {
+  background: rgba(46, 204, 113, 0.15);
+  color: #58d68d;
+}
+.mention.channel-mention:hover {
+  background: rgba(46, 204, 113, 0.3);
+  color: #fff;
+  text-decoration: underline;
+}
+.mention.role-mention {
+  background: rgba(241, 196, 15, 0.15);
+  color: #f4d03f;
+  cursor: default;
+}
+.mention.role-mention:hover {
+  background: rgba(241, 196, 15, 0.3);
+  color: #fff;
+}
+.lp-card {
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--brand);
+  border-radius: var(--r-sm);
+  margin-top: var(--sp-2);
+  overflow: hidden;
+  width: 100%;
+  max-width: 480px;
+  text-align: left;
+}
+.lp-image {
+  width: 100%;
+  max-height: 220px;
+  object-fit: cover;
+  border-bottom: 1px solid var(--line);
+}
+.lp-content {
+  padding: var(--sp-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+.lp-site {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  font-weight: 600;
+  text-transform: uppercase;
+}
+.lp-title {
+  font-size: var(--fs-base);
+  font-weight: 700;
+  color: var(--text-bright);
+  text-decoration: none;
+}
+.lp-title:hover {
+  text-decoration: underline;
+}
+.lp-desc {
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* ===== Markdown Блоки и Код ===== */
+.msg-code-inline {
+  background: var(--surface-2);
+  color: var(--danger);
+  padding: 2px 6px;
+  border-radius: var(--r-xs);
+  font-family: 'Consolas', 'Courier New', Courier, monospace;
+  font-size: 0.9em;
+  border: 1px solid var(--line);
+}
+.msg-code-block {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  background: var(--surface-inset);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  padding: var(--sp-3);
+  margin: var(--sp-2) 0;
+  font-family: 'Consolas', 'Courier New', Courier, monospace;
+  font-size: var(--fs-sm);
+  overflow-x: auto;
+  color: var(--text-bright);
+  line-height: 1.5;
+  text-align: left;
 }

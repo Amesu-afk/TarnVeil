@@ -3,7 +3,8 @@ import { randomBytes } from 'crypto'
 import { prisma } from '../lib/prisma'
 import { getUserFromHeader, isAdmin } from '../lib/auth'
 import { canManageServer, canModerateServer, serverRole, canPunish, isUserMuted, isUserBanned, roleRank, logAudit } from '../lib/perms'
-import { emitToServer, emitToUser } from '../lib/realtime'
+import { closeVoiceChannel, emitToServer, emitToUser, ejectUserFromServer } from '../lib/realtime'
+import { deleteLivekitRoom, removeUserFromLivekitRooms } from '../lib/livekitAdmin'
 
 export async function dataRoutes(app: FastifyInstance) {
   // Список серверов, в которых состоит пользователь (вместе с каналами).
@@ -135,55 +136,7 @@ export async function dataRoutes(app: FastifyInstance) {
     return reply.send({ role })
   })
 
-  // История сообщений канала (последние 50 или результаты поиска)
-  app.get('/channels/:channelId/messages', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
-
-    const { channelId } = request.params as { channelId: string }
-    const { search } = request.query as { search?: string }
-
-    // Читать историю канала может только участник его сервера (или админ) —
-    // иначе любой авторизованный мог бы вытащить переписку чужого сервера по id канала.
-    const channel = await prisma.channel.findUnique({
-      where: { id: channelId },
-      select: { serverId: true }
-    })
-    if (!channel) return reply.code(404).send({ error: 'Канал не найден' })
-    let member = null;
-    if (!isAdmin(user)) {
-      member = await prisma.membership.findUnique({
-        where: { userId_serverId: { userId: user.userId, serverId: channel.serverId } }
-      })
-      if (!member) return reply.code(403).send({ error: 'Нет доступа к этому каналу' })
-    }
-
-    const messages = await prisma.message.findMany({
-      where: { 
-        channelId,
-        ...(search ? { content: { contains: search } } : {}),
-        ...(member ? { createdAt: { gte: member.joinedAt } } : {})
-      },
-      orderBy: { createdAt: 'desc' }, // берём 50 САМЫХ НОВЫХ (или 100 при поиске)
-      take: search ? 100 : 50,
-      select: {
-        id: true,
-        content: true,
-        channelId: true,
-        createdAt: true,
-        attachmentUrl: true,
-        attachmentName: true,
-        attachmentType: true,
-        attachmentSize: true,
-        author: { select: { id: true, username: true, displayName: true, avatarUrl: true } }
-      }
-    })
-
-    messages.reverse() // отдаём в хронологическом порядке (сначала старые)
-    return reply.send({ messages })
-  })
-
-  // Создать новый сервер: сразу создаётся канал «общий», а владелец становится участником
+  // Создать новый сервер: сразу создаётся голосовой канал «Общий голос», а владелец становится участником
   app.post('/servers', async (request, reply) => {
     const user = getUserFromHeader(request.headers.authorization)
     if (!user) return reply.code(401).send({ error: 'Не авторизован' })
@@ -196,7 +149,7 @@ export async function dataRoutes(app: FastifyInstance) {
       data: {
         name: trimmed,
         ownerId: user.userId,
-        channels: { create: [{ name: 'общий' }] },
+        channels: { create: [{ name: 'Общий голос', type: 'voice' }] },
         memberships: { create: [{ userId: user.userId }] }
       },
       select: {
@@ -221,8 +174,10 @@ export async function dataRoutes(app: FastifyInstance) {
 
     const { serverId } = request.params as { serverId: string }
     const { name, type, categoryId, isPrivate } = (request.body ?? {}) as { name?: string; type?: string, categoryId?: string, isPrivate?: boolean }
-    const trimmed = (name ?? '').trim().toLowerCase().replace(/\s+/g, '-')
-    if (!trimmed) return reply.code(400).send({ error: 'Укажи название канала' })
+    const channelType = type === 'voice' ? 'voice' : 'text'
+    const rawName = (name ?? '').trim()
+    const normalizedName = channelType === 'voice' ? rawName.slice(0, 80) : rawName.toLowerCase().replace(/\s+/g, '-')
+    if (!normalizedName) return reply.code(400).send({ error: 'Укажи название канала' })
 
     const member = await prisma.membership.findUnique({
       where: { userId_serverId: { userId: user.userId, serverId } }
@@ -230,9 +185,10 @@ export async function dataRoutes(app: FastifyInstance) {
     if (!member && !isAdmin(user)) return reply.code(403).send({ error: 'Ты не участник этого сервера' })
 
     const channel = await prisma.channel.create({
-      data: { name: trimmed, type: type === 'voice' ? 'voice' : 'text', serverId, categoryId: categoryId || null, isPrivate: isPrivate || false },
+      data: { name: normalizedName, type: channelType, serverId, categoryId: categoryId || null, isPrivate: isPrivate || false },
       select: { id: true, name: true, type: true, categoryId: true, isPrivate: true }
     })
+    emitToServer(serverId, 'server_structure_changed', { serverId })
     return reply.code(201).send({ channel })
   })
 
@@ -300,12 +256,22 @@ export async function dataRoutes(app: FastifyInstance) {
     if (!user) return reply.code(401).send({ error: 'Не авторизован' })
 
     const { serverId } = request.params as { serverId: string }
-    const server = await prisma.server.findUnique({ where: { id: serverId }, select: { ownerId: true } })
+    const server = await prisma.server.findUnique({
+      where: { id: serverId },
+      select: {
+        ownerId: true,
+        channels: { select: { id: true } },
+        memberships: { select: { userId: true } }
+      }
+    })
     if (!server) return reply.code(404).send({ error: 'Сервер не найден' })
     if (server.ownerId !== user.userId && !isAdmin(user))
       return reply.code(403).send({ error: 'Удалять может только владелец' })
 
     await prisma.server.delete({ where: { id: serverId } })
+    const channelIds = server.channels.map((channel) => channel.id)
+    server.memberships.forEach((membership) => ejectUserFromServer(membership.userId, serverId, channelIds))
+    await Promise.all([...channelIds, `spatial:${serverId}`].map(deleteLivekitRoom))
     return reply.send({ ok: true })
   })
 
@@ -404,6 +370,8 @@ export async function dataRoutes(app: FastifyInstance) {
       include: { memberships: true }
     })
     if (!server) return reply.code(404).send({ error: 'Сервер не найден' })
+    const channels = await prisma.channel.findMany({ where: { serverId }, select: { id: true } })
+    const channelIds = channels.map((channel) => channel.id)
     
     // Самостоятельный выход или кик владельцем/админом
     if (user.userId !== userId) {
@@ -428,6 +396,15 @@ export async function dataRoutes(app: FastifyInstance) {
       } else {
         await prisma.membership.delete({ where: { userId_serverId: { userId, serverId } } })
       }
+      // Выгнать из сокет-комнат сервера и каналов
+      const target = await prisma.user.findUnique({ where: { id: userId }, select: { username: true } })
+      ejectUserFromServer(userId, serverId, channelIds)
+      await removeUserFromLivekitRooms(userId, target?.username, serverId, channelIds)
+
+      // Если последний участник удалил сообщество целиком, закрываем и сами LiveKit-комнаты.
+      if (userId === server.ownerId && server.memberships.length === 1) {
+        await Promise.all([...channelIds, `spatial:${serverId}`].map(deleteLivekitRoom))
+      }
     }
     return reply.send({ ok: true })
   })
@@ -438,20 +415,24 @@ export async function dataRoutes(app: FastifyInstance) {
     if (!user) return reply.code(401).send({ error: 'Не авторизован' })
     const { channelId } = request.params as { channelId: string }
     const { name } = (request.body ?? {}) as { name?: string }
-    const trimmed = (name ?? '').trim().toLowerCase().replace(/\s+/g, '-')
-    if (!trimmed) return reply.code(400).send({ error: 'Укажи название канала' })
+    const rawName = (name ?? '').trim()
+    if (!rawName) return reply.code(400).send({ error: 'Укажи название канала' })
     const channel = await prisma.channel.findUnique({
       where: { id: channelId },
-      select: { serverId: true }
+      select: { serverId: true, type: true }
     })
     if (!channel) return reply.code(404).send({ error: 'Канал не найден' })
     if (!(await canManageServer(user, channel.serverId)))
       return reply.code(403).send({ error: 'Недостаточно прав' })
+    const normalizedName = channel.type === 'voice'
+      ? rawName.slice(0, 80)
+      : rawName.toLowerCase().replace(/\s+/g, '-')
     const updated = await prisma.channel.update({
       where: { id: channelId },
-      data: { name: trimmed },
+      data: { name: normalizedName },
       select: { id: true, name: true, type: true, categoryId: true, isPrivate: true }
     })
+    emitToServer(channel.serverId, 'server_structure_changed', { serverId: channel.serverId })
     return reply.send({ channel: updated })
   })
 
@@ -462,30 +443,20 @@ export async function dataRoutes(app: FastifyInstance) {
     const { channelId } = request.params as { channelId: string }
     const channel = await prisma.channel.findUnique({
       where: { id: channelId },
-      select: { serverId: true }
+      select: { serverId: true, type: true }
     })
     if (!channel) return reply.code(404).send({ error: 'Канал не найден' })
     if (!(await canManageServer(user, channel.serverId)))
       return reply.code(403).send({ error: 'Недостаточно прав' })
     await prisma.channel.delete({ where: { id: channelId } })
+    if (channel.type === 'voice') {
+      closeVoiceChannel(channelId)
+      await deleteLivekitRoom(channelId)
+    }
+    emitToServer(channel.serverId, 'server_structure_changed', { serverId: channel.serverId })
     return reply.send({ ok: true })
   })
 
-  // Очистить все сообщения канала (только владелец сервера)
-  app.delete('/channels/:channelId/messages', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
-    const { channelId } = request.params as { channelId: string }
-    const channel = await prisma.channel.findUnique({
-      where: { id: channelId },
-      select: { serverId: true }
-    })
-    if (!channel) return reply.code(404).send({ error: 'Канал не найден' })
-    if (!(await canManageServer(user, channel.serverId)))
-      return reply.code(403).send({ error: 'Недостаточно прав' })
-    await prisma.message.deleteMany({ where: { channelId } })
-    return reply.send({ ok: true })
-  })
   // Замутить участника
   app.post('/servers/:serverId/members/:userId/mute', async (request, reply) => {
     const user = getUserFromHeader(request.headers.authorization)
@@ -540,6 +511,13 @@ export async function dataRoutes(app: FastifyInstance) {
     ])
     const target = await prisma.user.findUnique({ where: { id: userId } })
     await logAudit(serverId, user.userId, user.username, 'ban', 'user', userId, target?.username, `Reason: ${reason || 'None'}, Duration: ${duration || 'Forever'}`)
+
+    // Выгнать из сокет-комнат сервера и каналов
+    const channels = await prisma.channel.findMany({ where: { serverId }, select: { id: true } })
+    const channelIds = channels.map((channel) => channel.id)
+    ejectUserFromServer(userId, serverId, channelIds)
+    await removeUserFromLivekitRooms(userId, target?.username, serverId, channelIds)
+
     emitToServer(serverId, 'member_punished', { serverId, userId, type: 'ban' })
     emitToUser(userId, 'server_kicked', { serverId })
     return reply.send({ ok: true })
@@ -595,6 +573,13 @@ export async function dataRoutes(app: FastifyInstance) {
     ])
     const target = await prisma.user.findUnique({ where: { id: userId } })
     await logAudit(serverId, user.userId, user.username, 'kick', 'user', userId, target?.username, `Reason: ${reason || 'None'}`)
+
+    // Выгнать из сокет-комнат сервера и каналов
+    const channels = await prisma.channel.findMany({ where: { serverId }, select: { id: true } })
+    const channelIds = channels.map((channel) => channel.id)
+    ejectUserFromServer(userId, serverId, channelIds)
+    await removeUserFromLivekitRooms(userId, target?.username, serverId, channelIds)
+
     emitToUser(userId, 'server_kicked', { serverId })
     return reply.send({ ok: true })
   })

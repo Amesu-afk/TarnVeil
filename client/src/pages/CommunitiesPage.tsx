@@ -89,7 +89,7 @@ function DesktopCommunities() {
         style={
           themed
             ? {
-                backgroundImage: `linear-gradient(90deg, rgba(14,14,20,0.52) 0%, rgba(14,14,20,0.44) 42%, rgba(14,14,20,0.74) 100%), url(${fileUrl(s.bannerUrl)})`,
+                backgroundImage: `linear-gradient(90deg, rgba(14,14,20,0.52) 0%, rgba(14,14,20,0.44) 42%, rgba(14,14,20,0.74) 100%), url(${fileUrl(s.bannerUrl!)})`,
                 backgroundSize: 'cover',
                 backgroundPosition: 'center',
               }

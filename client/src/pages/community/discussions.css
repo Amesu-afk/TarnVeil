@@ -314,3 +314,9 @@
 .ds-back:hover {
   color: var(--brand);
 }
+
+@media (max-width: 1100px) {
+  .ds-head .ds-new {
+    margin-right: 110px;
+  }
+}

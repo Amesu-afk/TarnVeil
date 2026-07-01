@@ -1013,6 +1013,22 @@ export default function DmPage() {
     : []
 
   // Сборка ленты: разделители по дням + пузырьки
+  const membersMap = new Map<string, { username: string; displayName?: string | null }>()
+  if (user) {
+    membersMap.set(user.id, { username: user.username, displayName: user.displayName })
+  }
+  friends.forEach((f) => {
+    membersMap.set(f.id, { username: f.username, displayName: f.displayName })
+  })
+  messages.forEach((m) => {
+    if (m.sender) {
+      membersMap.set(m.sender.id, { username: m.sender.username, displayName: m.sender.displayName })
+    }
+    if (m.replyTo?.sender) {
+      membersMap.set(m.replyTo.sender.id, { username: m.replyTo.sender.username, displayName: m.replyTo.sender.displayName })
+    }
+  })
+
   const items: ReactNode[] = []
   let lastDay = ''
   for (const m of messages) {
@@ -1047,7 +1063,7 @@ export default function DmPage() {
             <span className="ms-deleted-text">Сообщение удалено</span>
           ) : (
             <>
-              {m.content && <span>{sq && m.content.toLocaleLowerCase('ru-RU').includes(sq) ? highlight(m.content, sq) : renderContent(m.content)}</span>}
+              {m.content && <span>{sq && m.content.toLocaleLowerCase('ru-RU').includes(sq) ? highlight(m.content, sq) : renderContent(m.content, membersMap, undefined, undefined, undefined, token)}</span>}
               {m.attachmentUrl &&
                 (isImage ? (
                   <img src={fileUrl(m.attachmentUrl)} alt="" onClick={() => window.open(fileUrl(m.attachmentUrl!), '_blank')} />
@@ -1142,7 +1158,7 @@ export default function DmPage() {
                 <Icon name="pin" size={14} />
                 <div className="ms-pinned-body" onClick={() => scrollToMessage(m.id)} title="Перейти к сообщению">
                   <div className="ms-pinned-text">
-                    {m.content ? renderContent(m.content) : (m.attachmentUrl ? `📎 ${m.attachmentName || 'вложение'}` : '')}
+                    {m.content ? renderContent(m.content, membersMap) : (m.attachmentUrl ? `📎 ${m.attachmentName || 'вложение'}` : '')}
                   </div>
                   <div className="ms-pinned-meta">
                     {nameOf(m.sender)} · {formatTime(m.createdAt)}

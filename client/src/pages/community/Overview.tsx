@@ -8,6 +8,7 @@ import { fileUrl } from '../../lib/api'
 import { formatAgo } from '../../lib/format'
 import { useAppCtx } from '../../app/AppContext'
 import { useAppData, type Community } from '../../app/AppData'
+import { useIsMobile } from '../../lib/useIsMobile'
 import CmSection from './CmSection'
 
 interface DiscussionLite {
@@ -30,6 +31,7 @@ export default function Overview() {
   const community = useOutletContext<Community>()
   const { token } = useAppCtx()
   const { online, nameOf } = useAppData()
+  const isMobile = useIsMobile()
 
   const [inviteOpen, setInviteOpen] = useState(false)
   const [inviteCode, setInviteCode] = useState('')
@@ -75,6 +77,11 @@ export default function Overview() {
       ?.writeText(inviteCode)
       .then(() => setCopied(true))
       .catch(() => {})
+  }
+
+  const triggerToggle = () => {
+    const defaultBtn = document.querySelector('.cmu-center > .cmu-mobile-tools .cmu-right-toggle') as HTMLButtonElement | null
+    defaultBtn?.click()
   }
 
   const right = (
@@ -135,9 +142,22 @@ export default function Overview() {
             </span>
           </div>
         </div>
-        <button className="cmu-invite-btn" onClick={invite}>
-          <Icon name="user-plus" size={18} /> Пригласить
-        </button>
+        <div className="cmu-banner-actions">
+          <button className="cmu-invite-btn" onClick={invite}>
+            <Icon name="user-plus" size={18} /> Пригласить
+          </button>
+          {!isMobile && (
+            <button
+              type="button"
+              className="cmu-right-toggle"
+              onClick={triggerToggle}
+              aria-label="Показать панель"
+            >
+              <Icon name="menu" size={18} />
+              <span>Панель</span>
+            </button>
+          )}
+        </div>
       </div>
 
       <h2 className="cmu-sec">Сейчас в сети — {onlineMembers.length}</h2>

@@ -1,4 +1,5 @@
-import { Fragment, createElement, type ReactNode } from 'react'
+import { createElement, useState, useEffect, type ReactNode } from 'react'
+import { api } from './api'
 
 // Форматирование имён и времени — вынесено из Chat.tsx, чтобы переиспользовать в новых страницах.
 
@@ -70,22 +71,91 @@ export function plural(n: number, one: string, few: string, many: string): strin
   return many
 }
 
+function parseTextWithMarkdown(text: string, keyPrefix: string): ReactNode[] {
+  const parts = text.split(/(```[\s\S]*?```|`[^`\n]+`|\*\*[^*]+?\*\*|\*[^*]+?\*|~~[^~]+?~~)/g)
+  return parts.map((part, i) => {
+    if (part.startsWith('```') && part.endsWith('```')) {
+      const inside = part.slice(3, -3)
+      const newlineIdx = inside.indexOf('\n')
+      const code = newlineIdx !== -1 ? inside.slice(newlineIdx + 1) : inside
+      return createElement('code', { key: `${keyPrefix}-${i}`, className: 'msg-code-block' }, code)
+    }
+    if (part.startsWith('`') && part.endsWith('`')) {
+      return createElement('code', { key: `${keyPrefix}-${i}`, className: 'msg-code-inline' }, part.slice(1, -1))
+    }
+    if (part.startsWith('**') && part.endsWith('**')) {
+      return createElement('strong', { key: `${keyPrefix}-${i}` }, part.slice(2, -2))
+    }
+    if (part.startsWith('*') && part.endsWith('*')) {
+      return createElement('em', { key: `${keyPrefix}-${i}` }, part.slice(1, -1))
+    }
+    if (part.startsWith('~~') && part.endsWith('~~')) {
+      return createElement('span', { key: `${keyPrefix}-${i}`, style: { textDecoration: 'line-through' } }, part.slice(2, -2))
+    }
+    return part
+  })
+}
+
+export function LinkPreview({ url, token }: { url: string; token?: string | null }) {
+  const [meta, setMeta] = useState<{ title?: string; description?: string; image?: string; site?: string } | null>(null)
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    if (!token) {
+      setMeta(null)
+      setLoading(false)
+      return
+    }
+    setMeta(null)
+    setLoading(true)
+    let active = true
+    api.getLinkPreview(url, token)
+      .then((d) => {
+        if (active) {
+          setMeta(d)
+          setLoading(false)
+        }
+      })
+      .catch(() => {
+        if (active) setLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [url, token])
+
+  if (loading || !meta || (!meta.title && !meta.description)) return null
+
+  return createElement('span', { className: 'lp-card' },
+    meta.image && createElement('img', { src: meta.image, alt: '', className: 'lp-image', loading: 'lazy', referrerPolicy: 'no-referrer' }),
+    createElement('span', { className: 'lp-content' },
+      meta.site && createElement('span', { className: 'lp-site' }, meta.site),
+      meta.title && createElement('a', { href: url, target: '_blank', rel: 'noreferrer noopener', className: 'lp-title' }, meta.title),
+      meta.description && createElement('span', { className: 'lp-desc' }, meta.description)
+    )
+  )
+}
+
 // Текст сообщения → ReactNode[]: URL → ссылка, <@userId> → подсвеченный @ник, <#channelId> → канал, <@&role> → роль
 export function renderContent(
   text: string,
   members?: Map<string, { username: string; displayName?: string | null }>,
   channels?: Map<string, { id: string; name: string; serverId: string }>,
   onUserClick?: (userId: string) => void,
-  onChannelClick?: (channelId: string, serverId: string) => void
+  onChannelClick?: (channelId: string, serverId: string) => void,
+  token?: string | null
 ): ReactNode[] {
-  return text.split(/(https?:\/\/[^\s]+|<@[a-zA-Z0-9_-]+>|<#[a-zA-Z0-9_-]+>|<@&[a-zA-Z0-9_-]+>)/g).map((part, i) => {
+  return text.split(/(https?:\/\/[^\s]+|<@[a-zA-Z0-9_-]+>|<#[a-zA-Z0-9_-]+>|<@&[a-zA-Z0-9_-]+>)/g).flatMap((part, i) => {
     if (/^https?:\/\//.test(part)) {
-      return createElement('a', { key: i, href: part, target: '_blank', rel: 'noreferrer noopener', className: 'msg-link', onClick: (e: Event) => e.stopPropagation() }, part)
+      return [
+        createElement('a', { key: 'link-' + i, href: part, target: '_blank', rel: 'noreferrer noopener', className: 'msg-link', onClick: (e: Event) => e.stopPropagation() }, part),
+        createElement(LinkPreview, { key: 'preview-' + i, url: part, token })
+      ]
     }
     const m = part.match(/^<@([a-zA-Z0-9_-]+)>$/)
     if (m) {
       const u = members?.get(m[1])
-      return createElement(
+      return [createElement(
         'span',
         {
           key: i,
@@ -99,12 +169,12 @@ export function renderContent(
             : undefined
         },
         '@' + (u ? displayOf(u) : 'неизвестный')
-      )
+      )]
     }
     const c = part.match(/^<#([a-zA-Z0-9_-]+)>$/)
     if (c) {
       const chan = channels?.get(c[1])
-      return createElement(
+      return [createElement(
         'span',
         {
           key: i,
@@ -118,7 +188,7 @@ export function renderContent(
             : undefined
         },
         '#' + (chan ? chan.name : 'удаленный-канал')
-      )
+      )]
     }
     const r = part.match(/^<@&([a-zA-Z0-9_-]+)>$/)
     if (r) {
@@ -128,16 +198,16 @@ export function renderContent(
       else if (role === 'admin') label = 'админ'
       else if (role === 'moderator') label = 'модератор'
       else if (role === 'member') label = 'участник'
-      return createElement(
+      return [createElement(
         'span',
         {
           key: i,
           className: 'mention role-mention'
         },
         '@' + label
-      )
+      )]
     }
-    return createElement(Fragment, { key: i }, part)
+    return parseTextWithMarkdown(part, `text-${i}`)
   })
 }
 

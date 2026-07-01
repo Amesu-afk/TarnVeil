@@ -96,6 +96,8 @@ export async function adminRoutes(app: FastifyInstance) {
     const since7 = new Date(now - 7 * DAY)
     const since30 = new Date(now - 30 * DAY)
 
+    const since14 = new Date(now - 14 * DAY)
+
     // Дешёвые счётчики — параллельно.
     const [
       users,
@@ -109,7 +111,11 @@ export async function adminRoutes(app: FastifyInstance) {
       usersNew7,
       usersNew30,
       messages7,
-      reportsOpen
+      reportsOpen,
+      bannedActive,
+      activeDay,
+      activeWeek,
+      recentUsers
     ] = await Promise.all([
       prisma.user.count(),
       prisma.server.count(),
@@ -122,25 +128,23 @@ export async function adminRoutes(app: FastifyInstance) {
       prisma.user.count({ where: { createdAt: { gte: since7 } } }),
       prisma.user.count({ where: { createdAt: { gte: since30 } } }),
       prisma.message.count({ where: { createdAt: { gte: since7 } } }),
-      prisma.report.count({ where: { resolved: false } })
+      prisma.report.count({ where: { resolved: false } }),
+      prisma.user.count({
+        where: {
+          bannedAt: { not: null },
+          OR: [
+            { bannedUntil: null },
+            { bannedUntil: { gt: new Date() } }
+          ]
+        }
+      }),
+      prisma.user.count({ where: { lastSeenAt: { gte: since24 } } }),
+      prisma.user.count({ where: { lastSeenAt: { gte: since7 } } }),
+      prisma.user.findMany({
+        where: { createdAt: { gte: since14 } },
+        select: { createdAt: true }
+      })
     ])
-
-    // Активность, активные баны и помесячный график — считаем в JS по «лёгким» полям всех юзеров
-    // (для учебного масштаба дешевле, чем несколько отдельных запросов с датами).
-    const allUsers = await prisma.user.findMany({
-      select: { createdAt: true, lastSeenAt: true, bannedAt: true, bannedUntil: true }
-    })
-    let bannedActive = 0
-    let activeDay = 0
-    let activeWeek = 0
-    for (const u of allUsers) {
-      if (u.bannedAt && (!u.bannedUntil || u.bannedUntil.getTime() > now)) bannedActive++
-      if (u.lastSeenAt) {
-        const t = u.lastSeenAt.getTime()
-        if (t >= since24.getTime()) activeDay++
-        if (t >= since7.getTime()) activeWeek++
-      }
-    }
 
     // Регистрации по дням за 14 дней (UTC-дата YYYY-MM-DD; 0 для «пустых» дней — ровный график).
     const DAYS = 14
@@ -151,7 +155,7 @@ export async function adminRoutes(app: FastifyInstance) {
       idx.set(key, signups.length)
       signups.push({ date: key, count: 0 })
     }
-    for (const u of allUsers) {
+    for (const u of recentUsers) {
       const j = idx.get(u.createdAt.toISOString().slice(0, 10))
       if (j !== undefined) signups[j].count++
     }

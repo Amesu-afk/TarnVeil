@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useMemo, type ChangeEvent, type ClipboardEvent, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { useNavigate, useOutletContext, useParams } from 'react-router-dom'
 import Avatar from '../../components/ui/Avatar'
 import { Icon } from '../../components/ui/Icon'
@@ -89,6 +90,15 @@ export default function Thread() {
   const [mentionQuery, setMentionQuery] = useState<string | null>(null)
   const [mentionIdx, setMentionIdx] = useState(0)
   const [rightOpen, setRightOpen] = useState(false)
+  const [mobileActionsHost, setMobileActionsHost] = useState<HTMLElement | null>(null)
+
+  useEffect(() => {
+    if (!isMobile || typeof document === 'undefined') {
+      setMobileActionsHost(null)
+      return
+    }
+    setMobileActionsHost(document.getElementById('community-mobile-actions'))
+  }, [isMobile])
 
   const membersMap = useMemo(() => {
     const map = new Map<string, PersonRef>()
@@ -378,7 +388,8 @@ export default function Thread() {
                   } else {
                     nav(`/communities/${community.id}/discussions`)
                   }
-                }
+                },
+                token
               )}
             </div>
           )}
@@ -442,16 +453,22 @@ export default function Thread() {
     )
   }
 
+  const panelButton = (
+    <button
+      type="button"
+      className="cmu-right-toggle"
+      onClick={() => setRightOpen(true)}
+      aria-label="Показать панель"
+    >
+      <Icon name="menu" size={18} />
+      <span>Панель</span>
+    </button>
+  )
+
   return (
     <div className="cmu-2col">
-      <button
-        type="button"
-        className="cmu-right-toggle"
-        onClick={() => setRightOpen(true)}
-        aria-label="Показать панель"
-      >
-        <Icon name="menu" size={18} />
-      </button>
+      {isMobile && mobileActionsHost && panelButton ? createPortal(panelButton, mobileActionsHost) : null}
+
       <main className="th-main">
         <div className="th-scroll">
           {backBtn}
@@ -479,30 +496,33 @@ export default function Thread() {
                 {nameOf(disc.author)} · {formatAgo(disc.createdAt)}
               </div>
             </div>
-            {canManage && (
-              <div className="th-more-wrap">
-                <button className="th-more" onClick={() => setMenuOpen((o) => !o)}>
-                  <Icon name="dots" size={18} />
-                </button>
-                {menuOpen && (
-                  <>
-                    <div className="fr-menu-backdrop" onClick={() => setMenuOpen(false)} />
-                    <div className="fr-menu">
-                      {canPin && (
-                        <button onClick={togglePin}>
-                          <Icon name="pin" size={16} /> {disc.pinned ? 'Открепить' : 'Закрепить'}
-                        </button>
-                      )}
-                      {canDelete && (
-                        <button className="fr-menu-danger" onClick={removeDiscussion}>
-                          <Icon name="close" size={16} /> Удалить обсуждение
-                        </button>
-                      )}
-                    </div>
-                  </>
-                )}
-              </div>
-            )}
+            <div className="th-header-actions" style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+              {(!isMobile || !mobileActionsHost) && panelButton}
+              {canManage && (
+                <div className="th-more-wrap">
+                  <button className="th-more" onClick={() => setMenuOpen((o) => !o)}>
+                    <Icon name="dots" size={18} />
+                  </button>
+                  {menuOpen && (
+                    <>
+                      <div className="fr-menu-backdrop" onClick={() => setMenuOpen(false)} />
+                      <div className="fr-menu">
+                        {canPin && (
+                          <button onClick={togglePin}>
+                            <Icon name="pin" size={16} /> {disc.pinned ? 'Открепить' : 'Закрепить'}
+                          </button>
+                        )}
+                        {canDelete && (
+                          <button className="fr-menu-danger" onClick={removeDiscussion}>
+                            <Icon name="close" size={16} /> Удалить обсуждение
+                          </button>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
 
           <div className="th-posts">

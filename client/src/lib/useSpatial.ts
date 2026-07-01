@@ -53,9 +53,10 @@ export function useSpatial(
   socket: Socket | null,
   voiceChannelId: string | null,
   meUserId: string,
-  setSpatialGains: (gains: Record<string, number>) => void
+  setSpatialGains: (gains: Record<string, number>) => void,
+  isConnected?: boolean
 ): SpatialApi {
-  const active = !!voiceChannelId && voiceChannelId.startsWith('spatial:')
+  const active = !!voiceChannelId && voiceChannelId.startsWith('spatial:') && !!isConnected
   const [peers, setPeers] = useState<Record<string, SpatialPeer>>({})
   const [myPos, setMyPos] = useState(() => ({ x: 0.5, y: 0.5 }))
   const [reactions, setReactions] = useState<SpatialReaction[]>([])

@@ -90,7 +90,7 @@ function readAudioProcessing(): AudioProcessing {
 
 export function VoiceProvider({ children }: { children: ReactNode }) {
   const { token, user } = useAppCtx()
-  const { socket } = useAppData()
+  const { socket, servers } = useAppData()
 
   const [voiceChannelId, setVoiceChannelId] = useState<string | null>(null)
   const [voiceLabel, setVoiceLabel] = useState('')
@@ -127,18 +127,6 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const setSpkId = persist('spkId', setSpkIdState)
   const setCamId = persist('camId', setCamIdState)
 
-  const v = useVoice(
-    voiceChannelId,
-    token,
-    micId || undefined,
-    spkId || undefined,
-    audioProcessing,
-    camId || undefined
-  )
-  const participants = v.participants
-  // Пространственная аудио-комната: позиции участников + громкость по расстоянию.
-  const spatial = useSpatial(socket, voiceChannelId, user.id, v.setSpatialGains)
-
   const endCallLocal = useCallback(() => {
     setVoiceChannelId(null)
     setCallPeer(null)
@@ -146,17 +134,61 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     setCallExpanded(true)
   }, [])
 
-  // --- голосовые каналы ---
-  function joinChannel(channelId: string, label: string) {
-    socket?.emit('voice_join', channelId)
-    setVoiceChannelId(channelId)
-    setVoiceLabel(label)
-  }
-  function leave() {
+  const leave = useCallback(() => {
     socket?.emit('voice_leave')
     setVoiceChannelId(null)
     setVoiceLabel('')
+  }, [socket])
+
+  const hangUp = useCallback(() => {
+    if (callPeer) {
+      if (callStatus === 'outgoing') {
+        socket?.emit('call_cancel', { toUserId: callPeer.id, room: voiceChannelId })
+      } else {
+        socket?.emit('call_end', { toUserId: callPeer.id, room: voiceChannelId })
+      }
+    }
+    endCallLocal()
+  }, [socket, callPeer, callStatus, voiceChannelId, endCallLocal])
+
+  const onConnectSuccess = useCallback(() => {
+    if (voiceChannelId && !voiceChannelId.startsWith('spatial:') && !voiceChannelId.startsWith('dmcall:')) {
+      socket?.emit('voice_join', voiceChannelId)
+    }
+  }, [socket, voiceChannelId])
+
+  const onConnectError = useCallback((err: Error) => {
+    alert(err.message)
+    if (voiceChannelId) {
+      if (voiceChannelId.startsWith('dmcall:')) {
+        hangUp()
+      } else {
+        leave()
+      }
+    }
+  }, [voiceChannelId, hangUp, leave])
+
+  const v = useVoice(
+    voiceChannelId,
+    token,
+    micId || undefined,
+    spkId || undefined,
+    audioProcessing,
+    camId || undefined,
+    onConnectSuccess,
+    onConnectError
+  )
+  const participants = v.participants
+  // Пространственная аудио-комната: позиции участников + громкость по расстоянию.
+  const spatial = useSpatial(socket, voiceChannelId, user.id, v.setSpatialGains, v.isConnected)
+
+  // --- голосовые каналы ---
+  function joinChannel(channelId: string, label: string) {
+    // Не отправляем voice_join сразу, а ждём успешного подключения LiveKit (onConnectSuccess)
+    setVoiceChannelId(channelId)
+    setVoiceLabel(label)
   }
+
   // Войти в пространственную комнату (roomId = "spatial:<serverId>"). Звук — та же LiveKit-комната;
   // позиции и громкость по расстоянию подхватит useSpatial (по смене voiceChannelId на spatial:*).
   function joinSpatial(roomId: string, label: string) {
@@ -170,17 +202,52 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     if (!socket) return
     const onRinging = ({ room }: { room: string }) => setVoiceChannelId(room) // зашли в комнату, ждём ответа
     const onAccepted = () => setCallStatus('active')
-    const onDeclined = () => {
+    const onDeclined = ({ room }: { room?: string } = {}) => {
+      if (room && room !== voiceChannelId) return
       endCallLocal()
       setCallNote('Звонок отклонён')
     }
-    const onUnavailable = () => {
+    const onUnavailable = ({ reason }: { reason?: string } = {}) => {
       endCallLocal()
-      setCallNote('Пользователь не в сети')
+      setCallNote(
+        reason === 'busy' || reason === 'already_in_call'
+          ? 'Пользователь сейчас занят'
+          : reason === 'timeout'
+            ? 'Нет ответа'
+            : 'Пользователь не в сети'
+      )
     }
     const onIncoming = (payload: IncomingCall) => setIncomingCall(payload)
-    const onCanceled = () => setIncomingCall(null)
-    const onEnded = () => endCallLocal()
+    const onCanceled = ({ room }: { room?: string } = {}) =>
+      setIncomingCall((current) => (!room || current?.room === room ? null : current))
+    const onEnded = ({ room }: { room?: string } = {}) => {
+      if (!room || room === voiceChannelId) endCallLocal()
+    }
+    const onParticipantLeft = () => setCallNote('Участник вышел из звонка')
+
+    const forceLeaveLocal = (message: string) => {
+      socket.emit('voice_leave')
+      socket.emit('spatial_leave')
+      endCallLocal()
+      setVoiceLabel('')
+      alert(message)
+    }
+    const onForceLeave = ({ reason }: { reason?: string } = {}) => {
+      // 'kicked' всегда идёт в паре с server_access_revoked — тот уже покажет
+      // правильное сообщение и сделает уборку, второй alert тут будет лишним/вводящим в заблуждение.
+      if (reason === 'kicked') return
+      forceLeaveLocal(
+        reason === 'channel_deleted'
+          ? 'Голосовая комната была удалена.'
+          : 'Голосовое соединение прервано, так как вы подключились с другого устройства/вкладки.'
+      )
+    }
+    const onServerAccessRevoked = ({ serverId }: { serverId: string }) => {
+      const activeInServer =
+        voiceChannelId === `spatial:${serverId}` ||
+        servers.some((server) => server.id === serverId && server.channels.some((channel) => channel.id === voiceChannelId))
+      if (activeInServer) forceLeaveLocal('Доступ к сообществу отозван. Голосовое соединение завершено.')
+    }
 
     socket.on('call_ringing', onRinging)
     socket.on('call_accepted', onAccepted)
@@ -189,6 +256,10 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     socket.on('incoming_call', onIncoming)
     socket.on('call_canceled', onCanceled)
     socket.on('call_ended', onEnded)
+    socket.on('call_participant_left', onParticipantLeft)
+    socket.on('voice_force_leave', onForceLeave)
+    socket.on('spatial_force_leave', onForceLeave)
+    socket.on('server_access_revoked', onServerAccessRevoked)
     return () => {
       socket.off('call_ringing', onRinging)
       socket.off('call_accepted', onAccepted)
@@ -197,8 +268,12 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       socket.off('incoming_call', onIncoming)
       socket.off('call_canceled', onCanceled)
       socket.off('call_ended', onEnded)
+      socket.off('call_participant_left', onParticipantLeft)
+      socket.off('voice_force_leave', onForceLeave)
+      socket.off('spatial_force_leave', onForceLeave)
+      socket.off('server_access_revoked', onServerAccessRevoked)
     }
-  }, [socket, endCallLocal])
+  }, [socket, endCallLocal, voiceChannelId, servers])
 
   // Заметка о звонке («отклонён»/«не в сети») гаснет сама
   useEffect(() => {
@@ -232,25 +307,21 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const acceptCall = useCallback(() => {
     if (!incomingCall) return
     const { from, room } = incomingCall
+    // Если приняли звонок, будучи в голосовом/пространственном канале — выйти из него,
+    // иначе сервер продолжит числить нас там (голосовые каналы не связаны с activeCalls).
+    if (voiceChannelId) socket?.emit(voiceChannelId.startsWith('spatial:') ? 'spatial_leave' : 'voice_leave')
     setVoiceChannelId(room)
     setCallPeer(from)
     setCallStatus('active')
     setCallExpanded(true)
-    socket?.emit('call_accept', { toUserId: from.id })
+    socket?.emit('call_accept', { toUserId: from.id, room })
     setIncomingCall(null)
-  }, [socket, incomingCall])
+  }, [socket, incomingCall, voiceChannelId])
   const declineCall = useCallback(() => {
     if (!incomingCall) return
-    socket?.emit('call_decline', { toUserId: incomingCall.from.id })
+    socket?.emit('call_decline', { toUserId: incomingCall.from.id, room: incomingCall.room })
     setIncomingCall(null)
   }, [socket, incomingCall])
-  const hangUp = useCallback(() => {
-    if (callPeer) {
-      if (callStatus === 'outgoing') socket?.emit('call_cancel', { toUserId: callPeer.id })
-      else if (participants.length <= 2) socket?.emit('call_end', { toUserId: callPeer.id })
-    }
-    endCallLocal()
-  }, [socket, callPeer, callStatus, participants.length, endCallLocal])
   const inviteToCall = useCallback(
     (friend: PersonUser) => {
       if (!voiceChannelId) return

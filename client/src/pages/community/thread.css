@@ -12,6 +12,7 @@
   min-height: 0;
   overflow-y: auto;
   padding: var(--sp-6) var(--sp-8);
+  position: relative;
 }
 
 /* Шапка темы */

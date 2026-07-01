@@ -118,6 +118,7 @@
 .cmu-center {
   overflow-y: auto;
   padding: var(--sp-6) var(--sp-8);
+  position: relative;
 }
 .cmu-right {
   border-left: 1px solid var(--line);
@@ -210,7 +211,7 @@
   .cmu-mobile-tools {
     display: flex;
     position: absolute;
-    top: var(--sp-5);
+    top: var(--sp-6);
     right: var(--sp-8);
     z-index: 5;
     justify-content: flex-end;
@@ -232,12 +233,17 @@
     font-size: var(--fs-sm);
     font-weight: 700;
   }
-  .cmu-mobile-tools + .cmu-center {
-    padding-top: calc(var(--sp-5) + 54px);
-  }
+}
+
+.cmu-center:has(.cmu-banner) > .cmu-mobile-tools {
+  display: none !important;
 }
 
 /* Общее */
+.cmu-invite-btn {
+  height: 38px;
+  box-sizing: border-box;
+}
 .cmu-head h1 {
   font-size: var(--fs-2xl);
   font-weight: 800;
@@ -361,6 +367,16 @@
 }
 .cmu-invite-btn:hover {
   background: var(--brand-hover);
+}
+.cmu-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.cmu-banner-actions .cmu-right-toggle {
+  box-shadow: none;
 }
 
 /* Обзор: участники-чипы */

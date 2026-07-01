@@ -296,6 +296,21 @@ export default function GroupDmPage() {
     )
   }
 
+  const membersMap = new Map<string, { username: string; displayName?: string | null }>()
+  if (user) {
+    membersMap.set(user.id, { username: user.username, displayName: user.displayName })
+  }
+  if (group && group.members) {
+    group.members.forEach((m) => {
+      membersMap.set(m.id, { username: m.username, displayName: m.displayName })
+    })
+  }
+  messages.forEach((msg) => {
+    if (msg.sender) {
+      membersMap.set(msg.sender.id, { username: msg.sender.username, displayName: msg.sender.displayName })
+    }
+  })
+
   const items: ReactNode[] = []
   let lastDay = ''
   for (const message of messages) {
@@ -313,7 +328,7 @@ export default function GroupDmPage() {
         <div className="gdm-message">
           {!own && <div className="gdm-author">{nameOf(message.sender)}</div>}
           <div className="gdm-bubble">
-            {message.content && <span>{renderContent(message.content)}</span>}
+            {message.content && <span>{renderContent(message.content, membersMap, undefined, undefined, undefined, token)}</span>}
             {message.attachmentUrl && (image ? (
               <img src={fileUrl(message.attachmentUrl)} alt="" onClick={() => window.open(fileUrl(message.attachmentUrl!), '_blank')} />
             ) : audio ? (

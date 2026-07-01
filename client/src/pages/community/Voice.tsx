@@ -49,6 +49,11 @@ export default function Voice() {
   const [roomName, setRoomName] = useState('')
   const [busy, setBusy] = useState(false)
 
+  // Переименование комнат
+  const [editRoomOpen, setEditRoomOpen] = useState(false)
+  const [editRoomId, setEditRoomId] = useState('')
+  const [editRoomName, setEditRoomName] = useState('')
+
   // создание встречи
   const [evOpen, setEvOpen] = useState(false)
   const [evTitle, setEvTitle] = useState('')
@@ -89,6 +94,31 @@ export default function Voice() {
       /* игнор */
     } finally {
       setBusy(false)
+    }
+  }
+
+  async function renameRoom(e: FormEvent) {
+    e.preventDefault()
+    if (!editRoomName.trim() || busy) return
+    setBusy(true)
+    try {
+      await api.renameChannel(editRoomId, editRoomName.trim(), token)
+      data.reload()
+      setEditRoomOpen(false)
+    } catch {
+      /* игнор */
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function deleteRoom(id: string, name: string) {
+    if (!window.confirm(`Удалить голосовую комнату «${name}»?`)) return
+    try {
+      await api.deleteChannel(id, token)
+      data.reload()
+    } catch {
+      /* игнор */
     }
   }
 
@@ -301,6 +331,30 @@ export default function Voice() {
                         Войти
                       </button>
                     )}
+                    {canManage && (
+                      <div style={{ display: 'flex', gap: 'var(--sp-1)', marginLeft: 'var(--sp-2)' }}>
+                        <button
+                          type="button"
+                          className="cmu-ev-del"
+                          onClick={() => {
+                            setEditRoomId(c.id)
+                            setEditRoomName(c.name)
+                            setEditRoomOpen(true)
+                          }}
+                          title="Переименовать комнату"
+                        >
+                          <Icon name="edit" size={16} />
+                        </button>
+                        <button
+                          type="button"
+                          className="cmu-ev-del"
+                          onClick={() => deleteRoom(c.id, c.name)}
+                          title="Удалить комнату"
+                        >
+                          <Icon name="trash" size={16} />
+                        </button>
+                      </div>
+                    )}
                   </div>
                   {here && voice.participants.length > 0 && (
                     <div className="cmu-vparts">
@@ -371,6 +425,24 @@ export default function Voice() {
             <input autoFocus value={roomName} onChange={(e) => setRoomName(e.target.value)} placeholder="Например, Общий голос" />
             <button type="submit" className="cm-rp-btn primary cm-form-submit" disabled={busy || !roomName.trim()}>
               <Icon name="plus" size={16} /> Создать комнату
+            </button>
+          </form>
+        </Modal>
+      )}
+
+      {editRoomOpen && (
+        <Modal title="Переименовать голосовую комнату" onClose={() => setEditRoomOpen(false)}>
+          <form className="cm-form" onSubmit={renameRoom}>
+            <label>Название</label>
+            <input
+              key={editRoomId}
+              autoFocus
+              defaultValue={editRoomName}
+              onChange={(e) => setEditRoomName(e.target.value)}
+              placeholder="Например, Общий голос"
+            />
+            <button type="submit" className="cm-rp-btn primary cm-form-submit" disabled={busy || !editRoomName.trim()}>
+              <Icon name="edit" size={16} /> Сохранить изменения
             </button>
           </form>
         </Modal>

@@ -2,8 +2,13 @@ import type { FastifyInstance } from 'fastify'
 import { prisma } from '../lib/prisma'
 import { getUserFromHeader } from '../lib/auth'
 import { emitToUser } from '../lib/realtime'
+import { fetchLinkPreview, type LinkPreviewData } from '../lib/linkPreview'
 
 const EPOCH = new Date(0)
+const PREVIEW_CACHE_TTL = 10 * 60 * 1000
+const PREVIEW_CACHE_MAX = 500
+const previewCache = new Map<string, { expiresAt: number; data: LinkPreviewData }>()
+const previewPending = new Map<string, Promise<LinkPreviewData>>()
 
 // Индикатор непрочитанного с запоминанием между заходами: ReadState хранит «до куда прочитано».
 export async function readRoutes(app: FastifyInstance) {
@@ -80,5 +85,34 @@ export async function readRoutes(app: FastifyInstance) {
       emitToUser(refId, 'dm_read', { byUserId: user.userId, at: now.toISOString() })
     }
     return reply.send({ ok: true })
+  })
+
+  // Получить OpenGraph-метаданные для превью ссылок
+  app.get('/og-preview', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request, reply) => {
+    const user = getUserFromHeader(request.headers.authorization)
+    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+
+    const { url } = request.query as { url?: string }
+    if (!url) return reply.code(400).send({ error: 'Укажите url' })
+    if (url.length > 2048) return reply.code(400).send({ error: 'Слишком длинный url' })
+
+    const cached = previewCache.get(url)
+    if (cached && cached.expiresAt > Date.now()) return reply.send(cached.data)
+
+    try {
+      let pending = previewPending.get(url)
+      if (!pending) {
+        pending = fetchLinkPreview(url)
+        previewPending.set(url, pending)
+      }
+      const data = await pending
+      if (previewCache.size >= PREVIEW_CACHE_MAX) previewCache.delete(previewCache.keys().next().value as string)
+      previewCache.set(url, { expiresAt: Date.now() + PREVIEW_CACHE_TTL, data })
+      return reply.send(data)
+    } catch {
+      return reply.send({})
+    } finally {
+      previewPending.delete(url)
+    }
   })
 }

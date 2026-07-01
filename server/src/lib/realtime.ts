@@ -3,9 +3,19 @@ import type { Server } from 'socket.io'
 // Маленький мост, чтобы обычные HTTP-роуты могли слать события через сокет,
 // не таская с собой инстанс io. setupSocket кладёт сюда io при старте.
 let io: Server | null = null
+let ejectServerVoice: ((userId: string, serverId: string, channelIds: string[]) => void) | null = null
+let closeChannelVoice: ((channelId: string) => void) | null = null
 
 export function setIO(server: Server) {
   io = server
+}
+
+export function setRealtimeVoiceHandlers(handlers: {
+  ejectUser: (userId: string, serverId: string, channelIds: string[]) => void
+  closeChannel: (channelId: string) => void
+}) {
+  ejectServerVoice = handlers.ejectUser
+  closeChannelVoice = handlers.closeChannel
 }
 
 // Отправить событие конкретному пользователю (во все его вкладки/устройства).
@@ -26,4 +36,16 @@ export function emitToServer(serverId: string, event: string, payload: unknown) 
 // сессию на старом подключении. Реконнект он не сможет — io.use отвергнет (см. socket.ts).
 export function disconnectUser(userId: string) {
   io?.in(`user:${userId}`).disconnectSockets(true)
+}
+
+// Выгнать пользователя из комнат сокета сервера и его каналов (при кике, бане или выходе).
+export function ejectUserFromServer(userId: string, serverId: string, channelIds: string[]) {
+  const rooms = [`server:${serverId}`, ...channelIds.map((id) => `channel:${id}`)]
+  io?.to(`user:${userId}`).emit('server_access_revoked', { serverId })
+  ejectServerVoice?.(userId, serverId, channelIds)
+  io?.in(`user:${userId}`).socketsLeave(rooms)
+}
+
+export function closeVoiceChannel(channelId: string) {
+  closeChannelVoice?.(channelId)
 }

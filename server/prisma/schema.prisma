@@ -67,6 +67,8 @@ model User {
   blocksGot     Block[]          @relation("BlockBlocked")
   // Жалобы, которые я подал (модерация)
   reportsMade   Report[]         @relation("ReportReporter")
+
+  @@index([avatarUrl])
 }
 
 // Сервер (как «гильдия» в Discord) — контейнер для каналов
@@ -88,6 +90,9 @@ model Server {
   invites     Invite[]
   discussions Discussion[]
   events      Event[]
+
+  @@index([avatarUrl])
+  @@index([bannerUrl])
 }
 
 // Участие пользователя в сервере (связь многие-ко-многим)
@@ -140,6 +145,7 @@ model Message {
 
   // История канала и подсчёт непрочитанного: фильтр по channelId + порядок/диапазон по createdAt
   @@index([channelId, createdAt])
+  @@index([attachmentUrl])
 }
 
 // Приглашение в сервер: по короткому коду можно вступить
@@ -196,6 +202,7 @@ model DirectMessage {
 
   @@index([senderId, recipientId, createdAt])
   @@index([replyToId])
+  @@index([attachmentUrl])
   @@unique([senderId, clientId])
 }
 
@@ -229,6 +236,7 @@ model GroupDm {
 
   @@index([ownerId])
   @@index([updatedAt])
+  @@index([avatarUrl])
 }
 
 model GroupDmMember {
@@ -263,6 +271,7 @@ model GroupDmMessage {
 
   @@unique([senderId, clientId])
   @@index([groupId, createdAt])
+  @@index([attachmentUrl])
 }
 
 // Отметка «до куда прочитано» в чате — чтобы показывать непрочитанное между заходами.
@@ -348,6 +357,7 @@ model Post {
   reactions  Reaction[]
 
   @@index([discussionId, createdAt])
+  @@index([attachmentUrl])
 }
 
 // Реакция на пост (эмодзи). Один и тот же эмодзи от юзера к посту — только раз.
