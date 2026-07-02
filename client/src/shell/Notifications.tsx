@@ -1,9 +1,10 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import Avatar from '../components/ui/Avatar'
+import Modal from '../components/ui/Modal'
 import { Icon } from '../components/ui/Icon'
 import { formatAgo } from '../lib/format'
-import { useAppData } from '../app/AppData'
+import { useAppData, type Announcement } from '../app/AppData'
 
 // Сколько «непрочитанного» висит на колокольчике: входящие заявки в друзья +
 // непрочитанные ЛС + новые сообщения в обсуждениях сообществ + непросмотренные объявления.
@@ -37,6 +38,7 @@ export function NotificationsList({ onClose }: { onClose: () => void }) {
   const unreadConvos = conversations.filter((c) => (unreadDms[c.user.id] || 0) > 0)
   const unreadGroups = groupDms.filter((group) => (unreadGroupDms[group.id] || 0) > 0)
   const unreadDiscList = Object.entries(unreadDiscussions)
+  const [openAnnouncement, setOpenAnnouncement] = useState<Announcement | null>(null)
 
   // Открыли панель — считаем видимые объявления просмотренными (гасим бейдж на колокольчике).
   useEffect(() => {
@@ -67,6 +69,7 @@ export function NotificationsList({ onClose }: { onClose: () => void }) {
   }
 
   return (
+    <>
     <div className="nt-list">
       {announcements.length > 0 && (
         <div className="nt-group">
@@ -74,13 +77,13 @@ export function NotificationsList({ onClose }: { onClose: () => void }) {
             <Icon name="star" size={14} /> Что нового
           </div>
           {announcements.slice(0, 3).map((a) => (
-            <div className="nt-item nt-announce" key={a.id}>
+            <button className="nt-item nt-item-btn nt-announce" key={a.id} onClick={() => setOpenAnnouncement(a)}>
               <div className="nt-item-body">
                 <div className="nt-item-name">{a.title}</div>
                 <div className="nt-announce-text">{a.body}</div>
                 <div className="nt-announce-meta">{formatAgo(a.createdAt)}</div>
               </div>
-            </div>
+            </button>
           ))}
         </div>
       )}
@@ -167,5 +170,15 @@ export function NotificationsList({ onClose }: { onClose: () => void }) {
         </div>
       )}
     </div>
+
+    {openAnnouncement && (
+      <Modal title={openAnnouncement.title} onClose={() => setOpenAnnouncement(null)} width={420}>
+        <div className="nt-announce-modal-body">{openAnnouncement.body}</div>
+        <div className="nt-announce-modal-meta">
+          {openAnnouncement.createdBy} · {formatAgo(openAnnouncement.createdAt)}
+        </div>
+      </Modal>
+    )}
+    </>
   )
 }

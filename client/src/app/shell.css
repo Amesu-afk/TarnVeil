@@ -1211,7 +1211,6 @@
 }
 .nt-announce {
   align-items: flex-start;
-  cursor: default;
 }
 .nt-announce-text {
   margin-top: 2px;
@@ -1228,6 +1227,20 @@
   font-size: var(--fs-xs);
   color: var(--text-muted);
   opacity: 0.7;
+}
+.nt-announce-modal-body {
+  font-size: var(--fs-base);
+  color: var(--text);
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.5;
+}
+.nt-announce-modal-meta {
+  margin-top: var(--sp-4);
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--line);
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
 }
 .nt-item-actions {
   flex: none;
