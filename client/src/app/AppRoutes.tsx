@@ -1,20 +1,24 @@
+import { lazy } from 'react'
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AppProvider, type AppUser } from './AppContext'
 import AppShell from './AppShell'
 import HomePage from '../pages/HomePage'
-import FriendsPage from '../pages/FriendsPage'
-import MessagesPage from '../pages/MessagesPage'
-import DmPage from '../pages/DmPage'
-import GroupDmPage from '../pages/GroupDmPage'
-import CommunitiesPage from '../pages/CommunitiesPage'
-import CommunityLayout from '../pages/community/CommunityLayout'
-import CommunityOverview from '../pages/community/Overview'
-import CommunityDiscussions from '../pages/community/Discussions'
-import CommunityThread from '../pages/community/Thread'
-import CommunityVoice from '../pages/community/Voice'
-import CommunityMembers from '../pages/community/Members'
-import CommunityAudit from '../pages/community/Audit'
-import AdminPage from '../pages/AdminPage'
+
+// HomePage грузится сразу (первый экран после входа), остальные страницы — по клику:
+// раньше все 14 маршрутов уходили эагерли в стартовый бандл (см. память по оптимизации).
+const FriendsPage = lazy(() => import('../pages/FriendsPage'))
+const MessagesPage = lazy(() => import('../pages/MessagesPage'))
+const DmPage = lazy(() => import('../pages/DmPage'))
+const GroupDmPage = lazy(() => import('../pages/GroupDmPage'))
+const CommunitiesPage = lazy(() => import('../pages/CommunitiesPage'))
+const CommunityLayout = lazy(() => import('../pages/community/CommunityLayout'))
+const CommunityOverview = lazy(() => import('../pages/community/Overview'))
+const CommunityDiscussions = lazy(() => import('../pages/community/Discussions'))
+const CommunityThread = lazy(() => import('../pages/community/Thread'))
+const CommunityVoice = lazy(() => import('../pages/community/Voice'))
+const CommunityMembers = lazy(() => import('../pages/community/Members'))
+const CommunityAudit = lazy(() => import('../pages/community/Audit'))
+const AdminPage = lazy(() => import('../pages/AdminPage'))
 
 // Корень нового интерфейса: контекст приложения + маршруты.
 // HashRouter — чтобы работало одинаково и в Electron (file://), и на VPS без серверных rewrite-правил.

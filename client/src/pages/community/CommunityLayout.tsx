@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef, type ChangeEvent, type FormEvent } from 'react'
+import { useEffect, useState, useRef, Suspense, type ChangeEvent, type FormEvent } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router-dom'
 import Avatar from '../../components/ui/Avatar'
 import Modal from '../../components/ui/Modal'
@@ -555,7 +555,9 @@ export default function CommunityLayout() {
             </div>
           </div>
           <div className="cmm-body">
-            <Outlet context={community} />
+            <Suspense fallback={<div className="center">Загрузка…</div>}>
+              <Outlet context={community} />
+            </Suspense>
           </div>
         </div>
 
@@ -662,7 +664,9 @@ export default function CommunityLayout() {
         </nav>
       </aside>
       <div className="cmu-body">
-        <Outlet context={community} />
+        <Suspense fallback={<div className="center">Загрузка…</div>}>
+          <Outlet context={community} />
+        </Suspense>
       </div>
     </div>
 

@@ -1,3 +1,4 @@
+import { Suspense } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import TopNav from '../shell/TopNav'
 import MobileNav from '../shell/MobileNav'
@@ -33,7 +34,9 @@ export default function AppShell() {
           {!isMobile && <TopNav />}
           <div className="app-main">
             <div className="page-fade" key={section}>
-              <Outlet />
+              <Suspense fallback={<div className="center">Загрузка…</div>}>
+                <Outlet />
+              </Suspense>
             </div>
           </div>
           <VoiceBar />
