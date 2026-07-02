@@ -272,3 +272,264 @@ button.link:hover {
   color: var(--brand, #7c5cff);
   text-decoration: underline;
 }
+
+/* ============================================================
+   Восстановлено 2026-07-02: коммит ab84934 («чистка легаси Chat.tsx»)
+   удалил из этого файла 3970 строк одним махом и вместе с реально
+   мёртвым CSS зацепил классы, которые до сих пор используются
+   SettingsModal, Thread.tsx (попап @упоминаний), App.tsx (экран
+   переподключения) и AdminPage.tsx. Прежде чем снова чистить этот
+   файл — проверять classNames по всем .tsx, а не только по Chat.tsx.
+   ============================================================ */
+
+/* --- Настройки аккаунта (SettingsModal) --- */
+.settings-label {
+  display: block;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  color: var(--text-muted);
+  margin: 14px 0 6px;
+}
+.settings-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.settings-hint {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 6px;
+}
+.settings-select {
+  width: 100%;
+  background: #1e1f22;
+  border: 1px solid #1e1f22;
+  border-radius: 6px;
+  padding: 10px 12px;
+  color: var(--text-bright);
+  font-size: 14px;
+  outline: none;
+}
+.settings-select:focus {
+  border-color: var(--accent);
+}
+.settings-toggles {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 2px;
+  cursor: pointer;
+}
+.toggle-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.toggle-title {
+  font-size: 14px;
+  color: var(--text-bright);
+}
+.toggle-sub {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.toggle-switch {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  width: 40px;
+  height: 22px;
+  border-radius: 11px;
+  background: #4f545c;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s ease;
+}
+.toggle-switch::before {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.15s ease;
+}
+.toggle-switch:checked {
+  background: #23a55a;
+}
+.toggle-switch:checked::before {
+  transform: translateX(18px);
+}
+.settings-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 18px;
+  margin-bottom: 12px;
+}
+.settings-actions button {
+  padding: 10px;
+  border-radius: 6px;
+  font-weight: 600;
+  font-size: 14px;
+}
+.add-friend-msg {
+  font-size: 13px;
+  color: var(--text-muted);
+  margin-bottom: 8px;
+}
+
+/* --- Список заблокированных в настройках --- */
+.admin-user-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 50vh;
+  overflow-y: auto;
+  margin: 8px 0;
+}
+.admin-user-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--bg-input);
+}
+.au-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.au-name {
+  font-weight: 600;
+  color: var(--text-bright);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.au-stats {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* --- Кнопки (AdminPage, SettingsModal) --- */
+.btn-danger {
+  background: rgba(242, 63, 67, 0.15);
+  color: #f5a3a5;
+}
+.btn-danger:hover {
+  background: var(--danger);
+  color: #fff;
+}
+.btn-danger.small,
+.primary.small {
+  padding: 6px 12px;
+  font-size: 13px;
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+.ghost-btn {
+  height: 38px;
+  padding: 0 16px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+  transition: background 0.15s, color 0.15s;
+}
+.ghost-btn:hover {
+  color: var(--text-bright);
+  background: var(--card-hover);
+}
+
+/* --- Попап автодополнения @упоминаний (Thread.tsx, DmPage.tsx) --- */
+.mention-popup {
+  position: absolute;
+  bottom: 64px;
+  left: 16px;
+  right: 16px;
+  max-height: 260px;
+  overflow-y: auto;
+  background: var(--bg-channels);
+  border-radius: 8px;
+  box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.45);
+  z-index: 11;
+  padding: 6px 0;
+}
+.mention-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 14px;
+  cursor: pointer;
+  background: none;
+  border: none;
+  width: 100%;
+  text-align: left;
+  color: var(--text);
+  font-size: 14px;
+}
+.mention-item.active,
+.mention-item:hover {
+  background: var(--accent-soft, rgba(124, 92, 255, 0.18));
+  color: var(--text-bright);
+}
+.mention-item-name {
+  font-weight: 500;
+}
+.mention-item-username {
+  opacity: 0.5;
+  font-size: 0.85em;
+}
+
+/* --- Экран «связь потеряна, переподключаемся» (App.tsx) --- */
+.reconnect {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+  padding: 24px;
+}
+.reconnect-spinner {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 3px solid var(--border);
+  border-top-color: var(--accent);
+  animation: spin 0.8s linear infinite;
+  margin-bottom: 6px;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.reconnect-title {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--text-bright);
+}
+.reconnect-sub {
+  font-size: 14px;
+  color: var(--text-muted);
+}
+.reconnect .link {
+  margin-top: 8px;
+}
