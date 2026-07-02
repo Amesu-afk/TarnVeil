@@ -31,6 +31,11 @@ export function emitToServer(serverId: string, event: string, payload: unknown) 
   io?.to(`server:${serverId}`).emit(event, payload)
 }
 
+// Отправить событие вообще всем подключённым (напр. новое системное объявление).
+export function emitToAll(event: string, payload: unknown) {
+  io?.emit(event, payload)
+}
+
 // Принудительно отключить все активные сокеты пользователя (все вкладки/устройства).
 // Нужно при бане — чтобы заблокированный сразу вылетел из реального времени, а не дожил
 // сессию на старом подключении. Реконнект он не сможет — io.use отвергнет (см. socket.ts).

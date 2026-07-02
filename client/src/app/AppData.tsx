@@ -125,6 +125,15 @@ export interface Community {
   members: PersonUser[]
 }
 
+// Системное объявление «что нового» (публикует админ, обычно при деплое).
+export interface Announcement {
+  id: string
+  title: string
+  body: string
+  createdAt: string
+  createdBy: string
+}
+
 interface AppData {
   // presence + друзья
   online: Set<string>
@@ -151,6 +160,10 @@ interface AppData {
   unreadGroupDms: Record<string, number>
   // Непрочитанные обсуждения сообществ (живой счётчик за сессию, по сокету discussion_activity).
   unreadDiscussions: Record<string, { serverId: string; title: string; count: number }>
+  // Объявления «что нового» (последние 20) + сколько из них ещё не просмотрено.
+  announcements: Announcement[]
+  unseenAnnouncementCount: number
+  markAnnouncementsSeen: () => void
   sendDm: (
     peer: PersonUser,
     content: string,
@@ -218,6 +231,16 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       return new Set<string>()
     }
   })
+  const [announcements, setAnnouncements] = useState<Announcement[]>([])
+  // «До какого момента я это уже видел» — храним локально (не на сервере), как и favorites:
+  // проще, и цена ошибки низкая (на новом устройстве просто покажет последние заново).
+  const [seenAnnouncementsAt, setSeenAnnouncementsAt] = useState<number>(() => {
+    try {
+      return Number(localStorage.getItem('seenAnnouncementsAt') || '0')
+    } catch {
+      return 0
+    }
+  })
 
   const activeDmRef = useRef<string | null>(null)
   const activeGroupDmRef = useRef<string | null>(null)
@@ -281,6 +304,14 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     try {
       const d = await api.getServers(token)
       if (Array.isArray(d.servers)) setServers(d.servers)
+    } catch {
+      /* игнор */
+    }
+  }, [token])
+  const loadAnnouncements = useCallback(async () => {
+    try {
+      const d = await api.listAnnouncements(token)
+      setAnnouncements(d.announcements || [])
     } catch {
       /* игнор */
     }
@@ -404,6 +435,11 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       setServers((prev) => prev.map((s) => (s.id === data.serverId ? { ...s, ...data } : s)))
     })
 
+    // новое системное объявление «что нового» — прилетает всем сразу при публикации.
+    sock.on('announcement_new', (a: Announcement) => {
+      setAnnouncements((prev) => [a, ...prev].slice(0, 20))
+    })
+
     const onServerAccessRevoked = ({ serverId }: { serverId: string }) => {
       setServers((prev) => prev.filter((server) => server.id !== serverId))
       setUnreadDiscussions((prev) => {
@@ -425,6 +461,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     loadConversations()
     loadGroupDms()
     loadServers()
+    loadAnnouncements()
     api
       .getUnread(token)
       .then((d) => setUnreadDms(d.dms || {}))
@@ -442,13 +479,14 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       sock.off('friend_update')
       sock.off('dm_conversation_deleted')
       sock.off('server_updated')
+      sock.off('announcement_new')
       sock.off('server_access_revoked', onServerAccessRevoked)
       sock.off('server_kicked', onServerAccessRevoked)
       sock.off('server_structure_changed', loadServers)
       setSocket(null)
       disconnectSocket()
     }
-  }, [token, meId, loadFriends, loadRequests, loadNicknames, loadConversations, loadGroupDms, loadServers])
+  }, [token, meId, loadFriends, loadRequests, loadNicknames, loadConversations, loadGroupDms, loadServers, loadAnnouncements])
 
   const online = useMemo(() => new Set(onlineUsers.map((u) => u.id)), [onlineUsers])
   const statuses = useMemo(() => {
@@ -739,6 +777,22 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     [socket]
   )
 
+  const unseenAnnouncementCount = useMemo(
+    () => announcements.filter((a) => new Date(a.createdAt).getTime() > seenAnnouncementsAt).length,
+    [announcements, seenAnnouncementsAt]
+  )
+  const markAnnouncementsSeen = useCallback(() => {
+    if (announcements.length === 0) return
+    const latest = Math.max(...announcements.map((a) => new Date(a.createdAt).getTime()))
+    if (latest <= seenAnnouncementsAt) return
+    setSeenAnnouncementsAt(latest)
+    try {
+      localStorage.setItem('seenAnnouncementsAt', String(latest))
+    } catch {
+      /* приватный режим — не сохранится между сессиями */
+    }
+  }, [announcements, seenAnnouncementsAt])
+
   const value: AppData = {
     online,
     voiceChannelOf,
@@ -761,6 +815,9 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     groupDms,
     unreadGroupDms,
     unreadDiscussions,
+    announcements,
+    unseenAnnouncementCount,
+    markAnnouncementsSeen,
     sendDm,
     editDm,
     deleteDm,

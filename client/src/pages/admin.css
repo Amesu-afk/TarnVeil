@@ -244,6 +244,46 @@
   line-height: 1.5;
 }
 
+/* Что нового (объявления) */
+.adm-announce-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  padding: 14px;
+  margin-bottom: 16px;
+}
+.adm-announce-form input,
+.adm-announce-form textarea {
+  background: var(--surface-inset);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  padding: 9px 12px;
+  color: var(--text-bright);
+  font-size: var(--fs-base);
+  font-family: inherit;
+  outline: none;
+  resize: vertical;
+}
+.adm-announce-form input:focus,
+.adm-announce-form textarea:focus {
+  border-color: var(--brand);
+}
+.adm-announce-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 4px;
+}
+.adm-announce-body {
+  color: var(--text);
+  font-size: var(--fs-sm);
+  margin-top: 3px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 /* Модалка бана */
 .adm-banform {
   display: flex;

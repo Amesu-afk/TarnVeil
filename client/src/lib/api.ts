@@ -264,6 +264,13 @@ export const api = {
   adminAuditLog: (token: string) => request('/admin/audit', {}, token),
   adminStats: (token: string) => request('/admin/stats', {}, token),
 
+  // --- Объявления «что нового» ---
+  listAnnouncements: (token: string) => request('/announcements', {}, token),
+  adminCreateAnnouncement: (title: string, body: string, token: string) =>
+    request('/admin/announcements', { method: 'POST', body: JSON.stringify({ title, body }) }, token),
+  adminDeleteAnnouncement: (id: string, token: string) =>
+    request(`/admin/announcements/${id}`, { method: 'DELETE' }, token),
+
   // --- Ключи E2EE лички ---
   keysMe: (token: string) => request('/keys/me', {}, token),
   keysInit: (pubKey: string, encPrivKey: string, token: string) =>

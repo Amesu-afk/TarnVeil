@@ -480,3 +480,16 @@ model Category {
   server   Server    @relation(fields: [serverId], references: [id], onDelete: Cascade)
   channels Channel[]
 }
+
+// Системное объявление «что нового» (короткий чейнджлог) — публикует админ при деплое,
+// видят все пользователи в колокольчике уведомлений. "Прочитано" отслеживается на клиенте
+// (localStorage), без серверного состояния на пользователя — см. AppData.tsx.
+model Announcement {
+  id        String   @id @default(cuid())
+  title     String
+  body      String
+  createdAt DateTime @default(now())
+  createdBy String // username автора, для показа (не FK — админ мог быть позже удалён)
+
+  @@index([createdAt])
+}

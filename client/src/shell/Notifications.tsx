@@ -1,29 +1,55 @@
+import { useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import Avatar from '../components/ui/Avatar'
 import { Icon } from '../components/ui/Icon'
+import { formatAgo } from '../lib/format'
 import { useAppData } from '../app/AppData'
 
 // Сколько «непрочитанного» висит на колокольчике: входящие заявки в друзья +
-// непрочитанные ЛС + новые сообщения в обсуждениях сообществ.
+// непрочитанные ЛС + новые сообщения в обсуждениях сообществ + непросмотренные объявления.
 // Используется и для бейджа-счётчика у колокольчика, и для счётчика в шапке панели.
 export function useNotifCount(): number {
-  const { incoming, unreadDms, unreadGroupDms, unreadDiscussions } = useAppData()
+  const { incoming, unreadDms, unreadGroupDms, unreadDiscussions, unseenAnnouncementCount } = useAppData()
   const unread = Object.values(unreadDms).reduce((a, b) => a + b, 0) + Object.values(unreadGroupDms).reduce((a, b) => a + b, 0)
   const disc = Object.values(unreadDiscussions).reduce((a, d) => a + d.count, 0)
-  return incoming.length + unread + disc
+  return incoming.length + unread + disc + unseenAnnouncementCount
 }
 
 // Содержимое панели уведомлений — общее для мобильной шторки и десктопного дропдауна.
 // onClose вызывается при переходе по уведомлению (закрыть панель перед навигацией).
 export function NotificationsList({ onClose }: { onClose: () => void }) {
   const nav = useNavigate()
-  const { incoming, conversations, unreadDms, groupDms, unreadGroupDms, unreadDiscussions, servers, nameOf, acceptRequest, declineRequest } =
-    useAppData()
+  const {
+    incoming,
+    conversations,
+    unreadDms,
+    groupDms,
+    unreadGroupDms,
+    unreadDiscussions,
+    announcements,
+    unseenAnnouncementCount,
+    markAnnouncementsSeen,
+    servers,
+    nameOf,
+    acceptRequest,
+    declineRequest,
+  } = useAppData()
   const unreadConvos = conversations.filter((c) => (unreadDms[c.user.id] || 0) > 0)
   const unreadGroups = groupDms.filter((group) => (unreadGroupDms[group.id] || 0) > 0)
   const unreadDiscList = Object.entries(unreadDiscussions)
 
-  if (incoming.length === 0 && unreadConvos.length === 0 && unreadGroups.length === 0 && unreadDiscList.length === 0) {
+  // Открыли панель — считаем видимые объявления просмотренными (гасим бейдж на колокольчике).
+  useEffect(() => {
+    if (unseenAnnouncementCount > 0) markAnnouncementsSeen()
+  }, [unseenAnnouncementCount, markAnnouncementsSeen])
+
+  if (
+    incoming.length === 0 &&
+    unreadConvos.length === 0 &&
+    unreadGroups.length === 0 &&
+    unreadDiscList.length === 0 &&
+    announcements.length === 0
+  ) {
     return <div className="nt-empty">Новых уведомлений нет</div>
   }
 
@@ -42,6 +68,23 @@ export function NotificationsList({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="nt-list">
+      {announcements.length > 0 && (
+        <div className="nt-group">
+          <div className="nt-group-title">
+            <Icon name="star" size={14} /> Что нового
+          </div>
+          {announcements.slice(0, 3).map((a) => (
+            <div className="nt-item nt-announce" key={a.id}>
+              <div className="nt-item-body">
+                <div className="nt-item-name">{a.title}</div>
+                <div className="nt-announce-text">{a.body}</div>
+                <div className="nt-announce-meta">{formatAgo(a.createdAt)}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
       {incoming.length > 0 && (
         <div className="nt-group">
           <div className="nt-group-title">
