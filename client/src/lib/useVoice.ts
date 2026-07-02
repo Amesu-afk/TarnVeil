@@ -255,10 +255,16 @@ export function useVoice(
     // не даст .then() ничего создать — teardown() останется пустышкой, чистить нечего.
     let teardown = () => {}
 
-    loadLivekit().then(({ Room, RoomEvent, Track, ConnectionQuality, DisconnectReason }) => {
+    loadLivekit().then(({ Room, RoomEvent, Track, ConnectionQuality, DisconnectReason, ScreenSharePresets }) => {
       if (cancelled) return
 
       const room = new Room({
+        // adaptiveStream/dynacast выключены по дефолту в LiveKit SDK. adaptiveStream подстраивает
+        // разрешение входящего видео под реальный размер плеера у зрителя, dynacast перестаёт
+        // форвардить слои/треки, которые прямо сейчас никто не подписан/не смотрит — вместе это
+        // и есть основной запас качества при росте числа участников в комнате.
+        adaptiveStream: true,
+        dynacast: true,
         // На нативе — проигрывание через Web Audio, чтобы работала per-user громкость (см. WEB_AUDIO_MIX)
         webAudioMix: WEB_AUDIO_MIX,
         // Начальные ограничения захвата микрофона (шумодав/эходав/автоусиление)
@@ -267,6 +273,11 @@ export function useVoice(
           noiseSuppression: audioProcRef.current.noiseSuppression,
           autoGainControl: audioProcRef.current.autoGainControl,
           ...(micIdRef.current ? { deviceId: micIdRef.current } : {})
+        },
+        // Дефолт LiveKit для шаринга экрана — 1080p@15fps (рассчитан на статичный текст).
+        // Поднимаем до 30fps, чтобы видео/анимация в шаринге не дёргались.
+        publishDefaults: {
+          screenShareEncoding: ScreenSharePresets.h1080fps30.encoding
         }
       })
       roomRef.current = room
