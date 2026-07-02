@@ -24,8 +24,7 @@ import { setupSocket } from './socket'
 import { startUploadCleanup } from './lib/uploadCleanup'
 import fastifyStatic from '@fastify/static'
 import multipart from '@fastify/multipart'
-import { fileURLToPath } from 'url'
-import { dirname, join } from 'path'
+import { join } from 'path'
 import { existsSync, mkdirSync } from 'fs'
 
 const PORT = Number(process.env.PORT) || 3001
@@ -110,7 +109,7 @@ fastify.register(fastifyStatic, {
 // Раздача Android-APK для скачивания прямо с сайта (кнопка в клиенте → /download/tarnveil.apk).
 // Папка downloads/ — как uploads/: вне git, переживает редеплой (git archive её не трогает).
 // no-cache, чтобы пользователи всегда получали свежий APK после пересборки.
-const DOWNLOAD_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'downloads')
+const DOWNLOAD_DIR = join(process.cwd(), 'downloads')
 if (!existsSync(DOWNLOAD_DIR)) mkdirSync(DOWNLOAD_DIR, { recursive: true })
 fastify.register(fastifyStatic, {
   root: DOWNLOAD_DIR,
@@ -124,7 +123,7 @@ fastify.register(fastifyStatic, {
 
 // В собранном виде отдаём веб-клиент (client/dist) прямо с сервера —
 // тогда всё приложение доступно по одному адресу (удобно для туннеля/хостинга).
-const clientDist = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'client', 'dist')
+const clientDist = join(process.cwd(), '..', 'client', 'dist')
 if (existsSync(clientDist)) {
   fastify.register(fastifyStatic, {
     root: clientDist,

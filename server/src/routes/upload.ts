@@ -2,14 +2,15 @@ import type { FastifyInstance } from 'fastify'
 import { randomBytes } from 'crypto'
 import { createWriteStream, existsSync, mkdirSync } from 'fs'
 import { unlink, stat } from 'fs/promises'
-import { dirname, extname, join } from 'path'
-import { fileURLToPath } from 'url'
+import { extname, join } from 'path'
 import { pipeline } from 'stream/promises'
 import { getUserFromHeader } from '../lib/auth'
 
-// Папка с загруженными файлами: server/uploads (этот файл — server/src/routes/upload.ts).
-// Раздаётся наружу по /uploads/<имя> через @fastify/static (см. index.ts).
-export const UPLOAD_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'uploads')
+// Папка с загруженными файлами: server/uploads. Путь строим от process.cwd() (pm2/npm
+// всегда запускают отсюда — cwd сервера), а не от import.meta.url этого файла: esbuild
+// собирает весь сервер в один dist/index.js, и путь "относительно своего файла" после
+// бандлинга съезжает на глубину входной точки, а не этого модуля.
+export const UPLOAD_DIR = join(process.cwd(), 'uploads')
 
 // Безопасное расширение из исходного имени: только буквы/цифры, максимум 10 символов.
 function safeExt(filename: string): string {
