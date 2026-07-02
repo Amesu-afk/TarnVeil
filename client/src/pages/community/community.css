@@ -1225,7 +1225,7 @@
   width: 32px;
   height: 32px;
   color: var(--brand);
-  background: rgba(124, 92, 255, 0.16);
+  background: var(--brand-soft);
   border-radius: 50%;
 }
 
@@ -2001,9 +2001,9 @@
 
 .sp-controlbar .sp-ctl.primary {
   color: white;
-  background: linear-gradient(135deg, var(--brand), var(--brand-2));
+  background: var(--brand-grad);
   border-color: rgba(255, 255, 255, 0.16);
-  box-shadow: 0 12px 30px rgba(124, 92, 255, 0.22);
+  box-shadow: 0 12px 30px var(--brand-glow, rgba(124, 92, 255, 0.22));
 }
 
 .sp-controlbar .sp-ctl.active {
@@ -2149,7 +2149,7 @@
 }
 
 .sp-room-toggle input:checked + i {
-  background: linear-gradient(135deg, var(--brand), var(--brand-2));
+  background: var(--brand-grad);
 }
 
 .sp-room-toggle input:checked + i::after {
@@ -2652,7 +2652,7 @@
 /* Настройки сообщества (модальное окно) */
 .cmu-settings-modal {
   scrollbar-width: thin;
-  scrollbar-color: rgba(124, 92, 255, 0.42) transparent;
+  scrollbar-color: var(--brand-ring, rgba(124, 92, 255, 0.42)) transparent;
 }
 
 .cmu-settings-form {
@@ -2714,7 +2714,7 @@
   padding: 5px 9px;
   color: var(--brand);
   background: var(--brand-soft);
-  border: 1px solid rgba(124, 92, 255, 0.22);
+  border: 1px solid var(--accent-soft, rgba(124, 92, 255, 0.22));
   border-radius: var(--r-pill);
   font-size: 11px;
   font-weight: 750;
@@ -2769,7 +2769,7 @@
 .cmu-set-input:focus, .cmu-set-textarea:focus {
   border-color: var(--brand);
   background: rgba(10, 11, 18, 0.92);
-  box-shadow: 0 0 0 3px rgba(124, 92, 255, 0.12);
+  box-shadow: 0 0 0 3px var(--accent-soft, rgba(124, 92, 255, 0.12));
   outline: none;
 }
 
@@ -2830,10 +2830,9 @@
 }
 
 .cmu-settings-tab.active {
-  color: #fff;
-  background: linear-gradient(135deg, rgba(124, 92, 255, 0.95), rgba(147, 113, 255, 0.88));
-  border-color: rgba(255, 255, 255, 0.12);
-  box-shadow: 0 8px 22px rgba(124, 92, 255, 0.2);
+  color: var(--brand);
+  background: var(--brand-soft);
+  border-color: var(--brand-ring, rgba(124, 92, 255, 0.4));
 }
 
 .cmu-settings-tab svg {
@@ -3013,7 +3012,7 @@
 .cmu-media-action:hover:not(:disabled) {
   color: white;
   background: var(--brand-soft);
-  border-color: rgba(124, 92, 255, 0.4);
+  border-color: var(--brand-ring, rgba(124, 92, 255, 0.4));
 }
 
 .cmu-media-action:disabled {
@@ -3096,8 +3095,8 @@
 }
 
 .cmu-onboarding-card input:checked + i {
-  border-color: rgba(124, 92, 255, 0.72);
-  background: linear-gradient(135deg, var(--brand), var(--brand-2));
+  border-color: var(--accent);
+  background: var(--brand-grad);
 }
 
 .cmu-onboarding-card input:checked + i::after {

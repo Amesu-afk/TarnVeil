@@ -1,23 +1,15 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { cx } from '../../lib/ui'
 import { Icon } from '../../components/ui/Icon'
-import { useIsMobile } from '../../lib/useIsMobile'
+import { useIsMobile, useMobileActionsHost } from '../../lib/useIsMobile'
 
 // Two-column area for a community section: center content plus optional right panel.
 // On narrow screens the right panel becomes a drawer opened by a dedicated button.
 export default function CmSection({ children, right }: { children: ReactNode; right?: ReactNode }) {
   const isMobile = useIsMobile()
   const [open, setOpen] = useState(false)
-  const [mobileActionsHost, setMobileActionsHost] = useState<HTMLElement | null>(null)
-
-  useEffect(() => {
-    if (!isMobile || typeof document === 'undefined') {
-      setMobileActionsHost(null)
-      return
-    }
-    setMobileActionsHost(document.getElementById('community-mobile-actions'))
-  }, [isMobile])
+  const mobileActionsHost = useMobileActionsHost(isMobile)
 
   const panelButton = right ? (
     <button

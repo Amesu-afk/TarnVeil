@@ -88,6 +88,32 @@ summary,
   transform: translateX(3px);
 }
 
+/* ===== Скроллбар в стиле оформления (вместо системного — везде) ===== */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong, rgba(255, 255, 255, 0.12)) transparent;
+}
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background: var(--line-strong, rgba(255, 255, 255, 0.12));
+  border: 2px solid transparent;
+  border-radius: var(--r-pill, 999px);
+  background-clip: padding-box;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--brand-ring, rgba(124, 92, 255, 0.45));
+  background-clip: padding-box;
+}
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
 /* ===== Центрированные экраны (вход, загрузка) ===== */
 .center {
   height: 100vh;

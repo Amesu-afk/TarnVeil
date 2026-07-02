@@ -9,7 +9,7 @@ import { replaceMentionsWithIds } from '../../lib/mentions'
 import { downscaleImage } from '../../lib/image'
 import { EMOJIS } from '../../lib/emoji'
 import { formatAgo, formatSize, renderContent, displayOf } from '../../lib/format'
-import { useIsMobile } from '../../lib/useIsMobile'
+import { useIsMobile, useMobileActionsHost } from '../../lib/useIsMobile'
 import { useAppCtx } from '../../app/AppContext'
 import { useAppData, type Community } from '../../app/AppData'
 import './discussions.css'
@@ -90,15 +90,7 @@ export default function Thread() {
   const [mentionQuery, setMentionQuery] = useState<string | null>(null)
   const [mentionIdx, setMentionIdx] = useState(0)
   const [rightOpen, setRightOpen] = useState(false)
-  const [mobileActionsHost, setMobileActionsHost] = useState<HTMLElement | null>(null)
-
-  useEffect(() => {
-    if (!isMobile || typeof document === 'undefined') {
-      setMobileActionsHost(null)
-      return
-    }
-    setMobileActionsHost(document.getElementById('community-mobile-actions'))
-  }, [isMobile])
+  const mobileActionsHost = useMobileActionsHost(isMobile)
 
   const membersMap = useMemo(() => {
     const map = new Map<string, PersonRef>()

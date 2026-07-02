@@ -11,7 +11,7 @@
   z-index: 20;
   background:
     linear-gradient(180deg, rgba(10, 11, 18, 0.98), rgba(10, 11, 18, 0.92)),
-    radial-gradient(circle at top center, rgba(124, 92, 255, 0.14), transparent 58%);
+    radial-gradient(circle at top center, var(--accent-soft, rgba(124, 92, 255, 0.14)), transparent 58%);
   backdrop-filter: blur(16px);
   border-bottom: 1px solid rgba(255, 255, 255, 0.05);
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18);
@@ -115,10 +115,10 @@
   transform: translateY(-50%);
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 999px;
-  background: linear-gradient(135deg, rgba(143, 122, 255, 0.96), rgba(122, 92, 255, 0.92));
+  background: var(--brand-grad);
   color: #fff;
-  box-shadow: 0 0 0 4px rgba(18, 19, 28, 0.9), 0 10px 18px rgba(124, 92, 255, 0.24);
-  transition: background 0.14s ease, border-color 0.14s ease, opacity 0.14s ease, transform 0.14s ease;
+  box-shadow: 0 0 0 4px rgba(18, 19, 28, 0.9), 0 10px 18px var(--brand-glow, rgba(124, 92, 255, 0.24));
+  transition: filter 0.14s ease, border-color 0.14s ease, opacity 0.14s ease, transform 0.14s ease;
 }
 
 .cmm-tabs-arrow.prev {
@@ -131,8 +131,8 @@
 
 .cmm-tabs-arrow:not(:disabled):hover,
 .cmm-tabs-arrow:not(:disabled):active {
-  background: linear-gradient(135deg, rgba(157, 138, 255, 1), rgba(135, 108, 255, 0.98));
-  border-color: rgba(143, 122, 255, 0.5);
+  filter: brightness(1.1);
+  border-color: var(--brand-ring, rgba(143, 122, 255, 0.5));
 }
 
 .cmm-tabs-arrow:not(:disabled):active {
@@ -164,9 +164,8 @@
 }
 
 .cmm-tab.active {
-  background: linear-gradient(135deg, rgba(143, 122, 255, 0.96), rgba(122, 92, 255, 0.92));
-  color: #fff;
-  box-shadow: 0 10px 20px rgba(124, 92, 255, 0.22);
+  background: var(--brand-soft);
+  color: var(--brand);
 }
 
 .cmm-body {
