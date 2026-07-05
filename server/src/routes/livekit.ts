@@ -1,8 +1,9 @@
 import type { FastifyInstance } from 'fastify'
 import { AccessToken } from 'livekit-server-sdk'
-import { getUserFromHeader, isAdmin } from '../lib/auth'
+import { isAdmin } from '../lib/auth'
 import { canAccessCallRoom } from '../lib/callGrants'
 import { prisma } from '../lib/prisma'
+import { requireActiveUser } from '../lib/requireActiveUser'
 
 const LIVEKIT_URL = process.env.LIVEKIT_URL ?? ''
 const LIVEKIT_API_KEY = process.env.LIVEKIT_API_KEY ?? ''
@@ -12,8 +13,8 @@ export async function livekitRoutes(app: FastifyInstance) {
   // Выдаём токен (пропуск) для входа в голосовую «комнату» LiveKit.
   // room = id голосового канала.
   app.get('/livekit/token', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
 
     const { room } = request.query as { room?: string }
     if (!room) return reply.code(400).send({ error: 'Нужен параметр room' })

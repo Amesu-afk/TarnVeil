@@ -22,7 +22,7 @@ interface AdminUser {
 // звука, обработка микрофона, смена пароля, (для админа) пользователи, выход.
 // Открывается из меню аккаунта (десктоп — TopNav, мобилка — шапка «Главной»).
 export default function SettingsModal({ onClose }: { onClose: () => void }) {
-  const { user, token, onUserUpdate, onLogout } = useAppCtx()
+  const { user, token, onUserUpdate, onLogout, onTokenUpdate } = useAppCtx()
   const { statusOf, setStatus } = useAppData()
   const voice = useVoiceCtx()
   const nav = useNavigate()
@@ -129,7 +129,10 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
     }
     setPwMsg('')
     try {
-      await api.changePassword(pwCur, pwNew, token)
+      const res = await api.changePassword(pwCur, pwNew, token)
+      // Сервер увеличил sessionVersion (отзыв старых токенов на других устройствах) и
+      // выдал новый — сохраняем его, иначе эта же сессия вылетит на следующем запросе.
+      if (res?.token) onTokenUpdate(res.token)
       // Перешифровать приватный ключ E2EE под новый пароль, иначе после следующего входа
       // его нельзя будет расшифровать и старая переписка станет недоступна на новых устройствах.
       await rewrapForNewPassword(pwNew)

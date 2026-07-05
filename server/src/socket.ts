@@ -454,11 +454,15 @@ export function setupSocket(io: Server) {
     socket.data.user = user
     const db = await prisma.user.findUnique({
       where: { id: user.userId },
-      select: { displayName: true, avatarUrl: true, statusText: true, bannedAt: true, bannedUntil: true }
+      select: { displayName: true, avatarUrl: true, statusText: true, bannedAt: true, bannedUntil: true, sessionVersion: true }
     })
     if (!db) return next(new Error('unauthorized'))
+    // Бан проверяем раньше sessionVersion — бан тоже увеличивает версию (admin.ts),
+    // иначе забаненный всегда получал бы неспецифичный unauthorized вместо banned.
     // Забаненный не подключается к реальному времени (чат/голос/звонки)
     if (banActive(db)) return next(new Error('banned'))
+    // Токен отозван (бан уже отловлен выше; тут — смена пароля после выпуска токена)
+    if ((user.sessionVersion ?? 0) !== db.sessionVersion) return next(new Error('unauthorized'))
     socket.data.displayName = db?.displayName || user.username
     socket.data.avatarUrl = db?.avatarUrl ?? null
     socket.data.statusText = db?.statusText ?? null

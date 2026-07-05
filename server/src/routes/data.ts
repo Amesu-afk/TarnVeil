@@ -1,17 +1,18 @@
 import type { FastifyInstance } from 'fastify'
 import { randomBytes } from 'crypto'
 import { prisma } from '../lib/prisma'
-import { getUserFromHeader, isAdmin } from '../lib/auth'
+import { isAdmin } from '../lib/auth'
 import { canManageServer, canModerateServer, serverRole, canPunish, isUserMuted, isUserBanned, roleRank, logAudit } from '../lib/perms'
 import { closeVoiceChannel, emitToServer, emitToUser, ejectUserFromServer } from '../lib/realtime'
 import { deleteLivekitRoom, removeUserFromLivekitRooms } from '../lib/livekitAdmin'
+import { requireActiveUser } from '../lib/requireActiveUser'
 
 export async function dataRoutes(app: FastifyInstance) {
   // Список серверов, в которых состоит пользователь (вместе с каналами).
   // Админ видит ВСЕ серверы — для модерации.
   app.get('/servers', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
 
     if (isAdmin(user)) {
       const servers = await prisma.server.findMany({
@@ -113,8 +114,8 @@ export async function dataRoutes(app: FastifyInstance) {
 
   // Назначить роль участнику. Иерархия: владелец всё, админ — только мод/участник.
   app.post('/servers/:serverId/members/:userId/role', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const { serverId, userId } = request.params as { serverId: string; userId: string }
     const requested = (request.body as { role?: string }).role
     const role = requested === 'admin' ? 'admin' : requested === 'moderator' ? 'moderator' : 'member'
@@ -138,8 +139,8 @@ export async function dataRoutes(app: FastifyInstance) {
 
   // Создать новый сервер: сразу создаётся голосовой канал «Общий голос», а владелец становится участником
   app.post('/servers', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
 
     const { name } = (request.body ?? {}) as { name?: string }
     const trimmed = (name ?? '').trim()
@@ -169,8 +170,8 @@ export async function dataRoutes(app: FastifyInstance) {
 
   // Создать канал в существующем сервере (только участник сервера)
   app.post('/servers/:serverId/channels', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
 
     const { serverId } = request.params as { serverId: string }
     const { name, type, categoryId, isPrivate } = (request.body ?? {}) as { name?: string; type?: string, categoryId?: string, isPrivate?: boolean }
@@ -194,8 +195,8 @@ export async function dataRoutes(app: FastifyInstance) {
 
   // Создать приглашение в сервер (только участник) — возвращает короткий код
   app.post('/servers/:serverId/invites', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
 
     const { serverId } = request.params as { serverId: string }
     const { maxUses, expiresIn } = (request.body ?? {}) as { maxUses?: number, expiresIn?: number }
@@ -212,8 +213,8 @@ export async function dataRoutes(app: FastifyInstance) {
 
   // Вступить в сервер по коду приглашения (идемпотентно)
   app.post('/invites/:code/join', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
 
     const { code } = request.params as { code: string }
     const invite = await prisma.invite.findUnique({ where: { code } })
@@ -252,8 +253,8 @@ export async function dataRoutes(app: FastifyInstance) {
 
   // Удалить сервер (только владелец). Каскадом удаляются каналы, сообщения, участники, приглашения.
   app.delete('/servers/:serverId', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
 
     const { serverId } = request.params as { serverId: string }
     const server = await prisma.server.findUnique({
@@ -277,8 +278,8 @@ export async function dataRoutes(app: FastifyInstance) {
 
   // Переименовать сервер (только владелец или админ)
   app.patch('/servers/:serverId', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const { serverId } = request.params as { serverId: string }
     const { name, description, avatarUrl, bannerUrl, onboardingEnabled, rules } = (request.body ?? {}) as { name?: string; description?: string | null; avatarUrl?: string | null; bannerUrl?: string | null; onboardingEnabled?: boolean; rules?: string | null }
     
@@ -312,8 +313,8 @@ export async function dataRoutes(app: FastifyInstance) {
 
   // Передача прав владельца
   app.post('/servers/:serverId/transfer-owner', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const { serverId } = request.params as { serverId: string }
     const { newOwnerId } = (request.body ?? {}) as { newOwnerId: string }
     
@@ -336,8 +337,8 @@ export async function dataRoutes(app: FastifyInstance) {
 
   // Прямое добавление участников (без приглашений)
   app.post('/servers/:serverId/members', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const { serverId } = request.params as { serverId: string }
     const { memberIds } = (request.body ?? {}) as { memberIds: string[] }
     
@@ -361,8 +362,8 @@ export async function dataRoutes(app: FastifyInstance) {
 
   // Выход из сервера или удаление участника
   app.delete('/servers/:serverId/members/:userId', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const { serverId, userId } = request.params as { serverId: string, userId: string }
     
     const server = await prisma.server.findUnique({
@@ -411,8 +412,8 @@ export async function dataRoutes(app: FastifyInstance) {
 
   // Переименовать канал (только владелец сервера)
   app.patch('/channels/:channelId', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const { channelId } = request.params as { channelId: string }
     const { name } = (request.body ?? {}) as { name?: string }
     const rawName = (name ?? '').trim()
@@ -438,8 +439,8 @@ export async function dataRoutes(app: FastifyInstance) {
 
   // Удалить канал (только владелец сервера) — сообщения удалятся каскадом
   app.delete('/channels/:channelId', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const { channelId } = request.params as { channelId: string }
     const channel = await prisma.channel.findUnique({
       where: { id: channelId },
@@ -459,8 +460,8 @@ export async function dataRoutes(app: FastifyInstance) {
 
   // Замутить участника
   app.post('/servers/:serverId/members/:userId/mute', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const { serverId, userId } = request.params as { serverId: string; userId: string }
     const { reason, duration } = (request.body ?? {}) as { reason?: string; duration?: number }
     const actorRole = isAdmin(user) ? 'owner' : await serverRole(user.userId, serverId)
@@ -478,8 +479,8 @@ export async function dataRoutes(app: FastifyInstance) {
 
   // Снять мут
   app.post('/servers/:serverId/members/:userId/unmute', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const { serverId, userId } = request.params as { serverId: string; userId: string }
     if (!(await canModerateServer(user, serverId))) return reply.code(403).send({ error: 'Недостаточно прав' })
     const now = new Date()
@@ -495,8 +496,8 @@ export async function dataRoutes(app: FastifyInstance) {
 
   // Забанить участника
   app.post('/servers/:serverId/members/:userId/ban', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const { serverId, userId } = request.params as { serverId: string; userId: string }
     const { reason, duration } = (request.body ?? {}) as { reason?: string; duration?: number }
     const actorRole = isAdmin(user) ? 'owner' : await serverRole(user.userId, serverId)
@@ -525,8 +526,8 @@ export async function dataRoutes(app: FastifyInstance) {
 
   // Разбанить
   app.post('/servers/:serverId/members/:userId/unban', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const { serverId, userId } = request.params as { serverId: string; userId: string }
     if (!(await canManageServer(user, serverId))) return reply.code(403).send({ error: 'Недостаточно прав' })
     const now = new Date()
@@ -541,8 +542,8 @@ export async function dataRoutes(app: FastifyInstance) {
 
   // Список банов сообщества
   app.get('/servers/:serverId/bans', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const { serverId } = request.params as { serverId: string }
     if (!(await canModerateServer(user, serverId))) return reply.code(403).send({ error: 'Недостаточно прав' })
     const now = new Date()
@@ -558,8 +559,8 @@ export async function dataRoutes(app: FastifyInstance) {
 
   // Кикнуть участника
   app.post('/servers/:serverId/members/:userId/kick', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const { serverId, userId } = request.params as { serverId: string; userId: string }
     const { reason } = (request.body ?? {}) as { reason?: string }
     const actorRole = isAdmin(user) ? 'owner' : await serverRole(user.userId, serverId)
@@ -586,8 +587,8 @@ export async function dataRoutes(app: FastifyInstance) {
 
   // Аудит модерации
   app.get('/servers/:serverId/audit', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
 
     const { serverId } = request.params as { serverId: string }
     if (!(await canManageServer(user, serverId))) return reply.code(403).send({ error: 'Недостаточно прав' })
@@ -598,8 +599,8 @@ export async function dataRoutes(app: FastifyInstance) {
 
   // Принять правила сервера
   app.post('/servers/:serverId/accept-rules', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const { serverId } = request.params as { serverId: string }
     
     const member = await prisma.membership.findUnique({
@@ -616,8 +617,8 @@ export async function dataRoutes(app: FastifyInstance) {
 
   // Создать категорию
   app.post('/servers/:serverId/categories', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const { serverId } = request.params as { serverId: string }
     const { name, position } = (request.body ?? {}) as { name?: string; position?: number }
     const trimmed = (name ?? '').trim()
@@ -632,8 +633,8 @@ export async function dataRoutes(app: FastifyInstance) {
 
   // Удалить категорию
   app.delete('/categories/:categoryId', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const { categoryId } = request.params as { categoryId: string }
     
     const category = await prisma.category.findUnique({ where: { id: categoryId } })

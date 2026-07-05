@@ -4,7 +4,7 @@ import { createWriteStream, existsSync, mkdirSync } from 'fs'
 import { unlink, stat } from 'fs/promises'
 import { extname, join } from 'path'
 import { pipeline } from 'stream/promises'
-import { getUserFromHeader } from '../lib/auth'
+import { requireActiveUser } from '../lib/requireActiveUser'
 
 // Папка с загруженными файлами: server/uploads. Путь строим от process.cwd() (pm2/npm
 // всегда запускают отсюда — cwd сервера), а не от import.meta.url этого файла: esbuild
@@ -26,8 +26,8 @@ export async function uploadRoutes(app: FastifyInstance) {
   // Лимит частоты загрузок на клиента (IP) — чтобы нельзя было забить диск массой файлов.
   // Неиспользуемые файлы дополнительно подчищает фоновая уборка (lib/uploadCleanup).
   app.post('/upload', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
 
     const data = await request.file()
     if (!data) return reply.code(400).send({ error: 'Файл не получен' })

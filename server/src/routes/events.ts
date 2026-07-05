@@ -1,7 +1,8 @@
 import type { FastifyInstance } from 'fastify'
 import { prisma } from '../lib/prisma'
-import { getUserFromHeader, isAdmin } from '../lib/auth'
+import { isAdmin } from '../lib/auth'
 import { canManageServer } from '../lib/perms'
+import { requireActiveUser } from '../lib/requireActiveUser'
 
 const USER_SELECT = { id: true, username: true, displayName: true, avatarUrl: true }
 
@@ -28,8 +29,8 @@ export async function eventsRoutes(app: FastifyInstance) {
 
   // Ближайшие события по всем моим сообществам (для «Сегодня» на Главной)
   app.get('/events/upcoming', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
 
     const memberships = await prisma.membership.findMany({
       where: { userId: user.userId },
@@ -78,8 +79,8 @@ export async function eventsRoutes(app: FastifyInstance) {
 
   // Список событий сообщества (идущие + предстоящие)
   app.get('/servers/:serverId/events', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const { serverId } = request.params as { serverId: string }
     if (!(await canAccess(user.userId, serverId, isAdmin(user)))) return reply.code(403).send({ error: 'Нет доступа' })
 
@@ -122,8 +123,8 @@ export async function eventsRoutes(app: FastifyInstance) {
 
   // Создать событие (организатор = я; авто-RSVP «иду»)
   app.post('/servers/:serverId/events', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const { serverId } = request.params as { serverId: string }
     if (!(await canAccess(user.userId, serverId, isAdmin(user)))) return reply.code(403).send({ error: 'Нет доступа' })
 
@@ -158,8 +159,8 @@ export async function eventsRoutes(app: FastifyInstance) {
 
   // Ответ на приглашение: going | declined (upsert)
   app.post('/events/:id/rsvp', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const { id } = request.params as { id: string }
     const status = (request.body as { status?: string }).status === 'declined' ? 'declined' : 'going'
 
@@ -177,8 +178,8 @@ export async function eventsRoutes(app: FastifyInstance) {
 
   // Удалить событие (организатор, владелец сервера или админ)
   app.delete('/events/:id', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const { id } = request.params as { id: string }
     const ev = await prisma.event.findUnique({
       where: { id },

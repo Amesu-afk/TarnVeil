@@ -27,14 +27,16 @@ export default function AppRoutes({
   user,
   onLogout,
   onUserUpdate,
+  onTokenUpdate,
 }: {
   token: string
   user: AppUser
   onLogout: () => void
   onUserUpdate: (user: AppUser) => void
+  onTokenUpdate: (token: string) => void
 }) {
   return (
-    <AppProvider value={{ token, user, onLogout, onUserUpdate }}>
+    <AppProvider value={{ token, user, onLogout, onUserUpdate, onTokenUpdate }}>
       <HashRouter>
         <Routes>
           <Route element={<AppShell />}>

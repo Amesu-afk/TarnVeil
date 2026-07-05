@@ -15,6 +15,7 @@ export interface AppCtx {
   token: string
   onLogout: () => void
   onUserUpdate: (user: AppUser) => void
+  onTokenUpdate: (token: string) => void
 }
 
 const Ctx = createContext<AppCtx | null>(null)

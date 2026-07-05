@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import { prisma } from '../lib/prisma'
-import { getUserFromHeader } from '../lib/auth'
+import { requireActiveUser } from '../lib/requireActiveUser'
 
 // Роуты ключей для сквозного шифрования лички (E2EE).
 //
@@ -21,8 +21,8 @@ function looksBase64(s: unknown, maxLen: number): s is string {
 export async function keysRoutes(app: FastifyInstance) {
   // Мои ключи — фронт зовёт при входе, чтобы расшифровать (unlock) приватный ключ паролем.
   app.get('/keys/me', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const u = await prisma.user.findUnique({
       where: { id: user.userId },
       select: { pubKey: true, encPrivKey: true }
@@ -34,8 +34,8 @@ export async function keysRoutes(app: FastifyInstance) {
   // Первичная инициализация пары ключей. Ставим ТОЛЬКО если ключа ещё нет — повторная
   // отправка не перезатирает существующий (иначе ротация ключа осиротила бы старую переписку).
   app.post('/keys/init', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const { pubKey, encPrivKey } = (request.body ?? {}) as { pubKey?: string; encPrivKey?: string }
     if (!looksBase64(pubKey, 500) || !looksBase64(encPrivKey, 4000))
       return reply.code(400).send({ error: 'Некорректные ключи' })
@@ -56,8 +56,8 @@ export async function keysRoutes(app: FastifyInstance) {
   // Пере-шифровать приватный ключ под новым паролем (при смене пароля). pubKey не меняется —
   // вся прежняя переписка остаётся читаемой. Клиент шлёт уже зашифрованный новым паролём ключ.
   app.post('/keys/rewrap', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const { encPrivKey } = (request.body ?? {}) as { encPrivKey?: string }
     if (!looksBase64(encPrivKey, 4000)) return reply.code(400).send({ error: 'Некорректный ключ' })
     const existing = await prisma.user.findUnique({ where: { id: user.userId }, select: { pubKey: true } })
@@ -68,8 +68,8 @@ export async function keysRoutes(app: FastifyInstance) {
 
   // Открытый ключ другого пользователя — нужен, чтобы зашифровать сообщение ему/расшифровать его.
   app.get('/keys/:userId', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const { userId } = request.params as { userId: string }
     const u = await prisma.user.findUnique({ where: { id: userId }, select: { pubKey: true } })
     if (!u) return reply.code(404).send({ error: 'Пользователь не найден' })

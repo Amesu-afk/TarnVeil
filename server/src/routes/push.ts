@@ -1,13 +1,13 @@
 import type { FastifyInstance } from 'fastify'
 import { prisma } from '../lib/prisma'
-import { getUserFromHeader } from '../lib/auth'
+import { requireActiveUser } from '../lib/requireActiveUser'
 
 // Регистрация/снятие токенов устройств для push-уведомлений (FCM).
 export async function pushRoutes(app: FastifyInstance) {
   // Привязать токен устройства к текущему пользователю (вызывается клиентом после входа)
   app.post('/push/register', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const { token, platform } = (request.body ?? {}) as { token?: string; platform?: string }
     const t = (token ?? '').trim()
     if (!t) return reply.code(400).send({ error: 'Нет токена' })
@@ -22,8 +22,8 @@ export async function pushRoutes(app: FastifyInstance) {
 
   // Отвязать токен (при выходе из аккаунта)
   app.post('/push/unregister', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const { token } = (request.body ?? {}) as { token?: string }
     const t = (token ?? '').trim()
     if (t) await prisma.pushToken.deleteMany({ where: { token: t, userId: user.userId } })

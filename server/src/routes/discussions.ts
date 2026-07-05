@@ -1,10 +1,11 @@
 import type { FastifyInstance } from 'fastify'
 import { prisma } from '../lib/prisma'
-import { getUserFromHeader, isAdmin } from '../lib/auth'
+import { isAdmin } from '../lib/auth'
 import { canModerateServer } from '../lib/perms'
 import { isUserMuted } from '../lib/perms'
 import { emitToServer, emitToUser } from '../lib/realtime'
 import { sanitizeAttachment } from '../lib/attachment'
+import { requireActiveUser } from '../lib/requireActiveUser'
 
 // Поля вложения поста — общий select, чтобы не дублировать
 const POST_ATTACH = { attachmentUrl: true, attachmentName: true, attachmentType: true, attachmentSize: true }
@@ -37,8 +38,8 @@ export async function discussionsRoutes(app: FastifyInstance) {
 
   // Список обсуждений сообщества (закреплённые сверху, дальше по активности)
   app.get('/servers/:serverId/discussions', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const { serverId } = request.params as { serverId: string }
     if (!(await canAccess(user.userId, serverId, isAdmin(user)))) return reply.code(403).send({ error: 'Нет доступа' })
 
@@ -74,8 +75,8 @@ export async function discussionsRoutes(app: FastifyInstance) {
 
   // Создать обсуждение (тема + первый пост, если задан текст)
   app.post('/servers/:serverId/discussions', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const { serverId } = request.params as { serverId: string }
     if (!(await canAccess(user.userId, serverId, isAdmin(user)))) return reply.code(403).send({ error: 'Нет доступа' })
 
@@ -110,8 +111,8 @@ export async function discussionsRoutes(app: FastifyInstance) {
 
   // Детали обсуждения со всеми постами и реакциями
   app.get('/discussions/:id', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const { id } = request.params as { id: string }
 
     const d = await prisma.discussion.findUnique({
@@ -170,8 +171,8 @@ export async function discussionsRoutes(app: FastifyInstance) {
 
   // Добавить пост (ответ). parentId — ответ на конкретный пост
   app.post('/discussions/:id/posts', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const { id } = request.params as { id: string }
     const body = request.body as { content?: string; parentId?: string; attachment?: unknown }
     const content = (body.content || '').trim()
@@ -236,8 +237,8 @@ export async function discussionsRoutes(app: FastifyInstance) {
 
   // Реакция на пост (тогл: есть → убрать, нет → поставить)
   app.post('/posts/:id/reactions', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const { id } = request.params as { id: string }
     const emoji = ((request.body as { emoji?: string }).emoji || '').trim().slice(0, 16)
     if (!emoji) return reply.code(400).send({ error: 'Нет эмодзи' })
@@ -263,8 +264,8 @@ export async function discussionsRoutes(app: FastifyInstance) {
 
   // Закрепить/открепить обсуждение (владелец сервера или админ)
   app.post('/discussions/:id/pin', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const { id } = request.params as { id: string }
     const d = await prisma.discussion.findUnique({
       where: { id },
@@ -278,8 +279,8 @@ export async function discussionsRoutes(app: FastifyInstance) {
 
   // Удалить обсуждение (автор темы, владелец сервера или админ)
   app.delete('/discussions/:id', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const { id } = request.params as { id: string }
     const d = await prisma.discussion.findUnique({
       where: { id },
@@ -295,8 +296,8 @@ export async function discussionsRoutes(app: FastifyInstance) {
   // Удалить отдельный пост/ответ (автор поста, модератор/владелец сервера или глобальный админ).
   // Реакции и дочерние ответы уходят каскадом (onDelete: Cascade в схеме на parent и reactions).
   app.delete('/posts/:id', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const { id } = request.params as { id: string }
     const post = await prisma.post.findUnique({
       where: { id },

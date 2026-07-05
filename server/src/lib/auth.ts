@@ -37,6 +37,7 @@ export function verifyPassword(plain: string, hash: string): Promise<boolean> {
 export interface TokenPayload {
   userId: string
   username: string
+  sessionVersion?: number
 }
 
 // Выдаём токен на 7 дней — клиент будет слать его с каждым запросом

@@ -1,8 +1,8 @@
 import type { FastifyInstance } from 'fastify'
 import { prisma } from '../lib/prisma'
-import { getUserFromHeader } from '../lib/auth'
 import { emitToUser } from '../lib/realtime'
 import { fetchLinkPreview, type LinkPreviewData } from '../lib/linkPreview'
+import { requireActiveUser } from '../lib/requireActiveUser'
 
 const EPOCH = new Date(0)
 const PREVIEW_CACHE_TTL = 10 * 60 * 1000
@@ -14,8 +14,8 @@ const previewPending = new Map<string, Promise<LinkPreviewData>>()
 export async function readRoutes(app: FastifyInstance) {
   // Сколько непрочитанного по каналам и личным чатам
   app.get('/unread', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
 
     const states = await prisma.readState.findMany({ where: { userId: user.userId } })
     const lastRead = new Map<string, Date>() // `${kind}:${refId}` -> когда прочитано
@@ -68,8 +68,8 @@ export async function readRoutes(app: FastifyInstance) {
 
   // Отметить чат прочитанным «до сейчас»
   app.post('/read', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const { kind, refId } = (request.body ?? {}) as { kind?: string; refId?: string }
     if ((kind !== 'channel' && kind !== 'dm') || !refId) return reply.code(400).send({ error: 'Неверные kind/refId' })
 
@@ -89,8 +89,8 @@ export async function readRoutes(app: FastifyInstance) {
 
   // Получить OpenGraph-метаданные для превью ссылок
   app.get('/og-preview', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
 
     const { url } = request.query as { url?: string }
     if (!url) return reply.code(400).send({ error: 'Укажите url' })

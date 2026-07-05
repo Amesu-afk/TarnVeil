@@ -1,15 +1,16 @@
 import type { FastifyInstance } from 'fastify'
 import { prisma } from '../lib/prisma'
-import { getUserFromHeader, isAdmin } from '../lib/auth'
+import { isAdmin } from '../lib/auth'
 import { logAdminAction } from '../lib/audit'
 import { disconnectUser } from '../lib/realtime'
+import { requireActiveUser } from '../lib/requireActiveUser'
 
 // Роуты модерации — доступны только глобальному администратору (см. ADMIN_USERS в .env).
 export async function adminRoutes(app: FastifyInstance) {
   // Список всех пользователей со статистикой и статусом бана — основа админ-панели.
   app.get('/admin/users', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     if (!isAdmin(user)) return reply.code(403).send({ error: 'Только для администратора' })
 
     const users = await prisma.user.findMany({
@@ -33,8 +34,8 @@ export async function adminRoutes(app: FastifyInstance) {
 
   // Забанить пользователя (обратимо). days: число дней или null/0 = бессрочно. Кикаем его сокеты.
   app.post('/admin/users/:userId/ban', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     if (!isAdmin(user)) return reply.code(403).send({ error: 'Только для администратора' })
 
     const { userId } = request.params as { userId: string }
@@ -52,7 +53,7 @@ export async function adminRoutes(app: FastifyInstance) {
 
     await prisma.user.update({
       where: { id: userId },
-      data: { bannedAt: new Date(), bannedUntil, bannedReason: reason }
+      data: { bannedAt: new Date(), bannedUntil, bannedReason: reason, sessionVersion: { increment: 1 } }
     })
     disconnectUser(userId) // мгновенно выкидываем из реального времени
     await logAdminAction(
@@ -68,8 +69,8 @@ export async function adminRoutes(app: FastifyInstance) {
 
   // Снять бан
   app.post('/admin/users/:userId/unban', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     if (!isAdmin(user)) return reply.code(403).send({ error: 'Только для администратора' })
 
     const { userId } = request.params as { userId: string }
@@ -86,8 +87,8 @@ export async function adminRoutes(app: FastifyInstance) {
 
   // Сводная статистика платформы для дашборда: тоталы, активность, график регистраций, топы.
   app.get('/admin/stats', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     if (!isAdmin(user)) return reply.code(403).send({ error: 'Только для администратора' })
 
     const now = Date.now()
@@ -201,8 +202,8 @@ export async function adminRoutes(app: FastifyInstance) {
 
   // Журнал действий администраторов (последние 200)
   app.get('/admin/audit', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     if (!isAdmin(user)) return reply.code(403).send({ error: 'Только для администратора' })
 
     const actions = await prisma.adminAction.findMany({ orderBy: { createdAt: 'desc' }, take: 200 })
@@ -211,8 +212,8 @@ export async function adminRoutes(app: FastifyInstance) {
 
   // Удалить пользователя со всеми его данными (только админ).
   app.delete('/admin/users/:userId', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     if (!isAdmin(user)) return reply.code(403).send({ error: 'Только для администратора' })
 
     const { userId } = request.params as { userId: string }

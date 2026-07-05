@@ -533,3 +533,18 @@ button.link:hover {
 .reconnect .link {
   margin-top: 8px;
 }
+
+/* --- Экран «аккаунт заблокирован» (App.tsx) --- */
+.banned-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 3px solid var(--danger);
+  color: var(--danger);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  font-weight: 700;
+  margin-bottom: 6px;
+}

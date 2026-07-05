@@ -1,5 +1,6 @@
 import { io, type Socket } from 'socket.io-client'
 import { Capacitor } from '@capacitor/core'
+import { api } from './api'
 
 // Адрес сокет-сервера — та же логика, что и для HTTP в api.ts:
 //  dev → локальный; Android (Capacitor) → абсолютный прод; веб → origin страницы.
@@ -20,6 +21,12 @@ let socket: Socket | null = null
 export function connectSocket(token: string): Socket {
   if (socket) socket.disconnect()
   socket = io(SERVER_URL, { auth: { token } })
+  // Сервер мог отклонить по бану/протухшей сессии (см. socket.ts на бэкенде). Сами причину
+  // тут не форматируем — дергаем /auth/me, его авторитетный 401/403 запускает тот же
+  // глобальный обработчик сессии (api.ts), что и любой обычный HTTP-запрос.
+  socket.on('connect_error', () => {
+    api.me(token).catch(() => {})
+  })
   return socket
 }
 

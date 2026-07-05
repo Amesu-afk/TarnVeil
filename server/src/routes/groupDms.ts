@@ -1,8 +1,8 @@
 import type { FastifyInstance } from 'fastify'
 import { prisma } from '../lib/prisma'
-import { getUserFromHeader } from '../lib/auth'
 import { decryptDM } from '../lib/dmCrypto'
 import { emitToUser } from '../lib/realtime'
+import { requireActiveUser } from '../lib/requireActiveUser'
 
 const userSelect = { id: true, username: true, displayName: true, avatarUrl: true } as const
 
@@ -15,8 +15,8 @@ async function isGroupMember(groupId: string, userId: string) {
 
 export async function groupDmRoutes(app: FastifyInstance) {
   app.get('/group-dms', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
 
     const memberships = await prisma.groupDmMember.findMany({
       where: { userId: user.userId },
@@ -68,8 +68,8 @@ export async function groupDmRoutes(app: FastifyInstance) {
   })
 
   app.post('/group-dms', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const { name, memberIds } = (request.body ?? {}) as { name?: string; memberIds?: string[] }
     const cleanName = (name ?? '').trim().slice(0, 50)
     const selected = Array.from(new Set((memberIds ?? []).filter((id) => typeof id === 'string' && id !== user.userId)))
@@ -115,8 +115,8 @@ export async function groupDmRoutes(app: FastifyInstance) {
   })
 
   app.get('/group-dms/:groupId/messages', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const { groupId } = request.params as { groupId: string }
     const { before, limit: rawLimit } = request.query as { before?: string; limit?: string }
     const member = await isGroupMember(groupId, user.userId)
@@ -151,8 +151,8 @@ export async function groupDmRoutes(app: FastifyInstance) {
   })
 
   app.post('/group-dms/:groupId/read', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const { groupId } = request.params as { groupId: string }
     const member = await isGroupMember(groupId, user.userId)
     if (!member) return reply.code(403).send({ error: 'Нет доступа к группе' })
@@ -161,8 +161,8 @@ export async function groupDmRoutes(app: FastifyInstance) {
   })
 
   app.post('/group-dms/:groupId/leave', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const { groupId } = request.params as { groupId: string }
     const group = await prisma.groupDm.findUnique({
       where: { id: groupId },
@@ -187,8 +187,8 @@ export async function groupDmRoutes(app: FastifyInstance) {
   })
 
   app.patch('/group-dms/:groupId', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const { groupId } = request.params as { groupId: string }
     const { name, avatarUrl } = (request.body ?? {}) as { name?: string; avatarUrl?: string | null }
 
@@ -214,8 +214,8 @@ export async function groupDmRoutes(app: FastifyInstance) {
   })
 
   app.post('/group-dms/:groupId/members', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const { groupId } = request.params as { groupId: string }
     const { memberIds } = (request.body ?? {}) as { memberIds: string[] }
     
@@ -242,8 +242,8 @@ export async function groupDmRoutes(app: FastifyInstance) {
   })
 
   app.delete('/group-dms/:groupId/members/:userId', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const { groupId, userId } = request.params as { groupId: string, userId: string }
     
     const group = await prisma.groupDm.findUnique({
@@ -263,8 +263,8 @@ export async function groupDmRoutes(app: FastifyInstance) {
   })
 
   app.delete('/group-dms/:groupId', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const { groupId } = request.params as { groupId: string }
     
     const group = await prisma.groupDm.findUnique({

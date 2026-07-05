@@ -101,10 +101,21 @@ export function fileUrl(path: string): string {
 // от недоступности/перегрузки сервера (сеть/5xx/таймаут → сессию НЕ рвём).
 export class ApiError extends Error {
   status: number
-  constructor(message: string, status: number) {
+  data: any
+  constructor(message: string, status: number, data?: any) {
     super(message)
     this.status = status
+    this.data = data
   }
+}
+
+// Глобальная реакция на "сессия больше не годится" — регистрируется один раз в App.tsx,
+// чтобы любой запрос (не только загрузочный /auth/me) мог мгновенно разлогинить или
+// показать экран блокировки, если пользователя забанили прямо во время сессии.
+export type AuthFailure = { kind: 'unauthorized' } | { kind: 'banned'; message: string }
+let authFailureHandler: ((failure: AuthFailure) => void) | null = null
+export function setAuthFailureHandler(fn: ((failure: AuthFailure) => void) | null) {
+  authFailureHandler = fn
 }
 
 async function request(path: string, options: RequestInit = {}, token: string | null = null) {
@@ -126,7 +137,16 @@ async function request(path: string, options: RequestInit = {}, token: string | 
     throw new ApiError('Не удалось связаться с сервером', 0)
   }
   const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new ApiError(data.error || `Ошибка ${res.status}`, res.status)
+  if (!res.ok) {
+    // code:'banned' — отдельное поле именно для этого случая: обычных 403 "нет прав"
+    // в проекте много (не участник сервера, недостаточно прав и т.п.), и их нельзя
+    // перехватывать как бан.
+    if (res.status === 401) authFailureHandler?.({ kind: 'unauthorized' })
+    else if (res.status === 403 && data.code === 'banned') {
+      authFailureHandler?.({ kind: 'banned', message: data.error })
+    }
+    throw new ApiError(data.error || `Ошибка ${res.status}`, res.status, data)
+  }
   return data
 }
 

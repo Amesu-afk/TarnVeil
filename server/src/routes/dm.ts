@@ -1,8 +1,8 @@
 import type { FastifyInstance } from 'fastify'
 import { prisma } from '../lib/prisma'
-import { getUserFromHeader } from '../lib/auth'
 import { decryptDM } from '../lib/dmCrypto'
 import { purgeDmConversation } from '../lib/dmCleanup'
+import { requireActiveUser } from '../lib/requireActiveUser'
 
 const replyPreviewSelect = {
   id: true,
@@ -35,8 +35,8 @@ function summarizeDmReactions(rows: DmReactionRow[], viewerId: string) {
 export async function dmRoutes(app: FastifyInstance) {
   // Список диалогов: с кем уже переписывался + последнее сообщение (для экрана «Друзья»)
   app.get('/dm', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
 
     // Берём недавние сообщения и сворачиваем по «другому» собеседнику (последнее на пару)
     const rows = await prisma.directMessage.findMany({
@@ -74,8 +74,8 @@ export async function dmRoutes(app: FastifyInstance) {
   // История переписки с конкретным пользователем. Курсор — id самого старого
   // сообщения на клиенте; следующая страница продолжает историю перед ним.
   app.get('/dm/:userId/messages', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const { userId } = request.params as { userId: string }
     const { before, limit: rawLimit } = request.query as { before?: string; limit?: string }
     const parsedLimit = Number(rawLimit)
@@ -158,8 +158,8 @@ export async function dmRoutes(app: FastifyInstance) {
   // Сама дружба остаётся (только история стирается); кнопка «Удалить из друзей»
   // делает обе чистки сразу.
   app.delete('/dm/:userId', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const { userId } = request.params as { userId: string }
     if (userId === user.userId) return reply.code(400).send({ error: 'Нельзя удалить переписку с собой' })
     await purgeDmConversation(user.userId, userId)
@@ -169,8 +169,8 @@ export async function dmRoutes(app: FastifyInstance) {
   // Общие сообщества: серверы, где участники И я, И собеседник.
   // Возвращаем только МОИ серверы (чужие сообщества не раскрываем).
   app.get('/dm/:userId/common-servers', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const { userId } = request.params as { userId: string }
 
     const servers = await prisma.server.findMany({
@@ -188,8 +188,8 @@ export async function dmRoutes(app: FastifyInstance) {
 
   // Закрепить/открепить сообщение в личке (тоггл). Доступ — участник переписки.
   app.post('/dm/messages/:id/pin', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const { id } = request.params as { id: string }
 
     const msg = await prisma.directMessage.findUnique({
@@ -210,8 +210,8 @@ export async function dmRoutes(app: FastifyInstance) {
 
   // Закреплённые сообщения переписки (для инфо-панели; без лимита истории в 50)
   app.get('/dm/:userId/pinned', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const { userId } = request.params as { userId: string }
 
     const messages = await prisma.directMessage.findMany({

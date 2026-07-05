@@ -4,12 +4,12 @@ import {
   hashPassword,
   verifyPassword,
   signToken,
-  getUserFromHeader,
   isAdmin,
   usernameError,
   passwordError
 } from '../lib/auth'
 import { banActive, banMessage } from '../lib/ban'
+import { requireActiveUser } from '../lib/requireActiveUser'
 
 interface AuthBody {
   username?: string
@@ -44,7 +44,7 @@ export async function authRoutes(app: FastifyInstance) {
       data: { username: cleanUsername, displayName: dn, passwordHash: await hashPassword(password) }
     })
 
-    const token = signToken({ userId: user.id, username: user.username })
+    const token = signToken({ userId: user.id, username: user.username, sessionVersion: user.sessionVersion })
     return reply.code(201).send({
       token,
       user: {
@@ -67,9 +67,9 @@ export async function authRoutes(app: FastifyInstance) {
       return reply.code(401).send({ error: 'Неверное имя или пароль' })
     }
     // Забаненному вход закрыт (с причиной/сроком)
-    if (banActive(user)) return reply.code(403).send({ error: banMessage(user) })
+    if (banActive(user)) return reply.code(403).send({ error: banMessage(user), code: 'banned' })
 
-    const token = signToken({ userId: user.id, username: user.username })
+    const token = signToken({ userId: user.id, username: user.username, sessionVersion: user.sessionVersion })
     return reply.send({
       token,
       user: {
@@ -84,10 +84,10 @@ export async function authRoutes(app: FastifyInstance) {
 
   // «Кто я» — фронт зовёт при старте, чтобы понять, авторизован ли пользователь
   app.get('/auth/me', async (request, reply) => {
-    const payload = getUserFromHeader(request.headers.authorization)
-    if (!payload) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const u = await prisma.user.findUnique({
-      where: { id: payload.userId },
+      where: { id: user.userId },
       select: { id: true, username: true, displayName: true, avatarUrl: true}
     })
     if (!u) return reply.code(401).send({ error: 'Не авторизован' })
@@ -96,8 +96,8 @@ export async function authRoutes(app: FastifyInstance) {
 
   // Смена своего пароля: нужен текущий пароль (подтверждение) + новый.
   app.post('/auth/change-password', { config: { rateLimit: { max: 10, timeWindow: '5 minutes' } } }, async (request, reply) => {
-    const payload = getUserFromHeader(request.headers.authorization)
-    if (!payload) return reply.code(401).send({ error: 'Не авторизован' })
+    const active = await requireActiveUser(request, reply)
+    if (!active) return
 
     const { currentPassword, newPassword } = (request.body ?? {}) as {
       currentPassword?: string
@@ -107,27 +107,30 @@ export async function authRoutes(app: FastifyInstance) {
     const npErr = passwordError(newPassword)
     if (npErr) return reply.code(400).send({ error: npErr })
 
-    const user = await prisma.user.findUnique({ where: { id: payload.userId } })
+    const user = await prisma.user.findUnique({ where: { id: active.userId } })
     if (!user) return reply.code(404).send({ error: 'Пользователь не найден' })
     if (!(await verifyPassword(currentPassword, user.passwordHash))) {
       return reply.code(400).send({ error: 'Неверный текущий пароль' })
     }
 
-    await prisma.user.update({
+    // sessionVersion++ отзывает все прежде выданные токены (другие устройства); этому же
+    // устройству сразу выдаём свежий токен, чтобы оно не разлогинило само себя.
+    const updated = await prisma.user.update({
       where: { id: user.id },
-      data: { passwordHash: await hashPassword(newPassword) }
+      data: { passwordHash: await hashPassword(newPassword), sessionVersion: { increment: 1 } }
     })
-    return reply.send({ ok: true })
+    const token = signToken({ userId: updated.id, username: updated.username, sessionVersion: updated.sessionVersion })
+    return reply.send({ ok: true, token })
   })
 
   // Сменить ник для отображения (логин не меняется)
   app.post('/auth/display-name', async (request, reply) => {
-    const payload = getUserFromHeader(request.headers.authorization)
-    if (!payload) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const { displayName } = (request.body ?? {}) as { displayName?: string }
     const dn = (displayName ?? '').trim().slice(0, 32) || null
     const u = await prisma.user.update({
-      where: { id: payload.userId },
+      where: { id: user.userId },
       data: { displayName: dn },
       select: { id: true, username: true, displayName: true, avatarUrl: true}
     })
@@ -136,8 +139,8 @@ export async function authRoutes(app: FastifyInstance) {
 
   // Установить/убрать аватарку — принимает url уже загруженного файла из /uploads (пусто = убрать)
   app.post('/auth/avatar', async (request, reply) => {
-    const payload = getUserFromHeader(request.headers.authorization)
-    if (!payload) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const { url } = (request.body ?? {}) as { url?: string | null }
     let avatarUrl: string | null = null
     if (typeof url === 'string' && url) {
@@ -145,7 +148,7 @@ export async function authRoutes(app: FastifyInstance) {
       avatarUrl = url
     }
     const u = await prisma.user.update({
-      where: { id: payload.userId },
+      where: { id: user.userId },
       data: { avatarUrl },
       select: { id: true, username: true, displayName: true, avatarUrl: true }
     })
@@ -158,12 +161,12 @@ export async function authRoutes(app: FastifyInstance) {
   // сообщения в чужих серверах (у Message.author каскада нет), затем сам пользователь —
   // остальное (личка, дружбы, блокировки, жалобы, push-токены) уходит каскадом.
   app.post('/auth/delete', { config: { rateLimit: { max: 5, timeWindow: '5 minutes' } } }, async (request, reply) => {
-    const payload = getUserFromHeader(request.headers.authorization)
-    if (!payload) return reply.code(401).send({ error: 'Не авторизован' })
+    const active = await requireActiveUser(request, reply)
+    if (!active) return
     const { password } = (request.body ?? {}) as { password?: string }
     if (!password) return reply.code(400).send({ error: 'Подтвердите паролем' })
 
-    const user = await prisma.user.findUnique({ where: { id: payload.userId } })
+    const user = await prisma.user.findUnique({ where: { id: active.userId } })
     if (!user) return reply.code(404).send({ error: 'Пользователь не найден' })
     if (!(await verifyPassword(password, user.passwordHash))) {
       return reply.code(400).send({ error: 'Неверный пароль' })

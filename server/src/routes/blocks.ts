@@ -1,16 +1,16 @@
 import type { FastifyInstance } from 'fastify'
 import { prisma } from '../lib/prisma'
-import { getUserFromHeader } from '../lib/auth'
 import { emitToUser } from '../lib/realtime'
 import { purgeDmConversation } from '../lib/dmCleanup'
+import { requireActiveUser } from '../lib/requireActiveUser'
 
 const USER_SELECT = { id: true, username: true, displayName: true, avatarUrl: true }
 
 export async function blocksRoutes(app: FastifyInstance) {
   // Список заблокированных мной пользователей
   app.get('/blocks', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const rows = await prisma.block.findMany({
       where: { blockerId: user.userId },
       orderBy: { createdAt: 'desc' },
@@ -22,8 +22,8 @@ export async function blocksRoutes(app: FastifyInstance) {
   // Заблокировать пользователя. Заодно убираем дружбу и заявки в обе стороны —
   // заблокированный не должен оставаться в списке друзей.
   app.post('/blocks/:userId', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const { userId } = request.params as { userId: string }
     if (userId === user.userId) return reply.code(400).send({ error: 'Нельзя заблокировать себя' })
 
@@ -51,8 +51,8 @@ export async function blocksRoutes(app: FastifyInstance) {
 
   // Разблокировать
   app.delete('/blocks/:userId', async (request, reply) => {
-    const user = getUserFromHeader(request.headers.authorization)
-    if (!user) return reply.code(401).send({ error: 'Не авторизован' })
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
     const { userId } = request.params as { userId: string }
     await prisma.block.deleteMany({ where: { blockerId: user.userId, blockedId: userId } })
     return reply.send({ ok: true })
