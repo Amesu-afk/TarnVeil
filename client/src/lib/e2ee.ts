@@ -267,60 +267,90 @@ export function isEncrypted(stored: string): boolean {
   return typeof stored === 'string' && stored.startsWith(E2E_PREFIX)
 }
 
-// Активно ли E2E (есть ли расшифрованный приватный ключ на этом устройстве) — для индикатора в UI.
-export async function isActive(): Promise<boolean> {
+// Статус E2E для конкретного собеседника — единая точка правды для индикатора в шапке диалога
+// и для решения «шифровать ли вложение» на этапе загрузки файла.
+//  - 'unavailable'    — на этом устройстве нет расшифрованного приватного ключа (bootstrap не удался)
+//  - 'peer-not-ready' — мой ключ есть, но у собеседника ключа ещё нет (не заходил после релиза E2EE)
+//  - 'active'         — общий ключ выводится, можно шифровать
+export async function getStatus(otherUserId: string): Promise<'active' | 'peer-not-ready' | 'unavailable'> {
   await ensureLoaded()
-  return myPriv !== null
+  if (!myPriv) return 'unavailable'
+  const key = await getSharedKey(otherUserId)
+  return key ? 'active' : 'peer-not-ready'
 }
 
-// Можно ли шифровать переписку с этим собеседником (есть мой ключ И открытый ключ собеседника).
-export async function canEncryptWith(otherUserId: string): Promise<boolean> {
-  return (await getSharedKey(otherUserId)) !== null
-}
+export type DmEncryptResult =
+  | { ok: true; encrypted: boolean; content: string } // encrypted:false — ключей нет, это ожидаемо
+  | { ok: false } // ключи были у обоих, но сама операция шифрования упала — вызывающий должен спросить пользователя
 
-// Зашифровать текст для собеседника. Если ключа нет (у меня или у него) — вернём как есть.
-export async function encryptDmContent(otherUserId: string, plaintext: string): Promise<string> {
-  if (!plaintext) return plaintext
+// Зашифровать текст для собеседника. Отсутствие ключа (у меня или у него) — не ошибка,
+// возвращаем как есть с encrypted:false. ok:false — только если ключ есть, но сам subtle.encrypt
+// неожиданно упал; это единственный случай, когда молча отправлять как есть нельзя.
+export async function encryptDmContent(otherUserId: string, plaintext: string): Promise<DmEncryptResult> {
+  const key = await getSharedKey(otherUserId)
+  if (!key || !plaintext) return { ok: true, encrypted: false, content: plaintext }
   try {
-    const key = await getSharedKey(otherUserId)
-    if (!key) return plaintext
     const iv = crypto.getRandomValues(new Uint8Array(12))
     const ct = new Uint8Array(await subtle().encrypt({ name: 'AES-GCM', iv }, key, ab(enc.encode(plaintext))))
     const out = new Uint8Array(12 + ct.byteLength)
     out.set(iv, 0)
     out.set(ct, 12)
-    return E2E_PREFIX + b64encode(out.buffer)
+    return { ok: true, encrypted: true, content: E2E_PREFIX + b64encode(out.buffer) }
   } catch {
-    return plaintext
+    return { ok: false }
+  }
+}
+
+interface DecryptedDm {
+  text: string
+  fileKey: string | null
+}
+
+// Расшифровать текст и снять конверт вложения, если он внутри (см. encryptFile — ключ файла
+// едет как {"t":"...","fk":"..."} внутри зашифрованного текста сообщения).
+async function decryptDmMessage(otherUserId: string, stored: string): Promise<DecryptedDm> {
+  if (!isEncrypted(stored)) return { text: stored, fileKey: null }
+  try {
+    const key = await getSharedKey(otherUserId)
+    if (!key) return { text: '🔒 Зашифровано — войдите заново, чтобы прочитать', fileKey: null }
+    const raw = b64decode(stored.slice(E2E_PREFIX.length))
+    const iv = raw.subarray(0, 12)
+    const ct = raw.subarray(12)
+    const pt = await subtle().decrypt({ name: 'AES-GCM', iv: ab(iv) }, key, ab(ct))
+    const plain = dec.decode(pt)
+    try {
+      const parsed = JSON.parse(plain)
+      if (parsed && typeof parsed.fk === 'string') return { text: parsed.t ?? '', fileKey: parsed.fk }
+    } catch {
+      /* обычный текст без конверта вложения — оставляем как есть */
+    }
+    return { text: plain, fileKey: null }
+  } catch {
+    return { text: '🔒 Не удалось расшифровать', fileKey: null }
   }
 }
 
 // Расшифровать сохранённый текст. Без префикса e2e — возвращаем как есть (старое/нешифрованное).
 export async function decryptDmContent(otherUserId: string, stored: string): Promise<string> {
-  if (!isEncrypted(stored)) return stored
-  try {
-    const key = await getSharedKey(otherUserId)
-    if (!key) return '🔒 Зашифровано — войдите заново, чтобы прочитать'
-    const raw = b64decode(stored.slice(E2E_PREFIX.length))
-    const iv = raw.subarray(0, 12)
-    const ct = raw.subarray(12)
-    const pt = await subtle().decrypt({ name: 'AES-GCM', iv: ab(iv) }, key, ab(ct))
-    return dec.decode(pt)
-  } catch {
-    return '🔒 Не удалось расшифровать'
-  }
+  return (await decryptDmMessage(otherUserId, stored)).text
 }
 
-// Расшифровать список сообщений ОДНОГО диалога (все с собеседником otherUserId),
-// включая короткую цитату исходного сообщения у reply.
+// Расшифровать список сообщений ОДНОГО диалога (все с собеседником otherUserId), включая
+// короткую цитату исходного сообщения у reply. fileKey (если есть) — ключ вложения этого сообщения.
 export async function decryptList<T extends { content: string; replyTo?: { content: string } | null }>(
   otherUserId: string,
   list: T[]
-): Promise<T[]> {
+): Promise<(T & { fileKey?: string | null })[]> {
   if (!list.some((m) => isEncrypted(m.content) || isEncrypted(m.replyTo?.content || ''))) return list
   return Promise.all(
     list.map(async (m) => {
-      const content = isEncrypted(m.content) ? await decryptDmContent(otherUserId, m.content) : m.content
+      let content = m.content
+      let fileKey: string | null = null
+      if (isEncrypted(m.content)) {
+        const decoded = await decryptDmMessage(otherUserId, m.content)
+        content = decoded.text
+        fileKey = decoded.fileKey
+      }
       const replyTo = m.replyTo
         ? {
             ...m.replyTo,
@@ -329,7 +359,33 @@ export async function decryptList<T extends { content: string; replyTo?: { conte
               : m.replyTo.content,
           }
         : m.replyTo
-      return { ...m, content, replyTo } as T
+      return { ...m, content, replyTo, fileKey }
     })
   )
+}
+
+// Шифрование вложений личных сообщений — одноразовым случайным AES-256-GCM ключом (не общим
+// ключом переписки: компрометация одного файла не расшифрует остальные). Ключ едет внутри уже
+// зашифрованного текста сообщения (см. decryptDmMessage). Метаданные (имя/mime) не прячем —
+// шифруем только содержимое, это «минимальный хороший вариант», не полная маскировка.
+export async function encryptFile(file: File): Promise<{ blob: Blob; keyB64: string }> {
+  const key = await subtle().generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt'])
+  const raw = new Uint8Array(await subtle().exportKey('raw', key))
+  const iv = crypto.getRandomValues(new Uint8Array(12))
+  const buf = await file.arrayBuffer()
+  const ct = new Uint8Array(await subtle().encrypt({ name: 'AES-GCM', iv }, key, buf))
+  const out = new Uint8Array(12 + ct.byteLength)
+  out.set(iv, 0)
+  out.set(ct, 12)
+  return { blob: new Blob([out], { type: file.type }), keyB64: b64encode(ab(raw)) }
+}
+
+// Расшифровать скачанное вложение (получатель) — keyB64 берётся из fileKey расшифрованного сообщения.
+export async function decryptFile(cipherBuf: ArrayBuffer, keyB64: string, mimeType: string): Promise<Blob> {
+  const key = await subtle().importKey('raw', ab(b64decode(keyB64)), 'AES-GCM', false, ['decrypt'])
+  const bytes = new Uint8Array(cipherBuf)
+  const iv = bytes.subarray(0, 12)
+  const ct = bytes.subarray(12)
+  const pt = await subtle().decrypt({ name: 'AES-GCM', iv: ab(iv) }, key, ab(ct))
+  return new Blob([pt], { type: mimeType })
 }

@@ -17,7 +17,7 @@ import VoiceMessage from '../components/VoiceMessage'
 import { Icon } from '../components/ui/Icon'
 import { cx } from '../lib/ui'
 import { api, fileUrl } from '../lib/api'
-import { decryptList, canEncryptWith } from '../lib/e2ee'
+import { decryptList, getStatus, encryptFile, decryptFile } from '../lib/e2ee'
 import { downscaleImage } from '../lib/image'
 import { EMOJIS } from '../lib/emoji'
 import { formatDayLabel, formatLastSeen, formatSize, formatTime, renderContent } from '../lib/format'
@@ -51,6 +51,63 @@ function highlight(text: string, q: string): ReactNode {
 
 function newDmClientId(): string {
   return `dm:${crypto.randomUUID()}`
+}
+
+// Рендер вложения. Если у сообщения есть fileKey — файл зашифрован (см. lib/e2ee encryptFile):
+// вместо прямой ссылки на сервер сами качаем шифротекст, расшифровываем и показываем blob-URL.
+// Без fileKey — как раньше, обычная прямая ссылка (старые сообщения / переписка без E2EE).
+function DmAttachmentView({
+  url,
+  fileKey,
+  mimeType,
+  name,
+}: {
+  url: string
+  fileKey: string | null | undefined
+  mimeType: string
+  name: string
+}) {
+  const [blobUrl, setBlobUrl] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    if (!fileKey) return
+    let cancelled = false
+    let created: string | null = null
+    setBlobUrl(null)
+    setFailed(false)
+    ;(async () => {
+      try {
+        const res = await fetch(fileUrl(url))
+        const buf = await res.arrayBuffer()
+        const blob = await decryptFile(buf, fileKey, mimeType)
+        if (cancelled) return
+        created = URL.createObjectURL(blob)
+        setBlobUrl(created)
+      } catch {
+        if (!cancelled) setFailed(true)
+      }
+    })()
+    return () => {
+      cancelled = true
+      if (created) URL.revokeObjectURL(created)
+    }
+  }, [url, fileKey, mimeType])
+
+  if (fileKey && failed) return <span className="ms-attach-err">Не удалось расшифровать вложение</span>
+  if (fileKey && !blobUrl) return <span className="ms-attach-load">Расшифровка…</span>
+
+  const displayUrl = fileKey ? blobUrl! : fileUrl(url)
+  if (mimeType.startsWith('image')) {
+    return <img src={displayUrl} alt="" onClick={() => window.open(displayUrl, '_blank')} />
+  }
+  if (mimeType.startsWith('audio')) {
+    return <VoiceMessage src={displayUrl} />
+  }
+  return (
+    <a className="ms-file" href={displayUrl} target="_blank" rel="noreferrer">
+      <Icon name="link" size={16} /> {name || 'файл'}
+    </a>
+  )
 }
 
 const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🔥'] as const
@@ -149,6 +206,15 @@ export default function DmPage() {
   const [text, setText] = useState('')
   const [peerTyping, setPeerTyping] = useState(false)
   const [pendingFile, setPendingFile] = useState<Attachment | null>(null)
+  const [pendingFileKey, setPendingFileKey] = useState<string | null>(null)
+  // Локальный blob-URL для превью в композере — НЕ серверный URL: если файл шифруется перед
+  // загрузкой, сервер отдаёт только шифротекст, и fileUrl(pendingFile.url) показал бы битую картинку.
+  const [pendingPreviewUrl, setPendingPreviewUrl] = useState<string | null>(null)
+  useEffect(() => {
+    return () => {
+      if (pendingPreviewUrl) URL.revokeObjectURL(pendingPreviewUrl)
+    }
+  }, [pendingPreviewUrl])
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState('')
   const [emojiOpen, setEmojiOpen] = useState(false)
@@ -204,11 +270,11 @@ export default function DmPage() {
   const isOnline = online.has(userId)
   const isFriend = friends.some((f) => f.id === userId)
 
-  // Активно ли сквозное шифрование с этим собеседником (есть ключи у обеих сторон) — для индикатора.
-  const [e2eOn, setE2eOn] = useState(false)
+  // Статус сквозного шифрования с этим собеседником — для индикатора и решения «шифровать ли файл».
+  const [e2eStatus, setE2eStatus] = useState<'active' | 'peer-not-ready' | 'unavailable'>('peer-not-ready')
   useEffect(() => {
     let cancelled = false
-    canEncryptWith(userId).then((ok) => !cancelled && setE2eOn(ok))
+    getStatus(userId).then((s) => !cancelled && setE2eStatus(s))
     return () => {
       cancelled = true
     }
@@ -484,7 +550,8 @@ export default function DmPage() {
     content: string,
     attachment?: Attachment,
     existingClientId?: string,
-    reply?: ReplySource | null
+    reply?: ReplySource | null,
+    attachmentKey?: string
   ): Promise<void> {
     const openText = content.trim()
     if (!openText && !attachment) return
@@ -512,6 +579,7 @@ export default function DmPage() {
       attachmentName: attachment?.name ?? null,
       attachmentType: attachment?.type ?? null,
       attachmentSize: attachment?.size ?? null,
+      fileKey: attachmentKey ?? null,
       delivery: 'sending',
       sender: {
         id: user.id,
@@ -528,7 +596,7 @@ export default function DmPage() {
         : [...prev, optimistic]
     })
     try {
-      const delivered = await sendDm(peer, openText, attachment, clientId, reply?.id)
+      const delivered = await sendDm(peer, openText, attachment, attachmentKey, clientId, reply?.id)
       if (activeUserIdRef.current === userId) setMessages((prev) => mergeDelivered(prev, delivered))
     } catch {
       if (activeUserIdRef.current === userId) {
@@ -544,7 +612,7 @@ export default function DmPage() {
       m.attachmentUrl && m.attachmentName && m.attachmentType && m.attachmentSize
         ? { url: m.attachmentUrl, name: m.attachmentName, type: m.attachmentType, size: m.attachmentSize }
         : undefined
-    void enqueueDm(m.content, attachment, m.clientId || undefined, m.replyTo)
+    void enqueueDm(m.content, attachment, m.clientId || undefined, m.replyTo, m.fileKey ?? undefined)
   }
 
   // Один клик открывает меню с небольшой задержкой: так двойной клик успевает отменить меню
@@ -693,10 +761,12 @@ export default function DmPage() {
       return
     }
     if (!text.trim() && !pendingFile) return
-    void enqueueDm(text, pendingFile ?? undefined, undefined, replyTo)
+    void enqueueDm(text, pendingFile ?? undefined, undefined, replyTo, pendingFileKey ?? undefined)
     setText('')
     setReplyTo(null)
     setPendingFile(null)
+    setPendingFileKey(null)
+    setPendingPreviewUrl(null)
     setUploadError('')
     setEmojiOpen(false)
   }
@@ -807,8 +877,18 @@ export default function DmPage() {
     setUploading(true)
     try {
       const prepared = await downscaleImage(file)
-      const res = await api.uploadFile(prepared, token)
-      setPendingFile(res)
+      setPendingPreviewUrl(URL.createObjectURL(prepared))
+      if (e2eStatus === 'active') {
+        // Шифруем файл одноразовым ключом ДО загрузки — сервер увидит только шифротекст.
+        const { blob, keyB64 } = await encryptFile(prepared)
+        const res = await api.uploadFile(new File([blob], prepared.name, { type: prepared.type }), token)
+        setPendingFile(res)
+        setPendingFileKey(keyB64)
+      } else {
+        const res = await api.uploadFile(prepared, token)
+        setPendingFile(res)
+        setPendingFileKey(null)
+      }
     } catch (err) {
       setUploadError(err instanceof Error ? err.message : 'Не удалось загрузить файл')
     } finally {
@@ -898,10 +978,18 @@ export default function DmPage() {
     const file = new File([blob], `Голосовое сообщение.${ext}`, { type: mime.split(';')[0] })
     setVoiceSending(true)
     try {
-      const res = await api.uploadFile(file, token)
+      let res: Attachment
+      let fileKey: string | undefined
+      if (e2eStatus === 'active') {
+        const enc = await encryptFile(file)
+        res = await api.uploadFile(new File([enc.blob], file.name, { type: file.type }), token)
+        fileKey = enc.keyB64
+      } else {
+        res = await api.uploadFile(file, token)
+      }
       const selectedReply = replyTo
       setReplyTo(null)
-      await enqueueDm('', res, undefined, selectedReply) // отправляем сразу как голосовое (audio-вложение)
+      await enqueueDm('', res, undefined, selectedReply, fileKey) // отправляем сразу как голосовое (audio-вложение)
     } catch {
       setUploadError('Не удалось отправить голосовое')
     } finally {
@@ -1042,8 +1130,6 @@ export default function DmPage() {
       lastDay = day
     }
     const own = m.senderId === meId
-    const isImage = m.attachmentUrl && (m.attachmentType || '').startsWith('image')
-    const isAudio = m.attachmentUrl && (m.attachmentType || '').startsWith('audio')
     items.push(
       <div className={cx('ms-row', own && 'own', m.pinned && 'pinned')} key={m.id} data-mid={m.id}>
         <div className="ms-message">
@@ -1064,16 +1150,14 @@ export default function DmPage() {
           ) : (
             <>
               {m.content && <span>{sq && m.content.toLocaleLowerCase('ru-RU').includes(sq) ? highlight(m.content, sq) : renderContent(m.content, membersMap, undefined, undefined, undefined, token)}</span>}
-              {m.attachmentUrl &&
-                (isImage ? (
-                  <img src={fileUrl(m.attachmentUrl)} alt="" onClick={() => window.open(fileUrl(m.attachmentUrl!), '_blank')} />
-                ) : isAudio ? (
-                  <VoiceMessage src={fileUrl(m.attachmentUrl)} />
-                ) : (
-                  <a className="ms-file" href={fileUrl(m.attachmentUrl)} target="_blank" rel="noreferrer">
-                    <Icon name="link" size={16} /> {m.attachmentName || 'файл'}
-                  </a>
-                ))}
+              {m.attachmentUrl && (
+                <DmAttachmentView
+                  url={m.attachmentUrl}
+                  fileKey={m.fileKey}
+                  mimeType={m.attachmentType || ''}
+                  name={m.attachmentName || 'файл'}
+                />
+              )}
             </>
           )}
           {m.editedAt && !m.deletedAt && <span className="ms-edited">изменено</span>}
@@ -1236,11 +1320,18 @@ export default function DmPage() {
             </div>
           </div>
           <div className="ms-dlg-actions">
-            {e2eOn && (
-              <span className="ms-e2e" title="Сквозное шифрование включено — сервер не видит переписку">
-                <Icon name="lock" size={14} />
-              </span>
-            )}
+            <span
+              className={cx('ms-e2e', e2eStatus)}
+              title={
+                e2eStatus === 'active'
+                  ? 'Сквозное шифрование активно — сервер не видит переписку'
+                  : e2eStatus === 'peer-not-ready'
+                    ? 'Собеседник ещё не настроил шифрование — сообщения защищены только на сервере'
+                    : 'Шифрование недоступно на этом устройстве — попробуйте перезайти'
+              }
+            >
+              <Icon name="lock" size={14} />
+            </span>
             <button
               className={cx('ms-icon-btn', searchOpen && 'active')}
               title="Поиск по сообщениям"
@@ -1358,7 +1449,7 @@ export default function DmPage() {
               <>
                 <div className="ms-search-summary">
                   Найдено: {searchResults.length}
-                  {e2eOn && <span><Icon name="lock" size={12} /> поиск выполнен локально</span>}
+                  {e2eStatus === 'active' && <span><Icon name="lock" size={12} /> поиск выполнен локально</span>}
                 </div>
                 <div className="ms-search-list">
                   {searchResults.map((message) => (
@@ -1449,7 +1540,9 @@ export default function DmPage() {
               ) : pendingFile ? (
                 <>
                   {pendingFile.type.startsWith('image/') ? (
-                    <img className="ms-attach-thumb" src={fileUrl(pendingFile.url)} alt="" />
+                    // Локальный blob-превью, а не серверный URL — если файл зашифрован,
+                    // сервер отдаёт только шифротекст (см. uploadAttachment).
+                    <img className="ms-attach-thumb" src={pendingPreviewUrl ?? fileUrl(pendingFile.url)} alt="" />
                   ) : (
                     <Icon name="link" size={16} />
                   )}
@@ -1461,6 +1554,8 @@ export default function DmPage() {
                     title="Убрать"
                     onClick={() => {
                       setPendingFile(null)
+                      setPendingFileKey(null)
+                      setPendingPreviewUrl(null)
                       setUploadError('')
                     }}
                   >

@@ -934,6 +934,14 @@
   color: var(--online);
   background: rgba(45, 212, 111, 0.12);
 }
+.ms-e2e.peer-not-ready {
+  color: var(--text-muted);
+  background: rgba(138, 141, 153, 0.12);
+}
+.ms-e2e.unavailable {
+  color: var(--danger);
+  background: rgba(240, 67, 106, 0.12);
+}
 /* Узкий десктоп (769–1080px): PageShell рисует плавающий гамбургер правой панели
    (инфо о друге) в правом верхнем углу — резервируем под него место в шапке диалога,
    иначе он наезжает на кнопки поиск/звонок/⋯. */

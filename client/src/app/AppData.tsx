@@ -70,6 +70,7 @@ export interface DMMessage {
   attachmentName?: string | null
   attachmentType?: string | null
   attachmentSize?: number | null
+  fileKey?: string | null // ключ E2EE-шифрования вложения (если оно зашифровано), см. lib/e2ee
   pinned?: boolean
   reactions?: DMReactionSummary[]
   delivery?: 'sending' | 'sent' | 'error' | 'read'
@@ -168,6 +169,7 @@ interface AppData {
     peer: PersonUser,
     content: string,
     attachment?: Attachment,
+    attachmentKey?: string,
     clientId?: string,
     replyToId?: string
   ) => Promise<DMMessage>
@@ -599,14 +601,28 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       peer: PersonUser,
       content: string,
       attachment?: Attachment,
+      attachmentKey?: string,
       clientId?: string,
       replyToId?: string
     ): Promise<DMMessage> => {
       const text = content.trim()
       if (!text && !attachment) throw new Error('Пустое сообщение')
       if (!socket?.connected) throw new Error('Нет соединения с сервером')
-      // Шифруем текст для собеседника и отправляем (если ключей ещё нет — уйдёт как обычный текст).
-      const encrypted = await encryptDmContent(peer.id, text)
+      // Ключ вложения (файл уже зашифрован на этапе загрузки, см. DmPage) едет внутри самого
+      // зашифрованного текста — иначе шифровать файл отдельно от сообщения было бы бессмысленно.
+      const payload = attachmentKey ? JSON.stringify({ t: text, fk: attachmentKey }) : text
+      const outcome = await encryptDmContent(peer.id, payload)
+      // Если файл уже зашифрован, а конверт с его ключом — нет, отправлять ключ открытым текстом
+      // нельзя. Трактуем как неудачу шифрования (редкий случай — статус почти не меняется между
+      // выбором файла и отправкой).
+      let encrypted: string
+      if (outcome.ok && (outcome.encrypted || !attachmentKey)) {
+        encrypted = outcome.content
+      } else {
+        const proceed = window.confirm('Не удалось зашифровать сообщение сквозным шифрованием. Отправить без E2EE?')
+        if (!proceed) throw new Error('Отправка отменена')
+        encrypted = text
+      }
       const localId = clientId || `dm:${Date.now()}:${Math.random().toString(36).slice(2, 10)}`
       const delivered = await new Promise<DMMessage>((resolve, reject) => {
         socket.timeout(15_000).emit(
@@ -644,7 +660,15 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       const text = content.trim()
       if (!text) throw new Error('Пустое сообщение')
       if (!socket?.connected) throw new Error('Нет соединения с сервером')
-      const encrypted = await encryptDmContent(peer.id, text)
+      const outcome = await encryptDmContent(peer.id, text)
+      let encrypted: string
+      if (outcome.ok) {
+        encrypted = outcome.content
+      } else {
+        const proceed = window.confirm('Не удалось зашифровать сообщение сквозным шифрованием. Отправить без E2EE?')
+        if (!proceed) throw new Error('Отправка отменена')
+        encrypted = text
+      }
       return new Promise<DMMessage>((resolve, reject) => {
         socket.timeout(15_000).emit(
           'dm_edit',
