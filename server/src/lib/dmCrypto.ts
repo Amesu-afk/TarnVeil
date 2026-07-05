@@ -25,6 +25,11 @@ const TAG_LEN = 16 // длина GCM authentication tag
 function deriveKey(): Buffer | null {
   const secret = process.env.DM_ENC_KEY
   if (!secret) {
+    // Как и JWT_SECRET (см. lib/auth.ts) — в production молчаливое отключение шифрования
+    // недопустимо: сервер бы тихо начал писать личку открытым текстом. Падаем на старте.
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('FATAL: DM_ENC_KEY не задан в production — задайте его в server/.env')
+    }
     console.warn('🔓 Шифрование лички выключено (DM_ENC_KEY не задан) — сообщения хранятся открытым текстом')
     return null
   }
