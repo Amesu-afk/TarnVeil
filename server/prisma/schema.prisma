@@ -38,9 +38,21 @@ model User {
   pubKey     String?
   encPrivKey String?
 
+  // Настройки push-уведомлений по категориям + общий "не беспокоить" (см. lib/push.ts).
+  // "События"/"активность сообщества" тут нет — для них пока нет ни одной push-отправки.
+  notifyDm      Boolean @default(true)
+  notifyMention Boolean @default(true)
+  notifyCall    Boolean @default(true)
+  dndEnabled    Boolean @default(false)
+
+  // Курсор "объявления просмотрены до какого момента" (см. Announcement ниже). null — ни разу
+  // не открывал колокольчик, клиент трактует как 0 (всё непросмотрено).
+  announcementsSeenAt DateTime?
+
   ownedServers Server[]     @relation("ServerOwner")
   memberships  Membership[]
   messages     Message[]
+  favorites    Favorite[]
 
   // Друзья (заявки в обе стороны)
   friendRequestsSent     Friendship[] @relation("FriendRequester")
@@ -321,6 +333,19 @@ model PushToken {
   @@index([userId])
 }
 
+// Избранное — друзья и сообщества в одном плоском множестве (без типа сущности: id уникальны
+// за счёт cuid, ровно как раньше был один Set<string> на клиенте в localStorage).
+model Favorite {
+  id        String   @id @default(cuid())
+  userId    String
+  targetId  String
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, targetId])
+}
+
 // Форум: обсуждение (тема/тред) внутри сообщества. Заменяет плоские текстовые каналы.
 model Discussion {
   id        String   @id @default(cuid())
@@ -486,8 +511,8 @@ model Category {
 }
 
 // Системное объявление «что нового» (короткий чейнджлог) — публикует админ при деплое,
-// видят все пользователи в колокольчике уведомлений. "Прочитано" отслеживается на клиенте
-// (localStorage), без серверного состояния на пользователя — см. AppData.tsx.
+// видят все пользователи в колокольчике уведомлений. "Прочитано" — курсор User.announcementsSeenAt
+// (синхронизирован между устройствами), см. routes/announcements.ts.
 model Announcement {
   id        String   @id @default(cuid())
   title     String
