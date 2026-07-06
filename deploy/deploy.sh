@@ -4,7 +4,7 @@
 #   bash deploy/deploy.sh            — задеплоить текущий HEAD
 #   bash deploy/deploy.sh --dirty-ok — разрешить незакоммиченные изменения (деплоится всё равно HEAD!)
 #
-# Что делает: локальный тайпчек → git archive на сервер → npm install + build сервера →
+# Что делает: локальный тайпчек + серверные тесты → git archive на сервер → npm install + build сервера →
 # миграции (только если есть неприменённые: stop pm2 → бэкап → migrate deploy) →
 # build клиента → pm2 restart → смоук-тест (health, статика, 401 на закрытом роуте,
 # отсутствие рестарт-лупа).
@@ -26,9 +26,10 @@ fi
 COMMIT=$(git -C "$ROOT" rev-parse --short HEAD)
 echo "== Деплой коммита $COMMIT на $SITE =="
 
-echo "== [1/5] Локальные проверки типов =="
+echo "== [1/5] Локальные проверки типов и тесты =="
 (cd "$ROOT/server" && npm run typecheck)
 (cd "$ROOT/client" && npx tsc --noEmit -p tsconfig.json)
+(cd "$ROOT/server" && npm test)
 
 echo "== [2/5] Код на сервер (git archive) =="
 git -C "$ROOT" archive --format=tar HEAD | ssh -i "$SSH_KEY" "$HOST" "tar xf - -C $APP"

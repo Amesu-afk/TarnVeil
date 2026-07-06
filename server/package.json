@@ -8,6 +8,8 @@
     "build": "esbuild src/index.ts --bundle --platform=node --format=esm --packages=external --sourcemap --outfile=dist/index.js",
     "typecheck": "tsc --noEmit",
     "serve": "node dist/index.js",
+    "pretest": "tsx scripts/setupTestDb.ts",
+    "test": "vitest run",
     "db:migrate": "prisma migrate dev",
     "db:generate": "prisma generate",
     "db:seed": "tsx prisma/seed.ts",
@@ -38,6 +40,7 @@
     "esbuild": "^0.28.1",
     "prisma": "^6.19.3",
     "tsx": "^4.22.4",
-    "typescript": "^6.0.3"
+    "typescript": "^6.0.3",
+    "vitest": "^4.1.9"
   }
 }
