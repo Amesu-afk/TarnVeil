@@ -17,7 +17,11 @@ export default defineConfig({
       NODE_ENV: 'test',
       DATABASE_URL: 'file:./test.db',
       JWT_SECRET: 'test-jwt-secret-not-for-production-use',
-      DM_ENC_KEY: 'test-dm-enc-key-not-for-production-use'
+      DM_ENC_KEY: 'test-dm-enc-key-not-for-production-use',
+      // Фиксированный логин глобального админа для тестов /admin/* — зарегистрируй
+      // пользователя с этим именем (registerUser(app, {username: 'test-admin'})),
+      // и isAdmin() для него вернёт true, как в проде через ADMIN_USERS в .env.
+      ADMIN_USERS: 'test-admin'
     }
   }
 })
