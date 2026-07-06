@@ -241,7 +241,7 @@ function DesktopHome() {
           <Icon name="chat" size={20} />
           <span>Сообщения</span>
         </button>
-        <button onClick={() => nav('/friends')}>
+        <button onClick={() => nav('/friends', { state: { tab: 'favorites' } })}>
           <Icon name="star" size={20} />
           <span>Избранные</span>
         </button>
@@ -311,7 +311,7 @@ function DesktopHome() {
           </div>
           <div className="hm-list">
             {servers.slice(0, 3).map((s) => (
-              <button className="hm-comm" key={s.id} onClick={() => nav('/communities')}>
+              <button className="hm-comm" key={s.id} onClick={() => nav(`/communities/${s.id}`)}>
                 <Avatar name={s.name} size={44} />
                 <div className="hm-comm-info">
                   <div className="hm-comm-name">{s.name}</div>

@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useLocation } from 'react-router-dom'
 import PageShell from '../components/ui/PageShell'
 import Avatar from '../components/ui/Avatar'
 import Modal from '../components/ui/Modal'
@@ -27,13 +27,21 @@ const TAB_TITLE: Record<Exclude<Tab, 'requests'>, string> = {
   favorites: 'Избранные',
 }
 
+function isFriendsTab(v: unknown): v is Tab {
+  return v === 'all' || v === 'online' || v === 'favorites' || v === 'requests'
+}
+
 function DesktopFriends() {
   const data = useAppData()
   const voice = useVoiceCtx()
   const nav = useNavigate()
+  const location = useLocation()
   const { friends, incoming, outgoing, favorites, online, nameOf } = data
 
-  const [tab, setTab] = useState<Tab>('all')
+  const [tab, setTab] = useState<Tab>(() => {
+    const state = location.state as { tab?: unknown } | null
+    return isFriendsTab(state?.tab) ? state.tab : 'all'
+  })
   const [q, setQ] = useState('')
   const [addOpen, setAddOpen] = useState(false)
   const [addName, setAddName] = useState('')
