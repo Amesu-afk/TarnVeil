@@ -1,11 +1,15 @@
 import type { FastifyInstance } from 'fastify'
 import { randomBytes } from 'crypto'
+import { Prisma } from '@prisma/client'
 import { prisma } from '../lib/prisma'
 import { isAdmin } from '../lib/auth'
 import { canManageServer, canModerateServer, serverRole, canPunish, isUserMuted, isUserBanned, roleRank, logAudit } from '../lib/perms'
 import { closeVoiceChannel, emitToServer, emitToUser, ejectUserFromServer } from '../lib/realtime'
 import { deleteLivekitRoom, removeUserFromLivekitRooms } from '../lib/livekitAdmin'
 import { requireActiveUser } from '../lib/requireActiveUser'
+
+// Сигнал "инвайт исчерпан именно в этот момент" — отличить от прочих ошибок внутри транзакции.
+class InviteExhaustedError extends Error {}
 
 export async function dataRoutes(app: FastifyInstance) {
   // Список серверов, в которых состоит пользователь (вместе с каналами).
@@ -228,10 +232,43 @@ export async function dataRoutes(app: FastifyInstance) {
 
     const existingMember = await prisma.membership.findUnique({ where: { userId_serverId: { userId: user.userId, serverId: invite.serverId } } })
     if (!existingMember) {
-      await prisma.$transaction([
-        prisma.membership.create({ data: { userId: user.userId, serverId: invite.serverId } }),
-        prisma.invite.update({ where: { code }, data: { uses: { increment: 1 } } })
-      ])
+      // Инвайт "занимаем" и membership создаём одной интерактивной транзакцией — раньше это была
+      // array-форма $transaction, которая просто группирует два запроса, но НЕ переисполняет
+      // проверку лимита (строка выше) в момент записи: два параллельных запроса оба читают
+      // invite.uses ДО инкремента, оба проходят проверку и оба увеличивают uses — лимит превышается.
+      // updateMany с условием в WHERE — атомарная проверка-и-инкремент одним запросом на стороне БД
+      // (тот же приём уже используется для punishments в этом файле и для resolve в reports.ts).
+      // maxUses здесь константа с момента создания инвайта (ни один роут его не меняет) — безопасно
+      // использовать уже прочитанное значение как литерал; гонка была только по uses, а её проверяет
+      // живой предикат `uses < invite.maxUses` в самой БД, а не значение из памяти.
+      try {
+        await prisma.$transaction(async (tx) => {
+          let alreadyMember = false
+          try {
+            await tx.membership.create({ data: { userId: user.userId, serverId: invite.serverId } })
+          } catch (err) {
+            // P2002 (@@unique([userId, serverId])) — параллельный повторный клик ОДНОГО И ТОГО ЖЕ
+            // пользователя. Он и так уже вступает — идемпотентный успех, invite.uses не трогаем.
+            if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+              alreadyMember = true
+            } else {
+              throw err
+            }
+          }
+          if (!alreadyMember) {
+            const result = await tx.invite.updateMany({
+              where: { code, OR: [{ maxUses: 0 }, { uses: { lt: invite.maxUses } }] },
+              data: { uses: { increment: 1 } }
+            })
+            // Лимит исчерпан ДРУГИМ параллельным запросом, пока мы создавали membership —
+            // откатываем ВСЮ транзакцию, включая только что созданный membership.
+            if (result.count === 0) throw new InviteExhaustedError()
+          }
+        })
+      } catch (err) {
+        if (err instanceof InviteExhaustedError) return reply.code(403).send({ error: 'Приглашение больше недоступно' })
+        throw err
+      }
     }
 
     const server = await prisma.server.findUnique({
