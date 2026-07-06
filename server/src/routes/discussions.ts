@@ -24,17 +24,22 @@ function aggregateReactions(reactions: { emoji: string; userId: string }[], meId
   return [...map.values()]
 }
 
+// Доступ к форуму сервера: членство в сервере или роль администратора + проверка онбординга.
+// На уровне модуля (не внутри discussionsRoutes) — переиспользуется из search.ts для той же
+// проверки прав при поиске по постам/обсуждениям. Замкнута только на свои параметры + prisma
+// из этого файла, поведение существующих вызовов внутри discussionsRoutes не меняется.
+export async function canAccessDiscussion(userId: string, serverId: string, admin: boolean): Promise<boolean> {
+  if (admin) return true
+  const server = await prisma.server.findUnique({ where: { id: serverId }, select: { onboardingEnabled: true, ownerId: true } })
+  const m = await prisma.membership.findUnique({ where: { userId_serverId: { userId, serverId } } })
+  if (!m) return false
+  if (server?.ownerId === userId || m.role === 'admin' || m.role === 'moderator') return true
+  if (server?.onboardingEnabled && !m.rulesAccepted) return false
+  return true
+}
+
 export async function discussionsRoutes(app: FastifyInstance) {
-  // Доступ к форуму сервера: членство в сервере или роль администратора + проверка онбординга
-  async function canAccess(userId: string, serverId: string, admin: boolean): Promise<boolean> {
-    if (admin) return true
-    const server = await prisma.server.findUnique({ where: { id: serverId }, select: { onboardingEnabled: true, ownerId: true } })
-    const m = await prisma.membership.findUnique({ where: { userId_serverId: { userId, serverId } } })
-    if (!m) return false
-    if (server?.ownerId === userId || m.role === 'admin' || m.role === 'moderator') return true
-    if (server?.onboardingEnabled && !m.rulesAccepted) return false
-    return true
-  }
+  const canAccess = canAccessDiscussion
 
   // Список обсуждений сообщества (закреплённые сверху, дальше по активности)
   app.get('/servers/:serverId/discussions', async (request, reply) => {

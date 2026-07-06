@@ -1,0 +1,93 @@
+import type { FastifyInstance } from 'fastify'
+import { prisma } from '../lib/prisma'
+import { isAdmin } from '../lib/auth'
+import { requireActiveUser } from '../lib/requireActiveUser'
+import { canAccessDiscussion } from './discussions'
+
+const MIN_QUERY_LEN = 2
+const RESULTS_PER_TYPE = 8
+const RESULTS_TOTAL = 8
+
+// SQLite (обычный "sqlite" datasource, без driver adapters/FTS5/ICU) не умеет регистронезависимо
+// сравнивать НЕ-ASCII: ни `contains` с `mode:'insensitive'` (типов для sqlite-датасорса под это
+// вообще нет), ни встроенные LOWER()/UPPER() в SQLite (они ASCII-only по умолчанию) кириллицу не
+// решают. Полноценный юникодный case-fold потребовал бы FTS5 с юникод-токенайзером — отдельная
+// инфраструктурная работа. Вместо этого ищем по паре типовых вариантов регистра запроса —
+// не идеально, но покрывает частый случай (начало предложения с большой буквы, случайный CapsLock).
+function caseVariants(q: string): string[] {
+  const lower = q.toLowerCase()
+  const capitalized = lower.charAt(0).toUpperCase() + lower.slice(1)
+  return [...new Set([q, lower, q.toUpperCase(), capitalized])]
+}
+
+export async function searchRoutes(app: FastifyInstance) {
+  // Поиск по постам форума и заголовкам обсуждений (не по сообщениям каналов — в клиенте
+  // нет UI для текстовых каналов, вести результат было бы некуда; не по личке — она может
+  // быть E2EE на клиенте, сервер не всегда владеет ключом расшифровки).
+  app.get('/search', async (request, reply) => {
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
+    const q = ((request.query as { q?: string }).q ?? '').trim().slice(0, 200)
+    if (q.length < MIN_QUERY_LEN) return reply.send({ results: [] })
+
+    const admin = isAdmin(user)
+    const serverIds = admin
+      ? (await prisma.server.findMany({ select: { id: true } })).map((s) => s.id)
+      : (await prisma.membership.findMany({ where: { userId: user.userId }, select: { serverId: true } })).map((m) => m.serverId)
+    if (serverIds.length === 0) return reply.send({ results: [] })
+
+    // Та же проверка доступа, что и в GET /servers/:id/discussions — членство (+ пройденный
+    // онбординг, если он включён на сервере), либо роль admin/moderator/owner, либо глобальный админ.
+    const accessibleServerIds = (
+      await Promise.all(serverIds.map(async (id) => ((await canAccessDiscussion(user.userId, id, admin)) ? id : null)))
+    ).filter((id): id is string => id !== null)
+    if (accessibleServerIds.length === 0) return reply.send({ results: [] })
+
+    const variants = caseVariants(q)
+    const [posts, discussions] = await Promise.all([
+      prisma.post.findMany({
+        where: { discussion: { serverId: { in: accessibleServerIds } }, OR: variants.map((v) => ({ content: { contains: v } })) },
+        orderBy: { createdAt: 'desc' },
+        take: RESULTS_PER_TYPE,
+        select: {
+          id: true,
+          content: true,
+          createdAt: true,
+          discussionId: true,
+          discussion: { select: { serverId: true, server: { select: { name: true } } } }
+        }
+      }),
+      prisma.discussion.findMany({
+        where: { serverId: { in: accessibleServerIds }, OR: variants.map((v) => ({ title: { contains: v } })) },
+        orderBy: { updatedAt: 'desc' },
+        take: RESULTS_PER_TYPE,
+        select: { id: true, title: true, serverId: true, updatedAt: true, server: { select: { name: true } } }
+      })
+    ])
+
+    const results = [
+      ...posts.map((p) => ({
+        kind: 'post' as const,
+        id: p.id,
+        serverId: p.discussion.serverId,
+        serverName: p.discussion.server.name,
+        discussionId: p.discussionId,
+        text: p.content.slice(0, 160),
+        at: p.createdAt
+      })),
+      ...discussions.map((d) => ({
+        kind: 'discussion' as const,
+        id: d.id,
+        serverId: d.serverId,
+        serverName: d.server.name,
+        discussionId: d.id,
+        text: d.title,
+        at: d.updatedAt
+      }))
+    ]
+      .sort((a, b) => +new Date(b.at) - +new Date(a.at))
+      .slice(0, RESULTS_TOTAL)
+
+    return reply.send({ results })
+  })
+}

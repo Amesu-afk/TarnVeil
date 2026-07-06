@@ -20,6 +20,7 @@ import { reportsRoutes } from './routes/reports'
 import { keysRoutes } from './routes/keys'
 import { announcementRoutes } from './routes/announcements'
 import { favoritesRoutes } from './routes/favorites'
+import { searchRoutes } from './routes/search'
 import { setupSocket } from './socket'
 import fastifyStatic from '@fastify/static'
 import multipart from '@fastify/multipart'
@@ -71,7 +72,7 @@ export async function buildApp() {
   // HTTP-роуты
   fastify.get('/health', async () => ({ status: 'ok', service: 'tarnveil-server' }))
   fastify.register(authRoutes) // /auth/register, /auth/login, /auth/me
-  fastify.register(dataRoutes) // /servers, /channels/:id/messages
+  fastify.register(dataRoutes) // /servers, /servers/:id/channels, /invites
   fastify.register(livekitRoutes) // /livekit/token
   fastify.register(uploadRoutes) // /upload
   fastify.register(adminRoutes) // /admin/users (только администратор)
@@ -87,6 +88,7 @@ export async function buildApp() {
   fastify.register(keysRoutes) // /keys/me, /keys/init, /keys/:userId (ключи E2EE лички)
   fastify.register(announcementRoutes) // /announcements, /admin/announcements (что нового)
   fastify.register(favoritesRoutes) // /favorites (избранное: друзья/сообщества)
+  fastify.register(searchRoutes) // /search (посты форума и обсуждения)
 
   // Раздаём загруженные вложения по /uploads/<имя>. Папка должна существовать до регистрации.
   // nosniff + Content-Disposition:attachment для не-картинок — чтобы загруженный HTML/SVG
