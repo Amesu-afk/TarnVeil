@@ -2817,6 +2817,40 @@
   background: linear-gradient(180deg, rgba(21, 21, 29, 0.94), #15151d 28%);
 }
 
+/* Кнопки форм (футер настроек сообщества + «Сгенерировать новую ссылку» в InviteModal) —
+   классы исторически с FriendsPage, но friends.css сюда не подключается, поэтому нужны
+   собственные копии в area сообществ, иначе кнопки рендерятся вообще без стилей. */
+.fr-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  color: var(--text-bright);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  transition: background 0.14s;
+}
+.fr-btn:hover {
+  background: var(--surface-3);
+}
+.fr-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px;
+  border-radius: var(--r-sm);
+  background: var(--brand);
+  color: #fff;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  transition: background 0.14s;
+}
+.fr-btn-primary:hover {
+  background: var(--brand-hover);
+}
+
 /* Вкладки в настройках */
 .cmu-settings-tabs {
   display: grid;
