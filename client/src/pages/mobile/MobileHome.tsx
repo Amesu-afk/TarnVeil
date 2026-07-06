@@ -12,6 +12,7 @@ import { formatAgo, formatEventWhen, formatTime } from '../../lib/format'
 import { useAppCtx } from '../../app/AppContext'
 import { useAppData, type Conversation } from '../../app/AppData'
 import { useVoiceCtx } from '../../app/VoiceProvider'
+import { useQuickSearch } from '../../lib/useQuickSearch'
 import './mobile-ui.css'
 import './home.mobile.css'
 
@@ -130,16 +131,10 @@ export default function MobileHome() {
   const recentConvos = conversations.slice(0, 3)
   const onlineFriends = friends.filter((f) => online.has(f.id)).slice(0, 2)
 
-  // Поиск по уже загруженным данным: люди (друзья), диалоги, сообщества
+  // Люди/диалоги/сообщества — по уже загруженным данным; contentHits — реальный запрос
+  // к серверу (посты форума + обсуждения), см. useQuickSearch (общий с десктопным TopNav).
   const sq = searchQ.trim().toLowerCase()
-  const peopleHits = sq ? friends.filter((f) => nameOf(f).toLowerCase().includes(sq)).slice(0, 6) : []
-  const convoHits = sq
-    ? conversations
-        .filter((c) => nameOf(c.user).toLowerCase().includes(sq) && !peopleHits.some((p) => p.id === c.user.id))
-        .slice(0, 6)
-    : []
-  const serverHits = sq ? servers.filter((s) => s.name.toLowerCase().includes(sq)).slice(0, 6) : []
-  const hasHits = peopleHits.length + convoHits.length + serverHits.length > 0
+  const { peopleHits, convoHits, serverHits, contentHits, hasHits } = useQuickSearch(sq)
   function goSearch(path: string) {
     setSearchOpen(false)
     setSearchQ('')
@@ -399,6 +394,26 @@ export default function MobileHome() {
                         <Avatar name={s.name} size={40} />
                         <div className="nt-item-body">
                           <div className="nt-item-name">{s.name}</div>
+                        </div>
+                      </button>
+                    ))}
+                  </>
+                )}
+                {contentHits.length > 0 && (
+                  <>
+                    <div className="nt-group-title">
+                      <Icon name="edit" size={14} /> Обсуждения
+                    </div>
+                    {contentHits.map((h) => (
+                      <button
+                        className="nt-item nt-item-btn"
+                        key={`${h.kind}-${h.id}`}
+                        onClick={() => goSearch(`/communities/${h.serverId}/discussions/${h.discussionId}`)}
+                      >
+                        <Avatar name={h.serverName} size={40} />
+                        <div className="nt-item-body">
+                          <div className="nt-item-name">{h.text}</div>
+                          <div className="nt-item-sub">{h.serverName}</div>
                         </div>
                       </button>
                     ))}

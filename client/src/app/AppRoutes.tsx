@@ -19,6 +19,7 @@ const CommunityVoice = lazy(() => import('../pages/community/Voice'))
 const CommunityMembers = lazy(() => import('../pages/community/Members'))
 const CommunityAudit = lazy(() => import('../pages/community/Audit'))
 const AdminPage = lazy(() => import('../pages/AdminPage'))
+const JoinPage = lazy(() => import('../pages/JoinPage'))
 
 // Корень нового интерфейса: контекст приложения + маршруты.
 // HashRouter — чтобы работало одинаково и в Electron (file://), и на VPS без серверных rewrite-правил.
@@ -55,6 +56,7 @@ export default function AppRoutes({
               <Route path="audit" element={<CommunityAudit />} />
             </Route>
             <Route path="/admin" element={<AdminPage />} />
+            <Route path="/join/:code" element={<JoinPage />} />
           </Route>
 
           <Route path="*" element={<Navigate to="/" replace />} />

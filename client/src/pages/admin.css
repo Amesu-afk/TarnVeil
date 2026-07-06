@@ -226,6 +226,17 @@
   margin-top: 3px;
   font-style: italic;
 }
+/* Что реально репортнули (снимок на момент жалобы) — отдельно от причины жалобщика,
+   не курсивом, с левой полосой как у цитаты, чтобы визуально не путать с "reason". */
+.adm-rep-snapshot {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  margin-top: var(--sp-2);
+  padding: 6px 10px;
+  border-left: 2px solid var(--line-strong);
+  background: var(--surface-inset);
+  border-radius: 0 var(--r-sm) var(--r-sm) 0;
+}
 
 .adm-empty {
   text-align: center;

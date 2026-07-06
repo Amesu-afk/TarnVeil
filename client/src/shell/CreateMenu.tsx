@@ -10,6 +10,17 @@ export default function CreateMenu({ onClose }: { onClose: () => void }) {
     onClose()
     nav(path)
   }
+  // Принимает и голый код (aB3dEfGh), и полную ссылку (…/#/join/aB3dEfGh) — вытаскиваем код
+  // после "join/", если он там есть, иначе считаем весь ввод кодом. JoinPage сам вступит.
+  function joinByLink() {
+    onClose()
+    const raw = window.prompt('Вставьте код приглашения или ссылку:')
+    if (!raw) return
+    const trimmed = raw.trim()
+    const match = trimmed.match(/join\/([^/?#]+)/)
+    const code = match ? match[1] : trimmed
+    if (code) nav(`/join/${code}`)
+  }
 
   return (
     <div className="create-menu" role="menu">
@@ -56,7 +67,7 @@ export default function CreateMenu({ onClose }: { onClose: () => void }) {
         </span>
         <Icon name="chevron-right" size={18} className="cm-arrow" />
       </button>
-      <button className="cm-item" onClick={() => go('/communities')}>
+      <button className="cm-item" onClick={joinByLink}>
         <span className="cm-ic">
           <Icon name="link" />
         </span>

@@ -541,6 +541,27 @@
   font-size: var(--fs-lg);
   letter-spacing: 0.05em;
 }
+.cmu-invite-code + .cmu-invite-code {
+  margin-top: var(--sp-2);
+}
+/* Ссылка длиннее короткого кода — обычный размер шрифта, без разрядки, без переноса */
+.cmu-invite-code.link code {
+  font-size: var(--fs-sm);
+  letter-spacing: normal;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cmu-invite-qr {
+  display: flex;
+  justify-content: center;
+  margin-bottom: var(--sp-3);
+}
+.cmu-invite-qr img {
+  border-radius: var(--r-sm);
+  background: #fff;
+  padding: var(--sp-2);
+}
 
 /* Правая панель «О сообществе» */
 .cmu-rp-title {

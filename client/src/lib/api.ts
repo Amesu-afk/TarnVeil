@@ -58,6 +58,13 @@ const BASE = import.meta.env.DEV
     : window.location.origin
 let activeBase = BASE
 
+// Домен для ссылок, которые будут открывать ДРУГИЕ люди (инвайт, QR) — в отличие от BASE
+// (адрес API), это адрес САМОГО клиента. На нативной Android-сборке страница открыта с
+// https://localhost (WebView), ссылка оттуда никуда бы не вела — нужен настоящий прод-домен.
+export function appOrigin(): string {
+  return Capacitor.isNativePlatform() ? PROD_API : window.location.origin
+}
+
 function unique<T>(items: T[]): T[] {
   return [...new Set(items)]
 }
@@ -205,8 +212,7 @@ export const api = {
 
   getServers: (token: string) => request('/servers', {}, token),
 
-  getMessages: (channelId: string, token: string, search?: string) =>
-    request(`/channels/${channelId}/messages${search ? `?search=${encodeURIComponent(search)}` : ''}`, {}, token),
+  searchContent: (q: string, token: string) => request(`/search?q=${encodeURIComponent(q)}`, {}, token),
 
   createServer: (name: string, token: string) =>
     request('/servers', { method: 'POST', body: JSON.stringify({ name }) }, token),

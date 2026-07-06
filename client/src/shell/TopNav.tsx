@@ -11,6 +11,7 @@ import CreateMenu from './CreateMenu'
 import ThemePicker from './ThemePicker'
 import SettingsModal from './SettingsModal'
 import { NotificationsList, useNotifCount } from './Notifications'
+import { useQuickSearch } from '../lib/useQuickSearch'
 
 const NAV = [
   { to: '/', label: 'Главная', icon: 'home', end: true },
@@ -22,7 +23,7 @@ const NAV = [
 // Верхняя панель навигации — общая для всех экранов нового интерфейса.
 export default function TopNav() {
   const { user, onLogout } = useAppCtx()
-  const { statusOf, setStatus, friends, servers, conversations, nameOf } = useAppData()
+  const { statusOf, setStatus, nameOf } = useAppData()
   const nav = useNavigate()
   const [createOpen, setCreateOpen] = useState(false)
   const createWrap = useRef<HTMLDivElement>(null)
@@ -102,16 +103,10 @@ export default function TopNav() {
     return () => mq.removeEventListener('change', onChange)
   }, [])
 
-  // Результаты поиска по уже загруженным данным: люди (друзья), диалоги, сообщества
+  // Люди/диалоги/сообщества — по уже загруженным данным; contentHits — реальный запрос
+  // к серверу (посты форума + обсуждения), см. useQuickSearch.
   const sq = search.trim().toLowerCase()
-  const peopleHits = sq ? friends.filter((f) => nameOf(f).toLowerCase().includes(sq)).slice(0, 5) : []
-  const convoHits = sq
-    ? conversations
-        .filter((c) => nameOf(c.user).toLowerCase().includes(sq) && !peopleHits.some((p) => p.id === c.user.id))
-        .slice(0, 4)
-    : []
-  const serverHits = sq ? servers.filter((s) => s.name.toLowerCase().includes(sq)).slice(0, 5) : []
-  const hasHits = peopleHits.length + convoHits.length + serverHits.length > 0
+  const { peopleHits, convoHits, serverHits, contentHits, hasHits } = useQuickSearch(sq)
   function goSearch(path: string) {
     setSearchOpen(false)
     setSearch('')
@@ -223,6 +218,21 @@ export default function TopNav() {
                   <button className="search-item" key={s.id} onClick={() => goSearch(`/communities/${s.id}`)}>
                     <Avatar name={s.name} size={30} />
                     <span>{s.name}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            {contentHits.length > 0 && (
+              <div className="search-group">
+                <div className="search-group-title">Обсуждения</div>
+                {contentHits.map((h) => (
+                  <button
+                    className="search-item"
+                    key={`${h.kind}-${h.id}`}
+                    onClick={() => goSearch(`/communities/${h.serverId}/discussions/${h.discussionId}`)}
+                  >
+                    <Avatar name={h.serverName} size={30} />
+                    <span>{h.text}</span>
                   </button>
                 ))}
               </div>

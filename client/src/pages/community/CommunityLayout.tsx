@@ -2,6 +2,7 @@ import { useEffect, useState, useRef, Suspense, type ChangeEvent, type FormEvent
 import { NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router-dom'
 import Avatar from '../../components/ui/Avatar'
 import Modal from '../../components/ui/Modal'
+import InviteModal from '../../components/ui/InviteModal'
 import { Icon } from '../../components/ui/Icon'
 import { cx } from '../../lib/ui'
 import { api, fileUrl } from '../../lib/api'
@@ -23,11 +24,6 @@ export default function CommunityLayout() {
   const { token, user } = useAppCtx()
   const [menuOpen, setMenuOpen] = useState(false)
   const [inviteOpen, setInviteOpen] = useState(false)
-  const [inviteCode, setInviteCode] = useState('')
-  const [copied, setCopied] = useState(false)
-  const [inviteMaxUses, setInviteMaxUses] = useState(0)
-  const [inviteExpiresIn, setInviteExpiresIn] = useState(0)
-  const [isGeneratingInvite, setIsGeneratingInvite] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [editName, setEditName] = useState('')
   const [editDescription, setEditDescription] = useState('')
@@ -163,30 +159,9 @@ export default function CommunityLayout() {
     window.setTimeout(() => updateMobileTabsState(), 240)
   }
 
-  async function generateInvite(maxUses = inviteMaxUses, expiresIn = inviteExpiresIn) {
-    setIsGeneratingInvite(true)
-    try {
-      const r = await api.createInvite(community!.id, token, { maxUses, expiresIn })
-      setInviteCode(r.code)
-      setCopied(false)
-    } catch {
-      setInviteCode('—')
-    } finally {
-      setIsGeneratingInvite(false)
-    }
-  }
-
-  async function invite() {
+  function invite() {
     setMenuOpen(false)
     setInviteOpen(true)
-    setInviteCode('')
-    setCopied(false)
-    setInviteMaxUses(0)
-    setInviteExpiresIn(0)
-    generateInvite(0, 0)
-  }
-  function copyCode() {
-    navigator.clipboard?.writeText(inviteCode).then(() => setCopied(true)).catch(() => {})
   }
   async function deleteCommunity() {
     setMenuOpen(false)
@@ -561,44 +536,7 @@ export default function CommunityLayout() {
           </div>
         </div>
 
-        {inviteOpen && (
-          <Modal title="Пригласить в сообщество" onClose={() => setInviteOpen(false)}>
-            <p className="cmu-invite-text">Поделитесь кодом — по нему можно вступить во вкладке «Сообщества».</p>
-            <div className="cmu-set-field" style={{ marginTop: 12 }}>
-              <label className="cmu-set-label">МАКСИМУМ ИСПОЛЬЗОВАНИЙ</label>
-              <select className="cmu-set-input" value={inviteMaxUses} onChange={e => setInviteMaxUses(Number(e.target.value))}>
-                <option value={0}>Без ограничений</option>
-                <option value={1}>1 использование</option>
-                <option value={5}>5 использований</option>
-                <option value={10}>10 использований</option>
-                <option value={25}>25 использований</option>
-                <option value={50}>50 использований</option>
-                <option value={100}>100 использований</option>
-              </select>
-            </div>
-            <div className="cmu-set-field">
-              <label className="cmu-set-label">ИСТЕКАЕТ ЧЕРЕЗ</label>
-              <select className="cmu-set-input" value={inviteExpiresIn} onChange={e => setInviteExpiresIn(Number(e.target.value))}>
-                <option value={0}>Никогда</option>
-                <option value={1800}>30 минут</option>
-                <option value={3600}>1 час</option>
-                <option value={21600}>6 часов</option>
-                <option value={43200}>12 часов</option>
-                <option value={86400}>24 часа</option>
-                <option value={604800}>7 дней</option>
-              </select>
-            </div>
-            <button type="button" className="fr-btn" onClick={() => generateInvite()} disabled={isGeneratingInvite} style={{ marginBottom: 16 }}>
-              Сгенерировать новую ссылку
-            </button>
-            <div className="cmu-invite-code">
-              <code>{inviteCode || 'генерируем…'}</code>
-              <button className="cm-rp-btn primary" onClick={copyCode} disabled={!inviteCode}>
-                {copied ? 'Скопировано ✓' : 'Копировать'}
-              </button>
-            </div>
-          </Modal>
-        )}
+        {inviteOpen && <InviteModal serverId={community.id} token={token} onClose={() => setInviteOpen(false)} />}
         {settingsOpen && renderSettingsModal()}
       </>
     )
@@ -670,44 +608,7 @@ export default function CommunityLayout() {
       </div>
     </div>
 
-    {inviteOpen && (
-      <Modal title="Пригласить в сообщество" onClose={() => setInviteOpen(false)}>
-        <p className="cmu-invite-text">Поделитесь кодом — по нему можно вступить во вкладке «Сообщества».</p>
-        <div className="cmu-set-field" style={{ marginTop: 12 }}>
-          <label className="cmu-set-label">МАКСИМУМ ИСПОЛЬЗОВАНИЙ</label>
-          <select className="cmu-set-input" value={inviteMaxUses} onChange={e => setInviteMaxUses(Number(e.target.value))}>
-            <option value={0}>Без ограничений</option>
-            <option value={1}>1 использование</option>
-            <option value={5}>5 использований</option>
-            <option value={10}>10 использований</option>
-            <option value={25}>25 использований</option>
-            <option value={50}>50 использований</option>
-            <option value={100}>100 использований</option>
-          </select>
-        </div>
-        <div className="cmu-set-field">
-          <label className="cmu-set-label">ИСТЕКАЕТ ЧЕРЕЗ</label>
-          <select className="cmu-set-input" value={inviteExpiresIn} onChange={e => setInviteExpiresIn(Number(e.target.value))}>
-            <option value={0}>Никогда</option>
-            <option value={1800}>30 минут</option>
-            <option value={3600}>1 час</option>
-            <option value={21600}>6 часов</option>
-            <option value={43200}>12 часов</option>
-            <option value={86400}>24 часа</option>
-            <option value={604800}>7 дней</option>
-          </select>
-        </div>
-        <button type="button" className="fr-btn" onClick={() => generateInvite()} disabled={isGeneratingInvite} style={{ marginBottom: 16 }}>
-          Сгенерировать новую ссылку
-        </button>
-        <div className="cmu-invite-code">
-          <code>{inviteCode || 'генерируем…'}</code>
-          <button className="cm-rp-btn primary" onClick={copyCode} disabled={!inviteCode}>
-            {copied ? 'Скопировано ✓' : 'Копировать'}
-          </button>
-        </div>
-      </Modal>
-    )}
+    {inviteOpen && <InviteModal serverId={community.id} token={token} onClose={() => setInviteOpen(false)} />}
     {settingsOpen && renderSettingsModal()}
     </>
   )

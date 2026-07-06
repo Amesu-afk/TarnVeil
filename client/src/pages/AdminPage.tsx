@@ -36,6 +36,8 @@ interface ReportItem {
   reason: string
   resolved: boolean
   createdAt: string
+  contentSnapshot?: string | null
+  authorNameSnapshot?: string | null
   reporter: { id: string; username: string; displayName?: string | null }
   targetUser?: ReportTarget | null
 }
@@ -486,6 +488,11 @@ export default function AdminPage() {
                         {r.targetUser && <span className="adm-rep-target">@{r.targetUser.username}</span>}
                       </div>
                       {r.reason && <div className="adm-rep-reason">«{r.reason}»</div>}
+                      {r.contentSnapshot && (
+                        <div className="adm-rep-snapshot">
+                          {r.authorNameSnapshot && <b>{r.authorNameSnapshot}: </b>}«{r.contentSnapshot}»
+                        </div>
+                      )}
                       <div className="adm-sub2">
                         от @{r.reporter.username} · {formatAgo(r.createdAt)} · {r.targetType}:{r.targetId.slice(0, 8)}
                       </div>

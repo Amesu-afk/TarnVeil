@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useOutletContext } from 'react-router-dom'
 import Avatar from '../../components/ui/Avatar'
-import Modal from '../../components/ui/Modal'
+import InviteModal from '../../components/ui/InviteModal'
 import { Icon } from '../../components/ui/Icon'
 import { api } from '../../lib/api'
 import { fileUrl } from '../../lib/api'
@@ -34,8 +34,6 @@ export default function Overview() {
   const isMobile = useIsMobile()
 
   const [inviteOpen, setInviteOpen] = useState(false)
-  const [inviteCode, setInviteCode] = useState('')
-  const [copied, setCopied] = useState(false)
   const [discussions, setDiscussions] = useState<DiscussionLite[]>([])
 
   // Лента последних обсуждений для блока «Активные обсуждения» (данные пер-сообщество).
@@ -60,24 +58,6 @@ export default function Overview() {
   const activeDiscussions = [...discussions]
     .sort((a, b) => +new Date(b.updatedAt) - +new Date(a.updatedAt))
     .slice(0, 4)
-
-  async function invite() {
-    setInviteOpen(true)
-    setInviteCode('')
-    setCopied(false)
-    try {
-      const r = await api.createInvite(community.id, token)
-      setInviteCode(r.code)
-    } catch {
-      setInviteCode('—')
-    }
-  }
-  function copyCode() {
-    navigator.clipboard
-      ?.writeText(inviteCode)
-      .then(() => setCopied(true))
-      .catch(() => {})
-  }
 
   const triggerToggle = () => {
     const defaultBtn = document.querySelector('.cmu-center > .cmu-mobile-tools .cmu-right-toggle') as HTMLButtonElement | null
@@ -143,7 +123,7 @@ export default function Overview() {
           </div>
         </div>
         <div className="cmu-banner-actions">
-          <button className="cmu-invite-btn" onClick={invite}>
+          <button className="cmu-invite-btn" onClick={() => setInviteOpen(true)}>
             <Icon name="user-plus" size={18} /> Пригласить
           </button>
           {!isMobile && (
@@ -224,17 +204,7 @@ export default function Overview() {
         </div>
       )}
 
-      {inviteOpen && (
-        <Modal title="Пригласить в сообщество" onClose={() => setInviteOpen(false)}>
-          <p className="cmu-invite-text">Поделитесь кодом — по нему можно вступить во вкладке «Сообщества».</p>
-          <div className="cmu-invite-code">
-            <code>{inviteCode || 'генерируем…'}</code>
-            <button className="cm-rp-btn primary" onClick={copyCode} disabled={!inviteCode}>
-              {copied ? 'Скопировано ✓' : 'Копировать'}
-            </button>
-          </div>
-        </Modal>
-      )}
+      {inviteOpen && <InviteModal serverId={community.id} token={token} onClose={() => setInviteOpen(false)} />}
     </CmSection>
   )
 }
