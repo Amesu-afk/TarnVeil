@@ -5,16 +5,32 @@ import { emitToAll } from '../lib/realtime'
 import { requireActiveUser } from '../lib/requireActiveUser'
 
 // Системные объявления «что нового» — публикует админ (обычно при деплое), видят все
-// в колокольчике уведомлений. «Прочитано» отслеживается на клиенте (localStorage),
-// поэтому здесь только список + публикация + удаление — без состояния на пользователя.
+// в колокольчике уведомлений. «Прочитано» — курсор User.announcementsSeenAt, синхронизирован
+// между устройствами (см. /announcements/seen ниже).
 export async function announcementRoutes(app: FastifyInstance) {
-  // Последние объявления — любой авторизованный (для колокольчика).
+  // Последние объявления + мой курсор "просмотрено до" — любой авторизованный (для колокольчика).
   app.get('/announcements', async (request, reply) => {
     const user = await requireActiveUser(request, reply)
     if (!user) return
 
-    const announcements = await prisma.announcement.findMany({ orderBy: { createdAt: 'desc' }, take: 20 })
-    return reply.send({ announcements })
+    const [announcements, me] = await Promise.all([
+      prisma.announcement.findMany({ orderBy: { createdAt: 'desc' }, take: 20 }),
+      prisma.user.findUnique({ where: { id: user.userId }, select: { announcementsSeenAt: true } })
+    ])
+    return reply.send({ announcements, seenAt: me?.announcementsSeenAt ?? null })
+  })
+
+  // Отметить все объявления просмотренными "прямо сейчас" (вызывается при открытии колокольчика).
+  app.post('/announcements/seen', async (request, reply) => {
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
+
+    const updated = await prisma.user.update({
+      where: { id: user.userId },
+      data: { announcementsSeenAt: new Date() },
+      select: { announcementsSeenAt: true }
+    })
+    return reply.send({ seenAt: updated.announcementsSeenAt })
   })
 
   // Опубликовать объявление (только админ) — сразу уходит всем подключённым через сокет.
