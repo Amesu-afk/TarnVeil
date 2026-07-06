@@ -9,6 +9,10 @@ interface User {
   displayName?: string | null
   avatarUrl?: string | null
   isAdmin?: boolean
+  notifyDm?: boolean
+  notifyMention?: boolean
+  notifyCall?: boolean
+  dndEnabled?: boolean
 }
 
 export default function App() {

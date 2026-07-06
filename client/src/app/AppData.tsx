@@ -164,7 +164,7 @@ interface AppData {
   // Объявления «что нового» (последние 20) + сколько из них ещё не просмотрено.
   announcements: Announcement[]
   unseenAnnouncementCount: number
-  markAnnouncementsSeen: () => void
+  markAnnouncementsSeen: () => Promise<void>
   sendDm: (
     peer: PersonUser,
     content: string,
@@ -226,23 +226,11 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     Record<string, { serverId: string; title: string; count: number }>
   >({})
   const [socket, setSocket] = useState<Socket | null>(null)
-  const [favorites, setFavorites] = useState<Set<string>>(() => {
-    try {
-      return new Set<string>(JSON.parse(localStorage.getItem('favorites') || '[]'))
-    } catch {
-      return new Set<string>()
-    }
-  })
+  const [favorites, setFavorites] = useState<Set<string>>(new Set())
   const [announcements, setAnnouncements] = useState<Announcement[]>([])
-  // «До какого момента я это уже видел» — храним локально (не на сервере), как и favorites:
-  // проще, и цена ошибки низкая (на новом устройстве просто покажет последние заново).
-  const [seenAnnouncementsAt, setSeenAnnouncementsAt] = useState<number>(() => {
-    try {
-      return Number(localStorage.getItem('seenAnnouncementsAt') || '0')
-    } catch {
-      return 0
-    }
-  })
+  // «До какого момента я это уже видел» — курсор с сервера (User.announcementsSeenAt),
+  // синхронизирован между устройствами. 0 = ни разу не открывал (см. loadAnnouncements).
+  const [seenAnnouncementsAt, setSeenAnnouncementsAt] = useState<number>(0)
 
   const activeDmRef = useRef<string | null>(null)
   const activeGroupDmRef = useRef<string | null>(null)
@@ -314,10 +302,49 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     try {
       const d = await api.listAnnouncements(token)
       setAnnouncements(d.announcements || [])
+      setSeenAnnouncementsAt(d.seenAt ? new Date(d.seenAt).getTime() : 0)
     } catch {
       /* игнор */
     }
   }, [token])
+
+  // Просто перечитать избранное с сервера — вызывается и при старте, и по живому сигналу
+  // favorites_update (другая вкладка/устройство что-то изменили).
+  const refetchFavorites = useCallback(async () => {
+    try {
+      const d = await api.getFavorites(token)
+      setFavorites(new Set<string>(d.favorites || []))
+    } catch {
+      /* игнор */
+    }
+  }, [token])
+
+  // Загрузка при старте + ОДНОРАЗОВАЯ миграция из localStorage (там избранное жило до
+  // переезда на сервер). Гейт "на сервере пусто": если там уже есть хоть одна запись — не
+  // первый запуск после обновления, миграцию не трогаем. Ключ localStorage не чистим —
+  // просто больше не читаем и не пишем в него.
+  const loadFavorites = useCallback(async () => {
+    try {
+      const d = await api.getFavorites(token)
+      const serverFavorites: string[] = d.favorites || []
+      if (serverFavorites.length === 0) {
+        let local: string[] = []
+        try {
+          local = JSON.parse(localStorage.getItem('favorites') || '[]')
+        } catch {
+          local = []
+        }
+        if (local.length > 0) {
+          await Promise.all(local.map((id) => api.addFavorite(id, token).catch(() => {})))
+          await refetchFavorites()
+          return
+        }
+      }
+      setFavorites(new Set<string>(serverFavorites))
+    } catch {
+      /* игнор */
+    }
+  }, [token, refetchFavorites])
 
   // Сокет (presence + личка) + первичная загрузка. Живёт, пока смонтирована оболочка.
   useEffect(() => {
@@ -442,6 +469,9 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       setAnnouncements((prev) => [a, ...prev].slice(0, 20))
     })
 
+    // избранное изменилось на другой вкладке/устройстве этого же пользователя — перечитать.
+    sock.on('favorites_update', refetchFavorites)
+
     const onServerAccessRevoked = ({ serverId }: { serverId: string }) => {
       setServers((prev) => prev.filter((server) => server.id !== serverId))
       setUnreadDiscussions((prev) => {
@@ -464,6 +494,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     loadGroupDms()
     loadServers()
     loadAnnouncements()
+    loadFavorites()
     api
       .getUnread(token)
       .then((d) => setUnreadDms(d.dms || {}))
@@ -482,13 +513,26 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       sock.off('dm_conversation_deleted')
       sock.off('server_updated')
       sock.off('announcement_new')
+      sock.off('favorites_update', refetchFavorites)
       sock.off('server_access_revoked', onServerAccessRevoked)
       sock.off('server_kicked', onServerAccessRevoked)
       sock.off('server_structure_changed', loadServers)
       setSocket(null)
       disconnectSocket()
     }
-  }, [token, meId, loadFriends, loadRequests, loadNicknames, loadConversations, loadGroupDms, loadServers, loadAnnouncements])
+  }, [
+    token,
+    meId,
+    loadFriends,
+    loadRequests,
+    loadNicknames,
+    loadConversations,
+    loadGroupDms,
+    loadServers,
+    loadAnnouncements,
+    loadFavorites,
+    refetchFavorites
+  ])
 
   const online = useMemo(() => new Set(onlineUsers.map((u) => u.id)), [onlineUsers])
   const statuses = useMemo(() => {
@@ -518,15 +562,21 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     [nicknames]
   )
 
-  const toggleFavorite = useCallback((id: string) => {
-    setFavorites((prev) => {
-      const next = new Set(prev)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      localStorage.setItem('favorites', JSON.stringify([...next]))
-      return next
-    })
-  }, [])
+  // Оптимистично переключаем сразу; запрос к серверу — в фоне. Ответный favorites_update
+  // прилетит и на этот же таб (лишний, но безобидный refetchFavorites — Set уже совпадает).
+  const toggleFavorite = useCallback(
+    (id: string) => {
+      setFavorites((prev) => {
+        const isFav = prev.has(id)
+        const next = new Set(prev)
+        if (isFav) next.delete(id)
+        else next.add(id)
+        ;(isFav ? api.removeFavorite(id, token) : api.addFavorite(id, token)).catch(() => {})
+        return next
+      })
+    },
+    [token]
+  )
 
   const addFriend = useCallback(
     async (name: string): Promise<{ ok: boolean; message: string }> => {
@@ -805,17 +855,15 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     () => announcements.filter((a) => new Date(a.createdAt).getTime() > seenAnnouncementsAt).length,
     [announcements, seenAnnouncementsAt]
   )
-  const markAnnouncementsSeen = useCallback(() => {
-    if (announcements.length === 0) return
-    const latest = Math.max(...announcements.map((a) => new Date(a.createdAt).getTime()))
-    if (latest <= seenAnnouncementsAt) return
-    setSeenAnnouncementsAt(latest)
+  const markAnnouncementsSeen = useCallback(async () => {
+    if (unseenAnnouncementCount === 0) return
     try {
-      localStorage.setItem('seenAnnouncementsAt', String(latest))
+      const d = await api.markAnnouncementsSeen(token)
+      setSeenAnnouncementsAt(d.seenAt ? new Date(d.seenAt).getTime() : Date.now())
     } catch {
-      /* приватный режим — не сохранится между сессиями */
+      /* курсор не продвинулся — попробуем при следующем открытии колокольчика */
     }
-  }, [announcements, seenAnnouncementsAt])
+  }, [unseenAnnouncementCount, token])
 
   const value: AppData = {
     online,

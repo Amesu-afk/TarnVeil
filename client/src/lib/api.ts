@@ -173,6 +173,12 @@ export const api = {
   setAvatar: (url: string | null, token: string) =>
     request('/auth/avatar', { method: 'POST', body: JSON.stringify({ url }) }, token),
 
+  // Частичное обновление настроек push-уведомлений (можно передать один или несколько тогглов)
+  updateNotificationPrefs: (
+    data: { notifyDm?: boolean; notifyMention?: boolean; notifyCall?: boolean; dndEnabled?: boolean },
+    token: string
+  ) => request('/auth/notification-prefs', { method: 'POST', body: JSON.stringify(data) }, token),
+
   // Загрузка файла-вложения. Content-Type НЕ ставим вручную — браузер сам пропишет
   // multipart-границу. Возвращает { url, name, type, size }.
   uploadFile: async (file: File, token: string) => {
@@ -286,10 +292,18 @@ export const api = {
 
   // --- Объявления «что нового» ---
   listAnnouncements: (token: string) => request('/announcements', {}, token),
+  markAnnouncementsSeen: (token: string) => request('/announcements/seen', { method: 'POST', body: JSON.stringify({}) }, token),
   adminCreateAnnouncement: (title: string, body: string, token: string) =>
     request('/admin/announcements', { method: 'POST', body: JSON.stringify({ title, body }) }, token),
   adminDeleteAnnouncement: (id: string, token: string) =>
     request(`/admin/announcements/${id}`, { method: 'DELETE' }, token),
+
+  // --- Избранное (друзья/сообщества) ---
+  getFavorites: (token: string) => request('/favorites', {}, token),
+  addFavorite: (targetId: string, token: string) =>
+    request(`/favorites/${targetId}`, { method: 'POST', body: JSON.stringify({}) }, token),
+  removeFavorite: (targetId: string, token: string) =>
+    request(`/favorites/${targetId}`, { method: 'DELETE' }, token),
 
   // --- Ключи E2EE лички ---
   keysMe: (token: string) => request('/keys/me', {}, token),

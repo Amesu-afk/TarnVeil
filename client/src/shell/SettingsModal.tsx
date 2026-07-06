@@ -121,6 +121,15 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
     voice.setAudioProcessing({ ...ap, [key]: !ap[key] })
   }
 
+  async function toggleNotifPref(key: 'notifyDm' | 'notifyMention' | 'notifyCall' | 'dndEnabled') {
+    try {
+      const d = await api.updateNotificationPrefs({ [key]: !user[key] }, token)
+      onUserUpdate(d.user)
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : 'Не удалось сохранить настройки уведомлений')
+    }
+  }
+
   async function submitPw(e: FormEvent) {
     e.preventDefault()
     if (pwNew.length < 6) {
@@ -289,6 +298,38 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
           </label>
         </div>
         <div className="settings-hint">Применится при следующем включении микрофона</div>
+
+        <label className="settings-label">Уведомления</label>
+        <div className="settings-toggles">
+          <label className="toggle-row">
+            <span className="toggle-text">
+              <span className="toggle-title">Личные сообщения</span>
+              <span className="toggle-sub">Push, когда пишут в личку, а ты не в сети</span>
+            </span>
+            <input type="checkbox" className="toggle-switch" checked={user.notifyDm ?? true} onChange={() => toggleNotifPref('notifyDm')} />
+          </label>
+          <label className="toggle-row">
+            <span className="toggle-text">
+              <span className="toggle-title">Упоминания</span>
+              <span className="toggle-sub">Push на @упоминания в сообществах</span>
+            </span>
+            <input type="checkbox" className="toggle-switch" checked={user.notifyMention ?? true} onChange={() => toggleNotifPref('notifyMention')} />
+          </label>
+          <label className="toggle-row">
+            <span className="toggle-text">
+              <span className="toggle-title">Звонки</span>
+              <span className="toggle-sub">Push на входящий звонок</span>
+            </span>
+            <input type="checkbox" className="toggle-switch" checked={user.notifyCall ?? true} onChange={() => toggleNotifPref('notifyCall')} />
+          </label>
+          <label className="toggle-row">
+            <span className="toggle-text">
+              <span className="toggle-title">Не беспокоить</span>
+              <span className="toggle-sub">Отключает все push-уведомления, независимо от настроек выше</span>
+            </span>
+            <input type="checkbox" className="toggle-switch" checked={user.dndEnabled ?? false} onChange={() => toggleNotifPref('dndEnabled')} />
+          </label>
+        </div>
 
         {msg && <div className="add-friend-msg">{msg}</div>}
 

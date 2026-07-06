@@ -6,6 +6,10 @@ export interface AppUser {
   displayName?: string | null
   avatarUrl?: string | null
   isAdmin?: boolean
+  notifyDm?: boolean
+  notifyMention?: boolean
+  notifyCall?: boolean
+  dndEnabled?: boolean
 }
 
 // Общий контекст приложения: текущий пользователь, токен и колбэки авторизации.
