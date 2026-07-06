@@ -19,6 +19,7 @@ import { blocksRoutes } from './routes/blocks'
 import { reportsRoutes } from './routes/reports'
 import { keysRoutes } from './routes/keys'
 import { announcementRoutes } from './routes/announcements'
+import { favoritesRoutes } from './routes/favorites'
 import { setupSocket } from './socket'
 import fastifyStatic from '@fastify/static'
 import multipart from '@fastify/multipart'
@@ -85,6 +86,7 @@ export async function buildApp() {
   fastify.register(reportsRoutes) // /reports, /admin/reports (жалобы на контент)
   fastify.register(keysRoutes) // /keys/me, /keys/init, /keys/:userId (ключи E2EE лички)
   fastify.register(announcementRoutes) // /announcements, /admin/announcements (что нового)
+  fastify.register(favoritesRoutes) // /favorites (избранное: друзья/сообщества)
 
   // Раздаём загруженные вложения по /uploads/<имя>. Папка должна существовать до регистрации.
   // nosniff + Content-Disposition:attachment для не-картинок — чтобы загруженный HTML/SVG
