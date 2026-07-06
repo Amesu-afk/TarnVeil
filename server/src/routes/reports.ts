@@ -6,6 +6,50 @@ import { requireActiveUser } from '../lib/requireActiveUser'
 
 const TARGET_TYPES = new Set(['user', 'message', 'dm', 'discussion', 'post'])
 
+interface Snapshot {
+  contentSnapshot: string | null
+  authorNameSnapshot: string | null
+}
+
+// Копирует содержимое В МОМЕНТ подачи жалобы — чтобы админ видел, что именно репортнули,
+// даже если сообщение потом отредактируют/удалят (у Report.targetId нет FK и каскада).
+// 'dm' пропускаем: содержимое может быть E2EE на клиенте, сервер не всегда владеет ключом
+// расшифровки, да и UI подачи жалобы на dm-сообщение пока не существует.
+// 'user' пропускаем: GET /admin/reports и так живым джойном показывает АКТУАЛЬНОЕ имя цели,
+// что полезнее замороженного снимка для жалобы на аккаунт.
+async function captureSnapshot(targetType: string, targetId: string): Promise<Snapshot> {
+  const empty: Snapshot = { contentSnapshot: null, authorNameSnapshot: null }
+  try {
+    if (targetType === 'post') {
+      const post = await prisma.post.findUnique({
+        where: { id: targetId },
+        select: { content: true, author: { select: { username: true, displayName: true } } }
+      })
+      if (!post) return empty
+      return { contentSnapshot: post.content.slice(0, 2000), authorNameSnapshot: post.author.displayName || post.author.username }
+    }
+    if (targetType === 'message') {
+      const message = await prisma.message.findUnique({
+        where: { id: targetId },
+        select: { content: true, author: { select: { username: true, displayName: true } } }
+      })
+      if (!message) return empty
+      return { contentSnapshot: message.content.slice(0, 2000), authorNameSnapshot: message.author.displayName || message.author.username }
+    }
+    if (targetType === 'discussion') {
+      const discussion = await prisma.discussion.findUnique({
+        where: { id: targetId },
+        select: { title: true, author: { select: { username: true, displayName: true } } }
+      })
+      if (!discussion) return empty
+      return { contentSnapshot: discussion.title.slice(0, 2000), authorNameSnapshot: discussion.author.displayName || discussion.author.username }
+    }
+    return empty
+  } catch {
+    return empty // сбой снапшота не должен блокировать подачу жалобы
+  }
+}
+
 export async function reportsRoutes(app: FastifyInstance) {
   // Подать жалобу на пользователя/контент (любой авторизованный). Анти-спам — лимит частоты.
   app.post('/reports', { config: { rateLimit: { max: 20, timeWindow: '5 minutes' } } }, async (request, reply) => {
@@ -18,8 +62,9 @@ export async function reportsRoutes(app: FastifyInstance) {
     if (!TARGET_TYPES.has(targetType) || !targetId) {
       return reply.code(400).send({ error: 'Некорректная жалоба' })
     }
+    const snapshot = await captureSnapshot(targetType, targetId)
     await prisma.report.create({
-      data: { reporterId: user.userId, targetType, targetId, reason }
+      data: { reporterId: user.userId, targetType, targetId, reason, ...snapshot }
     })
     return reply.code(201).send({ ok: true })
   })
@@ -41,6 +86,8 @@ export async function reportsRoutes(app: FastifyInstance) {
         reason: true,
         resolved: true,
         createdAt: true,
+        contentSnapshot: true,
+        authorNameSnapshot: true,
         reporter: { select: { id: true, username: true, displayName: true } }
       }
     })
