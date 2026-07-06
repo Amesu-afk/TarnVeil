@@ -33,22 +33,48 @@ interface PushPayload {
   data?: Record<string, string>
 }
 
-// Отправить push на все устройства пользователя. Мёртвые токены (приложение удалено /
-// токен протух) сами вычищаются из БД. channelId — канал уведомлений на устройстве
-// ('messages' для лички, 'calls' для звонков — с разным звуком/важностью).
-export async function sendPushToUser(userId: string, payload: PushPayload, channelId = 'messages'): Promise<void> {
+export type PushCategory = 'dm' | 'mention' | 'call'
+
+// Канал уведомлений на устройстве (звук/важность) по категории.
+const ANDROID_CHANNEL: Record<PushCategory, string> = { dm: 'messages', mention: 'messages', call: 'calls' }
+// Какое поле User проверять для категории (dndEnabled проверяется отдельно, для всех разом).
+const PREF_FIELD: Record<PushCategory, 'notifyDm' | 'notifyMention' | 'notifyCall'> = {
+  dm: 'notifyDm',
+  mention: 'notifyMention',
+  call: 'notifyCall'
+}
+
+// Отправить push на все устройства пользователя, если у него включена эта категория
+// уведомлений и не включено общее "не беспокоить". Мёртвые токены (приложение удалено /
+// токен протух) сами вычищаются из БД.
+//
+// Вызывается fire-and-forget из socket.ts (не везде на вызывающей стороне есть .catch()),
+// поэтому ВСЁ тело — в одном try/catch: необработанный reject уронил бы весь процесс
+// (Node 24 по умолчанию завершает процесс на unhandledRejection), а не просто пропустил один пуш.
+export async function sendPushToUser(userId: string, payload: PushPayload, category: PushCategory): Promise<void> {
   if (!enabled) return
-  const rows = await prisma.pushToken.findMany({ where: { userId }, select: { token: true } })
-  if (rows.length === 0) return
-  const tokens = rows.map((r) => r.token)
   try {
+    const me = await prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        dndEnabled: true,
+        notifyDm: true,
+        notifyMention: true,
+        notifyCall: true,
+        pushTokens: { select: { token: true } }
+      }
+    })
+    if (!me || me.dndEnabled || !me[PREF_FIELD[category]]) return
+    if (me.pushTokens.length === 0) return
+    const tokens = me.pushTokens.map((t) => t.token)
+
     const res = await getMessaging().sendEachForMulticast({
       tokens,
       notification: { title: payload.title, body: payload.body },
       data: payload.data ?? {},
       android: {
         priority: 'high',
-        notification: { channelId, sound: 'default' }
+        notification: { channelId: ANDROID_CHANNEL[category], sound: 'default' }
       }
     })
     const dead: string[] = []

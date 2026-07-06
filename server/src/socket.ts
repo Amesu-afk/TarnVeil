@@ -697,7 +697,7 @@ export function setupSocket(io: Server) {
                 body: content.slice(0, 100) || '📎 Вложение',
                 data: { type: 'mention', serverId: channel.serverId, channelId }
               },
-              'messages'
+              'mention'
             ).catch(() => {})
           }
         }
@@ -752,7 +752,7 @@ export function setupSocket(io: Server) {
                 body: content.slice(0, 100) || '📎 Вложение',
                 data: { type: 'mention', serverId: channel.serverId, channelId }
               },
-              'messages'
+              'mention'
             ).catch(() => {})
           }
         }
@@ -854,8 +854,8 @@ export function setupSocket(io: Server) {
                 body: isE2E ? '🔒 Новое сообщение' : content || '📎 Вложение',
                 data: { type: 'dm', fromUserId: user.userId }
               },
-              'messages'
-            )
+              'dm'
+            ).catch(() => {})
           }
         }
         ack?.({ ok: true, message: out })
@@ -1116,8 +1116,8 @@ export function setupSocket(io: Server) {
         sendPushToUser(
           toUserId,
           { title: 'Входящий звонок', body: `${displayName} звонит вам`, data: { type: 'call', fromUserId: user.userId, room } },
-          'calls'
-        )
+          'call'
+        ).catch(() => {})
         socket.emit('call_ringing', { toUserId, room })
         return
       }

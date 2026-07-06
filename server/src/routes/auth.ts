@@ -17,6 +17,22 @@ interface AuthBody {
   displayName?: string
 }
 
+// Общий select для "текущий пользователь" — используется во всех эндпоинтах, которые
+// возвращают обновлённого юзера (/me, смена ника/аватара/настроек уведомлений). Один и тот
+// же набор полей везде обязателен: клиент кладёт ответ целиком поверх старого объекта
+// (onUserUpdate не мёржит), так что если хоть один из этих роутов вернёт усечённый набор —
+// остальные поля (например notify*) молча пропадут из состояния приложения.
+const ME_SELECT = {
+  id: true,
+  username: true,
+  displayName: true,
+  avatarUrl: true,
+  notifyDm: true,
+  notifyMention: true,
+  notifyCall: true,
+  dndEnabled: true
+} as const
+
 export async function authRoutes(app: FastifyInstance) {
   // Регистрация нового пользователя (строгий лимит — против спам-регистраций)
   app.post('/auth/register', { config: { rateLimit: { max: 5, timeWindow: '5 minutes' } } }, async (request, reply) => {
@@ -88,7 +104,7 @@ export async function authRoutes(app: FastifyInstance) {
     if (!user) return
     const u = await prisma.user.findUnique({
       where: { id: user.userId },
-      select: { id: true, username: true, displayName: true, avatarUrl: true}
+      select: ME_SELECT
     })
     if (!u) return reply.code(401).send({ error: 'Не авторизован' })
     return reply.send({ user: { ...u, isAdmin: isAdmin(u) } })
@@ -132,7 +148,7 @@ export async function authRoutes(app: FastifyInstance) {
     const u = await prisma.user.update({
       where: { id: user.userId },
       data: { displayName: dn },
-      select: { id: true, username: true, displayName: true, avatarUrl: true}
+      select: ME_SELECT
     })
     return reply.send({ user: { ...u, isAdmin: isAdmin(u) } })
   })
@@ -150,8 +166,28 @@ export async function authRoutes(app: FastifyInstance) {
     const u = await prisma.user.update({
       where: { id: user.userId },
       data: { avatarUrl },
-      select: { id: true, username: true, displayName: true, avatarUrl: true }
+      select: ME_SELECT
     })
+    return reply.send({ user: { ...u, isAdmin: isAdmin(u) } })
+  })
+
+  // Настройки push-уведомлений по категориям + общий "не беспокоить" (частичное обновление —
+  // можно менять один тоггл за раз, не пересылая остальные).
+  app.post('/auth/notification-prefs', async (request, reply) => {
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
+    const { notifyDm, notifyMention, notifyCall, dndEnabled } = (request.body ?? {}) as {
+      notifyDm?: boolean
+      notifyMention?: boolean
+      notifyCall?: boolean
+      dndEnabled?: boolean
+    }
+    const data: Record<string, boolean> = {}
+    if (typeof notifyDm === 'boolean') data.notifyDm = notifyDm
+    if (typeof notifyMention === 'boolean') data.notifyMention = notifyMention
+    if (typeof notifyCall === 'boolean') data.notifyCall = notifyCall
+    if (typeof dndEnabled === 'boolean') data.dndEnabled = dndEnabled
+    const u = await prisma.user.update({ where: { id: user.userId }, data, select: ME_SELECT })
     return reply.send({ user: { ...u, isAdmin: isAdmin(u) } })
   })
 
