@@ -461,6 +461,12 @@ model Report {
   resolved   Boolean  @default(false)
   createdAt  DateTime @default(now())
 
+  // Снимок содержимого В МОМЕНТ подачи жалобы (post/message/discussion) — без FK на цель,
+  // намеренно как у AdminAction: переживает правку/удаление оригинала. null для user/dm
+  // (см. captureSnapshot в routes/reports.ts — почему для этих двух типов снимок не берём).
+  contentSnapshot    String?
+  authorNameSnapshot String?
+
   reporter User @relation("ReportReporter", fields: [reporterId], references: [id], onDelete: Cascade)
 
   @@index([resolved, createdAt])
