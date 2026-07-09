@@ -13,6 +13,7 @@ import {
 import { deleteLivekitRoom, removeUserFromLivekitRoom } from './lib/livekitAdmin'
 import { decryptDM, encryptDM } from './lib/dmCrypto'
 import { banActive } from './lib/ban'
+import { resolveRoleMentionTargets } from './lib/roleMentions'
 
 interface Attachment {
   url: string
@@ -466,6 +467,14 @@ export function setupSocket(io: Server) {
     socket.data.displayName = db?.displayName || user.username
     socket.data.avatarUrl = db?.avatarUrl ?? null
     socket.data.statusText = db?.statusText ?? null
+    // JWT живёт 7 дней (auth.ts), а сокет иначе жил бы вечно и с протухшим токеном.
+    // По истечении рвём соединение — клиент перепроверит сессию через /auth/me (lib/socket.ts)
+    // и уйдёт на экран входа. Дальше ~24.8 дней setTimeout не умеет — такой таймер не ставим.
+    const ttlMs = user.exp ? user.exp * 1000 - Date.now() : 0
+    if (ttlMs > 0 && ttlMs <= 0x7fffffff) {
+      const expiryTimer = setTimeout(() => socket.disconnect(true), ttlMs)
+      socket.on('disconnect', () => clearTimeout(expiryTimer))
+    }
     next()
   })
 
@@ -709,26 +718,7 @@ export function setupSocket(io: Server) {
       let roleMatch: RegExpExecArray | null
       while ((roleMatch = roleRe.exec(content)) !== null) mentionedRoles.add(roleMatch[1])
       if (mentionedRoles.size > 0) {
-        const rolesList = [...mentionedRoles]
-        const rolesToQuery = rolesList.filter(r => r === 'admin' || r === 'moderator' || r === 'member')
-        
-        const conds: any[] = []
-        if (rolesToQuery.length > 0) {
-          conds.push({ role: { in: rolesToQuery } })
-        }
-        
-        const roleMembers = await prisma.membership.findMany({
-          where: {
-            serverId: channel.serverId,
-            OR: conds.length > 0 ? conds : undefined
-          },
-          select: { userId: true }
-        })
-        
-        const notifyUserIds = new Set<string>(roleMembers.map(m => m.userId))
-        if (mentionedRoles.has('owner')) {
-          notifyUserIds.add(channel.server.ownerId)
-        }
+        const notifyUserIds = await resolveRoleMentionTargets(channel.serverId, channel.server.ownerId, mentionedRoles)
 
         for (const targetUserId of notifyUserIds) {
           if (targetUserId === user.userId) continue

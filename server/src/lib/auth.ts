@@ -38,6 +38,7 @@ export interface TokenPayload {
   userId: string
   username: string
   sessionVersion?: number
+  exp?: number // unix-секунды; заполняет jwt.verify — в signToken его передавать нельзя (конфликт с expiresIn)
 }
 
 // Выдаём токен на 7 дней — клиент будет слать его с каждым запросом

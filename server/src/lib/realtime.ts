@@ -43,6 +43,17 @@ export function disconnectUser(userId: string) {
   io?.in(`user:${userId}`).disconnectSockets(true)
 }
 
+// Отключить только сокеты с ОТОЗВАННОЙ сессией (sessionVersion в их токене отстал от БД).
+// Нужно при смене пароля: в отличие от disconnectUser не трогает свежие подключения —
+// устройство, сменившее пароль, могло уже переподключиться с новым токеном, его рвать нельзя.
+export function disconnectUserStaleSockets(userId: string, currentSessionVersion: number) {
+  if (!io) return
+  for (const s of io.of('/').sockets.values()) {
+    const u = s.data?.user as { userId?: string; sessionVersion?: number } | undefined
+    if (u?.userId === userId && (u.sessionVersion ?? 0) !== currentSessionVersion) s.disconnect(true)
+  }
+}
+
 // Выгнать пользователя из комнат сокета сервера и его каналов (при кике, бане или выходе).
 export function ejectUserFromServer(userId: string, serverId: string, channelIds: string[]) {
   const rooms = [`server:${serverId}`, ...channelIds.map((id) => `channel:${id}`)]

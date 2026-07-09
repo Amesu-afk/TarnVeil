@@ -10,6 +10,7 @@ import {
 } from '../lib/auth'
 import { banActive, banMessage } from '../lib/ban'
 import { requireActiveUser } from '../lib/requireActiveUser'
+import { disconnectUserStaleSockets } from '../lib/realtime'
 
 interface AuthBody {
   username?: string
@@ -135,6 +136,11 @@ export async function authRoutes(app: FastifyInstance) {
       where: { id: user.id },
       data: { passwordHash: await hashPassword(newPassword), sessionVersion: { increment: 1 } }
     })
+    // Уже открытые сокеты аутентифицированы отозванным токеном — иначе они пережили бы смену
+    // пароля до конца соединения. Рвём только их (не свежие): это устройство переподключится
+    // с новым токеном само (клиент пересоздаёт сокет при смене токена), остальные получат
+    // разрыв и уйдут на экран входа при следующей проверке сессии.
+    disconnectUserStaleSockets(updated.id, updated.sessionVersion)
     const token = signToken({ userId: updated.id, username: updated.username, sessionVersion: updated.sessionVersion })
     return reply.send({ ok: true, token })
   })
