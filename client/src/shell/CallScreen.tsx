@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import Avatar from '../components/ui/Avatar'
 import Modal from '../components/ui/Modal'
 import { Icon } from '../components/ui/Icon'
+import UserAudioMenu, { type UserAudioMenuState } from '../components/ui/UserAudioMenu'
 import { cx } from '../lib/ui'
 import { formatLastSeen } from '../lib/format'
 import { useAppCtx } from '../app/AppContext'
@@ -143,6 +144,7 @@ export default function CallScreen() {
   const [quickOpen, setQuickOpen] = useState(true)
   const [focusKey, setFocusKey] = useState<string | null>(null) // раскрытый на весь экран участник
   const [paramsOpen, setParamsOpen] = useState(false) // выезжающие «Параметры звонка» на узком окне
+  const [audioMenu, setAudioMenu] = useState<UserAudioMenuState | null>(null) // правый клик по участнику
   const devices = useDevices(!!v.callPeer)
 
   // Когда окно снова широкое — правая панель видна сама, выезжающее окно закрываем
@@ -173,6 +175,13 @@ export default function CallScreen() {
   function minimizeTo(path: string) {
     v.setCallExpanded(false)
     nav(path)
+  }
+
+  // Правый клик по чужому участнику (плитка/панель) — меню громкости и локального мьюта
+  function openAudioMenu(e: ReactMouseEvent, username: string | null, name: string, isLocal: boolean) {
+    if (isLocal || !username) return
+    e.preventDefault()
+    setAudioMenu({ username, name, x: e.clientX, y: e.clientY })
   }
 
   // Список участников для правой панели (гарантируем, что собеседник есть даже до соединения)
@@ -261,14 +270,27 @@ export default function CallScreen() {
             <Icon name="mic-off" size={13} />
           </span>
         )}
+        {!t.isLocal && t.username && v.mutedUsers.has(t.username) && (
+          <span className="cs-tile-mute">
+            <Icon name="deafen" size={13} />
+          </span>
+        )}
         <span className="cs-tile-name">{label}</span>
       </span>
     )
     return (
       <button
         key={t.key}
-        className={cx('cs-tile', big && 'focus', variant === 'strip' && 'strip', t.isLocal && 'self', vid ? 'hasvideo' : 'novideo')}
+        className={cx(
+          'cs-tile',
+          big && 'focus',
+          variant === 'strip' && 'strip',
+          t.isLocal && 'self',
+          vid ? 'hasvideo' : 'novideo',
+          t.username && v.speaking.has(t.username) && 'speaking'
+        )}
         onClick={() => setFocusKey(big ? null : t.key)}
+        onContextMenu={(e) => openAudioMenu(e, t.username, t.name, t.isLocal)}
         title={big ? 'Свернуть' : 'Развернуть на весь экран'}
       >
         {vid ? (
@@ -319,6 +341,9 @@ export default function CallScreen() {
           {tiles.map((t) => renderTile(t, 'grid'))}
         </div>
       )}
+
+      {/* меню участника (правый клик) — в stage, т.к. он общий для мобильной и десктопной вёрстки */}
+      {audioMenu && <UserAudioMenu menu={audioMenu} onClose={() => setAudioMenu(null)} />}
     </div>
   )
 
@@ -444,19 +469,41 @@ export default function CallScreen() {
         Участники <span>({roster.length})</span>
       </div>
       <div className="cs-roster">
-        {roster.map((p) => (
-          <div className="cs-rrow" key={p.identity}>
-            <Avatar name={p.name} url={p.avatarUrl} size={36} online={p.isLocal || online.has(peer.id)} />
-            <div className="cs-rrow-info">
-              <div className="cs-rrow-name">
-                {p.name}
-                {p.isLocal && <span className="cs-you">(вы)</span>}
-                {p.isLocal && user.isAdmin && <span className="cs-admin">ADMIN</span>}
+        {roster.map((p) => {
+          const vol = Math.round((v.volumes[p.username] ?? 1) * 100)
+          return (
+            <div
+              className="cs-rrow"
+              key={p.identity}
+              onContextMenu={(e) => openAudioMenu(e, p.username, p.name, p.isLocal)}
+            >
+              <Avatar name={p.name} url={p.avatarUrl} size={36} online={p.isLocal || online.has(peer.id)} />
+              <div className="cs-rrow-info">
+                <div className="cs-rrow-name">
+                  {p.name}
+                  {p.isLocal && <span className="cs-you">(вы)</span>}
+                  {p.isLocal && user.isAdmin && <span className="cs-admin">ADMIN</span>}
+                </div>
+                {p.isLocal ? (
+                  <div className="cs-rrow-sub">Вы</div>
+                ) : (
+                  <div className="cs-rrow-vol">
+                    <Icon name="speaker" size={14} />
+                    <input
+                      type="range"
+                      min={0}
+                      max={200}
+                      step={5}
+                      value={vol}
+                      onChange={(e) => v.setUserVolume(p.username, Number(e.target.value) / 100)}
+                    />
+                    <b>{vol}%</b>
+                  </div>
+                )}
               </div>
-              <div className="cs-rrow-sub">{p.isLocal ? 'Вы' : 'в сети'}</div>
             </div>
-          </div>
-        ))}
+          )
+        })}
         {!peerInRoster && (
           <div className="cs-rrow">
             <Avatar name={nameOf(peer)} url={peer.avatarUrl} size={36} online={online.has(peer.id)} />

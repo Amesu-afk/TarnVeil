@@ -1,0 +1,79 @@
+/* ===== Контекстное меню участника (громкость + «заглушить для меня») ===== */
+
+/* Поверх всего, включая полноэкранный звонок (z-60) и мобильные шторки (z-70) */
+.uam-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+}
+.uam {
+  position: fixed;
+  z-index: 81;
+  width: 224px;
+  padding: var(--sp-2);
+  background: #15151d;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  box-shadow: var(--sh-lg);
+  animation: uamIn 0.12s ease;
+}
+@keyframes uamIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.uam-name {
+  padding: 2px 4px 8px;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--text-bright);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.uam-vol {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 4px 8px;
+  color: var(--text-muted);
+}
+/* Пока участник заглушён, ползунок ни на что не влияет — приглушаем его визуально */
+.uam-vol.off {
+  opacity: 0.45;
+}
+.uam-vol input {
+  flex: 1;
+  min-width: 0;
+}
+.uam-vol b {
+  flex: none;
+  color: var(--text-bright);
+  font-size: var(--fs-xs);
+  min-width: 36px;
+  text-align: right;
+}
+.uam-mute {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px;
+  border-radius: var(--r-sm);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-bright);
+  text-align: left;
+  transition: background 0.14s;
+}
+.uam-mute:hover {
+  background: var(--surface-2);
+}
+.uam-mute.on {
+  color: var(--danger);
+}

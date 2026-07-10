@@ -835,6 +835,10 @@
 .cmu-vmute {
   color: var(--text-muted);
 }
+/* Участник, заглушённый локально («заглушить для меня») */
+.cmu-vdeafen {
+  color: var(--danger);
+}
 
 /* События/встречи */
 .cmu-ev-list {
@@ -2517,34 +2521,6 @@
   color: var(--text-bright);
   background: var(--brand);
 }
-.sp-vol {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 6;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 11px;
-  width: 172px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: rgba(13, 14, 22, 0.96);
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.42);
-  pointer-events: auto;
-}
-.sp-vol input {
-  flex: 1;
-  min-width: 0;
-}
-.sp-vol b {
-  color: var(--text-bright);
-  font-size: var(--fs-xs);
-  min-width: 36px;
-  text-align: right;
-}
-
 /* Реакции */
 .sp-react-wrap {
   position: relative;

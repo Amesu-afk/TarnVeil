@@ -116,6 +116,17 @@ export function useVoice(
     }
   })
   const volumesRef = useRef<Record<string, number>>(volumes)
+  // Локальный мьют по собеседнику («заглушить для меня»): слышим всех, кроме этих username'ов.
+  // Только у нас — другим участникам его по-прежнему слышно. Ползунок при этом не трогаем,
+  // чтобы при снятии мьюта вернулась прежняя громкость.
+  const [mutedUsers, setMutedUsers] = useState<Set<string>>(() => {
+    try {
+      return new Set<string>(JSON.parse(localStorage.getItem('mutedUsers') || '[]'))
+    } catch {
+      return new Set<string>()
+    }
+  })
+  const mutedUsersRef = useRef<Set<string>>(mutedUsers)
   // Множитель громкости по расстоянию (пространственная комната): username -> [0..1]. 1 = без изменений.
   const spatialRef = useRef<Record<string, number>>({})
   const roomRef = useRef<Room | null>(null)
@@ -128,6 +139,16 @@ export function useVoice(
   const spkIdRef = useRef<string | undefined>(spkId)
   const camIdRef = useRef<string | undefined>(camId)
   const audioProcRef = useRef<AudioProcessing>({ echoCancellation: ec, noiseSuppression: ns, autoGainControl: agc })
+  // onConnectSuccess/onConnectError идут из VoiceProvider как useCallback, завязанные на callStatus/hangUp —
+  // их identity меняется посреди звонка (например, в момент accept, когда статус 'outgoing'→'active'),
+  // хотя сама голосовая комната менять не нужно. Держим их в рефах и НЕ включаем в deps эффекта ниже —
+  // иначе смена identity рвёт и пересоздаёт живой LiveKit-коннект (лишний реконнект, скачок пинга).
+  const onConnectSuccessRef = useRef(onConnectSuccess)
+  const onConnectErrorRef = useRef(onConnectError)
+  useEffect(() => {
+    onConnectSuccessRef.current = onConnectSuccess
+    onConnectErrorRef.current = onConnectError
+  }, [onConnectSuccess, onConnectError])
 
   useEffect(() => {
     audioProcRef.current = { echoCancellation: ec, noiseSuppression: ns, autoGainControl: agc }
@@ -152,6 +173,7 @@ export function useVoice(
   // На нативе «оглушение» = 0 (там это единственный путь к тишине; на десктопе глушим сам <audio>).
   function effVol(name: string): number {
     if (WEB_AUDIO_MIX && deafenedRef.current) return 0
+    if (mutedUsersRef.current.has(name)) return 0
     const manual = volumesRef.current[name] ?? 1
     const spatial = spatialRef.current[name] ?? 1
     return manual * spatial
@@ -198,6 +220,26 @@ export function useVoice(
       }
       return next
     })
+    roomRef.current?.remoteParticipants.forEach((p) => {
+      if (participantUsername(p) === username) p.setVolume(effVol(username))
+    })
+  }
+
+  // Заглушить/включить собеседника локально («заглушить для меня»). Реализовано громкостью 0
+  // через тот же setVolume-путь, что и ползунок — работает и на десктопе, и на нативе (Web Audio),
+  // и переживает переподключения (effVol пересчитывается на каждом TrackSubscribed).
+  function setUserMuted(username: string, muted: boolean) {
+    // next собираем синхронно (не в апдейтере setState): сразу после нужен свежий реф для effVol
+    const next = new Set(mutedUsersRef.current)
+    if (muted) next.add(username)
+    else next.delete(username)
+    mutedUsersRef.current = next
+    setMutedUsers(next)
+    try {
+      localStorage.setItem('mutedUsers', JSON.stringify([...next]))
+    } catch {
+      /* приватный режим — игнорируем */
+    }
     roomRef.current?.remoteParticipants.forEach((p) => {
       if (participantUsername(p) === username) p.setVolume(effVol(username))
     })
@@ -469,8 +511,12 @@ export function useVoice(
           if (rtt !== undefined && !cancelled) {
             pingSamples.push(rtt * 1000)
             if (pingSamples.length > 4) pingSamples.shift()
-            const avg = pingSamples.reduce((a, b) => a + b, 0) / pingSamples.length
-            setPing(Math.round(avg))
+            // Первый замер сразу после коннекта часто завышен (разгон congestion control ещё
+            // не закончился) — ждём хотя бы 2 замера, чтобы не показывать разовый скачок как факт.
+            if (pingSamples.length >= 2) {
+              const avg = pingSamples.reduce((a, b) => a + b, 0) / pingSamples.length
+              setPing(Math.round(avg))
+            }
           }
         } catch {
           /* статистика недоступна — пропускаем тик */
@@ -488,7 +534,7 @@ export function useVoice(
 
           if (!cancelled) {
             setIsConnected(true)
-            onConnectSuccess?.()
+            onConnectSuccessRef.current?.()
           }
 
           try {
@@ -517,7 +563,7 @@ export function useVoice(
           console.error('Ошибка подключения голоса (LiveKit):', err)
           if (!cancelled) {
             setIsConnected(false)
-            onConnectError?.(err instanceof Error ? err : new Error('Неизвестная ошибка LiveKit'))
+            onConnectErrorRef.current?.(err instanceof Error ? err : new Error('Неизвестная ошибка LiveKit'))
           }
         }
       }
@@ -563,7 +609,9 @@ export function useVoice(
       setIsConnected(false)
       if (audioContainerRef.current) audioContainerRef.current.innerHTML = ''
     }
-  }, [voiceChannelId, authToken, onConnectSuccess, onConnectError])
+    // onConnectSuccess/onConnectError сознательно не в deps — см. комментарий у onConnectSuccessRef выше.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [voiceChannelId, authToken])
 
   async function toggleMute() {
     const room = roomRef.current
@@ -640,6 +688,8 @@ export function useVoice(
     quality,
     volumes,
     setUserVolume,
+    mutedUsers,
+    setUserMuted,
     setSpatialGains,
     isConnected
   }

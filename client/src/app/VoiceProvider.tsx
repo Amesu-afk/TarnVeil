@@ -39,9 +39,11 @@ interface VoiceCtxValue {
   videos: CallVideo[]
   ping: number | null
   quality: ConnectionQuality | null
-  // громкость по собеседнику
+  // громкость по собеседнику + локальный мьют («заглушить для меня»)
   volumes: Record<string, number>
   setUserVolume: (username: string, volume: number) => void
+  mutedUsers: Set<string>
+  setUserMuted: (username: string, muted: boolean) => void
   // выбор устройств (живое переключение)
   micId: string
   spkId: string
@@ -353,6 +355,8 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     quality: v.quality,
     volumes: v.volumes,
     setUserVolume: v.setUserVolume,
+    mutedUsers: v.mutedUsers,
+    setUserMuted: v.setUserMuted,
     micId,
     spkId,
     camId,

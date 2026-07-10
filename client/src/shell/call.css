@@ -203,6 +203,10 @@
 .cs-tile.self {
   border-color: var(--brand-soft);
 }
+.cs-tile.speaking {
+  border-color: var(--online);
+  box-shadow: 0 0 0 2px var(--online);
+}
 .cs-gallery .cs-tile {
   width: 100%;
   height: 100%;
@@ -280,6 +284,10 @@
 }
 .cs-tile.self.hasvideo .cs-vframe {
   border-color: var(--brand-soft);
+}
+.cs-tile.hasvideo.speaking .cs-vframe {
+  border-color: var(--online);
+  box-shadow: 0 0 0 2px var(--online);
 }
 .cs-tile-av {
   display: grid;
@@ -732,6 +740,23 @@
 .cs-rrow-sub {
   font-size: var(--fs-sm);
   color: var(--text-muted);
+}
+.cs-rrow-vol {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+}
+.cs-rrow-vol input[type='range'] {
+  flex: 1;
+  min-width: 0;
+}
+.cs-rrow-vol b {
+  flex: none;
+  color: var(--text-bright);
+  font-size: var(--fs-xs);
+  min-width: 32px;
+  text-align: right;
 }
 
 /* Демонстрация экрана (правая панель) */

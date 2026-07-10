@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as R
 import Avatar from '../../components/ui/Avatar'
 import Modal from '../../components/ui/Modal'
 import { Icon } from '../../components/ui/Icon'
+import UserAudioMenu, { type UserAudioMenuState } from '../../components/ui/UserAudioMenu'
 import { cx } from '../../lib/ui'
 import { useAppCtx } from '../../app/AppContext'
 import { useVoiceCtx } from '../../app/VoiceProvider'
@@ -34,7 +35,8 @@ export default function SpatialRoom() {
   const [isFull, setIsFull] = useState(false)
   const [reactOpen, setReactOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const [volFor, setVolFor] = useState<string | null>(null)
+  // Меню участника (громкость + «заглушить для меня») — кнопка ⋯ или правый клик по аватару
+  const [audioMenu, setAudioMenu] = useState<UserAudioMenuState | null>(null)
   const [fscale, setFscale] = useState(1) // масштаб мебели под ширину пола (чтобы не наслаивалась)
   const actorScale = Math.max(0.62, Math.pow(fscale, 1.5))
 
@@ -106,42 +108,34 @@ export default function SpatialRoom() {
     const tier = tierOfDistance(d)
     const speaking = voice.speaking.has(p.username)
     const opacity = tier === 'near' ? 1 : tier === 'mid' ? 0.78 : 0.52
-    const vol = Math.round((voice.volumes[p.username] ?? 1) * 100)
     return (
       <div
         key={p.userId}
         className={cx('sp-actor', speaking && 'speaking', `sp-${tier}`)}
         style={{ left: `${p.x * 100}%`, top: `${p.y * 100}%`, opacity }}
         title={`${p.name} · ${TIER_LABEL[tier]}`}
+        onContextMenu={(e) => {
+          e.preventDefault()
+          e.stopPropagation()
+          setAudioMenu({ username: p.username, name: p.name, x: e.clientX, y: e.clientY })
+        }}
       >
         <Avatar name={p.name} url={p.avatarUrl} size={46} />
         <span className="sp-actor-name">{p.name}</span>
         <span className={cx('sp-actor-note', `sp-${tier}`)}>{TIER_LABEL[tier]}</span>
+        {voice.mutedUsers.has(p.username) && <Icon name="deafen" size={13} className="sp-actor-mute" />}
         <button
           className="sp-actor-more"
           onPointerDown={stop}
           onClick={(e) => {
             e.stopPropagation()
-            setVolFor((v) => (v === p.username ? null : p.username))
+            const r = e.currentTarget.getBoundingClientRect()
+            setAudioMenu({ username: p.username, name: p.name, x: r.left, y: r.bottom + 6 })
           }}
-          title="Громкость"
+          title="Громкость и звук"
         >
           <Icon name="dots" size={15} />
         </button>
-        {volFor === p.username && (
-          <div className="sp-vol" onPointerDown={stop}>
-            <Icon name="speaker" size={16} />
-            <input
-              type="range"
-              min={0}
-              max={200}
-              step={5}
-              value={vol}
-              onChange={(e) => voice.setUserVolume(p.username, Number(e.target.value) / 100)}
-            />
-            <b>{vol}%</b>
-          </div>
-        )}
       </div>
     )
   }
@@ -352,6 +346,8 @@ export default function SpatialRoom() {
           </section>
         </aside>
       </div>
+
+      {audioMenu && <UserAudioMenu menu={audioMenu} onClose={() => setAudioMenu(null)} />}
 
       {settingsOpen && (
         <Modal title="Настройки комнаты" onClose={() => setSettingsOpen(false)} width={420}>

@@ -3,6 +3,7 @@ import { useOutletContext } from 'react-router-dom'
 import Avatar from '../../components/ui/Avatar'
 import Modal from '../../components/ui/Modal'
 import { Icon } from '../../components/ui/Icon'
+import UserAudioMenu, { type UserAudioMenuState } from '../../components/ui/UserAudioMenu'
 import { cx } from '../../lib/ui'
 import { api } from '../../lib/api'
 import { formatEventWhen } from '../../lib/format'
@@ -48,6 +49,8 @@ export default function Voice() {
   const [roomOpen, setRoomOpen] = useState(false)
   const [roomName, setRoomName] = useState('')
   const [busy, setBusy] = useState(false)
+  // Контекстное меню участника (правый клик): громкость + «заглушить для меня»
+  const [audioMenu, setAudioMenu] = useState<UserAudioMenuState | null>(null)
 
   // Переименование комнат
   const [editRoomOpen, setEditRoomOpen] = useState(false)
@@ -359,10 +362,21 @@ export default function Voice() {
                   {here && voice.participants.length > 0 && (
                     <div className="cmu-vparts">
                       {voice.participants.map((p) => (
-                        <div className={cx('cmu-vpart', voice.speaking.has(p.username) && 'speaking')} key={p.identity}>
+                        <div
+                          className={cx('cmu-vpart', voice.speaking.has(p.username) && 'speaking')}
+                          key={p.identity}
+                          onContextMenu={(e) => {
+                            if (p.isLocal) return
+                            e.preventDefault()
+                            setAudioMenu({ username: p.username, name: p.name, x: e.clientX, y: e.clientY })
+                          }}
+                        >
                           <Avatar name={p.name} url={p.avatarUrl} size={26} />
                           <span>{p.name}</span>
                           {p.micMuted && <Icon name="mic-off" size={14} className="cmu-vmute" />}
+                          {!p.isLocal && voice.mutedUsers.has(p.username) && (
+                            <Icon name="deafen" size={14} className="cmu-vdeafen" />
+                          )}
                         </div>
                       ))}
                     </div>
@@ -373,6 +387,8 @@ export default function Voice() {
           </div>
         )}
       </div>
+
+      {audioMenu && <UserAudioMenu menu={audioMenu} onClose={() => setAudioMenu(null)} />}
 
       {evOpen && (
         <Modal title="Новая встреча" onClose={() => setEvOpen(false)}>
