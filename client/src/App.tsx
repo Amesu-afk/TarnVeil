@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { api, ApiError, setAuthFailureHandler } from './lib/api'
+import { api, ApiError, setAuthFailureHandler, setMediaToken } from './lib/api'
 import Login from './components/Login'
 import AppRoutes from './app/AppRoutes'
 
@@ -51,6 +51,9 @@ export default function App() {
       try {
         const data = await api.me(token!)
         if (cancelled) return
+        // Медиа-токен ставим ДО setUser: первый рендер приложения уже строит
+        // адреса картинок /uploads/ через fileUrl, без токена они дали бы 401
+        setMediaToken(data.mediaToken)
         setUser(data.user)
         setOffline(false)
         setLoading(false)
@@ -83,6 +86,32 @@ export default function App() {
     }
   }, [token])
 
+  // Медиа-токен живёт 12–24 часа — обновляем в фоне, чтобы долгоживущая вкладка
+  // не осталась с протухшими адресами картинок. Плюс при возврате вкладки из фона
+  // (ноутбук спал дольше интервала — таймеры в это время не тикают).
+  useEffect(() => {
+    if (!token || !user) return
+    let lastRefresh = Date.now()
+    const refresh = async () => {
+      try {
+        const data = await api.mediaToken(token)
+        setMediaToken(data.mediaToken)
+        lastRefresh = Date.now()
+      } catch {
+        /* сеть/сервер — попробуем в следующий раз, старый токен ещё жив */
+      }
+    }
+    const interval = setInterval(refresh, 4 * 60 * 60 * 1000)
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && Date.now() - lastRefresh > 60 * 60 * 1000) refresh()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      clearInterval(interval)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [token, user])
+
   function handleAuth(newToken: string, newUser: User) {
     localStorage.setItem('token', newToken)
     setToken(newToken)
@@ -95,6 +124,7 @@ export default function App() {
     localStorage.removeItem('token')
     setToken(null)
     setUser(null)
+    setMediaToken(null)
   }
 
   // Смена пароля на сервере отзывает старые токены (sessionVersion++) и присылает новый —

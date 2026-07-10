@@ -5,6 +5,7 @@ import { unlink, stat } from 'fs/promises'
 import { extname, join } from 'path'
 import { pipeline } from 'stream/promises'
 import { requireActiveUser } from '../lib/requireActiveUser'
+import { signUploadUrl } from '../lib/auth'
 
 // Папка с загруженными файлами: server/uploads. Путь строим от process.cwd() (pm2/npm
 // всегда запускают отсюда — cwd сервера), а не от import.meta.url этого файла: esbuild
@@ -49,8 +50,10 @@ export async function uploadRoutes(app: FastifyInstance) {
     }
 
     const { size } = await stat(dest)
+    // url несёт подпись загрузки (?u=) — прикрепить файл к сообщению или поставить
+    // аватаркой сможет только сам загрузивший (см. sanitizeAttachment/acceptUploadUrl).
     return reply.send({
-      url: `/uploads/${filename}`,
+      url: signUploadUrl(filename, user.userId),
       name: data.filename,
       type: data.mimetype,
       size

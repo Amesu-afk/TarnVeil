@@ -6,8 +6,10 @@ import {
   signToken,
   isAdmin,
   usernameError,
-  passwordError
+  passwordError,
+  issueMediaToken
 } from '../lib/auth'
+import { acceptUploadUrl } from '../lib/attachment'
 import { banActive, banMessage } from '../lib/ban'
 import { requireActiveUser } from '../lib/requireActiveUser'
 import { disconnectUserStaleSockets } from '../lib/realtime'
@@ -64,6 +66,8 @@ export async function authRoutes(app: FastifyInstance) {
     const token = signToken({ userId: user.id, username: user.username, sessionVersion: user.sessionVersion })
     return reply.code(201).send({
       token,
+      // Подпись для просмотра файлов /uploads/ (в <img> нельзя передать Authorization)
+      mediaToken: issueMediaToken(user.id, user.sessionVersion),
       user: {
         id: user.id,
         username: user.username,
@@ -89,6 +93,7 @@ export async function authRoutes(app: FastifyInstance) {
     const token = signToken({ userId: user.id, username: user.username, sessionVersion: user.sessionVersion })
     return reply.send({
       token,
+      mediaToken: issueMediaToken(user.id, user.sessionVersion),
       user: {
         id: user.id,
         username: user.username,
@@ -108,7 +113,18 @@ export async function authRoutes(app: FastifyInstance) {
       select: ME_SELECT
     })
     if (!u) return reply.code(401).send({ error: 'Не авторизован' })
-    return reply.send({ user: { ...u, isAdmin: isAdmin(u) } })
+    return reply.send({
+      user: { ...u, isAdmin: isAdmin(u) },
+      mediaToken: issueMediaToken(user.userId, user.sessionVersion)
+    })
+  })
+
+  // Свежий медиа-токен для /uploads/ — клиент периодически обновляет его в фоне
+  // (сам токен живёт 12–24 часа, см. issueMediaToken).
+  app.get('/auth/media-token', async (request, reply) => {
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
+    return reply.send({ mediaToken: issueMediaToken(user.userId, user.sessionVersion) })
   })
 
   // Смена своего пароля: нужен текущий пароль (подтверждение) + новый.
@@ -159,15 +175,18 @@ export async function authRoutes(app: FastifyInstance) {
     return reply.send({ user: { ...u, isAdmin: isAdmin(u) } })
   })
 
-  // Установить/убрать аватарку — принимает url уже загруженного файла из /uploads (пусто = убрать)
+  // Установить/убрать аватарку — принимает url уже загруженного файла из /uploads (пусто = убрать).
+  // Новый url обязан нести подпись загрузки (?u= из ответа /upload) — нельзя поставить
+  // аватаркой чужой файл, узнав его адрес (аватарки видны всем вошедшим).
   app.post('/auth/avatar', async (request, reply) => {
     const user = await requireActiveUser(request, reply)
     if (!user) return
     const { url } = (request.body ?? {}) as { url?: string | null }
     let avatarUrl: string | null = null
     if (typeof url === 'string' && url) {
-      if (!url.startsWith('/uploads/')) return reply.code(400).send({ error: 'Недопустимый адрес картинки' })
-      avatarUrl = url
+      const current = await prisma.user.findUnique({ where: { id: user.userId }, select: { avatarUrl: true } })
+      avatarUrl = acceptUploadUrl(url, user.userId, current?.avatarUrl ?? null)
+      if (!avatarUrl) return reply.code(400).send({ error: 'Недопустимый адрес картинки' })
     }
     const u = await prisma.user.update({
       where: { id: user.userId },

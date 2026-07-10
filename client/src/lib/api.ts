@@ -97,11 +97,25 @@ async function fetchWithBaseFallback(
   throw lastError
 }
 
+// Медиа-токен для просмотра файлов /uploads/ — сервер раздаёт их только своим
+// (вложение лички видно лишь участникам переписки). <img src> не умеет слать
+// Authorization-заголовок, поэтому подпись едет в query (?t=). Приходит вместе
+// с ответом /auth/me (и login/register), периодически обновляется в App.tsx.
+let mediaToken: string | null = null
+export function setMediaToken(token: string | null | undefined) {
+  mediaToken = token ?? null
+}
+
 // Абсолютный адрес файла на сервере. В dev страница на :5173, а файлы на :3001 —
 // относительный «/uploads/..» вёл бы не туда, поэтому префиксим BASE.
+// Для /uploads/ добавляем медиа-токен; url от /upload уже содержит ?u= — учитываем.
 export function fileUrl(path: string): string {
   if (/^(?:https?:|data:|blob:)/i.test(path)) return path
-  return `${BASE}${path.startsWith('/') ? path : `/${path}`}`
+  let p = path.startsWith('/') ? path : `/${path}`
+  if (mediaToken && p.startsWith('/uploads/')) {
+    p += `${p.includes('?') ? '&' : '?'}t=${encodeURIComponent(mediaToken)}`
+  }
+  return `${BASE}${p}`
 }
 
 // Ошибка запроса с HTTP-статусом — чтобы отличать 401 (токен невалиден → на логин)
@@ -165,6 +179,9 @@ export const api = {
     request('/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) }),
 
   me: (token: string) => request('/auth/me', {}, token),
+
+  // Свежий медиа-токен для /uploads/ (см. setMediaToken) — обновляется в фоне
+  mediaToken: (token: string) => request('/auth/media-token', {}, token),
 
   changePassword: (currentPassword: string, newPassword: string, token: string) =>
     request('/auth/change-password', { method: 'POST', body: JSON.stringify({ currentPassword, newPassword }) }, token),

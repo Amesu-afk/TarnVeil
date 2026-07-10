@@ -1,0 +1,136 @@
+// Приватная раздача /uploads/: до этого папка была публичной статикой, и любой,
+// узнав ссылку, мог скачать чужое вложение из лички. Теперь запрос обязан нести
+// медиа-токен (?t=, см. issueMediaToken) — <img> не умеет Authorization-заголовок,
+// поэтому подпись едет в query, — а сам файл отдаётся по правилам ниже.
+import type { FastifyReply, FastifyRequest } from 'fastify'
+import { prisma } from './prisma'
+import { isAdmin, verifyMediaToken } from './auth'
+import { banActive } from './ban'
+import { canAccessDiscussion } from '../routes/discussions'
+
+// Один и тот же файл теоретически может быть прикреплён к нескольким сообщениям
+// (до введения подписи загрузки это мог сделать кто угодно, зная URL) — смотрим
+// несколько ссылок, доступ достаточен хотя бы по одной.
+const REF_LIMIT = 20
+
+// Может ли пользователь смотреть файл. Правила по типу ссылки на файл в БД:
+//  - вложение лички        → только отправитель и получатель
+//  - вложение группового ЛС → только участники группы
+//  - вложение канала       → участники сообщества
+//  - вложение поста форума → та же проверка, что у самого обсуждения
+//  - аватарки/баннеры и ещё не прикреплённые файлы (только что загруженные,
+//    сироты до фоновой уборки) → любой вошедший
+export async function canViewUpload(user: { id: string; username: string }, filename: string): Promise<boolean> {
+  if (isAdmin({ username: user.username })) return true
+  const url = `/uploads/${filename}`
+  let referenced = false
+
+  const dms = await prisma.directMessage.findMany({
+    where: { attachmentUrl: url },
+    select: { senderId: true, recipientId: true },
+    take: REF_LIMIT
+  })
+  if (dms.length > 0) {
+    referenced = true
+    if (dms.some((m) => m.senderId === user.id || m.recipientId === user.id)) return true
+  }
+
+  const groupMessages = await prisma.groupDmMessage.findMany({
+    where: { attachmentUrl: url },
+    select: { groupId: true },
+    take: REF_LIMIT
+  })
+  if (groupMessages.length > 0) {
+    referenced = true
+    const member = await prisma.groupDmMember.findFirst({
+      where: { userId: user.id, groupId: { in: groupMessages.map((m) => m.groupId) } },
+      select: { id: true }
+    })
+    if (member) return true
+  }
+
+  const channelMessages = await prisma.message.findMany({
+    where: { attachmentUrl: url },
+    select: { channel: { select: { serverId: true } } },
+    take: REF_LIMIT
+  })
+  if (channelMessages.length > 0) {
+    referenced = true
+    const membership = await prisma.membership.findFirst({
+      where: { userId: user.id, serverId: { in: channelMessages.map((m) => m.channel.serverId) } },
+      select: { id: true }
+    })
+    if (membership) return true
+  }
+
+  const posts = await prisma.post.findMany({
+    where: { attachmentUrl: url },
+    select: { discussion: { select: { serverId: true } } },
+    take: REF_LIMIT
+  })
+  if (posts.length > 0) {
+    referenced = true
+    for (const serverId of new Set(posts.map((p) => p.discussion.serverId))) {
+      if (await canAccessDiscussion(user.id, serverId, false)) return true
+    }
+  }
+
+  // Аватарки и баннеры — «публичный» слой профилей, виден любому вошедшему.
+  // Проверяем после вложений: файл, прикреплённый к личке, не станет доступнее
+  // от того, что кто-то (легитимно, со своей подписью) поставил его же аватаркой.
+  const [userAvatar, serverArt, groupAvatar] = await Promise.all([
+    prisma.user.findFirst({ where: { avatarUrl: url }, select: { id: true } }),
+    prisma.server.findFirst({ where: { OR: [{ avatarUrl: url }, { bannerUrl: url }] }, select: { id: true } }),
+    prisma.groupDm.findFirst({ where: { avatarUrl: url }, select: { id: true } })
+  ])
+  if (userAvatar || serverArt || groupAvatar) return true
+
+  // Ни одной ссылки в БД: свежезагруженный (ещё не прикреплённый) файл или сирота
+  // до фоновой уборки. Имена случайные и никому, кроме загрузившего, не известны.
+  return !referenced
+}
+
+// onRequest-хук для статики /uploads/: проверяет медиа-токен (?t=), актуальность
+// сессии и права на конкретный файл. Query разбираем из raw.url сами — хук общий
+// для всех файлов, полагаться на распарсенный request.query здесь не хотим.
+export async function uploadsGuard(request: FastifyRequest, reply: FastifyReply): Promise<void> {
+  const rawUrl = request.raw.url ?? ''
+  const queryStart = rawUrl.indexOf('?')
+  const pathname = queryStart === -1 ? rawUrl : rawUrl.slice(0, queryStart)
+  const query = new URLSearchParams(queryStart === -1 ? '' : rawUrl.slice(queryStart + 1))
+
+  const token = query.get('t')
+  const payload = token ? verifyMediaToken(token) : null
+  if (!payload) {
+    reply.code(401).send({ error: 'Не авторизован' })
+    return
+  }
+
+  const user = await prisma.user.findUnique({
+    where: { id: payload.userId },
+    select: { id: true, username: true, sessionVersion: true, bannedAt: true, bannedUntil: true, bannedReason: true }
+  })
+  if (!user || user.sessionVersion !== payload.sessionVersion) {
+    reply.code(401).send({ error: 'Не авторизован' })
+    return
+  }
+  if (banActive(user)) {
+    reply.code(403).send({ error: 'Доступ заблокирован' })
+    return
+  }
+
+  let filename = ''
+  try {
+    filename = decodeURIComponent(pathname.slice('/uploads/'.length))
+  } catch {
+    /* битые проценты в url — отдадим 400 ниже */
+  }
+  if (!filename || filename.includes('/') || filename.includes('\\') || filename.includes('..')) {
+    reply.code(400).send({ error: 'Некорректное имя файла' })
+    return
+  }
+
+  if (!(await canViewUpload(user, filename))) {
+    reply.code(403).send({ error: 'Нет доступа к файлу' })
+  }
+}

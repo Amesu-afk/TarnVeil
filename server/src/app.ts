@@ -22,6 +22,7 @@ import { announcementRoutes } from './routes/announcements'
 import { favoritesRoutes } from './routes/favorites'
 import { searchRoutes } from './routes/search'
 import { setupSocket } from './socket'
+import { uploadsGuard } from './lib/uploadsAcl'
 import fastifyStatic from '@fastify/static'
 import multipart from '@fastify/multipart'
 import { join } from 'path'
@@ -91,23 +92,29 @@ export async function buildApp() {
   fastify.register(searchRoutes) // /search (посты форума и обсуждения)
 
   // Раздаём загруженные вложения по /uploads/<имя>. Папка должна существовать до регистрации.
+  // Раздача ПРИВАТНАЯ: uploadsGuard пускает только с валидным медиа-токеном (?t=) и правами
+  // на конкретный файл (вложение лички — только участникам переписки и т.д.).
   // nosniff + Content-Disposition:attachment для не-картинок — чтобы загруженный HTML/SVG
   // не исполнялся как страница с нашего origin.
   if (!existsSync(UPLOAD_DIR)) mkdirSync(UPLOAD_DIR, { recursive: true })
   const IMAGE_EXTS = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.avif']
-  fastify.register(fastifyStatic, {
-    root: UPLOAD_DIR,
-    prefix: '/uploads/',
-    decorateReply: false,
-    // Имена файлов случайные и не переиспользуются → кэшируем надолго (мгновенный повторный показ).
-    // Задаём через опции плагина, иначе его встроенный cacheControl перебивает ручной заголовок.
-    maxAge: 31536000000, // 365 дней в мс → Cache-Control: max-age=31536000
-    immutable: true,
-    setHeaders: (res, filePath) => {
-      res.setHeader('X-Content-Type-Options', 'nosniff')
-      const isImage = IMAGE_EXTS.some((e) => filePath.toLowerCase().endsWith(e))
-      if (!isImage) res.setHeader('Content-Disposition', 'attachment')
-    }
+  fastify.register(async (scope) => {
+    scope.addHook('onRequest', uploadsGuard)
+    scope.register(fastifyStatic, {
+      root: UPLOAD_DIR,
+      prefix: '/uploads/',
+      decorateReply: false,
+      // Имена файлов случайные и не переиспользуются → кэшируем надолго (мгновенный повторный
+      // показ). URL меняется вместе с медиа-токеном раз в 12 часов — кэш живёт в этих пределах.
+      // Задаём через опции плагина, иначе его встроенный cacheControl перебивает ручной заголовок.
+      maxAge: 31536000000, // 365 дней в мс → Cache-Control: max-age=31536000
+      immutable: true,
+      setHeaders: (res, filePath) => {
+        res.setHeader('X-Content-Type-Options', 'nosniff')
+        const isImage = IMAGE_EXTS.some((e) => filePath.toLowerCase().endsWith(e))
+        if (!isImage) res.setHeader('Content-Disposition', 'attachment')
+      }
+    })
   })
 
   // Раздача Android-APK для скачивания прямо с сайта (кнопка в клиенте → /download/tarnveil.apk).

@@ -7,6 +7,7 @@ import { canManageServer, canModerateServer, serverRole, canPunish, isUserMuted,
 import { closeVoiceChannel, emitToServer, emitToUser, ejectUserFromServer } from '../lib/realtime'
 import { deleteLivekitRoom, removeUserFromLivekitRooms } from '../lib/livekitAdmin'
 import { requireActiveUser } from '../lib/requireActiveUser'
+import { acceptUploadUrl } from '../lib/attachment'
 
 // Сигнал "инвайт исчерпан именно в этот момент" — отличить от прочих ошибок внутри транзакции.
 class InviteExhaustedError extends Error {}
@@ -320,19 +321,32 @@ export async function dataRoutes(app: FastifyInstance) {
     const { serverId } = request.params as { serverId: string }
     const { name, description, avatarUrl, bannerUrl, onboardingEnabled, rules } = (request.body ?? {}) as { name?: string; description?: string | null; avatarUrl?: string | null; bannerUrl?: string | null; onboardingEnabled?: boolean; rules?: string | null }
     
-    const server = await prisma.server.findUnique({ where: { id: serverId }, select: { ownerId: true } })
+    const server = await prisma.server.findUnique({
+      where: { id: serverId },
+      select: { ownerId: true, avatarUrl: true, bannerUrl: true }
+    })
     if (!server) return reply.code(404).send({ error: 'Сервер не найден' })
     if (!(await canManageServer(user, serverId)))
       return reply.code(403).send({ error: 'Недостаточно прав' })
-      
+
     const updateData: any = {}
     if (typeof name === 'string') {
       const trimmed = name.trim()
       if (trimmed.length >= 2) updateData.name = trimmed
     }
     if (description !== undefined) updateData.description = description
-    if (avatarUrl !== undefined) updateData.avatarUrl = avatarUrl
-    if (bannerUrl !== undefined) updateData.bannerUrl = bannerUrl
+    // Картинки: null — убрать; неизменённое значение — оставить; новый url — только
+    // с подписью загрузки (?u= из ответа /upload), чужой файл поставить нельзя.
+    if (avatarUrl !== undefined) {
+      const next = avatarUrl ? acceptUploadUrl(avatarUrl, user.userId, server.avatarUrl) : null
+      if (avatarUrl && !next) return reply.code(400).send({ error: 'Недопустимый адрес картинки' })
+      updateData.avatarUrl = next
+    }
+    if (bannerUrl !== undefined) {
+      const next = bannerUrl ? acceptUploadUrl(bannerUrl, user.userId, server.bannerUrl) : null
+      if (bannerUrl && !next) return reply.code(400).send({ error: 'Недопустимый адрес картинки' })
+      updateData.bannerUrl = next
+    }
     if (typeof onboardingEnabled === 'boolean') updateData.onboardingEnabled = onboardingEnabled
     if (rules !== undefined) updateData.rules = rules
 

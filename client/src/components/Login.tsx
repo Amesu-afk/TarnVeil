@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { api, fileUrl } from '../lib/api'
+import { api, fileUrl, setMediaToken } from '../lib/api'
 import { bootstrapWithPassword } from '../lib/e2ee'
 import { Capacitor } from '@capacitor/core'
 
@@ -35,6 +35,9 @@ export default function Login({ onAuth }: Props) {
       // создаём пару при регистрации / расшифровываем приватный ключ при входе. Не критично —
       // если не выйдет, личка просто будет работать без сквозного шифрования.
       await bootstrapWithPassword(data.token, data.user.id, password)
+      // Медиа-токен для картинок /uploads/ — ДО onAuth, чтобы первый рендер
+      // приложения сразу строил адреса с подписью (иначе 401 до следующего /auth/me)
+      setMediaToken(data.mediaToken)
       onAuth(data.token, data.user)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Что-то пошло не так')

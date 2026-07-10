@@ -181,7 +181,7 @@ export async function discussionsRoutes(app: FastifyInstance) {
     const { id } = request.params as { id: string }
     const body = request.body as { content?: string; parentId?: string; attachment?: unknown }
     const content = (body.content || '').trim()
-    const attachment = sanitizeAttachment(body.attachment)
+    const attachment = sanitizeAttachment(body.attachment, user.userId)
     if (!content && !attachment) return reply.code(400).send({ error: 'Пустой пост' })
 
     const disc = await prisma.discussion.findUnique({ where: { id }, select: { serverId: true, title: true } })

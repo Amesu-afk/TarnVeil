@@ -14,13 +14,7 @@ import { deleteLivekitRoom, removeUserFromLivekitRoom } from './lib/livekitAdmin
 import { decryptDM, encryptDM } from './lib/dmCrypto'
 import { banActive } from './lib/ban'
 import { resolveRoleMentionTargets } from './lib/roleMentions'
-
-interface Attachment {
-  url: string
-  name: string
-  type: string
-  size: number
-}
+import { sanitizeAttachment, type Attachment } from './lib/attachment'
 
 interface SendMessagePayload {
   channelId: string
@@ -121,23 +115,6 @@ function dmMessageOutput(message: DmMessageWithRelations) {
     attachmentSize: message.attachmentSize,
     sender: message.sender,
     recipient: message.recipient
-  }
-}
-
-const MAX_ATTACHMENT_SIZE = 10 * 1024 * 1024 // 10 МБ — как лимит загрузки
-
-// Приводим вложение к безопасному виду или отбрасываем (null), если оно невалидно.
-// url обязан указывать на наш /uploads/ — произвольным ссылкам не доверяем.
-function sanitizeAttachment(a: unknown): Attachment | null {
-  if (!a || typeof a !== 'object') return null
-  const { url, name, type, size } = a as Record<string, unknown>
-  if (typeof url !== 'string' || !url.startsWith('/uploads/')) return null
-  if (typeof size !== 'number' || !Number.isFinite(size) || size <= 0 || size > MAX_ATTACHMENT_SIZE) return null
-  return {
-    url,
-    name: typeof name === 'string' ? name.slice(0, 255) : 'файл',
-    type: typeof type === 'string' ? type.slice(0, 100) : 'application/octet-stream',
-    size
   }
 }
 
@@ -574,7 +551,7 @@ export function setupSocket(io: Server) {
     on('send_message', async (payload: SendMessagePayload) => {
       const content = (payload?.content ?? '').trim()
       const channelId = payload?.channelId
-      const attachment = sanitizeAttachment(payload?.attachment)
+      const attachment = sanitizeAttachment(payload?.attachment, user.userId)
       // Пустой текст допустим, если есть вложение
       if ((!content && !attachment) || !channelId || content.length > 2000) return
 
@@ -775,7 +752,7 @@ export function setupSocket(io: Server) {
       try {
         const content = (payload?.content ?? '').trim()
         const recipientId = payload?.recipientId
-        const attachment = sanitizeAttachment(payload?.attachment)
+        const attachment = sanitizeAttachment(payload?.attachment, user.userId)
         const clientId = typeof payload?.clientId === 'string' ? payload.clientId.trim() : ''
         const replyToId = typeof payload?.replyToId === 'string' ? payload.replyToId.trim() : ''
         if (clientId && !/^[A-Za-z0-9:_-]{8,80}$/.test(clientId)) return fail('Некорректный идентификатор сообщения')
@@ -975,7 +952,7 @@ export function setupSocket(io: Server) {
       try {
         const groupId = typeof payload?.groupId === 'string' ? payload.groupId.trim() : ''
         const content = (payload?.content ?? '').trim()
-        const attachment = sanitizeAttachment(payload?.attachment)
+        const attachment = sanitizeAttachment(payload?.attachment, user.userId)
         const clientId = typeof payload?.clientId === 'string' ? payload.clientId.trim() : ''
         if (!groupId || (!content && !attachment) || content.length > 2000)
           return fail('Некорректное сообщение')

@@ -3,6 +3,7 @@ import { prisma } from '../lib/prisma'
 import { decryptDM } from '../lib/dmCrypto'
 import { emitToUser } from '../lib/realtime'
 import { requireActiveUser } from '../lib/requireActiveUser'
+import { acceptUploadUrl } from '../lib/attachment'
 
 const userSelect = { id: true, username: true, displayName: true, avatarUrl: true } as const
 
@@ -204,7 +205,13 @@ export async function groupDmRoutes(app: FastifyInstance) {
       const cleanName = name.trim().slice(0, 50)
       if (cleanName.length >= 2) updateData.name = cleanName
     }
-    if (avatarUrl !== undefined) updateData.avatarUrl = avatarUrl
+    // Аватарка группы: null — убрать; неизменённая — оставить; новая — только со своей
+    // подписью загрузки (?u=), чужой файл по известному url поставить нельзя.
+    if (avatarUrl !== undefined) {
+      const next = avatarUrl ? acceptUploadUrl(avatarUrl, user.userId, group.avatarUrl) : null
+      if (avatarUrl && !next) return reply.code(400).send({ error: 'Недопустимый адрес картинки' })
+      updateData.avatarUrl = next
+    }
 
     if (Object.keys(updateData).length > 0) {
       await prisma.groupDm.update({ where: { id: groupId }, data: updateData })

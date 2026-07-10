@@ -1,5 +1,6 @@
 import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
+import { createHmac, timingSafeEqual } from 'crypto'
 
 // Секрет для подписи токенов берём из .env (см. JWT_SECRET).
 // В продакшне он ОБЯЗАТЕЛЕН: без него токены подписывались бы предсказуемым дефолтом,
@@ -59,6 +60,57 @@ export function verifyToken(token: string): TokenPayload | null {
 export function getUserFromHeader(authHeader?: string): TokenPayload | null {
   const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null
   return token ? verifyToken(token) : null
+}
+
+// ===== Подписи для приватной раздачи /uploads/ =====
+
+function hmacSign(data: string): string {
+  return createHmac('sha256', JWT_SECRET).update(data).digest('base64url')
+}
+
+// Сравнение подписей без утечки по времени; timingSafeEqual требует равных длин
+function signatureMatches(actual: string, expected: string): boolean {
+  const a = Buffer.from(actual)
+  const b = Buffer.from(expected)
+  return a.length === b.length && timingSafeEqual(a, b)
+}
+
+// --- Медиа-токен: авторизация запросов к /uploads/ через query-параметр ?t= ---
+// <img src> не умеет слать Authorization-заголовок, поэтому право смотреть файлы
+// подтверждается этой подписью. Привязан к sessionVersion — смена пароля или бан
+// отзывают его вместе с JWT. Срок выровнен по 12-часовым окнам: внутри окна токен
+// (а значит и URL файла) стабилен, и браузерный кэш картинок продолжает работать.
+const MEDIA_TOKEN_WINDOW_MS = 12 * 60 * 60 * 1000
+
+export function issueMediaToken(userId: string, sessionVersion: number): string {
+  // +2 окна: живёт от 12 до 24 часов в зависимости от момента выпуска
+  const exp = (Math.floor(Date.now() / MEDIA_TOKEN_WINDOW_MS) + 2) * MEDIA_TOKEN_WINDOW_MS
+  return `${userId}.${sessionVersion}.${exp}.${hmacSign(`media:${userId}:${sessionVersion}:${exp}`)}`
+}
+
+export function verifyMediaToken(token: string): { userId: string; sessionVersion: number } | null {
+  const parts = token.split('.')
+  if (parts.length !== 4) return null
+  const [userId, svRaw, expRaw, sig] = parts
+  const sessionVersion = Number(svRaw)
+  const exp = Number(expRaw)
+  if (!userId || !Number.isInteger(sessionVersion) || !Number.isFinite(exp)) return null
+  if (exp < Date.now()) return null
+  if (!signatureMatches(sig, hmacSign(`media:${userId}:${sessionVersion}:${exp}`))) return null
+  return { userId, sessionVersion }
+}
+
+// --- Подпись загрузки: доказательство «этот файл загрузил именно этот пользователь» ---
+// /upload возвращает url вида /uploads/<имя>?u=<подпись>. Прикрепить файл к сообщению
+// или поставить аватаркой можно только с этой подписью — иначе, узнав чужой URL, можно
+// было бы «отмыть» доступ к нему, прикрепив к своему сообщению. Без срока годности:
+// подпись бесполезна другим пользователям (привязана к userId загрузившего).
+export function signUploadUrl(filename: string, userId: string): string {
+  return `/uploads/${filename}?u=${hmacSign(`upload:${userId}:${filename}`)}`
+}
+
+export function verifyUploadProof(filename: string, proof: string, userId: string): boolean {
+  return signatureMatches(proof, hmacSign(`upload:${userId}:${filename}`))
 }
 
 // ===== Валидация учётных данных (общая для регистрации и смены пароля) =====
