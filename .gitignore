@@ -18,7 +18,7 @@ npm-debug.log*
 firebase-service-account.json
 google-services.json
 *.keystore
-keystore.properties
+keystore.properties*
 
 # база данных (появится в Фазе 1)
 *.db
