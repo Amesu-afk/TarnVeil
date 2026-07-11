@@ -1521,6 +1521,56 @@
   box-shadow: var(--sh-lg);
   overflow: hidden;
 }
+.gif-picker-tabs {
+  display: flex;
+  gap: 2px;
+  padding: var(--sp-2) var(--sp-2) 0;
+}
+.gif-picker-tab {
+  flex: 1;
+  padding: 7px 0;
+  border-radius: var(--r-sm);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-muted);
+  transition: background 0.14s, color 0.14s;
+}
+.gif-picker-tab:hover:not(:disabled) {
+  background: var(--surface-2);
+  color: var(--text-bright);
+}
+.gif-picker-tab.active {
+  background: var(--surface-2);
+  color: var(--text-bright);
+}
+.gif-picker-tab:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.gif-picker-emoji-cat {
+  padding: var(--sp-2) 4px 4px;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.gif-picker-emojis {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.gif-picker-emoji-btn {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-sm);
+  font-size: 20px;
+  transition: background 0.14s;
+}
+.gif-picker-emoji-btn:hover {
+  background: var(--surface-2);
+}
 .gif-picker-search {
   margin: var(--sp-2);
   padding: 8px 10px;

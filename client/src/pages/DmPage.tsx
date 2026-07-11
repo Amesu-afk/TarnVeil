@@ -14,13 +14,12 @@ import PageShell from '../components/ui/PageShell'
 import Avatar from '../components/ui/Avatar'
 import Modal from '../components/ui/Modal'
 import VoiceMessage from '../components/VoiceMessage'
-import GifPicker from '../components/GifPicker'
+import MediaPicker, { type MediaTab } from '../components/MediaPicker'
 import { Icon } from '../components/ui/Icon'
 import { cx } from '../lib/ui'
 import { api, fileUrl } from '../lib/api'
 import { decryptList, getStatus, encryptFile, decryptFile } from '../lib/e2ee'
 import { downscaleImage } from '../lib/image'
-import { EMOJIS } from '../lib/emoji'
 import { formatDayLabel, formatLastSeen, formatSize, formatTime, renderContent } from '../lib/format'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData, type Attachment, type DMMessage, type DMReactionSummary, type PersonUser } from '../app/AppData'
@@ -218,8 +217,8 @@ export default function DmPage() {
   }, [pendingPreviewUrl])
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState('')
-  const [emojiOpen, setEmojiOpen] = useState(false)
-  const [gifOpen, setGifOpen] = useState(false)
+  // Открытая вкладка поповера композера (эмодзи/гифки/стикеры); null — закрыт
+  const [pickerTab, setPickerTab] = useState<MediaTab | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [searchLoading, setSearchLoading] = useState(false)
@@ -670,7 +669,7 @@ export default function DmPage() {
     if (m.delivery === 'sending' || m.delivery === 'error' || m.deletedAt) return
     if (editingMessage) cancelEditing()
     setReplyTo(m)
-    setEmojiOpen(false)
+    setPickerTab(null)
     requestAnimationFrame(() => textareaRef.current?.focus())
   }
 
@@ -770,17 +769,17 @@ export default function DmPage() {
     setPendingFileKey(null)
     setPendingPreviewUrl(null)
     setUploadError('')
-    setEmojiOpen(false)
-    setGifOpen(false)
+    setPickerTab(null)
   }
   function send(e: FormEvent) {
     e.preventDefault()
     submit()
   }
-  // Выбор в GIF-пикере отправляет гифку сразу отдельным сообщением (как в Discord):
+  // Выбор гифки/стикера отправляет его сразу отдельным сообщением (как в Discord):
   // в тексте уезжает только URL, получатели рендерят его инлайн-анимацией.
   function sendGif(url: string) {
-    setGifOpen(false)
+    if (editingMessage) return
+    setPickerTab(null)
     void enqueueDm(url, undefined, undefined, replyTo)
     setReplyTo(null)
   }
@@ -1534,16 +1533,16 @@ export default function DmPage() {
               </button>
             </div>
           ) : null}
-          {emojiOpen && (
-            <div className="ms-emoji">
-              {EMOJIS.map((em) => (
-                <button type="button" key={em} className="ms-emoji-btn" onClick={() => setText((t) => t + em)}>
-                  {em}
-                </button>
-              ))}
-            </div>
+          {pickerTab && (
+            <MediaPicker
+              tab={editingMessage ? 'emoji' : pickerTab}
+              onTabChange={setPickerTab}
+              mediaEnabled={!editingMessage}
+              onPickEmoji={(em) => setText((t) => t + em)}
+              onPickGif={(gif) => sendGif(gif.url)}
+              onClose={() => setPickerTab(null)}
+            />
           )}
-          {gifOpen && !editingMessage && <GifPicker onPick={(gif) => sendGif(gif.url)} onClose={() => setGifOpen(false)} />}
           {!editingMessage && (pendingFile || uploading || uploadError) && (
             <div className="ms-attach">
               {uploading ? (
@@ -1610,12 +1609,9 @@ export default function DmPage() {
               <button
                 type="button"
                 className="ms-comp-ic"
-                title="Отправить GIF"
+                title="GIF и стикеры"
                 disabled={!!editingMessage}
-                onClick={() => {
-                  setGifOpen((open) => !open)
-                  setEmojiOpen(false)
-                }}
+                onClick={() => setPickerTab((t) => (t === 'gifs' || t === 'stickers' ? null : 'gifs'))}
               >
                 <Icon name="gif" size={22} />
               </button>
@@ -1654,10 +1650,7 @@ export default function DmPage() {
                   type="button"
                   className="ms-comp-emoji"
                   title="Эмодзи"
-                  onClick={() => {
-                    setEmojiOpen((o) => !o)
-                    setGifOpen(false)
-                  }}
+                  onClick={() => setPickerTab((t) => (t === 'emoji' ? null : 'emoji'))}
                 >
                   <Icon name="smile" size={20} />
                 </button>

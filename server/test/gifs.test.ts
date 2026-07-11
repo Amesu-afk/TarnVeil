@@ -95,6 +95,16 @@ describe('GET /gifs (прокси к Klipy)', () => {
     expect(klipyRequests.at(-1)).toContain('/gifs/trending')
   })
 
+  it('kind=stickers идёт в каталог стикеров, прочие значения — в гифки', async () => {
+    process.env.KLIPY_API_KEY = 'test-key'
+    const res = await app.inject({ method: 'GET', url: '/gifs?q=привет&kind=stickers', headers: authHeader(user) })
+    expect(res.statusCode).toBe(200)
+    expect(klipyRequests.at(-1)).toContain('/stickers/search')
+    const evil = await app.inject({ method: 'GET', url: '/gifs?q=привет2&kind=../admin', headers: authHeader(user) })
+    expect(evil.statusCode).toBe(200)
+    expect(klipyRequests.at(-1)).toContain('/gifs/search')
+  })
+
   it('повторный запрос берётся из кэша (Klipy не дёргаем)', async () => {
     process.env.KLIPY_API_KEY = 'test-key'
     const before = klipyRequests.length

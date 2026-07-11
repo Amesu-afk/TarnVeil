@@ -67,7 +67,8 @@ function normalizeItem(item: any): GifItem | null {
 }
 
 export async function gifRoutes(app: FastifyInstance) {
-  // GET /gifs?q=котики&page=1 — поиск; пустой q — трендовые.
+  // GET /gifs?q=котики&page=1&kind=stickers — поиск; пустой q — трендовые.
+  // kind=gifs (по умолчанию) или stickers — у Klipy это два одинаковых по формату каталога.
   app.get('/gifs', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (request, reply) => {
     const user = await requireActiveUser(request, reply)
     if (!user) return
@@ -75,11 +76,12 @@ export async function gifRoutes(app: FastifyInstance) {
     const key = process.env.KLIPY_API_KEY
     if (!key) return reply.code(503).send({ error: 'GIF-поиск не настроен на сервере' })
 
-    const { q = '', page = '1' } = request.query as { q?: string; page?: string }
+    const { q = '', page = '1', kind = 'gifs' } = request.query as { q?: string; page?: string; kind?: string }
+    const catalog = kind === 'stickers' ? 'stickers' : 'gifs'
     const query = q.trim().slice(0, 100)
     const pageNum = Math.min(50, Math.max(1, parseInt(page, 10) || 1))
 
-    const cacheKey = `${query}|${pageNum}`
+    const cacheKey = `${catalog}|${query}|${pageNum}`
     const cached = cache.get(cacheKey)
     if (cached && cached.expiresAt > Date.now()) return reply.send(cached.data)
 
@@ -87,8 +89,8 @@ export async function gifRoutes(app: FastifyInstance) {
     const base = process.env.KLIPY_API_BASE || 'https://api.klipy.com'
     const params = `page=${pageNum}&per_page=${PER_PAGE}&rating=pg-13`
     const url = query
-      ? `${base}/api/v1/${key}/gifs/search?q=${encodeURIComponent(query)}&${params}`
-      : `${base}/api/v1/${key}/gifs/trending?${params}`
+      ? `${base}/api/v1/${key}/${catalog}/search?q=${encodeURIComponent(query)}&${params}`
+      : `${base}/api/v1/${key}/${catalog}/trending?${params}`
 
     let body: any
     try {

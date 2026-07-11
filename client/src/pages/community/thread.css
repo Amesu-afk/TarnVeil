@@ -195,6 +195,9 @@
   flex-wrap: wrap;
   gap: 2px;
   max-width: 300px;
+  /* Набор эмодзи большой — без прокрутки пикер реакций вылезал бы за экран */
+  max-height: 240px;
+  overflow-y: auto;
   margin-top: var(--sp-2);
   padding: var(--sp-2);
   background: #15151d;

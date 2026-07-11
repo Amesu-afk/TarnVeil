@@ -3,7 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import PageShell from '../components/ui/PageShell'
 import Avatar from '../components/ui/Avatar'
 import VoiceMessage from '../components/VoiceMessage'
-import GifPicker from '../components/GifPicker'
+import MediaPicker, { type MediaTab } from '../components/MediaPicker'
 import { Icon } from '../components/ui/Icon'
 import Modal from '../components/ui/Modal'
 import { api, fileUrl } from '../lib/api'
@@ -56,7 +56,8 @@ export default function GroupDmPage() {
   const [text, setText] = useState('')
   const [pendingFile, setPendingFile] = useState<Attachment | null>(null)
   const [uploading, setUploading] = useState(false)
-  const [gifOpen, setGifOpen] = useState(false)
+  // Открытая вкладка поповера композера (эмодзи/гифки/стикеры); null — закрыт
+  const [pickerTab, setPickerTab] = useState<MediaTab | null>(null)
   const [sendError, setSendError] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
@@ -219,10 +220,10 @@ export default function GroupDmPage() {
     await deliver(openText, file)
   }
 
-  // Гифка из пикера уезжает сразу отдельным сообщением: в тексте только URL,
+  // Гифка/стикер из пикера уезжает сразу отдельным сообщением: в тексте только URL,
   // получатели рендерят его инлайн-анимацией (см. renderContent в lib/format).
   function sendGif(url: string) {
-    setGifOpen(false)
+    setPickerTab(null)
     void deliver(url, null)
   }
 
@@ -435,7 +436,15 @@ export default function GroupDmPage() {
         </div>
 
         <form className="ms-composer" onSubmit={send}>
-          {gifOpen && <GifPicker onPick={(gif) => sendGif(gif.url)} onClose={() => setGifOpen(false)} />}
+          {pickerTab && (
+            <MediaPicker
+              tab={pickerTab}
+              onTabChange={setPickerTab}
+              onPickEmoji={(em) => setText((t) => t + em)}
+              onPickGif={(gif) => sendGif(gif.url)}
+              onClose={() => setPickerTab(null)}
+            />
+          )}
           {pendingFile && (
             <div className="ms-attach">
               <Icon name="link" size={16} />
@@ -449,7 +458,12 @@ export default function GroupDmPage() {
             <button type="button" className="ms-comp-ic" title="Прикрепить файл" disabled={uploading} onClick={() => fileRef.current?.click()}>
               <Icon name="paperclip" size={20} />
             </button>
-            <button type="button" className="ms-comp-ic" title="Отправить GIF" onClick={() => setGifOpen((open) => !open)}>
+            <button
+              type="button"
+              className="ms-comp-ic"
+              title="GIF и стикеры"
+              onClick={() => setPickerTab((t) => (t === 'gifs' || t === 'stickers' ? null : 'gifs'))}
+            >
               <Icon name="gif" size={22} />
             </button>
             <div className="ms-comp-field">
@@ -466,6 +480,14 @@ export default function GroupDmPage() {
                   }
                 }}
               />
+              <button
+                type="button"
+                className="ms-comp-emoji"
+                title="Эмодзи"
+                onClick={() => setPickerTab((t) => (t === 'emoji' ? null : 'emoji'))}
+              >
+                <Icon name="smile" size={20} />
+              </button>
             </div>
             <button className="ms-send" type="submit" disabled={uploading || (!text.trim() && !pendingFile)} title="Отправить">
               <Icon name="send" size={20} />

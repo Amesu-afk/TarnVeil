@@ -1,0 +1,169 @@
+import { useEffect, useRef, useState, type UIEvent } from 'react'
+import { api } from '../lib/api'
+import { EMOJI_CATEGORIES } from '../lib/emoji'
+import { useAppCtx } from '../app/AppContext'
+
+export type MediaTab = 'emoji' | 'gifs' | 'stickers'
+export type GifPick = { url: string; title: string; width: number; height: number }
+
+type GifItem = { id: string; title: string; url: string; preview: string; width: number; height: number }
+
+// Единый поповер композера: вкладки Эмодзи | GIF | Стикеры.
+// Эмодзи вставляется в текст (пикер не закрывается), гифка/стикер шлётся сразу
+// отдельным сообщением. Данные GIF/стикеров — наш /gifs (прокси к Klipy).
+// Вкладка управляется родителем: кнопка-смайлик открывает «Эмодзи», кнопка GIF — «GIF».
+// Позиционируется абсолютно относительно композера (см. .gif-picker в shell.css).
+export default function MediaPicker({
+  tab,
+  onTabChange,
+  onPickEmoji,
+  onPickGif,
+  onClose,
+  mediaEnabled = true,
+}: {
+  tab: MediaTab
+  onTabChange: (tab: MediaTab) => void
+  onPickEmoji: (emoji: string) => void
+  onPickGif: (gif: GifPick) => void
+  onClose: () => void
+  // false — только эмодзи (например, при редактировании сообщения слать гифки нельзя)
+  mediaEnabled?: boolean
+}) {
+  const { token } = useAppCtx()
+  const [query, setQuery] = useState('')
+  const [items, setItems] = useState<GifItem[]>([])
+  const [hasNext, setHasNext] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const pageRef = useRef(1)
+  const busyRef = useRef(false)
+  // Номер последнего запроса: применяем только его ответ, иначе быстрый набор
+  // в поиске перемешал бы результаты пришедших вразнобой страниц.
+  const seqRef = useRef(0)
+
+  const kind = tab === 'stickers' ? 'stickers' : 'gifs'
+
+  async function load(q: string, page: number, append: boolean) {
+    const seq = ++seqRef.current
+    busyRef.current = true
+    setLoading(true)
+    setError('')
+    try {
+      const res = await api.searchGifs(q, page, token, kind)
+      if (seq !== seqRef.current) return
+      pageRef.current = page
+      setItems((prev) => (append ? [...prev, ...res.items] : res.items))
+      setHasNext(!!res.hasNext && res.items.length > 0)
+    } catch (err) {
+      if (seq !== seqRef.current) return
+      setError(err instanceof Error ? err.message : 'Не удалось загрузить')
+      if (!append) setItems([])
+      setHasNext(false)
+    } finally {
+      if (seq === seqRef.current) {
+        setLoading(false)
+        busyRef.current = false
+      }
+    }
+  }
+
+  // Смена вкладки сбрасывает поиск; дебаунс при наборе; тренды грузим сразу
+  useEffect(() => {
+    if (tab === 'emoji') return
+    setItems([])
+    const timer = setTimeout(() => void load(query.trim(), 1, false), query ? 350 : 0)
+    return () => clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, tab])
+
+  function onScroll(event: UIEvent<HTMLDivElement>) {
+    const el = event.currentTarget
+    if (!hasNext || busyRef.current) return
+    if (el.scrollHeight - el.scrollTop - el.clientHeight < 200) {
+      void load(query.trim(), pageRef.current + 1, true)
+    }
+  }
+
+  function switchTab(next: MediaTab) {
+    if (next === tab) return
+    setQuery('')
+    setHasNext(false)
+    onTabChange(next)
+  }
+
+  return (
+    <div className="gif-picker" onKeyDown={(e) => e.key === 'Escape' && onClose()}>
+      <div className="gif-picker-tabs">
+        <button type="button" className={'gif-picker-tab' + (tab === 'emoji' ? ' active' : '')} onClick={() => switchTab('emoji')}>
+          Эмодзи
+        </button>
+        <button
+          type="button"
+          className={'gif-picker-tab' + (tab === 'gifs' ? ' active' : '')}
+          disabled={!mediaEnabled}
+          onClick={() => switchTab('gifs')}
+        >
+          GIF
+        </button>
+        <button
+          type="button"
+          className={'gif-picker-tab' + (tab === 'stickers' ? ' active' : '')}
+          disabled={!mediaEnabled}
+          onClick={() => switchTab('stickers')}
+        >
+          Стикеры
+        </button>
+      </div>
+
+      {tab === 'emoji' ? (
+        <div className="gif-picker-body">
+          {EMOJI_CATEGORIES.map((cat) => (
+            <div key={cat.name}>
+              <div className="gif-picker-emoji-cat">{cat.name}</div>
+              <div className="gif-picker-emojis">
+                {cat.emojis.map((em) => (
+                  <button type="button" key={em} className="gif-picker-emoji-btn" onClick={() => onPickEmoji(em)}>
+                    {em}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <>
+          <input
+            className="gif-picker-search"
+            value={query}
+            autoFocus
+            placeholder={tab === 'stickers' ? 'Поиск стикеров…' : 'Поиск гифок…'}
+            onChange={(event) => setQuery(event.target.value)}
+            // Enter не должен отправлять форму композера, внутри которой открыт пикер
+            onKeyDown={(event) => event.key === 'Enter' && event.preventDefault()}
+          />
+          <div className="gif-picker-body" onScroll={onScroll}>
+            {items.length > 0 && (
+              <div className="gif-picker-grid">
+                {items.map((gif) => (
+                  <button
+                    type="button"
+                    key={gif.id}
+                    className="gif-picker-item"
+                    title={gif.title || 'GIF'}
+                    onClick={() => onPickGif({ url: gif.url, title: gif.title, width: gif.width, height: gif.height })}
+                  >
+                    <img src={gif.preview} alt={gif.title || 'GIF'} loading="lazy" referrerPolicy="no-referrer" />
+                  </button>
+                ))}
+              </div>
+            )}
+            {loading && <div className="gif-picker-state">Загрузка…</div>}
+            {!loading && error && <div className="gif-picker-state error">{error}</div>}
+            {!loading && !error && items.length === 0 && <div className="gif-picker-state">Ничего не нашлось</div>}
+          </div>
+          <div className="gif-picker-note">Поиск — KLIPY</div>
+        </>
+      )}
+    </div>
+  )
+}
