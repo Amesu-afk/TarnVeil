@@ -43,6 +43,9 @@ export default function MediaPicker({
   mediaEnabled?: boolean
 }) {
   const { token, user } = useAppCtx()
+  const rootRef = useRef<HTMLDivElement>(null)
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
   const [query, setQuery] = useState('')
   const [items, setItems] = useState<GifItem[]>([])
   const [hasNext, setHasNext] = useState(false)
@@ -61,6 +64,21 @@ export default function MediaPicker({
 
   const kind: GifKind = tab === 'stickers' ? 'stickers' : 'gifs'
   const favIds = useMemo(() => new Set(favs.map((g) => g.id)), [favs])
+
+  // Клик мимо пикера (по чату, полю ввода и т.п.) закрывает его. Кнопку-смайлик
+  // ([data-picker-toggle]) пропускаем — она закрывает сама, иначе клик по ней
+  // закрыл бы и тут же снова открыл пикер.
+  useEffect(() => {
+    function onDocPointerDown(event: PointerEvent) {
+      const el = event.target instanceof Element ? event.target : null
+      if (!el) return
+      if (rootRef.current?.contains(el)) return
+      if (el.closest('[data-picker-toggle]')) return
+      onCloseRef.current()
+    }
+    document.addEventListener('pointerdown', onDocPointerDown)
+    return () => document.removeEventListener('pointerdown', onDocPointerDown)
+  }, [])
 
   async function load(q: string, page: number, append: boolean) {
     const seq = ++seqRef.current
@@ -149,7 +167,7 @@ export default function MediaPicker({
   const showSections = !query.trim() && (favs.length > 0 || frequentShown.length > 0)
 
   return (
-    <div className="gif-picker" onKeyDown={(e) => e.key === 'Escape' && onClose()}>
+    <div className="gif-picker" ref={rootRef} onKeyDown={(e) => e.key === 'Escape' && onClose()}>
       <div className="gif-picker-tabs">
         <button type="button" className={'gif-picker-tab' + (tab === 'emoji' ? ' active' : '')} onClick={() => switchTab('emoji')}>
           Эмодзи
@@ -229,7 +247,6 @@ export default function MediaPicker({
             {!loading && error && <div className="gif-picker-state error">{error}</div>}
             {!loading && !error && items.length === 0 && !showSections && <div className="gif-picker-state">Ничего не нашлось</div>}
           </div>
-          <div className="gif-picker-note">Поиск — KLIPY</div>
         </>
       )}
     </div>

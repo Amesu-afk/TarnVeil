@@ -636,6 +636,7 @@ export default function Thread() {
                 type="button"
                 className="th-comp-emoji"
                 title="Эмодзи, GIF и стикеры"
+                data-picker-toggle
                 onClick={() => setPickerTab((t) => (t ? null : 'emoji'))}
               >
                 <Icon name="smile" size={20} />
