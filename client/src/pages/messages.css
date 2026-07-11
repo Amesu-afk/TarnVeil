@@ -1127,6 +1127,54 @@
   color: var(--danger);
   cursor: pointer;
 }
+/* Сообщение из одной гифки/стикера — без пузыря (иначе вокруг картинки
+   цветная рамка), время и галочки — тёмной плашкой поверх, как в Telegram */
+.ms-bubble.media-only,
+.ms-row.own .ms-bubble.media-only,
+.gdm-bubble.media-only,
+.gdm-row.own .gdm-bubble.media-only {
+  position: relative;
+  padding: 0;
+  background: transparent;
+}
+.ms-bubble.media-only .msg-gif-wrap,
+.gdm-bubble.media-only .msg-gif-wrap {
+  margin-top: 0;
+}
+.ms-bubble.media-only .ms-time,
+.gdm-bubble.media-only .gdm-time {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  margin-left: 0;
+  padding: 2px 7px;
+  border-radius: 9px;
+  background: rgba(0, 0, 0, 0.55);
+  color: rgba(255, 255, 255, 0.92);
+  z-index: 1;
+}
+/* Галочка доставки — внутри той же плашки, правее времени */
+.ms-bubble.media-only:has(.ms-delivery) .ms-time {
+  padding-right: 25px;
+}
+.ms-bubble.media-only .ms-delivery {
+  position: absolute;
+  right: 11px;
+  bottom: 8px;
+  margin-left: 0;
+  z-index: 2;
+}
+.gdm-bubble.media-only:has(> svg) .gdm-time {
+  padding-right: 25px;
+}
+.gdm-bubble.media-only > svg {
+  position: absolute;
+  right: 11px;
+  bottom: 9px;
+  margin-left: 0;
+  z-index: 2;
+  color: rgba(255, 255, 255, 0.92);
+}
 .ms-reactions {
   display: flex;
   flex-wrap: wrap;

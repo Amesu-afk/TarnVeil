@@ -1,17 +1,30 @@
-import { useEffect, useRef, useState, type UIEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type UIEvent } from 'react'
 import { api } from '../lib/api'
 import { EMOJI_CATEGORIES } from '../lib/emoji'
+import {
+  getFavGifs,
+  getFrequentEmojis,
+  getFrequentGifs,
+  recordEmojiUse,
+  recordGifUse,
+  toggleFavGif,
+  type GifKind,
+  type SavedGif,
+} from '../lib/mediaPrefs'
 import { useAppCtx } from '../app/AppContext'
+import EmojiImg from './EmojiImg'
+import { Icon } from './ui/Icon'
 
 export type MediaTab = 'emoji' | 'gifs' | 'stickers'
 export type GifPick = { url: string; title: string; width: number; height: number }
 
-type GifItem = { id: string; title: string; url: string; preview: string; width: number; height: number }
+type GifItem = SavedGif
 
 // Единый поповер композера: вкладки Эмодзи | GIF | Стикеры.
 // Эмодзи вставляется в текст (пикер не закрывается), гифка/стикер шлётся сразу
 // отдельным сообщением. Данные GIF/стикеров — наш /gifs (прокси к Klipy).
-// Вкладка управляется родителем: кнопка-смайлик открывает «Эмодзи», кнопка GIF — «GIF».
+// Избранное (звёздочка на плитке) и «часто используемые» живут в localStorage
+// на пользователя — см. lib/mediaPrefs.ts.
 // Позиционируется абсолютно относительно композера (см. .gif-picker в shell.css).
 export default function MediaPicker({
   tab,
@@ -29,19 +42,25 @@ export default function MediaPicker({
   // false — только эмодзи (например, при редактировании сообщения слать гифки нельзя)
   mediaEnabled?: boolean
 }) {
-  const { token } = useAppCtx()
+  const { token, user } = useAppCtx()
   const [query, setQuery] = useState('')
   const [items, setItems] = useState<GifItem[]>([])
   const [hasNext, setHasNext] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [favs, setFavs] = useState<SavedGif[]>([])
+  const [frequent, setFrequent] = useState<SavedGif[]>([])
+  // Частые эмодзи фиксируем на момент открытия вкладки, чтобы сетка
+  // не перестраивалась под руками при каждом клике.
+  const [freqEmojis, setFreqEmojis] = useState<string[]>([])
   const pageRef = useRef(1)
   const busyRef = useRef(false)
   // Номер последнего запроса: применяем только его ответ, иначе быстрый набор
   // в поиске перемешал бы результаты пришедших вразнобой страниц.
   const seqRef = useRef(0)
 
-  const kind = tab === 'stickers' ? 'stickers' : 'gifs'
+  const kind: GifKind = tab === 'stickers' ? 'stickers' : 'gifs'
+  const favIds = useMemo(() => new Set(favs.map((g) => g.id)), [favs])
 
   async function load(q: string, page: number, append: boolean) {
     const seq = ++seqRef.current
@@ -69,7 +88,12 @@ export default function MediaPicker({
 
   // Смена вкладки сбрасывает поиск; дебаунс при наборе; тренды грузим сразу
   useEffect(() => {
-    if (tab === 'emoji') return
+    if (tab === 'emoji') {
+      setFreqEmojis(getFrequentEmojis(user.id))
+      return
+    }
+    setFavs(getFavGifs(user.id, kind))
+    setFrequent(getFrequentGifs(user.id, kind))
     setItems([])
     const timer = setTimeout(() => void load(query.trim(), 1, false), query ? 350 : 0)
     return () => clearTimeout(timer)
@@ -90,6 +114,39 @@ export default function MediaPicker({
     setHasNext(false)
     onTabChange(next)
   }
+
+  function pickEmoji(em: string) {
+    recordEmojiUse(user.id, em)
+    onPickEmoji(em)
+  }
+
+  function pickGif(gif: GifItem) {
+    recordGifUse(user.id, kind, gif)
+    onPickGif({ url: gif.url, title: gif.title, width: gif.width, height: gif.height })
+  }
+
+  function gifCell(gif: GifItem, keyPrefix: string) {
+    const fav = favIds.has(gif.id)
+    return (
+      <div className="gif-picker-item" key={keyPrefix + gif.id}>
+        <button type="button" className="gif-picker-item-pick" title={gif.title || 'GIF'} onClick={() => pickGif(gif)}>
+          <img src={gif.preview} alt={gif.title || 'GIF'} loading="lazy" referrerPolicy="no-referrer" />
+        </button>
+        <button
+          type="button"
+          className={'gif-picker-fav' + (fav ? ' active' : '')}
+          title={fav ? 'Убрать из избранного' : 'В избранное'}
+          onClick={() => setFavs(toggleFavGif(user.id, kind, gif))}
+        >
+          <Icon name="star" size={14} />
+        </button>
+      </div>
+    )
+  }
+
+  // Частые без дублей с избранным, чтобы одна плитка не висела в обеих секциях
+  const frequentShown = frequent.filter((g) => !favIds.has(g.id))
+  const showSections = !query.trim() && (favs.length > 0 || frequentShown.length > 0)
 
   return (
     <div className="gif-picker" onKeyDown={(e) => e.key === 'Escape' && onClose()}>
@@ -117,13 +174,25 @@ export default function MediaPicker({
 
       {tab === 'emoji' ? (
         <div className="gif-picker-body">
+          {freqEmojis.length > 0 && (
+            <div>
+              <div className="gif-picker-emoji-cat">Часто используемые</div>
+              <div className="gif-picker-emojis">
+                {freqEmojis.map((em) => (
+                  <button type="button" key={'freq-' + em} className="gif-picker-emoji-btn" onClick={() => pickEmoji(em)}>
+                    <EmojiImg em={em} />
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           {EMOJI_CATEGORIES.map((cat) => (
             <div key={cat.name}>
               <div className="gif-picker-emoji-cat">{cat.name}</div>
               <div className="gif-picker-emojis">
                 {cat.emojis.map((em) => (
-                  <button type="button" key={em} className="gif-picker-emoji-btn" onClick={() => onPickEmoji(em)}>
-                    {em}
+                  <button type="button" key={em} className="gif-picker-emoji-btn" onClick={() => pickEmoji(em)}>
+                    <EmojiImg em={em} />
                   </button>
                 ))}
               </div>
@@ -142,24 +211,23 @@ export default function MediaPicker({
             onKeyDown={(event) => event.key === 'Enter' && event.preventDefault()}
           />
           <div className="gif-picker-body" onScroll={onScroll}>
-            {items.length > 0 && (
-              <div className="gif-picker-grid">
-                {items.map((gif) => (
-                  <button
-                    type="button"
-                    key={gif.id}
-                    className="gif-picker-item"
-                    title={gif.title || 'GIF'}
-                    onClick={() => onPickGif({ url: gif.url, title: gif.title, width: gif.width, height: gif.height })}
-                  >
-                    <img src={gif.preview} alt={gif.title || 'GIF'} loading="lazy" referrerPolicy="no-referrer" />
-                  </button>
-                ))}
-              </div>
+            {showSections && favs.length > 0 && (
+              <>
+                <div className="gif-picker-emoji-cat">Избранные</div>
+                <div className="gif-picker-grid">{favs.map((g) => gifCell(g, 'fav-'))}</div>
+              </>
             )}
+            {showSections && frequentShown.length > 0 && (
+              <>
+                <div className="gif-picker-emoji-cat">Часто используемые</div>
+                <div className="gif-picker-grid">{frequentShown.map((g) => gifCell(g, 'freq-'))}</div>
+              </>
+            )}
+            {showSections && items.length > 0 && <div className="gif-picker-emoji-cat">Популярные</div>}
+            {items.length > 0 && <div className="gif-picker-grid">{items.map((g) => gifCell(g, ''))}</div>}
             {loading && <div className="gif-picker-state">Загрузка…</div>}
             {!loading && error && <div className="gif-picker-state error">{error}</div>}
-            {!loading && !error && items.length === 0 && <div className="gif-picker-state">Ничего не нашлось</div>}
+            {!loading && !error && items.length === 0 && !showSections && <div className="gif-picker-state">Ничего не нашлось</div>}
           </div>
           <div className="gif-picker-note">Поиск — KLIPY</div>
         </>

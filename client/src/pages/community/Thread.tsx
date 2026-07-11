@@ -9,6 +9,7 @@ import { api, fileUrl } from '../../lib/api'
 import { replaceMentionsWithIds } from '../../lib/mentions'
 import { downscaleImage } from '../../lib/image'
 import { EMOJIS } from '../../lib/emoji'
+import EmojiImg from '../../components/EmojiImg'
 import { formatAgo, formatSize, renderContent, displayOf } from '../../lib/format'
 import { useIsMobile, useMobileActionsHost } from '../../lib/useIsMobile'
 import { useAppCtx } from '../../app/AppContext'
@@ -421,7 +422,7 @@ export default function Thread() {
                 key={r.emoji}
                 onClick={() => toggleReact(p.id, r.emoji)}
               >
-                {r.emoji} <span>{r.count}</span>
+                <EmojiImg em={r.emoji} /> <span>{r.count}</span>
               </button>
             ))}
             <button
@@ -451,7 +452,7 @@ export default function Thread() {
             <div className="th-emoji">
               {EMOJIS.map((em) => (
                 <button key={em} className="th-emoji-btn" onClick={() => toggleReact(p.id, em)}>
-                  {em}
+                  <EmojiImg em={em} />
                 </button>
               ))}
             </div>
@@ -615,14 +616,6 @@ export default function Thread() {
             >
               <Icon name="paperclip" size={20} />
             </button>
-            <button
-              type="button"
-              className="th-comp-ic"
-              title="GIF и стикеры"
-              onClick={() => setPickerTab((t) => (t === 'gifs' || t === 'stickers' ? null : 'gifs'))}
-            >
-              <Icon name="gif" size={22} />
-            </button>
             <div className={'th-comp-field' + (multiline ? ' multiline' : '')}>
               <textarea
                 ref={textareaRef}
@@ -642,8 +635,8 @@ export default function Thread() {
               <button
                 type="button"
                 className="th-comp-emoji"
-                title="Эмодзи"
-                onClick={() => setPickerTab((t) => (t === 'emoji' ? null : 'emoji'))}
+                title="Эмодзи, GIF и стикеры"
+                onClick={() => setPickerTab((t) => (t ? null : 'emoji'))}
               >
                 <Icon name="smile" size={20} />
               </button>

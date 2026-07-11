@@ -99,3 +99,50 @@ export const EMOJI_CATEGORIES: { name: string; emojis: string[] }[] = [
 
 // Плоский список — для реакций на посты форума и других мест без категорий.
 export const EMOJIS = EMOJI_CATEGORIES.flatMap((c) => c.emojis)
+
+// ===== Эмодзи картинками в стиле Apple (как в Telegram) =====
+// Системные глифы на Windows выглядят мультяшно и по-разному на разных ОС,
+// поэтому и в пикере, и в сообщениях рендерим PNG из пакета emoji-datasource-apple.
+// Имя файла — кодпоинты последовательности через дефис, в каноничной форме с FE0F.
+const APPLE_CDN = 'https://cdn.jsdelivr.net/npm/emoji-datasource-apple@15.1.2/img/apple/64/'
+
+function toCodes(seq: string): string {
+  // Кодпоинты в именах файлов дополнены нулями минимум до 4 знаков: 0031-fe0f-20e3
+  return [...seq].map((ch) => ch.codePointAt(0)!.toString(16).padStart(4, '0')).join('-')
+}
+
+// Клавиатуры шлют эмодзи и с FE0F, и без — приводим к каноничному имени файла
+// по нашему списку (ключ — последовательность без селекторов вариации).
+const CANONICAL = new Map<string, string>()
+for (const em of EMOJIS) CANONICAL.set(em.replace(/\uFE0F/g, ''), toCodes(em))
+
+export function appleEmojiUrl(seq: string): string {
+  const codes = CANONICAL.get(seq.replace(/\uFE0F/g, '')) ?? toCodes(seq)
+  return APPLE_CDN + codes + '.png'
+}
+
+// Последовательности эмодзи в тексте: флаги (пары региональных индикаторов — идут
+// первыми, иначе флаг распался бы на две «буквы»), затем квалифицированная база
+// (символ с эмодзи-видом по умолчанию, либо любой пиктографический + FE0F/тон кожи),
+// опциональный тон кожи и ZWJ-хвосты; в конце кейкапы (1️⃣).
+// «©» или «™» без FE0F намеренно НЕ матчатся — в тексте они остаются текстом.
+const EMOJI_SEQ =
+  '[\\u{1F1E6}-\\u{1F1FF}]{2}' +
+  '|(?:(?:\\p{Emoji_Presentation}\\uFE0F?|\\p{Extended_Pictographic}(?:\\uFE0F|(?=[\\u{1F3FB}-\\u{1F3FF}])))' +
+  '[\\u{1F3FB}-\\u{1F3FF}]?' +
+  '(?:\\u200D\\p{Extended_Pictographic}\\uFE0F?[\\u{1F3FB}-\\u{1F3FF}]?)*)' +
+  '|[0-9#*]\\uFE0F?\\u20E3'
+
+export function emojiRegex(): RegExp {
+  return new RegExp(EMOJI_SEQ, 'gu')
+}
+
+// Сообщение из одних эмодзи (до 6 штук) — рендерим их крупно, как в Telegram.
+export function isEmojiOnly(text: string): boolean {
+  const t = text.trim()
+  if (!t || t.length > 24) return false
+  const re = emojiRegex()
+  const count = (t.match(re) || []).length
+  if (count === 0 || count > 6) return false
+  return t.replace(emojiRegex(), '').trim() === ''
+}

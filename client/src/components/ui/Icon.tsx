@@ -223,14 +223,6 @@ const ICONS: Record<string, ReactNode> = {
       <path d="M9 9.5h.01M15 9.5h.01" />
     </>
   ),
-  gif: (
-    <>
-      <rect x="2.5" y="5" width="19" height="14" rx="3" />
-      <text x="12" y="15.3" textAnchor="middle" fontSize="7" fontWeight="700" fill="currentColor" stroke="none">
-        GIF
-      </text>
-    </>
-  ),
   play: <path d="M8 5.5v13l11-6.5z" fill="currentColor" stroke="currentColor" strokeWidth={1.5} strokeLinejoin="round" />,
   pause: (
     <g fill="currentColor" stroke="none">

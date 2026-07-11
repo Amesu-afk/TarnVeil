@@ -20,7 +20,7 @@ import { cx } from '../lib/ui'
 import { api, fileUrl } from '../lib/api'
 import { decryptList, getStatus, encryptFile, decryptFile } from '../lib/e2ee'
 import { downscaleImage } from '../lib/image'
-import { formatDayLabel, formatLastSeen, formatSize, formatTime, renderContent } from '../lib/format'
+import { formatDayLabel, formatLastSeen, formatSize, formatTime, isGifOnly, renderContent } from '../lib/format'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData, type Attachment, type DMMessage, type DMReactionSummary, type PersonUser } from '../app/AppData'
 import { useVoiceCtx } from '../app/VoiceProvider'
@@ -1143,7 +1143,12 @@ export default function DmPage() {
       <div className={cx('ms-row', own && 'own', m.pinned && 'pinned')} key={m.id} data-mid={m.id}>
         <div className="ms-message">
           <div
-            className={cx('ms-bubble', m.deletedAt && 'deleted')}
+            className={cx(
+              'ms-bubble',
+              m.deletedAt && 'deleted',
+              // Одна гифка/стикер без ответа и вложений — без пузыря (media-only)
+              !m.deletedAt && !m.attachmentUrl && !m.replyTo && !!m.content && isGifOnly(m.content) && 'media-only'
+            )}
             onClick={(event) => scheduleMessageMenu(event, m)}
             onDoubleClick={(event) => replyOnDoubleClick(event, m)}
             onContextMenu={(event) => openMessageMenu(event, m)}
@@ -1606,15 +1611,6 @@ export default function DmPage() {
               >
                 <Icon name="paperclip" size={20} />
               </button>
-              <button
-                type="button"
-                className="ms-comp-ic"
-                title="GIF и стикеры"
-                disabled={!!editingMessage}
-                onClick={() => setPickerTab((t) => (t === 'gifs' || t === 'stickers' ? null : 'gifs'))}
-              >
-                <Icon name="gif" size={22} />
-              </button>
               <div className={'ms-comp-field' + (multiline ? ' multiline' : '')}>
                 <textarea
                   ref={textareaRef}
@@ -1649,8 +1645,8 @@ export default function DmPage() {
                 <button
                   type="button"
                   className="ms-comp-emoji"
-                  title="Эмодзи"
-                  onClick={() => setPickerTab((t) => (t === 'emoji' ? null : 'emoji'))}
+                  title="Эмодзи, GIF и стикеры"
+                  onClick={() => setPickerTab((t) => (t ? null : 'emoji'))}
                 >
                   <Icon name="smile" size={20} />
                 </button>

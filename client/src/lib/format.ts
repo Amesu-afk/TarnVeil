@@ -1,5 +1,7 @@
 import { createElement, useState, useEffect, type ReactNode } from 'react'
 import { api } from './api'
+import { emojiRegex, isEmojiOnly } from './emoji'
+import EmojiImg from '../components/EmojiImg'
 
 // Форматирование имён и времени — вынесено из Chat.tsx, чтобы переиспользовать в новых страницах.
 
@@ -71,9 +73,27 @@ export function plural(n: number, one: string, few: string, many: string): strin
   return many
 }
 
-function parseTextWithMarkdown(text: string, keyPrefix: string): ReactNode[] {
+// Эмодзи в тексте → картинки Apple-стиля (EmojiImg), остальное — как было.
+// big — сообщение целиком из эмодзи, рендерим их крупно.
+function withEmoji(text: string, keyPrefix: string, big = false): ReactNode[] {
+  const re = emojiRegex()
+  const out: ReactNode[] = []
+  let last = 0
+  let k = 0
+  let m: RegExpExecArray | null
+  while ((m = re.exec(text))) {
+    if (m.index > last) out.push(text.slice(last, m.index))
+    out.push(createElement(EmojiImg, { key: `${keyPrefix}-em${k++}`, em: m[0], className: big ? 'big' : undefined }))
+    last = m.index + m[0].length
+  }
+  if (last === 0) return [text]
+  if (last < text.length) out.push(text.slice(last))
+  return out
+}
+
+function parseTextWithMarkdown(text: string, keyPrefix: string, bigEmoji = false): ReactNode[] {
   const parts = text.split(/(```[\s\S]*?```|`[^`\n]+`|\*\*[^*]+?\*\*|\*[^*]+?\*|~~[^~]+?~~)/g)
-  return parts.map((part, i) => {
+  return parts.flatMap((part, i) => {
     if (part.startsWith('```') && part.endsWith('```')) {
       const inside = part.slice(3, -3)
       const newlineIdx = inside.indexOf('\n')
@@ -84,15 +104,15 @@ function parseTextWithMarkdown(text: string, keyPrefix: string): ReactNode[] {
       return createElement('code', { key: `${keyPrefix}-${i}`, className: 'msg-code-inline' }, part.slice(1, -1))
     }
     if (part.startsWith('**') && part.endsWith('**')) {
-      return createElement('strong', { key: `${keyPrefix}-${i}` }, part.slice(2, -2))
+      return createElement('strong', { key: `${keyPrefix}-${i}` }, withEmoji(part.slice(2, -2), `${keyPrefix}-${i}`))
     }
     if (part.startsWith('*') && part.endsWith('*')) {
-      return createElement('em', { key: `${keyPrefix}-${i}` }, part.slice(1, -1))
+      return createElement('em', { key: `${keyPrefix}-${i}` }, withEmoji(part.slice(1, -1), `${keyPrefix}-${i}`))
     }
     if (part.startsWith('~~') && part.endsWith('~~')) {
-      return createElement('span', { key: `${keyPrefix}-${i}`, style: { textDecoration: 'line-through' } }, part.slice(2, -2))
+      return createElement('span', { key: `${keyPrefix}-${i}`, style: { textDecoration: 'line-through' } }, withEmoji(part.slice(2, -2), `${keyPrefix}-${i}`))
     }
-    return part
+    return withEmoji(part, `${keyPrefix}-${i}`, bigEmoji)
   })
 }
 
@@ -109,6 +129,13 @@ function gifEmbedUrl(raw: string): string | null {
   } catch {
     return null
   }
+}
+
+// Сообщение целиком из одной гифки/стикера? Такие рендерим без пузыря
+// (как в Telegram) — иначе вокруг картинки остаётся цветная рамка сообщения.
+export function isGifOnly(text: string): boolean {
+  const t = text.trim()
+  return !/\s/.test(t) && gifEmbedUrl(t) !== null
 }
 
 export function LinkPreview({ url, token }: { url: string; token?: string | null }) {
@@ -160,6 +187,8 @@ export function renderContent(
   onChannelClick?: (channelId: string, serverId: string) => void,
   token?: string | null
 ): ReactNode[] {
+  // Сообщение целиком из эмодзи — рендерим их крупно (как в Telegram)
+  const bigEmoji = isEmojiOnly(text)
   return text.split(/(https?:\/\/[^\s]+|<@[a-zA-Z0-9_-]+>|<#[a-zA-Z0-9_-]+>|<@&[a-zA-Z0-9_-]+>)/g).flatMap((part, i) => {
     if (/^https?:\/\//.test(part)) {
       const gif = gifEmbedUrl(part)
@@ -232,7 +261,7 @@ export function renderContent(
         '@' + label
       )]
     }
-    return parseTextWithMarkdown(part, `text-${i}`)
+    return parseTextWithMarkdown(part, `text-${i}`, bigEmoji)
   })
 }
 

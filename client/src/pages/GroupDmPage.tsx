@@ -8,7 +8,7 @@ import { Icon } from '../components/ui/Icon'
 import Modal from '../components/ui/Modal'
 import { api, fileUrl } from '../lib/api'
 import { downscaleImage } from '../lib/image'
-import { formatDayLabel, formatTime, renderContent } from '../lib/format'
+import { formatDayLabel, formatTime, isGifOnly, renderContent } from '../lib/format'
 import { cx } from '../lib/ui'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData, type Attachment, type GroupDm, type GroupDmMessage } from '../app/AppData'
@@ -343,7 +343,7 @@ export default function GroupDmPage() {
         {!own && <Avatar name={nameOf(message.sender)} url={message.sender.avatarUrl} size={32} online={online.has(message.senderId)} />}
         <div className="gdm-message">
           {!own && <div className="gdm-author">{nameOf(message.sender)}</div>}
-          <div className="gdm-bubble">
+          <div className={cx('gdm-bubble', !message.attachmentUrl && !!message.content && isGifOnly(message.content) && 'media-only')}>
             {message.content && <span>{renderContent(message.content, membersMap, undefined, undefined, undefined, token)}</span>}
             {message.attachmentUrl && (image ? (
               <img src={fileUrl(message.attachmentUrl)} alt="" onClick={() => window.open(fileUrl(message.attachmentUrl!), '_blank')} />
@@ -458,14 +458,6 @@ export default function GroupDmPage() {
             <button type="button" className="ms-comp-ic" title="Прикрепить файл" disabled={uploading} onClick={() => fileRef.current?.click()}>
               <Icon name="paperclip" size={20} />
             </button>
-            <button
-              type="button"
-              className="ms-comp-ic"
-              title="GIF и стикеры"
-              onClick={() => setPickerTab((t) => (t === 'gifs' || t === 'stickers' ? null : 'gifs'))}
-            >
-              <Icon name="gif" size={22} />
-            </button>
             <div className="ms-comp-field">
               <textarea
                 value={text}
@@ -483,8 +475,8 @@ export default function GroupDmPage() {
               <button
                 type="button"
                 className="ms-comp-emoji"
-                title="Эмодзи"
-                onClick={() => setPickerTab((t) => (t === 'emoji' ? null : 'emoji'))}
+                title="Эмодзи, GIF и стикеры"
+                onClick={() => setPickerTab((t) => (t ? null : 'emoji'))}
               >
                 <Icon name="smile" size={20} />
               </button>

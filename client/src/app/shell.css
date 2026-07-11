@@ -1493,6 +1493,28 @@
   overflow: hidden;
 }
 
+/* ===== Эмодзи картинками (Apple-стиль, как в Telegram) ===== */
+.emoji-img {
+  display: inline-block;
+  width: 1.3em;
+  height: 1.3em;
+  margin: 0 0.5px;
+  vertical-align: -0.3em;
+  object-fit: contain;
+}
+/* Сообщение из одних эмодзи — крупно */
+.emoji-img.big {
+  width: 42px;
+  height: 42px;
+  margin: 2px 1px;
+  vertical-align: middle;
+}
+.gif-picker-emoji-btn .emoji-img {
+  width: 24px;
+  height: 24px;
+  vertical-align: middle;
+}
+
 /* ===== Гифки: инлайн в сообщениях и поповер-пикер ===== */
 .msg-gif-wrap {
   display: block;
@@ -1594,13 +1616,18 @@
   column-gap: 6px;
 }
 .gif-picker-item {
+  position: relative;
   display: block;
   width: 100%;
   margin-bottom: 6px;
-  padding: 0;
   break-inside: avoid;
   border-radius: var(--r-sm);
   overflow: hidden;
+}
+.gif-picker-item-pick {
+  display: block;
+  width: 100%;
+  padding: 0;
 }
 .gif-picker-item img {
   display: block;
@@ -1609,6 +1636,37 @@
 }
 .gif-picker-item:hover {
   outline: 2px solid var(--brand);
+}
+/* Звёздочка «в избранное» поверх плитки: на десктопе появляется по ховеру,
+   на тач-устройствах видна всегда (ховера там нет) */
+.gif-picker-fav {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-sm);
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.gif-picker-item:hover .gif-picker-fav,
+.gif-picker-fav.active {
+  opacity: 1;
+}
+@media (hover: none) {
+  .gif-picker-fav {
+    opacity: 0.85;
+  }
+}
+.gif-picker-fav.active {
+  color: #ffd54a;
+}
+.gif-picker-fav.active svg path {
+  fill: currentColor;
 }
 .gif-picker-state {
   padding: var(--sp-3);
