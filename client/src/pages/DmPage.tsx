@@ -14,6 +14,7 @@ import PageShell from '../components/ui/PageShell'
 import Avatar from '../components/ui/Avatar'
 import Modal from '../components/ui/Modal'
 import VoiceMessage from '../components/VoiceMessage'
+import GifPicker from '../components/GifPicker'
 import { Icon } from '../components/ui/Icon'
 import { cx } from '../lib/ui'
 import { api, fileUrl } from '../lib/api'
@@ -218,6 +219,7 @@ export default function DmPage() {
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState('')
   const [emojiOpen, setEmojiOpen] = useState(false)
+  const [gifOpen, setGifOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [searchLoading, setSearchLoading] = useState(false)
@@ -769,10 +771,18 @@ export default function DmPage() {
     setPendingPreviewUrl(null)
     setUploadError('')
     setEmojiOpen(false)
+    setGifOpen(false)
   }
   function send(e: FormEvent) {
     e.preventDefault()
     submit()
+  }
+  // Выбор в GIF-пикере отправляет гифку сразу отдельным сообщением (как в Discord):
+  // в тексте уезжает только URL, получатели рендерят его инлайн-анимацией.
+  function sendGif(url: string) {
+    setGifOpen(false)
+    void enqueueDm(url, undefined, undefined, replyTo)
+    setReplyTo(null)
   }
   async function removeFriendAndLeave() {
     setMoreOpen(false)
@@ -1533,6 +1543,7 @@ export default function DmPage() {
               ))}
             </div>
           )}
+          {gifOpen && !editingMessage && <GifPicker onPick={(gif) => sendGif(gif.url)} onClose={() => setGifOpen(false)} />}
           {!editingMessage && (pendingFile || uploading || uploadError) && (
             <div className="ms-attach">
               {uploading ? (
@@ -1596,6 +1607,18 @@ export default function DmPage() {
               >
                 <Icon name="paperclip" size={20} />
               </button>
+              <button
+                type="button"
+                className="ms-comp-ic"
+                title="Отправить GIF"
+                disabled={!!editingMessage}
+                onClick={() => {
+                  setGifOpen((open) => !open)
+                  setEmojiOpen(false)
+                }}
+              >
+                <Icon name="gif" size={22} />
+              </button>
               <div className={'ms-comp-field' + (multiline ? ' multiline' : '')}>
                 <textarea
                   ref={textareaRef}
@@ -1627,7 +1650,15 @@ export default function DmPage() {
                   onPaste={handlePaste}
                   placeholder={editingMessage ? 'Измените сообщение…' : isMobile ? 'Сообщение…' : `Сообщение для ${nameOf(peer)}`}
                 />
-                <button type="button" className="ms-comp-emoji" title="Эмодзи" onClick={() => setEmojiOpen((o) => !o)}>
+                <button
+                  type="button"
+                  className="ms-comp-emoji"
+                  title="Эмодзи"
+                  onClick={() => {
+                    setEmojiOpen((o) => !o)
+                    setGifOpen(false)
+                  }}
+                >
                   <Icon name="smile" size={20} />
                 </button>
               </div>

@@ -21,6 +21,7 @@ import { keysRoutes } from './routes/keys'
 import { announcementRoutes } from './routes/announcements'
 import { favoritesRoutes } from './routes/favorites'
 import { searchRoutes } from './routes/search'
+import { gifRoutes } from './routes/gifs'
 import { setupSocket } from './socket'
 import { uploadsGuard } from './lib/uploadsAcl'
 import fastifyStatic from '@fastify/static'
@@ -90,6 +91,7 @@ export async function buildApp() {
   fastify.register(announcementRoutes) // /announcements, /admin/announcements (что нового)
   fastify.register(favoritesRoutes) // /favorites (избранное: друзья/сообщества)
   fastify.register(searchRoutes) // /search (посты форума и обсуждения)
+  fastify.register(gifRoutes) // /gifs (поиск гифок, прокси к Klipy)
 
   // Раздаём загруженные вложения по /uploads/<имя>. Папка должна существовать до регистрации.
   // Раздача ПРИВАТНАЯ: uploadsGuard пускает только с валидным медиа-токеном (?t=) и правами

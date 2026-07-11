@@ -96,6 +96,21 @@ function parseTextWithMarkdown(text: string, keyPrefix: string): ReactNode[] {
   })
 }
 
+// Ссылка на гифку? Такие рендерим инлайн-анимацией вместо ссылки с превью-карточкой:
+// .gif — с любого хоста (как og:image в lp-card, картинки по ссылкам уже хотлинкуются),
+// .webp — только с известных GIF-CDN (у Klipy маленькие варианты бывают webp-анимацией).
+function gifEmbedUrl(raw: string): string | null {
+  try {
+    const u = new URL(raw)
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return null
+    if (/\.gif$/i.test(u.pathname)) return raw
+    if (/(^|\.)(klipy\.com|klipy\.co|tenor\.com|giphy\.com)$/i.test(u.hostname) && /\.webp$/i.test(u.pathname)) return raw
+    return null
+  } catch {
+    return null
+  }
+}
+
 export function LinkPreview({ url, token }: { url: string; token?: string | null }) {
   const [meta, setMeta] = useState<{ title?: string; description?: string; image?: string; site?: string } | null>(null)
   const [loading, setLoading] = useState(true)
@@ -147,6 +162,16 @@ export function renderContent(
 ): ReactNode[] {
   return text.split(/(https?:\/\/[^\s]+|<@[a-zA-Z0-9_-]+>|<#[a-zA-Z0-9_-]+>|<@&[a-zA-Z0-9_-]+>)/g).flatMap((part, i) => {
     if (/^https?:\/\//.test(part)) {
+      const gif = gifEmbedUrl(part)
+      if (gif) {
+        return [
+          createElement(
+            'a',
+            { key: 'gif-' + i, href: part, target: '_blank', rel: 'noreferrer noopener', className: 'msg-gif-wrap', onClick: (e: Event) => e.stopPropagation() },
+            createElement('img', { src: gif, alt: 'GIF', className: 'msg-gif', loading: 'lazy', referrerPolicy: 'no-referrer' })
+          )
+        ]
+      }
       return [
         createElement('a', { key: 'link-' + i, href: part, target: '_blank', rel: 'noreferrer noopener', className: 'msg-link', onClick: (e: Event) => e.stopPropagation() }, part),
         createElement(LinkPreview, { key: 'preview-' + i, url: part, token })

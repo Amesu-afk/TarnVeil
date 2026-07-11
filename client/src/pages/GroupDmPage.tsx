@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import PageShell from '../components/ui/PageShell'
 import Avatar from '../components/ui/Avatar'
 import VoiceMessage from '../components/VoiceMessage'
+import GifPicker from '../components/GifPicker'
 import { Icon } from '../components/ui/Icon'
 import Modal from '../components/ui/Modal'
 import { api, fileUrl } from '../lib/api'
@@ -55,6 +56,7 @@ export default function GroupDmPage() {
   const [text, setText] = useState('')
   const [pendingFile, setPendingFile] = useState<Attachment | null>(null)
   const [uploading, setUploading] = useState(false)
+  const [gifOpen, setGifOpen] = useState(false)
   const [sendError, setSendError] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
@@ -174,10 +176,8 @@ export default function GroupDmPage() {
     }
   }
 
-  async function send(event: FormEvent) {
-    event.preventDefault()
-    const openText = text.trim()
-    if ((!openText && !pendingFile) || !group) return
+  async function deliver(openText: string, file: Attachment | null) {
+    if ((!openText && !file) || !group) return
     const clientId = `groupdm:${crypto.randomUUID()}`
     const optimistic: GroupDmMessage = {
       id: `pending:${clientId}`,
@@ -186,20 +186,18 @@ export default function GroupDmPage() {
       senderId: user.id,
       content: openText,
       createdAt: new Date().toISOString(),
-      attachmentUrl: pendingFile?.url ?? null,
-      attachmentName: pendingFile?.name ?? null,
-      attachmentType: pendingFile?.type ?? null,
-      attachmentSize: pendingFile?.size ?? null,
+      attachmentUrl: file?.url ?? null,
+      attachmentName: file?.name ?? null,
+      attachmentType: file?.type ?? null,
+      attachmentSize: file?.size ?? null,
       delivery: 'sending',
       sender: { id: user.id, username: user.username, displayName: user.displayName, avatarUrl: user.avatarUrl },
     }
     setMessages((prev) => [...prev, optimistic])
-    setText('')
-    setPendingFile(null)
     setSendError('')
     requestAnimationFrame(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }))
     try {
-      const delivered = await sendGroupDm(groupId, openText, pendingFile || undefined, clientId)
+      const delivered = await sendGroupDm(groupId, openText, file || undefined, clientId)
       if (activeGroupRef.current === groupId) setMessages((prev) => mergeGroupMessage(prev, delivered))
     } catch (reason) {
       setMessages((prev) =>
@@ -209,6 +207,23 @@ export default function GroupDmPage() {
       )
       setSendError(reason instanceof Error ? reason.message : 'Не удалось отправить сообщение')
     }
+  }
+
+  async function send(event: FormEvent) {
+    event.preventDefault()
+    const openText = text.trim()
+    const file = pendingFile
+    if (!openText && !file) return
+    setText('')
+    setPendingFile(null)
+    await deliver(openText, file)
+  }
+
+  // Гифка из пикера уезжает сразу отдельным сообщением: в тексте только URL,
+  // получатели рендерят его инлайн-анимацией (см. renderContent в lib/format).
+  function sendGif(url: string) {
+    setGifOpen(false)
+    void deliver(url, null)
   }
 
   async function leave() {
@@ -420,6 +435,7 @@ export default function GroupDmPage() {
         </div>
 
         <form className="ms-composer" onSubmit={send}>
+          {gifOpen && <GifPicker onPick={(gif) => sendGif(gif.url)} onClose={() => setGifOpen(false)} />}
           {pendingFile && (
             <div className="ms-attach">
               <Icon name="link" size={16} />
@@ -432,6 +448,9 @@ export default function GroupDmPage() {
             <input ref={fileRef} type="file" hidden onChange={upload} />
             <button type="button" className="ms-comp-ic" title="Прикрепить файл" disabled={uploading} onClick={() => fileRef.current?.click()}>
               <Icon name="paperclip" size={20} />
+            </button>
+            <button type="button" className="ms-comp-ic" title="Отправить GIF" onClick={() => setGifOpen((open) => !open)}>
+              <Icon name="gif" size={22} />
             </button>
             <div className="ms-comp-field">
               <textarea

@@ -304,6 +304,13 @@ export const api = {
   getLinkPreview: (url: string, token: string) =>
     request(`/og-preview?url=${encodeURIComponent(url)}`, {}, token),
 
+  // Поиск гифок (серверный прокси к Klipy). Пустой q — трендовые.
+  searchGifs: (q: string, page: number, token: string) =>
+    request(`/gifs?q=${encodeURIComponent(q)}&page=${page}`, {}, token) as Promise<{
+      items: { id: string; title: string; url: string; preview: string; width: number; height: number }[]
+      hasNext: boolean
+    }>,
+
   // --- Администрирование (доступно только админу) ---
   adminListUsers: (token: string) => request('/admin/users', {}, token),
 

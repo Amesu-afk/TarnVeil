@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useMemo, type ChangeEvent, type ClipboardE
 import { createPortal } from 'react-dom'
 import { useNavigate, useOutletContext, useParams } from 'react-router-dom'
 import Avatar from '../../components/ui/Avatar'
+import GifPicker from '../../components/GifPicker'
 import { Icon } from '../../components/ui/Icon'
 import { cx } from '../../lib/ui'
 import { api, fileUrl } from '../../lib/api'
@@ -81,6 +82,7 @@ export default function Thread() {
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const [replyTo, setReplyTo] = useState<ThreadPost | null>(null)
   const [emojiOpen, setEmojiOpen] = useState(false)
+  const [gifOpen, setGifOpen] = useState(false)
   const [pickerFor, setPickerFor] = useState<string | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const [pendingFile, setPendingFile] = useState<PendingFile | null>(null)
@@ -192,6 +194,19 @@ export default function Thread() {
   function send(e: FormEvent) {
     e.preventDefault()
     submit()
+  }
+  // Гифка из пикера уезжает сразу отдельным постом: в тексте только URL,
+  // получатели рендерят его инлайн-анимацией (см. renderContent в lib/format).
+  async function sendGif(url: string) {
+    if (!disc) return
+    setGifOpen(false)
+    try {
+      const r = await api.addPost(disc.id, { content: url, parentId: replyTo?.id }, token)
+      setDisc((prev) => (prev ? { ...prev, posts: [...prev.posts, r.post] } : prev))
+      setReplyTo(null)
+    } catch {
+      /* игнор */
+    }
   }
   const mentionCandidates = mentionQuery !== null
     ? community.members
@@ -550,6 +565,7 @@ export default function Thread() {
               ))}
             </div>
           )}
+          {gifOpen && <GifPicker onPick={(gif) => void sendGif(gif.url)} onClose={() => setGifOpen(false)} />}
           {(pendingFile || uploading || uploadError) && (
             <div className="th-attach">
               {uploading ? (
@@ -599,6 +615,17 @@ export default function Thread() {
             >
               <Icon name="paperclip" size={20} />
             </button>
+            <button
+              type="button"
+              className="th-comp-ic"
+              title="Отправить GIF"
+              onClick={() => {
+                setGifOpen((open) => !open)
+                setEmojiOpen(false)
+              }}
+            >
+              <Icon name="gif" size={22} />
+            </button>
             <div className={'th-comp-field' + (multiline ? ' multiline' : '')}>
               <textarea
                 ref={textareaRef}
@@ -615,7 +642,15 @@ export default function Thread() {
                 onPaste={handlePaste}
                 placeholder={replyTo ? `Ответить ${nameOf(replyTo.author)}` : 'Ответить в обсуждении'}
               />
-              <button type="button" className="th-comp-emoji" title="Эмодзи" onClick={() => setEmojiOpen((o) => !o)}>
+              <button
+                type="button"
+                className="th-comp-emoji"
+                title="Эмодзи"
+                onClick={() => {
+                  setEmojiOpen((o) => !o)
+                  setGifOpen(false)
+                }}
+              >
                 <Icon name="smile" size={20} />
               </button>
             </div>
