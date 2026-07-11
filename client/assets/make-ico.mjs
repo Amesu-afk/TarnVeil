@@ -12,13 +12,22 @@ const SRC = 'assets/icon-only.png'
 const OUT = 'build/icon.ico'
 const SIZES = [256, 128, 64, 48, 32, 24, 16]
 
-// Слегка скругляем углы, чтобы иконка не была глухим тёмным квадратом
-// (исходник 1024×1024 залит фоном целиком).
+// В исходнике призрак занимает лишь ~половину кадра (bbox 235..723 × 249..771 —
+// наследие Android-раскладки с большими полями). Для Windows-иконки его нужно
+// приблизить, иначе в 16 px (заголовок окна, списки проводника) остаётся тёмная
+// клякса. Кропим квадрат вокруг центра призрака (479, 510) — он занимает ~77% кадра.
+const CROP = 680
+const LEFT = 139
+const TOP = 170
+
+// Слегка скругляем углы, чтобы иконка не была глухим тёмным квадратом.
 const R = 120
 const mask = Buffer.from(
   `<svg width="1024" height="1024"><rect width="1024" height="1024" rx="${R}" ry="${R}"/></svg>`
 )
 const rounded = await sharp(SRC)
+  .extract({ left: LEFT, top: TOP, width: CROP, height: CROP })
+  .resize(1024, 1024)
   .composite([{ input: mask, blend: 'dest-in' }])
   .png()
   .toBuffer()
