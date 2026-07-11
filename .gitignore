@@ -8,8 +8,9 @@ out/
 build/
 *.tsbuildinfo
 
-# готовые exe десктопной сборки (electron-builder)
-client/release/
+# готовые exe десктопной сборки (electron-builder; release-tmp — запасная папка вывода,
+# когда win-unpacked заблокирован индексатором)
+client/release*/
 
 # логи
 *.log

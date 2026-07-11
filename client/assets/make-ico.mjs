@@ -1,6 +1,9 @@
 // Собираем build/icon.ico для Windows-сборки Electron из assets/icon-only.png.
-// Формат ICO простой: заголовок + каталог размеров + PNG-блобы (Windows Vista+
-// умеет PNG внутри ICO), поэтому пакуем сами, без отдельной зависимости.
+// ВАЖНО про формат: PNG-сжатие внутри ICO Windows гарантированно понимает только
+// для кадра 256×256; мелкие размеры (их и рисует проводник в списках) должны быть
+// классическими BMP (DIB), иначе Explorer местами показывает пустую иконку —
+// наступили на это с портативным exe. .NET при этом PNG-кадры читает, так что
+// проверка «иконка достаётся» может врать.
 // sharp идёт зависимостью @capacitor/assets — как и в rasterize.mjs.
 import sharp from 'sharp'
 import { mkdir, writeFile } from 'fs/promises'
@@ -20,12 +23,46 @@ const rounded = await sharp(SRC)
   .png()
   .toBuffer()
 
-const pngs = []
-for (const size of SIZES) {
-  pngs.push(await sharp(rounded).resize(size, size).png().toBuffer())
+// BMP-кадр иконки: BITMAPINFOHEADER + пиксели BGRA снизу вверх + AND-маска.
+// Прозрачность целиком в альфа-канале, поэтому AND-маска — нули.
+function toDib(raw, size) {
+  const rowSize = size * 4
+  const maskRow = Math.ceil(size / 32) * 4
+  const header = Buffer.alloc(40)
+  header.writeUInt32LE(40, 0) // размер заголовка
+  header.writeInt32LE(size, 4)
+  header.writeInt32LE(size * 2, 8) // высота двойная: цветные пиксели + AND-маска
+  header.writeUInt16LE(1, 12) // плоскости
+  header.writeUInt16LE(32, 14) // бит на пиксель
+  header.writeUInt32LE(0, 16) // без сжатия (BI_RGB)
+  header.writeUInt32LE(rowSize * size + maskRow * size, 20)
+  const xor = Buffer.alloc(rowSize * size)
+  for (let y = 0; y < size; y++) {
+    const srcRow = size - 1 - y // BMP хранит строки снизу вверх
+    for (let x = 0; x < size; x++) {
+      const si = (srcRow * size + x) * 4 // sharp отдаёт RGBA
+      const di = y * rowSize + x * 4
+      xor[di] = raw[si + 2]
+      xor[di + 1] = raw[si + 1]
+      xor[di + 2] = raw[si]
+      xor[di + 3] = raw[si + 3]
+    }
+  }
+  const and = Buffer.alloc(maskRow * size)
+  return Buffer.concat([header, xor, and])
 }
 
-// ICONDIR (6 байт) + ICONDIRENTRY (16 байт на размер) + данные PNG подряд
+const frames = []
+for (const size of SIZES) {
+  if (size === 256) {
+    frames.push(await sharp(rounded).resize(size, size).png().toBuffer())
+  } else {
+    const raw = await sharp(rounded).resize(size, size).ensureAlpha().raw().toBuffer()
+    frames.push(toDib(raw, size))
+  }
+}
+
+// ICONDIR (6 байт) + ICONDIRENTRY (16 байт на размер) + кадры подряд
 const header = Buffer.alloc(6)
 header.writeUInt16LE(0, 0) // зарезервировано
 header.writeUInt16LE(1, 2) // тип: 1 = иконка
@@ -41,12 +78,12 @@ for (let i = 0; i < SIZES.length; i++) {
   entry.writeUInt8(0, 3) // зарезервировано
   entry.writeUInt16LE(1, 4) // цветовые плоскости
   entry.writeUInt16LE(32, 6) // бит на пиксель
-  entry.writeUInt32LE(pngs[i].length, 8)
+  entry.writeUInt32LE(frames[i].length, 8)
   entry.writeUInt32LE(offset, 12)
   entries.push(entry)
-  offset += pngs[i].length
+  offset += frames[i].length
 }
 
 await mkdir('build', { recursive: true })
-await writeFile(OUT, Buffer.concat([header, ...entries, ...pngs]))
-console.log('wrote', OUT, `(${SIZES.join(', ')} px)`)
+await writeFile(OUT, Buffer.concat([header, ...entries, ...frames]))
+console.log('wrote', OUT, `(256 px = PNG, ${SIZES.slice(1).join(', ')} px = BMP)`)
