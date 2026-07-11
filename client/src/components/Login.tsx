@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
-import { api, fileUrl, setMediaToken, IS_ELECTRON } from '../lib/api'
+import { api, fileUrl, setMediaToken, appOrigin, IS_ELECTRON } from '../lib/api'
+import logoUrl from '../assets/logo-ghost.svg'
 import { bootstrapWithPassword } from '../lib/e2ee'
 import { Capacitor } from '@capacitor/core'
 
@@ -50,7 +51,7 @@ export default function Login({ onAuth }: Props) {
     <div className="center">
       <form className="auth-card" onSubmit={submit}>
         {Capacitor.isNativePlatform() && (
-          <img className="auth-logo" src="/logo-ghost.svg" alt="TarnVeil" width={108} height={108} />
+          <img className="auth-logo" src={logoUrl} alt="TarnVeil" width={108} height={108} />
         )}
         <h1 className="logo">TarnVeil</h1>
         <p className="subtitle">{mode === 'login' ? 'С возвращением!' : 'Создай аккаунт'}</p>
@@ -121,9 +122,11 @@ export default function Login({ onAuth }: Props) {
           </a>
         )}
 
+        {/* Абсолютный адрес: в Electron/Android страница открыта не с прод-домена,
+            и относительный /privacy.html вёл бы в никуда */}
         <a
           className="login-privacy"
-          href="/privacy.html"
+          href={`${appOrigin()}/privacy.html`}
           target="_blank"
           rel="noreferrer"
         >

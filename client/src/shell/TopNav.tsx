@@ -6,6 +6,9 @@ import { useAppData } from '../app/AppData'
 import Avatar from '../components/ui/Avatar'
 import { Icon } from '../components/ui/Icon'
 import { fileUrl } from '../lib/api'
+// Логотип импортом через сборщик, а не src="/logo-ghost.svg": абсолютный путь
+// ломается в упакованном Electron (страница открыта с file://, корень — корень диска)
+import logoUrl from '../assets/logo-ghost.svg'
 import { cx } from '../lib/ui'
 import CreateMenu from './CreateMenu'
 import ThemePicker from './ThemePicker'
@@ -134,7 +137,7 @@ export default function TopNav() {
     <>
     <header className="topnav">
       <div className="topnav-logo" title="TarnVeil">
-        <img src="/logo-ghost.svg" alt="TarnVeil" />
+        <img src={logoUrl} alt="TarnVeil" />
       </div>
 
       <nav className="topnav-nav">
