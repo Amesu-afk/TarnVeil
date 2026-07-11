@@ -259,6 +259,15 @@ button.link:hover {
   background: #1e9150;
 }
 
+/* Вариант для Windows — синий, чтобы платформы различались с одного взгляда */
+.download-app.windows {
+  background: #0b6cd4;
+}
+
+.download-app.windows:hover {
+  background: #0a5fbb;
+}
+
 .login-privacy {
   display: block;
   margin-top: 14px;

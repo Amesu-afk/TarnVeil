@@ -8,6 +8,9 @@ out/
 build/
 *.tsbuildinfo
 
+# готовые exe десктопной сборки (electron-builder)
+client/release/
+
 # логи
 *.log
 npm-debug.log*
