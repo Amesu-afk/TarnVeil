@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import type { ConnectionQuality } from 'livekit-client'
 import { useVoice, type AudioProcessing, type CallParticipant, type CallVideo } from '../lib/useVoice'
 import { useSpatial, type SpatialApi } from '../lib/useSpatial'
+import { startRingtone, stopRingtone } from '../lib/sounds'
 import { useAppCtx } from './AppContext'
 import { useAppData, type PersonUser } from './AppData'
 
@@ -276,6 +277,13 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       socket.off('server_access_revoked', onServerAccessRevoked)
     }
   }, [socket, endCallLocal, voiceChannelId, servers])
+
+  // Рингтон играет, пока висит входящий звонок; гаснет при принятии/отклонении/отмене.
+  useEffect(() => {
+    if (!incomingCall) return
+    startRingtone()
+    return () => stopRingtone()
+  }, [incomingCall])
 
   // Заметка о звонке («отклонён»/«не в сети») гаснет сама
   useEffect(() => {

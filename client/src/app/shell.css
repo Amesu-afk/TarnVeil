@@ -880,18 +880,46 @@
   border-radius: var(--r-lg);
   box-shadow: var(--sh-lg);
 }
-.incall-avatar {
-  animation: incallPulse 1.4s infinite;
+/* Аватар «дышит», а от него расходятся два кольца (второе — с полуфазовой задержкой).
+   Кольца висят на обёртке, потому что сам .ui-avatar режет содержимое скруглением. */
+.incall-avatar-wrap {
+  position: relative;
+  display: inline-flex;
+  animation: incallBreath 1.4s ease-in-out infinite;
 }
-@keyframes incallPulse {
-  0% {
-    box-shadow: 0 0 0 0 var(--brand-glow);
+.incall-avatar-wrap::before,
+.incall-avatar-wrap::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 32%; /* повторяет скругление квадратного аватара (size * 0.32) */
+  border: 2px solid var(--brand);
+  animation: incallRing 1.4s ease-out infinite;
+  pointer-events: none;
+}
+.incall-avatar-wrap::after {
+  animation-delay: 0.7s;
+}
+.incall-avatar {
+  box-shadow: 0 0 24px var(--brand-glow);
+}
+@keyframes incallBreath {
+  0%,
+  100% {
+    transform: scale(1);
   }
-  70% {
-    box-shadow: 0 0 0 16px transparent;
+  50% {
+    transform: scale(1.06);
+  }
+}
+@keyframes incallRing {
+  0% {
+    transform: scale(1);
+    opacity: 0.8;
   }
   100% {
-    box-shadow: 0 0 0 0 transparent;
+    transform: scale(1.8);
+    opacity: 0;
   }
 }
 .incall-title {

@@ -12,6 +12,7 @@ import type { Socket } from 'socket.io-client'
 import { api } from '../lib/api'
 import { connectSocket, disconnectSocket } from '../lib/socket'
 import { configure as e2eeConfigure, encryptDmContent, decryptDmContent, decryptList } from '../lib/e2ee'
+import { playNotification } from '../lib/sounds'
 import { useAppCtx } from './AppContext'
 
 export interface PersonUser {
@@ -368,6 +369,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       if (m.senderId !== meId && activeDmRef.current !== other.id) {
         setUnreadDms((prev) => ({ ...prev, [other.id]: (prev[other.id] || 0) + 1 }))
       }
+      // звук — и когда диалог открыт, но вкладка в фоне
+      if (m.senderId !== meId && (activeDmRef.current !== other.id || document.hidden)) playNotification()
     })
 
     sock.on('dm_message_updated', async (m: DMMessage) => {
@@ -405,6 +408,9 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       if (unread) {
         setUnreadGroupDms((prev) => ({ ...prev, [message.groupId]: (prev[message.groupId] || 0) + 1 }))
       }
+      if (message.senderId !== meId && (activeGroupDmRef.current !== message.groupId || document.hidden)) {
+        playNotification()
+      }
     })
 
     sock.on('group_dm_update', () => {
@@ -419,6 +425,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       (a: { serverId: string; discussionId: string; title?: string; authorId: string }) => {
         if (!a?.discussionId || a.authorId === meId) return
         if (activeDiscussionRef.current === a.discussionId) return
+        playNotification()
         setUnreadDiscussions((prev) => {
           const cur = prev[a.discussionId]
           return {
@@ -448,6 +455,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
 
     // живые заявки в друзья
     sock.on('friend_request', () => {
+      playNotification()
       loadFriends()
       loadRequests()
     })
@@ -466,6 +474,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
 
     // новое системное объявление «что нового» — прилетает всем сразу при публикации.
     sock.on('announcement_new', (a: Announcement) => {
+      playNotification()
       setAnnouncements((prev) => [a, ...prev].slice(0, 20))
     })
 

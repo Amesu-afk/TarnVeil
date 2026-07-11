@@ -13,7 +13,9 @@ export default function IncomingCall() {
   return (
     <div className="incall-overlay">
       <div className="incall">
-        <Avatar name={nameOf(from)} url={from.avatarUrl} size={72} className="incall-avatar" />
+        <span className="incall-avatar-wrap">
+          <Avatar name={nameOf(from)} url={from.avatarUrl} size={72} className="incall-avatar" />
+        </span>
         <div className="incall-title">Входящий звонок</div>
         <div className="incall-name">{nameOf(from)}</div>
         <div className="incall-actions">
