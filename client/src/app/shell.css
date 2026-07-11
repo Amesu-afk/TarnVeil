@@ -1071,6 +1071,83 @@
 }
 
 /* ===== Модалка настроек аккаунта ===== */
+/* Вкладки: слева навигация по разделам, справа содержимое активного раздела.
+   Скроллится только содержимое — сама модалка фиксированной высоты. */
+.ui-modal.settings-modal {
+  display: flex;
+  flex-direction: column;
+  height: min(620px, 86vh);
+  overflow-y: hidden;
+}
+.settings-layout {
+  display: flex;
+  gap: var(--sp-5);
+  flex: 1;
+  min-height: 0;
+}
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 180px;
+  flex-shrink: 0;
+}
+.settings-nav-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: var(--r-sm);
+  color: var(--text);
+  font-size: var(--fs-base);
+  font-weight: 600;
+  text-align: left;
+}
+.settings-nav-btn:hover {
+  background: var(--surface-2);
+  color: var(--text-bright);
+}
+.settings-nav-btn.active {
+  background: var(--surface-2);
+  color: var(--text-bright);
+  box-shadow: inset 2px 0 0 var(--brand);
+}
+.settings-nav-icon {
+  width: 20px;
+  text-align: center;
+  flex-shrink: 0;
+}
+.settings-content {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding-right: var(--sp-1);
+}
+/* Первый заголовок раздела — без верхнего отступа, чтобы вкладки начинались вровень */
+.settings-content .settings-label:first-child {
+  margin-top: 0;
+}
+/* Узкий экран (мобилка): навигация горизонтальной прокручиваемой полосой сверху */
+@media (max-width: 640px) {
+  .settings-layout {
+    flex-direction: column;
+    gap: var(--sp-3);
+  }
+  .settings-nav {
+    flex-direction: row;
+    width: auto;
+    overflow-x: auto;
+    flex-shrink: 0;
+    padding-bottom: 2px;
+  }
+  .settings-nav-btn {
+    white-space: nowrap;
+    padding: 8px 10px;
+  }
+  .settings-nav-btn.active {
+    box-shadow: inset 0 -2px 0 var(--brand);
+  }
+}
 .settings-panel {
   display: flex;
   flex-direction: column;
