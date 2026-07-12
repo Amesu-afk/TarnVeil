@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, ApiError, setAuthFailureHandler, setMediaToken } from './lib/api'
+import { initPush, stopPush } from './lib/push'
 import Login from './components/Login'
 import AppRoutes from './app/AppRoutes'
 
@@ -112,6 +113,13 @@ export default function App() {
     }
   }, [token, user])
 
+  // Register the native Android installation with FCM only after the session
+  // has been validated. On web and Electron initPush is a no-op.
+  useEffect(() => {
+    if (!token || !user) return
+    void initPush(token)
+  }, [token, user])
+
   function handleAuth(newToken: string, newUser: User) {
     localStorage.setItem('token', newToken)
     setToken(newToken)
@@ -121,6 +129,7 @@ export default function App() {
   }
 
   function handleLogout() {
+    if (token) void stopPush(token)
     localStorage.removeItem('token')
     setToken(null)
     setUser(null)

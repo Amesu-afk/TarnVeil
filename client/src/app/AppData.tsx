@@ -377,7 +377,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
         setUnreadDms((prev) => ({ ...prev, [other.id]: (prev[other.id] || 0) + 1 }))
       }
       // звук — и когда диалог открыт, но вкладка в фоне
-      if (m.senderId !== meId && (activeDmRef.current !== other.id || document.hidden)) playNotification()
+      if (m.senderId !== meId && (activeDmRef.current !== other.id || document.hidden)) playNotification(true)
     })
 
     sock.on('dm_message_updated', async (m: DMMessage) => {

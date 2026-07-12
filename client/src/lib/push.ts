@@ -8,14 +8,23 @@ import { api } from './api'
 type TapHandler = (data: Record<string, unknown>) => void
 let tapHandler: TapHandler | null = null
 // Что делать при тапе по уведомлению (например, открыть нужный диалог) — задаёт Chat.tsx
-export function onPushTap(h: TapHandler): void {
+export function onPushTap(h: TapHandler): () => void {
   tapHandler = h
+  return () => {
+    if (tapHandler === h) tapHandler = null
+  }
 }
 
 let started = false
 let currentToken: string | null = null
 let currentAuthToken: string | null = null
 let lastRegisteredToken: string | null = null
+
+// Android never lets an app change the sound of an existing notification channel.
+// v2 forces devices that already created the old channel with the invalid
+// res/raw/default sound to create a clean channel with the system default sound.
+const MESSAGE_CHANNEL_ID = 'messages_v2'
+const CALL_CHANNEL_ID = 'calls_v2'
 
 async function sendTokenToServer(token: string) {
   if (!currentAuthToken) return
@@ -50,11 +59,22 @@ export async function initPush(authToken: string): Promise<void> {
 
   started = true
   try {
-    // Каналы уведомлений Android: importance 4/5 = звук + heads-up; sound задаём явно,
-    // т.к. на части прошивок канал без sound создаётся беззвучным. (Настройки существующего
-    // канала Android потом менять не даёт — важно для первого создания.)
-    await PushNotifications.createChannel({ id: 'messages', name: 'Сообщения', importance: 4, visibility: 1, sound: 'default' })
-    await PushNotifications.createChannel({ id: 'calls', name: 'Звонки', importance: 5, visibility: 1, sound: 'default' })
+    // Каналы Android: importance 4/5 = звук + heads-up. Поле sound не задаём:
+    // Capacitor трактует "default" как имя файла res/raw/default, а не системный звук.
+    await PushNotifications.createChannel({
+      id: MESSAGE_CHANNEL_ID,
+      name: 'Сообщения',
+      importance: 4,
+      visibility: 1,
+      vibration: true,
+    })
+    await PushNotifications.createChannel({
+      id: CALL_CHANNEL_ID,
+      name: 'Звонки',
+      importance: 5,
+      visibility: 1,
+      vibration: true,
+    })
 
     await PushNotifications.removeAllListeners()
     await PushNotifications.addListener('registration', (t: Token) => {
@@ -63,6 +83,9 @@ export async function initPush(authToken: string): Promise<void> {
     })
     await PushNotifications.addListener('registrationError', (err) => {
       console.error('Push registration error:', err)
+    })
+    await PushNotifications.addListener('pushNotificationReceived', () => {
+      // Foreground display is handled by presentationOptions in capacitor.config.ts.
     })
     // Тап по уведомлению, когда приложение было свёрнуто/закрыто
     await PushNotifications.addListener('pushNotificationActionPerformed', (action: ActionPerformed) => {
@@ -94,4 +117,6 @@ export async function stopPush(authToken: string): Promise<void> {
     /* игнор */
   }
   started = false
+  currentAuthToken = null
+  lastRegisteredToken = null
 }

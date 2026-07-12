@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core'
 import notificationUrl from '../assets/sounds/notification.mp3'
 import ringtoneUrl from '../assets/sounds/ringtone.mp3'
 
@@ -47,13 +48,19 @@ if (typeof window !== 'undefined') {
 
 // «Поп» уведомления. Троттлинг: при пачке сообщений подряд звучит не чаще раза в 1.5 с.
 // play() может упасть из-за автоплей-политики (до первого жеста) — игнорируем.
-export function playNotification() {
+export function playNotification(systemNotificationExpected = false) {
+  // Direct messages also arrive through FCM on Android. Let the notification
+  // channel play one reliable sound instead of playing a second WebView sound.
+  if (systemNotificationExpected && Capacitor.isNativePlatform()) return
   const now = Date.now()
   if (now - lastNotifAt < 1500) return
   lastNotifAt = now
   const audio = ensureNotifAudio()
   audio.currentTime = 0
-  void audio.play().catch(() => {})
+  void audio.play().catch(() => {
+    // A rejected WebView autoplay must not suppress the next real attempt.
+    if (lastNotifAt === now) lastNotifAt = 0
+  })
 }
 
 let ringAudio: HTMLAudioElement | null = null

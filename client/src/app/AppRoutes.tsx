@@ -1,8 +1,9 @@
-import { lazy } from 'react'
-import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { lazy, useEffect } from 'react'
+import { HashRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom'
 import { AppProvider, type AppUser } from './AppContext'
 import AppShell from './AppShell'
 import HomePage from '../pages/HomePage'
+import { onPushTap } from '../lib/push'
 
 // HomePage грузится сразу (первый экран после входа), остальные страницы — по клику:
 // раньше все 14 маршрутов уходили эагерли в стартовый бандл (см. память по оптимизации).
@@ -20,6 +21,24 @@ const CommunityMembers = lazy(() => import('../pages/community/Members'))
 const CommunityAudit = lazy(() => import('../pages/community/Audit'))
 const AdminPage = lazy(() => import('../pages/AdminPage'))
 const JoinPage = lazy(() => import('../pages/JoinPage'))
+
+function PushNavigation() {
+  const navigate = useNavigate()
+
+  useEffect(
+    () =>
+      onPushTap((data) => {
+        const type = typeof data.type === 'string' ? data.type : ''
+        const fromUserId = typeof data.fromUserId === 'string' ? data.fromUserId : ''
+        const serverId = typeof data.serverId === 'string' ? data.serverId : ''
+        if ((type === 'dm' || type === 'call') && fromUserId) navigate(`/messages/${fromUserId}`)
+        else if (type === 'mention' && serverId) navigate(`/communities/${serverId}`)
+      }),
+    [navigate]
+  )
+
+  return null
+}
 
 // Корень нового интерфейса: контекст приложения + маршруты.
 // HashRouter — чтобы работало одинаково и в Electron (file://), и на VPS без серверных rewrite-правил.
@@ -39,6 +58,7 @@ export default function AppRoutes({
   return (
     <AppProvider value={{ token, user, onLogout, onUserUpdate, onTokenUpdate }}>
       <HashRouter>
+        <PushNavigation />
         <Routes>
           <Route element={<AppShell />}>
             <Route path="/" element={<HomePage />} />

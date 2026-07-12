@@ -526,14 +526,26 @@ export function setupSocket(io: Server) {
     addForeground(user.userId)
     io.emit('presence', presenceList())
 
-    // Мобильный клиент сообщает, свёрнуто ли приложение (visibilitychange) — от этого зависит,
-    // слать ли пуш при новом сообщении (см. hasForeground).
+    const deliverPendingCall = () => {
+      const pending = pendingCalls.get(user.userId)
+      if (!pending) return
+      pendingCalls.delete(user.userId)
+      const call = activeCalls.get(pending.room)
+      if (call?.invites.get(user.userId) === pending.from.id && online.has(pending.from.id)) {
+        socket.emit('incoming_call', { from: pending.from, room: pending.room })
+      }
+    }
+
+    // Мобильный клиент сообщает, свёрнуто ли приложение (visibilitychange). Это нужно,
+    // чтобы звонок, пришедший через push, появился в UI после возврата в приложение.
     on('app_state', ({ foreground: fg }: { foreground?: boolean }) => {
       const next = fg !== false
       if (socket.data.foreground === next) return
       socket.data.foreground = next
-      if (next) addForeground(user.userId)
-      else removeForeground(user.userId)
+      if (next) {
+        addForeground(user.userId)
+        deliverPendingCall()
+      } else removeForeground(user.userId)
     })
     sendVoiceStateToSocket(socket).catch(() => {})
 
@@ -551,14 +563,7 @@ export function setupSocket(io: Server) {
 
     // Если на нас «висит» звонок (звонили push-ом, пока приложение было закрыто) —
     // доставляем входящий звонок сейчас, когда соединение установлено.
-    const pending = pendingCalls.get(user.userId)
-    if (pending) {
-      pendingCalls.delete(user.userId)
-      const call = activeCalls.get(pending.room)
-      if (call?.invites.get(user.userId) === pending.from.id && online.has(pending.from.id)) {
-        socket.emit('incoming_call', { from: pending.from, room: pending.room })
-      }
-    }
+    deliverPendingCall()
 
     on('join_channel', async (channelId?: string) => {
       if (!channelId) return
@@ -704,18 +709,17 @@ export function setupSocket(io: Server) {
             authorName: message.author.displayName || message.author.username,
             content: content.slice(0, 100)
           })
-          // Пуш — если у получателя нет активного (foreground) устройства
-          if (!hasForeground(mem.userId)) {
-            sendPushToUser(
-              mem.userId,
-              {
-                title: `${message.author.displayName || message.author.username} упомянул вас`,
-                body: content.slice(0, 100) || '📎 Вложение',
-                data: { type: 'mention', serverId: channel.serverId, channelId }
-              },
-              'mention'
-            ).catch(() => {})
-          }
+          // Push is device-specific: a foreground desktop session must not suppress
+          // the notification on the user's Android devices.
+          sendPushToUser(
+            mem.userId,
+            {
+              title: `${message.author.displayName || message.author.username} упомянул вас`,
+              body: content.slice(0, 100) || '📎 Вложение',
+              data: { type: 'mention', serverId: channel.serverId, channelId }
+            },
+            'mention'
+          ).catch(() => {})
         }
       }
 
@@ -740,18 +744,15 @@ export function setupSocket(io: Server) {
             content: content.slice(0, 100)
           })
 
-          // Пуш — если у получателя нет активного (foreground) устройства
-          if (!hasForeground(targetUserId)) {
-            sendPushToUser(
-              targetUserId,
-              {
-                title: `${message.author.displayName || message.author.username} упомянул роль`,
-                body: content.slice(0, 100) || '📎 Вложение',
-                data: { type: 'mention', serverId: channel.serverId, channelId }
-              },
-              'mention'
-            ).catch(() => {})
-          }
+          sendPushToUser(
+            targetUserId,
+            {
+              title: `${message.author.displayName || message.author.username} упомянул роль`,
+              body: content.slice(0, 100) || '📎 Вложение',
+              data: { type: 'mention', serverId: channel.serverId, channelId }
+            },
+            'mention'
+          ).catch(() => {})
         }
       }
     })
@@ -841,20 +842,18 @@ export function setupSocket(io: Server) {
         io.to(`user:${recipientId}`).emit('dm_message', out)
         io.to(`user:${user.userId}`).emit('dm_message', out)
         if (created) {
-      // Пуш получателю — если у него нет активного (foreground) устройства. Свёрнутый
-      // Android-WebView ещё висит в online, поэтому проверяем именно foreground, а не online.
-          if (!hasForeground(recipientId)) {
-            sendPushToUser(
-              recipientId,
-              {
-                title: displayName,
-                // E2E-текст серверу недоступен — шлём обезличенное уведомление (без содержимого)
-                body: isE2E ? '🔒 Новое сообщение' : content || '📎 Вложение',
-                data: { type: 'dm', fromUserId: user.userId }
-              },
-              'dm'
-            ).catch(() => {})
-          }
+          // Always target registered Android devices. A web/desktop foreground
+          // socket is not evidence that the phone itself is in foreground.
+          sendPushToUser(
+            recipientId,
+            {
+              title: displayName,
+              // E2E-текст серверу недоступен — шлём обезличенное уведомление (без содержимого)
+              body: isE2E ? '🔒 Новое сообщение' : content || '📎 Вложение',
+              data: { type: 'dm', fromUserId: user.userId }
+            },
+            'dm'
+          ).catch(() => {})
         }
         ack?.({ ok: true, message: out })
       } catch (error) {
@@ -1102,7 +1101,14 @@ export function setupSocket(io: Server) {
         displayName,
         avatarUrl: socket.data.avatarUrl ?? null
       }
-      if (!online.has(toUserId)) {
+      const pushCall = () =>
+        sendPushToUser(
+          toUserId,
+          { title: 'Входящий звонок', body: `${displayName} звонит вам`, data: { type: 'call', fromUserId: user.userId, room } },
+          'call'
+        ).catch(() => {})
+
+      if (!hasForeground(toUserId)) {
         if (!pushEnabled()) {
           clearCallInvite(call, toUserId)
           closeCall(call, user.userId, false)
@@ -1111,15 +1117,14 @@ export function setupSocket(io: Server) {
         }
         const timer = scheduleInviteTimeout(call, toUserId, user.userId)
         pendingCalls.set(toUserId, { from, room, timer })
-        sendPushToUser(
-          toUserId,
-          { title: 'Входящий звонок', body: `${displayName} звонит вам`, data: { type: 'call', fromUserId: user.userId, room } },
-          'call'
-        ).catch(() => {})
+        pushCall()
         socket.emit('call_ringing', { toUserId, room })
         return
       }
 
+      // Foreground Android also gets a system notification; web/desktop clients
+      // have no registered FCM token, so this remains a no-op for them.
+      pushCall()
       scheduleInviteTimeout(call, toUserId, user.userId)
       io.to(`user:${toUserId}`).emit('incoming_call', { from, room })
       socket.emit('call_ringing', { toUserId, room })

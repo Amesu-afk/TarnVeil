@@ -36,7 +36,7 @@ interface PushPayload {
 export type PushCategory = 'dm' | 'mention' | 'call'
 
 // Канал уведомлений на устройстве (звук/важность) по категории.
-const ANDROID_CHANNEL: Record<PushCategory, string> = { dm: 'messages', mention: 'messages', call: 'calls' }
+const ANDROID_CHANNEL: Record<PushCategory, string> = { dm: 'messages_v2', mention: 'messages_v2', call: 'calls_v2' }
 // Какое поле User проверять для категории (dndEnabled проверяется отдельно, для всех разом).
 const PREF_FIELD: Record<PushCategory, 'notifyDm' | 'notifyMention' | 'notifyCall'> = {
   dm: 'notifyDm',
