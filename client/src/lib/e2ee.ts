@@ -245,6 +245,9 @@ export function configure(t: string, uid: string): void {
     loadPromise = null
   }
   void syncNativeNotificationSession({ userId: uid, authToken: t }).catch(() => {})
+  // Migrate the cached WebCrypto key to the Android Keystore-backed store even
+  // when this account has no existing conversations to decrypt on startup.
+  void ensureLoaded()
 }
 
 // Вызывается из Login сразу после входа — единственное место, где доступен пароль.
