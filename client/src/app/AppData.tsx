@@ -355,6 +355,13 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     sock.on('presence', (list: PersonUser[]) => setOnlineUsers(list))
     sock.on('voice_state', (st: Record<string, { userId: string }[]>) => setVoiceState(st || {}))
 
+    // Сообщаем серверу, активно ли приложение (видимо ли). На мобилке свёрнутый WebView ещё
+    // висит подключённым, поэтому пуш сервер шлёт по «нет активного устройства», а не «оффлайн».
+    const emitAppState = () => sock.emit('app_state', { foreground: !document.hidden })
+    sock.on('connect', emitAppState)
+    emitAppState()
+    document.addEventListener('visibilitychange', emitAppState)
+
     sock.on('dm_message', async (m: DMMessage) => {
       const other = m.senderId === meId ? m.recipient : m.sender
       if (!other) return
@@ -510,6 +517,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       .catch(() => {})
 
     return () => {
+      document.removeEventListener('visibilitychange', emitAppState)
+      sock.off('connect', emitAppState)
       sock.off('presence')
       sock.off('voice_state')
       sock.off('dm_message')

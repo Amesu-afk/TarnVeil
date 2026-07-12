@@ -121,6 +121,23 @@ function dmMessageOutput(message: DmMessageWithRelations) {
 // Кто сейчас онлайн (userId -> данные + число подключений)
 const online = new Map<string, { username: string; displayName: string; statusText: string | null; count: number }>()
 
+// Сколько «активных» (foreground) сокетов у пользователя. Клиент шлёт app_state при
+// сворачивании/разворачивании (visibilitychange). Пуш получателю шлём, когда активных нет —
+// иначе свёрнутый Android-WebView ещё висит в online (сокет не отвалился по таймауту), сервер
+// считал бы юзера онлайн и пуш бы не ушёл, а замороженная вкладка сообщение не показывает.
+const foreground = new Map<string, number>()
+function hasForeground(userId: string): boolean {
+  return (foreground.get(userId) || 0) > 0
+}
+function addForeground(userId: string): void {
+  foreground.set(userId, (foreground.get(userId) || 0) + 1)
+}
+function removeForeground(userId: string): void {
+  const n = Math.max(0, (foreground.get(userId) || 0) - 1)
+  if (n === 0) foreground.delete(userId)
+  else foreground.set(userId, n)
+}
+
 // Кто в каких голосовых каналах: channelId -> Map<socketId, {userId, username, displayName}>
 const voiceRooms = new Map<string, Map<string, { userId: string; username: string; displayName: string }>>()
 
@@ -504,7 +521,20 @@ export function setupSocket(io: Server) {
         statusText: (socket.data.statusText as string | null) ?? null,
         count: 1
       })
+    // Новый сокет считаем активным (foreground); клиент уточнит через app_state, если свёрнут.
+    socket.data.foreground = true
+    addForeground(user.userId)
     io.emit('presence', presenceList())
+
+    // Мобильный клиент сообщает, свёрнуто ли приложение (visibilitychange) — от этого зависит,
+    // слать ли пуш при новом сообщении (см. hasForeground).
+    on('app_state', ({ foreground: fg }: { foreground?: boolean }) => {
+      const next = fg !== false
+      if (socket.data.foreground === next) return
+      socket.data.foreground = next
+      if (next) addForeground(user.userId)
+      else removeForeground(user.userId)
+    })
     sendVoiceStateToSocket(socket).catch(() => {})
 
     // Кастомный статус: сохраняем в БД + обновляем presence живьём для всех
@@ -674,8 +704,8 @@ export function setupSocket(io: Server) {
             authorName: message.author.displayName || message.author.username,
             content: content.slice(0, 100)
           })
-          // Отправка пуш-уведомления (если получатель оффлайн)
-          if (!online.has(mem.userId)) {
+          // Пуш — если у получателя нет активного (foreground) устройства
+          if (!hasForeground(mem.userId)) {
             sendPushToUser(
               mem.userId,
               {
@@ -710,8 +740,8 @@ export function setupSocket(io: Server) {
             content: content.slice(0, 100)
           })
 
-          // Отправка пуш-уведомления (если получатель оффлайн)
-          if (!online.has(targetUserId)) {
+          // Пуш — если у получателя нет активного (foreground) устройства
+          if (!hasForeground(targetUserId)) {
             sendPushToUser(
               targetUserId,
               {
@@ -811,8 +841,9 @@ export function setupSocket(io: Server) {
         io.to(`user:${recipientId}`).emit('dm_message', out)
         io.to(`user:${user.userId}`).emit('dm_message', out)
         if (created) {
-      // Push получателю — только если он сейчас не онлайн (в приложении и так увидит через сокет)
-          if (!online.has(recipientId)) {
+      // Пуш получателю — если у него нет активного (foreground) устройства. Свёрнутый
+      // Android-WebView ещё висит в online, поэтому проверяем именно foreground, а не online.
+          if (!hasForeground(recipientId)) {
             sendPushToUser(
               recipientId,
               {
@@ -1283,6 +1314,7 @@ export function setupSocket(io: Server) {
     })
 
     on('disconnect', () => {
+      if (socket.data.foreground) removeForeground(user.userId)
       const e = online.get(user.userId)
       if (e) {
         e.count--

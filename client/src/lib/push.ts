@@ -50,8 +50,10 @@ export async function initPush(authToken: string): Promise<void> {
 
   started = true
   try {
-    // Каналы уведомлений Android: у звонков выше важность и свой звук
-    await PushNotifications.createChannel({ id: 'messages', name: 'Сообщения', importance: 4, visibility: 1 })
+    // Каналы уведомлений Android: importance 4/5 = звук + heads-up; sound задаём явно,
+    // т.к. на части прошивок канал без sound создаётся беззвучным. (Настройки существующего
+    // канала Android потом менять не даёт — важно для первого создания.)
+    await PushNotifications.createChannel({ id: 'messages', name: 'Сообщения', importance: 4, visibility: 1, sound: 'default' })
     await PushNotifications.createChannel({ id: 'calls', name: 'Звонки', importance: 5, visibility: 1, sound: 'default' })
 
     await PushNotifications.removeAllListeners()

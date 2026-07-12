@@ -7,31 +7,71 @@ import ringtoneUrl from '../assets/sounds/ringtone.mp3'
 let notifAudio: HTMLAudioElement | null = null
 let lastNotifAt = 0
 
-// «Поп» уведомления. Троттлинг: при пачке сообщений подряд звучит не чаще раза в 1.5 с.
-// play() может упасть из-за автоплей-политики (до первого клика по странице) — игнорируем.
-export function playNotification() {
-  const now = Date.now()
-  if (now - lastNotifAt < 1500) return
-  lastNotifAt = now
+function ensureNotifAudio(): HTMLAudioElement {
   if (!notifAudio) {
     notifAudio = new Audio(notificationUrl)
     notifAudio.volume = 0.5
   }
-  notifAudio.currentTime = 0
-  void notifAudio.play().catch(() => {})
+  return notifAudio
+}
+
+// Мобильные WebView (в т.ч. Android-сборка) блокируют автоплей до ПЕРВОГО жеста
+// пользователя: без «разблокировки» notifAudio.play() на сокет-событии тихо падает, и
+// звук уведомления не слышен. По первому касанию/клику проигрываем звуки без звука
+// (muted) и ставим на паузу — этого хватает, чтобы дальше play() по событию работал.
+let audioUnlocked = false
+function unlockAudio() {
+  if (audioUnlocked) return
+  audioUnlocked = true
+  for (const el of [ensureNotifAudio(), ensureRingAudio()]) {
+    const prevMuted = el.muted
+    el.muted = true
+    void el
+      .play()
+      .then(() => {
+        el.pause()
+        el.currentTime = 0
+        el.muted = prevMuted
+      })
+      .catch(() => {
+        el.muted = prevMuted
+      })
+  }
+}
+if (typeof window !== 'undefined') {
+  const opts = { once: true, capture: true } as const
+  window.addEventListener('pointerdown', unlockAudio, opts)
+  window.addEventListener('touchstart', unlockAudio, opts)
+  window.addEventListener('keydown', unlockAudio, opts)
+}
+
+// «Поп» уведомления. Троттлинг: при пачке сообщений подряд звучит не чаще раза в 1.5 с.
+// play() может упасть из-за автоплей-политики (до первого жеста) — игнорируем.
+export function playNotification() {
+  const now = Date.now()
+  if (now - lastNotifAt < 1500) return
+  lastNotifAt = now
+  const audio = ensureNotifAudio()
+  audio.currentTime = 0
+  void audio.play().catch(() => {})
 }
 
 let ringAudio: HTMLAudioElement | null = null
 
-// Рингтон входящего звонка — играет по кругу, пока звонок не принят/отклонён/отменён.
-export function startRingtone() {
+function ensureRingAudio(): HTMLAudioElement {
   if (!ringAudio) {
     ringAudio = new Audio(ringtoneUrl)
     ringAudio.loop = true
     ringAudio.volume = 0.6
   }
-  ringAudio.currentTime = 0
-  void ringAudio.play().catch(() => {})
+  return ringAudio
+}
+
+// Рингтон входящего звонка — играет по кругу, пока звонок не принят/отклонён/отменён.
+export function startRingtone() {
+  const audio = ensureRingAudio()
+  audio.currentTime = 0
+  void audio.play().catch(() => {})
 }
 
 export function stopRingtone() {
