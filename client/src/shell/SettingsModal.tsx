@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'r
 import { useNavigate } from 'react-router-dom'
 import Modal from '../components/ui/Modal'
 import Avatar from '../components/ui/Avatar'
+import { Icon } from '../components/ui/Icon'
 import { api, appOrigin } from '../lib/api'
 import { rewrapForNewPassword } from '../lib/e2ee'
 import { downscaleImage } from '../lib/image'
@@ -21,12 +22,14 @@ interface AdminUser {
 
 type SettingsTab = 'profile' | 'voice' | 'notifications' | 'privacy' | 'account'
 
-const TABS: { id: SettingsTab; icon: string; label: string }[] = [
-  { id: 'profile', icon: '👤', label: 'Профиль' },
-  { id: 'voice', icon: '🎙️', label: 'Голос и звук' },
-  { id: 'notifications', icon: '🔔', label: 'Уведомления' },
-  { id: 'privacy', icon: '🚫', label: 'Приватность' },
-  { id: 'account', icon: '🔑', label: 'Аккаунт' },
+// Навигация — только текст (без иконок): у активного пункта акцентная полоса слева.
+// sub — подзаголовок в шапке активного раздела.
+const TABS: { id: SettingsTab; label: string; sub: string }[] = [
+  { id: 'profile', label: 'Профиль', sub: 'Как вас видят другие' },
+  { id: 'voice', label: 'Голос и звук', sub: 'Устройства и обработка микрофона' },
+  { id: 'notifications', label: 'Уведомления', sub: 'Что присылать в push' },
+  { id: 'privacy', label: 'Приватность', sub: 'Блокировки и данные' },
+  { id: 'account', label: 'Аккаунт', sub: 'Пароль, сессия и удаление' },
 ]
 
 // Настройки аккаунта, разбитые на вкладки (навигация слева, как в Discord):
@@ -205,6 +208,8 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
     }
   }
 
+  const activeMeta = TABS.find((t) => t.id === tab)!
+
   return (
     <Modal title="Настройки" onClose={onClose} width={720} className="settings-modal">
       <div className="settings-layout">
@@ -216,13 +221,17 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
               className={cx('settings-nav-btn', tab === t.id && 'active')}
               onClick={() => switchTab(t.id)}
             >
-              <span className="settings-nav-icon">{t.icon}</span>
               {t.label}
             </button>
           ))}
         </nav>
 
         <div className="settings-content">
+          <header className="settings-head">
+            <h3>{activeMeta.label}</h3>
+            <p>{activeMeta.sub}</p>
+          </header>
+
           {tab === 'profile' && (
             <div className="settings-panel">
               <label className="settings-label">Аватар</label>
@@ -450,23 +459,23 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
                 {user.isAdmin && (
                   <button
                     type="button"
-                    className="primary"
+                    className="primary settings-action-btn"
                     onClick={() => {
                       onClose()
                       nav('/admin')
                     }}
                   >
-                    🛡 Админ-панель
+                    <Icon name="shield" size={16} /> Админ-панель
                   </button>
                 )}
-                <button type="button" className="btn-danger" onClick={onLogout}>
-                  ⎋ Выйти из аккаунта
+                <button type="button" className="btn-danger settings-action-btn" onClick={onLogout}>
+                  <Icon name="leave" size={16} /> Выйти из аккаунта
                 </button>
               </div>
 
               <div className="settings-danger-zone">
-                <button type="button" className="btn-danger" onClick={() => setDelOpen((o) => !o)}>
-                  🗑 Удалить аккаунт
+                <button type="button" className="btn-danger settings-action-btn" onClick={() => setDelOpen((o) => !o)}>
+                  <Icon name="trash" size={16} /> Удалить аккаунт
                 </button>
                 {delOpen && (
                   <form className="set-pw-form" onSubmit={doDeleteAccount}>
