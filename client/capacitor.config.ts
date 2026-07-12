@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 import type {} from '@capacitor/push-notifications';
 
 const config: CapacitorConfig = {
-  appId: 'com.voxgrid.app',
+  appId: 'ru.tarnveil.app',
   appName: 'TarnVeil',
   webDir: 'dist',
   server: {
