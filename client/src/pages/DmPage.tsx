@@ -21,7 +21,7 @@ import { cx } from '../lib/ui'
 import { api, fileUrl } from '../lib/api'
 import { decryptList, getStatus, encryptFile, decryptFile } from '../lib/e2ee'
 import { downscaleImage } from '../lib/image'
-import { formatDayLabel, formatLastSeen, formatSize, formatTime, isGifOnly, renderContent } from '../lib/format'
+import { formatDayLabel, formatLastSeen, formatSize, formatTime, isGifOnly, isEmojiOnly, renderContent } from '../lib/format'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData, type Attachment, type DMMessage, type DMReactionSummary, type PersonUser } from '../app/AppData'
 import { useVoiceCtx } from '../app/VoiceProvider'
@@ -1148,7 +1148,9 @@ export default function DmPage() {
               'ms-bubble',
               m.deletedAt && 'deleted',
               // Одна гифка/стикер без ответа и вложений — без пузыря (media-only)
-              !m.deletedAt && !m.attachmentUrl && !m.replyTo && !!m.content && isGifOnly(m.content) && 'media-only'
+              !m.deletedAt && !m.attachmentUrl && !m.replyTo && !!m.content && isGifOnly(m.content) && 'media-only',
+              // Сообщение из одних эмодзи — тоже без фиолетового пузыря, только крупные эмодзи
+              !m.deletedAt && !m.attachmentUrl && !m.replyTo && !!m.content && isEmojiOnly(m.content) && 'emoji-only'
             )}
             onClick={(event) => scheduleMessageMenu(event, m)}
             onDoubleClick={(event) => replyOnDoubleClick(event, m)}

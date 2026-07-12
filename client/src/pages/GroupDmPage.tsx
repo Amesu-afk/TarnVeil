@@ -8,7 +8,7 @@ import { Icon } from '../components/ui/Icon'
 import Modal from '../components/ui/Modal'
 import { api, fileUrl } from '../lib/api'
 import { downscaleImage } from '../lib/image'
-import { formatDayLabel, formatTime, isGifOnly, renderContent } from '../lib/format'
+import { formatDayLabel, formatTime, isGifOnly, isEmojiOnly, renderContent } from '../lib/format'
 import { cx } from '../lib/ui'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData, type Attachment, type GroupDm, type GroupDmMessage } from '../app/AppData'
@@ -343,7 +343,7 @@ export default function GroupDmPage() {
         {!own && <Avatar name={nameOf(message.sender)} url={message.sender.avatarUrl} size={32} online={online.has(message.senderId)} />}
         <div className="gdm-message">
           {!own && <div className="gdm-author">{nameOf(message.sender)}</div>}
-          <div className={cx('gdm-bubble', !message.attachmentUrl && !!message.content && isGifOnly(message.content) && 'media-only')}>
+          <div className={cx('gdm-bubble', !message.attachmentUrl && !!message.content && isGifOnly(message.content) && 'media-only', !message.attachmentUrl && !!message.content && isEmojiOnly(message.content) && 'emoji-only')}>
             {message.content && <span>{renderContent(message.content, membersMap, undefined, undefined, undefined, token)}</span>}
             {message.attachmentUrl && (image ? (
               <img src={fileUrl(message.attachmentUrl)} alt="" onClick={() => window.open(fileUrl(message.attachmentUrl!), '_blank')} />

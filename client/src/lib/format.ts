@@ -3,6 +3,10 @@ import { api } from './api'
 import { emojiRegex, isEmojiOnly } from './emoji'
 import EmojiImg from '../components/EmojiImg'
 
+// Предикат «сообщение целиком из эмодзи» переиспользуют страницы чатов,
+// чтобы рендерить такое сообщение без пузыря — рядом с isGifOnly.
+export { isEmojiOnly }
+
 // Форматирование имён и времени — вынесено из Chat.tsx, чтобы переиспользовать в новых страницах.
 
 // Имя для отображения: ник, если задан, иначе логин.

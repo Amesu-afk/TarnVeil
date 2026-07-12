@@ -1175,6 +1175,28 @@
   z-index: 2;
   color: rgba(255, 255, 255, 0.92);
 }
+/* Сообщение из одних эмодзи — без фиолетового пузыря: только крупные эмодзи,
+   время и галочки приглушённо сбоку снизу (как в Telegram) */
+.ms-bubble.emoji-only,
+.ms-row.own .ms-bubble.emoji-only,
+.gdm-bubble.emoji-only,
+.gdm-row.own .gdm-bubble.emoji-only {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 4px;
+  padding: 0;
+  background: transparent;
+}
+.ms-bubble.emoji-only .ms-time,
+.ms-bubble.emoji-only .ms-edited,
+.gdm-bubble.emoji-only .gdm-time {
+  margin-left: 0;
+  color: var(--text-muted);
+}
+.ms-bubble.emoji-only .ms-delivery:not(.read):not(.error),
+.gdm-bubble.emoji-only > svg {
+  color: var(--text-muted);
+}
 .ms-reactions {
   display: flex;
   flex-wrap: wrap;
