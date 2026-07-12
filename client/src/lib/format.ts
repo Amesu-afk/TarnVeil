@@ -138,6 +138,30 @@ export function isGifOnly(text: string): boolean {
   return !/\s/.test(t) && gifEmbedUrl(t) !== null
 }
 
+// Стикеры шлём тем же голым URL, что и гифки, но с меткой #sticker во фрагменте:
+// браузер её игнорирует при загрузке картинки, а превью списка диалогов по ней
+// отличает «Стикер» от «GIF». Старые сообщения без метки считаем гифкой.
+export function markSticker(url: string): string {
+  return /#/.test(url) ? url : url + '#sticker'
+}
+
+// Однострочное превью последнего сообщения для списков диалогов и уведомлений:
+// голая гифка/стикер → короткая подпись вместо длинной ссылки, эмодзи → картинками
+// Apple-стиля (в списках раньше показывался системный глиф), остальное — текстом.
+export function renderPreview(text: string, keyPrefix = 'pv'): ReactNode[] {
+  const t = text.trim()
+  if (isGifOnly(t)) {
+    let sticker = false
+    try {
+      sticker = new URL(t).hash === '#sticker'
+    } catch {
+      /* невалидный URL — просто «GIF» */
+    }
+    return [sticker ? 'Стикер' : 'GIF']
+  }
+  return withEmoji(text, keyPrefix)
+}
+
 export function LinkPreview({ url, token }: { url: string; token?: string | null }) {
   const [meta, setMeta] = useState<{ title?: string; description?: string; image?: string; site?: string } | null>(null)
   const [loading, setLoading] = useState(true)

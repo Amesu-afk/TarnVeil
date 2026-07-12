@@ -5,7 +5,7 @@ import Avatar from '../components/ui/Avatar'
 import { Icon } from '../components/ui/Icon'
 import { cx } from '../lib/ui'
 import { api } from '../lib/api'
-import { formatEventWhen, formatTime } from '../lib/format'
+import { formatEventWhen, formatTime, renderPreview } from '../lib/format'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData, type Conversation } from '../app/AppData'
 import { useVoiceCtx } from '../app/VoiceProvider'
@@ -146,7 +146,7 @@ function DesktopHome() {
             <span className="hm-convo-time">{convoTime(c.lastAt)}</span>
           </div>
           <div className="hm-convo-bottom">
-            <span className="hm-convo-last">{c.lastContent || '—'}</span>
+            <span className="hm-convo-last">{c.lastContent ? renderPreview(c.lastContent, id) : '—'}</span>
             {unread ? <span className="hm-unread">{unread > 99 ? '99+' : unread}</span> : null}
           </div>
         </div>

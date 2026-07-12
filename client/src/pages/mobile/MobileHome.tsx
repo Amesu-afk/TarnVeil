@@ -9,7 +9,7 @@ import { NotificationsList, useNotifCount } from '../../shell/Notifications'
 import SettingsModal from '../../shell/SettingsModal'
 import { api, fileUrl } from '../../lib/api'
 import { cx } from '../../lib/ui'
-import { formatAgo, formatEventWhen, formatTime } from '../../lib/format'
+import { formatAgo, formatEventWhen, formatTime, renderPreview } from '../../lib/format'
 import { useAppCtx } from '../../app/AppContext'
 import { useAppData, type Conversation } from '../../app/AppData'
 import { useVoiceCtx } from '../../app/VoiceProvider'
@@ -177,7 +177,7 @@ export default function MobileHome() {
             <span className="m-convo-time">{convoTime(c.lastAt)}</span>
           </div>
           <div className="m-convo-text">
-            <span className="m-convo-last">{c.lastContent || '—'}</span>
+            <span className="m-convo-last">{c.lastContent ? renderPreview(c.lastContent, c.user.id) : '—'}</span>
             {unread ? <span className="m-badge">{unread > 99 ? '99+' : unread}</span> : null}
           </div>
           <div className="m-convo-tag">
@@ -380,7 +380,7 @@ export default function MobileHome() {
                         <Avatar name={nameOf(c.user)} url={c.user.avatarUrl} size={40} online={online.has(c.user.id)} />
                         <div className="nt-item-body">
                           <div className="nt-item-name">{nameOf(c.user)}</div>
-                          <div className="nt-item-sub">{c.lastContent || '—'}</div>
+                          <div className="nt-item-sub">{c.lastContent ? renderPreview(c.lastContent, c.user.id) : '—'}</div>
                         </div>
                       </button>
                     ))}

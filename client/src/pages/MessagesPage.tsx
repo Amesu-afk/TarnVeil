@@ -4,7 +4,7 @@ import PageShell from '../components/ui/PageShell'
 import Avatar from '../components/ui/Avatar'
 import { Icon } from '../components/ui/Icon'
 import { cx } from '../lib/ui'
-import { formatTime } from '../lib/format'
+import { formatTime, renderPreview } from '../lib/format'
 import { useAppData, type Conversation, type GroupDm } from '../app/AppData'
 import { useVoiceCtx } from '../app/VoiceProvider'
 import { useIsMobile } from '../lib/useIsMobile'
@@ -89,7 +89,7 @@ function DesktopMessages() {
               <span className="ms-convo-time">{convoTime(c.lastAt)}</span>
             </div>
             <div className="ms-convo-bottom">
-              <span className="ms-convo-last">{c.lastContent || '—'}</span>
+              <span className="ms-convo-last">{c.lastContent ? renderPreview(c.lastContent, id) : '—'}</span>
               {unread ? <span className="ms-unread">{unread > 99 ? '99+' : unread}</span> : null}
             </div>
           </div>

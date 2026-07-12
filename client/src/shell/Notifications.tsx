@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import Avatar from '../components/ui/Avatar'
 import Modal from '../components/ui/Modal'
 import { Icon } from '../components/ui/Icon'
-import { formatAgo } from '../lib/format'
+import { formatAgo, renderPreview } from '../lib/format'
 import { useAppData, type Announcement } from '../app/AppData'
 
 // Сколько «непрочитанного» висит на колокольчике: входящие заявки в друзья +
@@ -123,7 +123,7 @@ export function NotificationsList({ onClose }: { onClose: () => void }) {
               <Avatar name={nameOf(c.user)} url={c.user.avatarUrl} size={40} />
               <div className="nt-item-body">
                 <div className="nt-item-name">{nameOf(c.user)}</div>
-                <div className="nt-item-sub">{c.lastContent || '—'}</div>
+                <div className="nt-item-sub">{c.lastContent ? renderPreview(c.lastContent, c.user.id) : '—'}</div>
               </div>
               <span className="nt-badge">{unreadDms[c.user.id]}</span>
             </button>

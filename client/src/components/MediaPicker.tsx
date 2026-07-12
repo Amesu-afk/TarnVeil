@@ -12,6 +12,7 @@ import {
   type SavedGif,
 } from '../lib/mediaPrefs'
 import { useAppCtx } from '../app/AppContext'
+import { markSticker } from '../lib/format'
 import EmojiImg from './EmojiImg'
 import { Icon } from './ui/Icon'
 
@@ -140,7 +141,10 @@ export default function MediaPicker({
 
   function pickGif(gif: GifItem) {
     recordGifUse(user.id, kind, gif)
-    onPickGif({ url: gif.url, title: gif.title, width: gif.width, height: gif.height })
+    // Стикер помечаем #sticker в URL, чтобы превью диалога отличало его от гифки;
+    // на рендер картинки фрагмент не влияет (браузер отбрасывает его при загрузке).
+    const url = kind === 'stickers' ? markSticker(gif.url) : gif.url
+    onPickGif({ url, title: gif.title, width: gif.width, height: gif.height })
   }
 
   function gifCell(gif: GifItem, keyPrefix: string) {
