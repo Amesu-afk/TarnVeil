@@ -27,7 +27,13 @@ body {
   font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
   background: var(--bg-main);
   color: var(--text);
+  /* 100dvh (динамическая высота вьюпорта) — иначе на мобилке 100vh считается по
+     «большому» вьюпорту (адресная строка спрятана) и корень выше видимой области:
+     документ прокручивается на высоту адресной строки, шапка чата уезжает вверх,
+     а под композером появляется мёртвая полоса. Родители должны совпадать с
+     .app-root.mobile (тоже 100dvh). 100vh — фолбэк для старых браузеров. */
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
   -webkit-font-smoothing: antialiased;
   user-select: none;
@@ -35,6 +41,7 @@ body {
 
 #root {
   height: 100vh;
+  height: 100dvh;
 }
 
 button {
@@ -117,6 +124,7 @@ summary,
 /* ===== Центрированные экраны (вход, загрузка) ===== */
 .center {
   height: 100vh;
+  height: 100dvh;
   display: flex;
   align-items: center;
   justify-content: center;
