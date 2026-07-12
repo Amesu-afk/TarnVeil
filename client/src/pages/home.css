@@ -135,6 +135,16 @@
   background: var(--surface-2);
   --dot-ring: var(--surface-2);
 }
+/* Подсветка диалога с непрочитанными: брендовый левый кант + лёгкая заливка (как в «Сообщениях») */
+.hm-convo.unread {
+  --dot-ring: var(--surface);
+  background: linear-gradient(90deg, var(--brand-soft), var(--surface));
+  border-color: transparent;
+  box-shadow: inset 3px 0 0 var(--brand);
+}
+.hm-convo.unread:hover {
+  background: linear-gradient(90deg, var(--brand-soft), var(--surface-2));
+}
 .hm-convo-info {
   flex: 1;
   min-width: 0;
@@ -151,12 +161,31 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.hm-convo.unread .hm-convo-name {
+  font-weight: 700;
+}
+.hm-new-badge {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: var(--r-pill);
+  background: var(--brand);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+}
 .hm-convo-time {
   margin-left: auto;
   font-size: var(--fs-xs);
   color: var(--text-muted);
 }
+.hm-convo-bottom {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-top: 2px;
+}
 .hm-unread {
+  flex: none;
   min-width: 20px;
   height: 20px;
   padding: 0 6px;
@@ -170,12 +199,16 @@
   font-weight: 700;
 }
 .hm-convo-last {
-  margin-top: 2px;
+  flex: 1;
+  min-width: 0;
   font-size: var(--fs-sm);
   color: var(--text-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.hm-convo.unread .hm-convo-last {
+  color: var(--text);
 }
 .hm-tag {
   flex: none;

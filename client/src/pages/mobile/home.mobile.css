@@ -92,6 +92,23 @@
   background: var(--surface-2);
   --dot-ring: var(--surface-2);
 }
+/* Непрочитанный диалог: брендовый левый кант + лёгкая заливка */
+.m-convo.unread {
+  background: linear-gradient(90deg, var(--brand-soft), transparent 60%);
+  box-shadow: inset 3px 0 0 var(--brand);
+}
+.m-convo.unread .m-convo-last {
+  color: var(--text);
+}
+.m-new-badge {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: var(--r-pill);
+  background: var(--brand);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+}
 .m-convo-body {
   flex: 1;
   min-width: 0;

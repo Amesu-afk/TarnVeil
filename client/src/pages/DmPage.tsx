@@ -15,6 +15,7 @@ import Avatar from '../components/ui/Avatar'
 import Modal from '../components/ui/Modal'
 import VoiceMessage from '../components/VoiceMessage'
 import MediaPicker, { type MediaTab } from '../components/MediaPicker'
+import EmojiImg from '../components/EmojiImg'
 import { Icon } from '../components/ui/Icon'
 import { cx } from '../lib/ui'
 import { api, fileUrl } from '../lib/api'
@@ -1212,7 +1213,7 @@ export default function DmPage() {
                   title={reaction.mine ? 'Убрать реакцию' : 'Добавить реакцию'}
                   onClick={() => void toggleDmReaction(m, reaction.emoji)}
                 >
-                  <span>{reaction.emoji}</span>
+                  <EmojiImg em={reaction.emoji} />
                   <b>{reaction.count}</b>
                 </button>
               ))}
@@ -1687,7 +1688,7 @@ export default function DmPage() {
                   title={`Реакция ${emoji}`}
                   onClick={() => void toggleDmReaction(menuFor.msg, emoji)}
                 >
-                  {emoji}
+                  <EmojiImg em={emoji} />
                 </button>
               ))}
             </div>

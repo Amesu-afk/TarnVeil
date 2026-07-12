@@ -8,6 +8,7 @@ import { Capacitor } from '@capacitor/core'
 import { NotificationsList, useNotifCount } from '../../shell/Notifications'
 import SettingsModal from '../../shell/SettingsModal'
 import { api, fileUrl } from '../../lib/api'
+import { cx } from '../../lib/ui'
 import { formatAgo, formatEventWhen, formatTime } from '../../lib/format'
 import { useAppCtx } from '../../app/AppContext'
 import { useAppData, type Conversation } from '../../app/AppData'
@@ -167,16 +168,17 @@ export default function MobileHome() {
     const unread = unreadDms[id]
     const on = online.has(id)
     return (
-      <button className="m-convo" key={id} onClick={() => nav(`/messages/${id}`)}>
+      <button className={cx('m-convo', !!unread && 'unread')} key={id} onClick={() => nav(`/messages/${id}`)}>
         <Avatar name={nameOf(c.user)} url={c.user.avatarUrl} size={46} online={on} />
         <div className="m-convo-body">
           <div className="m-convo-top">
             <span className="m-convo-name">{nameOf(c.user)}</span>
+            {unread ? <span className="m-new-badge">новое</span> : null}
             <span className="m-convo-time">{convoTime(c.lastAt)}</span>
           </div>
           <div className="m-convo-text">
             <span className="m-convo-last">{c.lastContent || '—'}</span>
-            {unread ? <span className="m-badge">{unread}</span> : null}
+            {unread ? <span className="m-badge">{unread > 99 ? '99+' : unread}</span> : null}
           </div>
           <div className="m-convo-tag">
             <Icon name="chat" size={13} /> Личные сообщения

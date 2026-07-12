@@ -137,15 +137,18 @@ function DesktopHome() {
     const unread = unreadDms[id]
     const on = online.has(id)
     return (
-      <button className="hm-convo" key={id} onClick={() => nav(`/messages/${id}`)}>
+      <button className={cx('hm-convo', !!unread && 'unread')} key={id} onClick={() => nav(`/messages/${id}`)}>
         <Avatar name={nameOf(c.user)} url={c.user.avatarUrl} size={42} online={on} />
         <div className="hm-convo-info">
           <div className="hm-convo-top">
             <span className="hm-convo-name">{nameOf(c.user)}</span>
+            {unread ? <span className="hm-new-badge">новое</span> : null}
             <span className="hm-convo-time">{convoTime(c.lastAt)}</span>
-            {unread ? <span className="hm-unread">{unread}</span> : null}
           </div>
-          <div className="hm-convo-last">{c.lastContent || '—'}</div>
+          <div className="hm-convo-bottom">
+            <span className="hm-convo-last">{c.lastContent || '—'}</span>
+            {unread ? <span className="hm-unread">{unread > 99 ? '99+' : unread}</span> : null}
+          </div>
         </div>
         <span className="hm-tag">
           <Icon name="chat" size={14} /> Личные сообщения

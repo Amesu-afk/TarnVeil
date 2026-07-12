@@ -1,3 +1,5 @@
+import { fileUrl } from './api'
+
 // Набор эмодзи для пикеров. Категории — для вкладки «Эмодзи» в MediaPicker;
 // плоский EMOJIS остаётся для мест, где категории не нужны (реакции на посты форума).
 export const EMOJI_CATEGORIES: { name: string; emojis: string[] }[] = [
@@ -104,7 +106,8 @@ export const EMOJIS = EMOJI_CATEGORIES.flatMap((c) => c.emojis)
 // Системные глифы на Windows выглядят мультяшно и по-разному на разных ОС,
 // поэтому и в пикере, и в сообщениях рендерим PNG из пакета emoji-datasource-apple.
 // Имя файла — кодпоинты последовательности через дефис, в каноничной форме с FE0F.
-const APPLE_CDN = 'https://cdn.jsdelivr.net/npm/emoji-datasource-apple@15.1.2/img/apple/64/'
+// Картинки идут через НАШ сервер (/emoji/*, кэш-прокси к jsDelivr): у части сетей CDN
+// недоступен/медленный (блокировки, битый IPv6) — напрямую эмодзи просто не грузились.
 
 function toCodes(seq: string): string {
   // Кодпоинты в именах файлов дополнены нулями минимум до 4 знаков: 0031-fe0f-20e3
@@ -118,7 +121,7 @@ for (const em of EMOJIS) CANONICAL.set(em.replace(/\uFE0F/g, ''), toCodes(em))
 
 export function appleEmojiUrl(seq: string): string {
   const codes = CANONICAL.get(seq.replace(/\uFE0F/g, '')) ?? toCodes(seq)
-  return APPLE_CDN + codes + '.png'
+  return fileUrl('/emoji/' + codes + '.png')
 }
 
 // Последовательности эмодзи в тексте: флаги (пары региональных индикаторов — идут
