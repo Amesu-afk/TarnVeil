@@ -65,6 +65,8 @@ export default function GroupDmPage() {
   const restoreHeightRef = useRef<number | null>(null)
   const activeGroupRef = useRef(groupId)
   activeGroupRef.current = groupId
+  // Был ли разрыв сокета — чтобы догрузить пропущенное только после реального реконнекта.
+  const reconnectRef = useRef(false)
 
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [addMembersOpen, setAddMembersOpen] = useState(false)
@@ -122,13 +124,46 @@ export default function GroupDmPage() {
     function onUpdate(payload: { groupId?: string }) {
       if (payload?.groupId === groupId) reloadGroupDms()
     }
+    // Догрузка пропущенного после реконнекта: socket.io не буферизует события за время разрыва,
+    // поэтому сообщения, пришедшие пока сокета не было, в live-ленту не попадают. Перечитываем
+    // последнюю страницу и вливаем недостающее по id.
+    async function catchUp() {
+      try {
+        const result = await api.getGroupDmMessages(groupId, token)
+        const fresh = (result.messages || []) as GroupDmMessage[]
+        if (activeGroupRef.current !== groupId) return
+        setMessages((prev) => {
+          const prevIds = new Set(prev.map((m) => m.id))
+          const missing = fresh.filter((m) => !prevIds.has(m.id))
+          if (missing.length === 0) return prev
+          const merged = [...prev, ...missing]
+          merged.sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
+          return merged
+        })
+        markGroupDmRead(groupId)
+      } catch {
+        /* игнор — следующий реконнект/переход попробует снова */
+      }
+    }
+    function onConnect() {
+      if (!reconnectRef.current) return
+      reconnectRef.current = false
+      void catchUp()
+    }
+    function onDisconnect() {
+      reconnectRef.current = true
+    }
+    socket.on('connect', onConnect)
+    socket.on('disconnect', onDisconnect)
     socket.on('group_dm_message', onMessage)
     socket.on('group_dm_update', onUpdate)
     return () => {
+      socket.off('connect', onConnect)
+      socket.off('disconnect', onDisconnect)
       socket.off('group_dm_message', onMessage)
       socket.off('group_dm_update', onUpdate)
     }
-  }, [socket, groupId, user.id, markGroupDmRead, reloadGroupDms])
+  }, [socket, groupId, token, user.id, markGroupDmRead, reloadGroupDms])
 
   useEffect(() => {
     if (!loading) bottomRef.current?.scrollIntoView()

@@ -251,6 +251,9 @@ export default function DmPage() {
   const messageMenuTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const searchLoadingRef = useRef(false)
   const searchRunRef = useRef(0)
+  // Был ли разрыв сокета: ставим на disconnect, чтобы догрузить пропущенное только после
+  // реального реконнекта, а не на первом (историю тогда грузит отдельный эффект).
+  const reconnectRef = useRef(false)
   activeUserIdRef.current = userId
 
   // Голосовые сообщения (MediaRecorder → загрузка как audio-вложение)
@@ -413,19 +416,64 @@ export default function DmPage() {
           : current
       )
     }
+    // Догрузка пропущенного после реконнекта: socket.io НЕ буферизует события за время
+    // разрыва, поэтому сообщения (и правки), пришедшие пока сокета не было, в live-ленту не
+    // попадают. Перечитываем последнюю страницу и вливаем недостающее/изменённое по id.
+    async function catchUp() {
+      try {
+        const d = await api.getDmMessages(userId, token)
+        const fresh = withDeliveryFromRead(await decryptList<DMMessage>(userId, d.messages), meId, d.peerReadAt ?? null)
+        if (activeUserIdRef.current !== userId) return
+        setMessages((prev) => {
+          const prevIds = new Set(prev.map((x) => x.id))
+          const freshById = new Map(fresh.map((x) => [x.id, x]))
+          let changed = false
+          const merged = prev.map((x) => {
+            const f = freshById.get(x.id)
+            if (!f) return x
+            if (f.content !== x.content || f.editedAt !== x.editedAt || f.deletedAt !== x.deletedAt) changed = true
+            return { ...f, reactions: f.reactions ?? x.reactions }
+          })
+          for (const f of fresh) {
+            if (!prevIds.has(f.id)) {
+              merged.push(f)
+              changed = true
+            }
+          }
+          if (!changed) return prev
+          merged.sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
+          return merged
+        })
+        markDmRead(userId)
+      } catch {
+        /* игнор — следующий реконнект/переход попробует снова */
+      }
+    }
+    function onConnect() {
+      if (!reconnectRef.current) return
+      reconnectRef.current = false
+      void catchUp()
+    }
+    function onDisconnect() {
+      reconnectRef.current = true
+    }
+    socket.on('connect', onConnect)
+    socket.on('disconnect', onDisconnect)
     socket.on('dm_message', onMsg)
     socket.on('dm_message_updated', onUpdated)
     socket.on('dm_reactions_updated', onReactions)
     socket.on('dm_typing', onTyping)
     socket.on('dm_read', onRead)
     return () => {
+      socket.off('connect', onConnect)
+      socket.off('disconnect', onDisconnect)
       socket.off('dm_message', onMsg)
       socket.off('dm_message_updated', onUpdated)
       socket.off('dm_reactions_updated', onReactions)
       socket.off('dm_typing', onTyping)
       socket.off('dm_read', onRead)
     }
-  }, [socket, userId, meId, markDmRead])
+  }, [socket, userId, token, meId, markDmRead])
 
   // Сброс состояния прокрутки при переходе в другой диалог
   useEffect(() => {

@@ -358,7 +358,30 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     // Сообщаем серверу, активно ли приложение (видимо ли). На мобилке свёрнутый WebView ещё
     // висит подключённым, поэтому пуш сервер шлёт по «нет активного устройства», а не «оффлайн».
     const emitAppState = () => sock.emit('app_state', { foreground: !document.hidden })
-    sock.on('connect', emitAppState)
+    // socket.io не буферизует события за время разрыва: всё, что пришло, пока сокета не было
+    // (фоновая вкладка/заморозка, спящий ноут, редеплой, смена сети), в live-состояние не
+    // попадёт. После РЕАЛЬНОГО реконнекта перечитываем списки/счётчики, чтобы догнать пропущенное.
+    let wasDisconnected = false
+    const onConnect = () => {
+      emitAppState()
+      if (!wasDisconnected) return
+      wasDisconnected = false
+      loadConversations()
+      loadGroupDms()
+      loadFriends()
+      loadRequests()
+      loadServers()
+      loadAnnouncements()
+      api
+        .getUnread(token)
+        .then((d) => setUnreadDms(d.dms || {}))
+        .catch(() => {})
+    }
+    const onDisconnect = () => {
+      wasDisconnected = true
+    }
+    sock.on('connect', onConnect)
+    sock.on('disconnect', onDisconnect)
     emitAppState()
     document.addEventListener('visibilitychange', emitAppState)
 
@@ -518,7 +541,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
 
     return () => {
       document.removeEventListener('visibilitychange', emitAppState)
-      sock.off('connect', emitAppState)
+      sock.off('connect', onConnect)
+      sock.off('disconnect', onDisconnect)
       sock.off('presence')
       sock.off('voice_state')
       sock.off('dm_message')
