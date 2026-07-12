@@ -417,7 +417,11 @@ export const api = {
 
   // --- Push-уведомления (FCM, нативная сборка) ---
   registerPush: (token: string, authToken: string) =>
-    request('/push/register', { method: 'POST', body: JSON.stringify({ token, platform: 'android' }) }, authToken),
+    request(
+      '/push/register',
+      { method: 'POST', body: JSON.stringify({ token, platform: 'android-actions-v1' }) },
+      authToken,
+    ),
   unregisterPush: (token: string, authToken: string) =>
     request('/push/unregister', { method: 'POST', body: JSON.stringify({ token }) }, authToken),
 

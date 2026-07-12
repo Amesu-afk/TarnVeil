@@ -1,6 +1,7 @@
 import { Capacitor } from '@capacitor/core'
 import { PushNotifications, type Token, type ActionPerformed } from '@capacitor/push-notifications'
 import { api } from './api'
+import { clearNativeNotificationSession, onNativeNotificationAction } from './nativeNotifications'
 
 // Push-уведомления (FCM) для нативной Android-сборки. На вебе всё это — no-op
 // (Capacitor.isNativePlatform() === false), поэтому веб-клиент ведёт себя как раньше.
@@ -19,6 +20,7 @@ let started = false
 let currentToken: string | null = null
 let currentAuthToken: string | null = null
 let lastRegisteredToken: string | null = null
+let nativeActionListenerStarted = false
 
 // Android never lets an app change the sound of an existing notification channel.
 // v2 forces devices that already created the old channel with the invalid
@@ -49,6 +51,15 @@ if (typeof window !== 'undefined') {
 export async function initPush(authToken: string): Promise<void> {
   currentAuthToken = authToken
   if (!Capacitor.isNativePlatform()) return
+
+  if (!nativeActionListenerStarted) {
+    try {
+      await onNativeNotificationAction((data) => tapHandler?.(data))
+      nativeActionListenerStarted = true
+    } catch (error) {
+      console.error('Native notification action listener failed:', error)
+    }
+  }
 
   if (started) {
     if (currentToken && currentToken !== lastRegisteredToken) {
@@ -113,6 +124,7 @@ export async function stopPush(authToken: string): Promise<void> {
       currentToken = null
     }
     await PushNotifications.removeAllListeners()
+    await clearNativeNotificationSession().catch(() => {})
   } catch {
     /* игнор */
   }

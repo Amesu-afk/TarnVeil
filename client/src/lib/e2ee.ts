@@ -1,4 +1,5 @@
 import { api } from './api'
+import { syncNativeNotificationSession } from './nativeNotifications'
 
 // Сквозное шифрование личных сообщений (E2EE) на стороне клиента.
 //
@@ -31,6 +32,16 @@ const sharedCache = new Map<string, CryptoKey>() // userId → общий AES-к
 const subtle = () => crypto.subtle
 const enc = new TextEncoder()
 const dec = new TextDecoder()
+
+async function syncNativeKey(): Promise<void> {
+  if (!token || !meId || !myPriv) return
+  try {
+    const pkcs8 = await subtle().exportKey('pkcs8', myPriv)
+    await syncNativeNotificationSession({ userId: meId, authToken: token, privateKeyPkcs8: b64encode(pkcs8) })
+  } catch (error) {
+    console.error('Failed to sync E2EE key with Android notification service:', error)
+  }
+}
 
 // --- base64 ↔ bytes ---
 function b64encode(buf: ArrayBuffer): string {
@@ -209,7 +220,10 @@ async function ensureLoaded(): Promise<void> {
     loadPromise = (async () => {
       try {
         const loaded = await loadKeySecurely(meId)
-        if (loaded) myPriv = loaded
+        if (loaded) {
+          myPriv = loaded
+          await syncNativeKey()
+        }
       } catch {
         /* ключа на устройстве нет — E2E будет неактивен до входа с паролем */
       }
@@ -230,6 +244,7 @@ export function configure(t: string, uid: string): void {
     sharedCache.clear()
     loadPromise = null
   }
+  void syncNativeNotificationSession({ userId: uid, authToken: t }).catch(() => {})
 }
 
 // Вызывается из Login сразу после входа — единственное место, где доступен пароль.
@@ -248,6 +263,7 @@ export async function bootstrapWithPassword(t: string, uid: string, password: st
       await api.keysInit(pubB64, encPriv, token)
     }
     await saveKeySecurely(meId, myPriv)
+    await syncNativeKey()
   } catch {
     /* не вышло — личка продолжит работать без E2E (как раньше) */
   }

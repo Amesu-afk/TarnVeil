@@ -1,5 +1,5 @@
 import { initializeApp, cert } from 'firebase-admin/app'
-import { getMessaging } from 'firebase-admin/messaging'
+import { getMessaging, type MulticastMessage } from 'firebase-admin/messaging'
 import { readFileSync, existsSync } from 'fs'
 import { join } from 'path'
 import { prisma } from './prisma'
@@ -61,34 +61,71 @@ export async function sendPushToUser(userId: string, payload: PushPayload, categ
         notifyDm: true,
         notifyMention: true,
         notifyCall: true,
-        pushTokens: { select: { token: true } }
+        pushTokens: { select: { token: true, platform: true } }
       }
     })
     if (!me || me.dndEnabled || !me[PREF_FIELD[category]]) return
     if (me.pushTokens.length === 0) return
     const tokens = me.pushTokens.map((t) => t.token)
 
-    const res = await getMessaging().sendEachForMulticast({
-      tokens,
-      notification: { title: payload.title, body: payload.body },
-      data: payload.data ?? {},
-      android: {
-        priority: 'high',
-        notification: { channelId: ANDROID_CHANNEL[category], sound: 'default' }
-      }
-    })
+    const data: Record<string, string> = { ...(payload.data ?? {}), title: payload.title, body: payload.body }
+    if (category === 'dm' && data.encrypted === '1' && data.fromUserId) {
+      const sender = await prisma.user.findUnique({ where: { id: data.fromUserId }, select: { pubKey: true } })
+      if (sender?.pubKey) data.senderPubKey = sender.pubKey
+    }
+    // FCM data messages are limited to 4 KB. Long E2EE messages cannot be
+    // truncated before decryption, so keep the action metadata and fall back to
+    // a generic preview for that uncommon case.
+    if (Buffer.byteLength(JSON.stringify(data), 'utf8') > 3500) {
+      delete data.content
+      data.previewUnavailable = 'too_large'
+    }
+
     const dead: string[] = []
-    res.responses.forEach((r, i) => {
-      if (r.success) return
-      const code = r.error?.code
-      if (
-        code === 'messaging/registration-token-not-registered' ||
-        code === 'messaging/invalid-registration-token' ||
-        code === 'messaging/invalid-argument'
-      ) {
-        dead.push(tokens[i])
-      }
-    })
+    const send = async (message: MulticastMessage) => {
+      if (message.tokens.length === 0) return
+      const res = await getMessaging().sendEachForMulticast(message)
+      res.responses.forEach((response, i) => {
+        if (response.success) return
+        const code = response.error?.code
+        if (
+          code === 'messaging/registration-token-not-registered' ||
+          code === 'messaging/invalid-registration-token' ||
+          code === 'messaging/invalid-argument'
+        ) {
+          dead.push(message.tokens[i])
+        }
+      })
+    }
+
+    if (category === 'dm') {
+      const actionTokens = me.pushTokens.filter((t) => t.platform === 'android-actions-v1').map((t) => t.token)
+      const legacyTokens = me.pushTokens.filter((t) => t.platform !== 'android-actions-v1').map((t) => t.token)
+      // New APKs receive data-only DMs for local decryption and actions.
+      await send({ tokens: actionTokens, data, android: { priority: 'high' } })
+      // Old APKs must keep receiving the ordinary notification until upgraded.
+      const legacyData = { ...(payload.data ?? {}) }
+      delete legacyData.content
+      await send({
+        tokens: legacyTokens,
+        notification: { title: payload.title, body: payload.body },
+        data: legacyData,
+        android: {
+          priority: 'high',
+          notification: { channelId: ANDROID_CHANNEL[category], sound: 'default' }
+        }
+      })
+    } else {
+      await send({
+        tokens,
+        notification: { title: payload.title, body: payload.body },
+        data: payload.data ?? {},
+        android: {
+          priority: 'high',
+          notification: { channelId: ANDROID_CHANNEL[category], sound: 'default' }
+        }
+      })
+    }
     if (dead.length) await prisma.pushToken.deleteMany({ where: { token: { in: dead } } })
   } catch (e) {
     console.warn('push send error:', (e as Error).message)

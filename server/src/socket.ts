@@ -850,7 +850,14 @@ export function setupSocket(io: Server) {
               title: displayName,
               // E2E-текст серверу недоступен — шлём обезличенное уведомление (без содержимого)
               body: isE2E ? '🔒 Новое сообщение' : content || '📎 Вложение',
-              data: { type: 'dm', fromUserId: user.userId }
+              data: {
+                type: 'dm',
+                fromUserId: user.userId,
+                messageId: message.id,
+                encrypted: isE2E ? '1' : '0',
+                content: isE2E ? content : '',
+                hasAttachment: attachment ? '1' : '0'
+              }
             },
             'dm'
           ).catch(() => {})
