@@ -27,7 +27,11 @@ const MISSING_MAX = 5000
 export async function emojiRoutes(app: FastifyInstance) {
   if (!existsSync(EMOJI_CACHE_DIR)) mkdirSync(EMOJI_CACHE_DIR, { recursive: true })
 
-  app.get('/emoji/:file', async (request, reply) => {
+  // Отдельный, высокий лимит: это статические картинки с диска, а при первом открытии
+  // пикера браузер разом тянет десятки штук. Общий потолок 600/мин на IP (тем более за
+  // NAT/мобильным оператором с общим адресом) иначе упирался бы и эмодзи 429-ились бы в
+  // системный глиф. В браузере кэш immutable — повторные визиты сервер не дёргают.
+  app.get('/emoji/:file', { config: { rateLimit: { max: 3000, timeWindow: '1 minute' } } }, async (request, reply) => {
     const { file } = request.params as { file: string }
     if (!NAME_RE.test(file)) return reply.code(400).send()
     // 404 тоже кэшируем в браузере — клиент показывает системный глиф и не переспрашивает
