@@ -3,6 +3,15 @@
 .page-3col.no-left.hm-shell {
   grid-template-columns: minmax(0, 1fr) clamp(340px, 24.2vw, 418px);
 }
+/* 769–1080px: правая панель уходит в оверлей (shell.css прячет .page-right и показывает
+   кнопку-меню). Здесь тоже схлопываем грид в одну колонку — иначе более специфичное
+   правило выше держит 2 колонки и колонка правой панели остаётся пустой (центр не
+   занимает всю ширину). Совпадает с брейкпоинтом shell.css. */
+@media (max-width: 1080px) {
+  .page-3col.no-left.hm-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .page-center.hm-center {
   padding: 44px 76px 40px 52px;
 }
