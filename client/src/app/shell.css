@@ -711,6 +711,62 @@ button:is(
   background: var(--offline);
 }
 
+.expandable-avatar-button {
+  display: inline-flex;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 32%;
+  background: transparent;
+  cursor: zoom-in;
+}
+.expandable-avatar-button:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 4px;
+}
+.avatar-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: grid;
+  place-items: center;
+  padding: max(24px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+  background: rgba(5, 5, 10, 0.92);
+  backdrop-filter: blur(8px);
+  cursor: zoom-out;
+  animation: cmIn 0.14s ease;
+}
+.avatar-viewer-image {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: min(90vw, 720px);
+  max-height: min(86vh, 720px);
+  border-radius: clamp(20px, 6vw, 48px);
+  object-fit: contain;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.55);
+  cursor: default;
+}
+.avatar-viewer-close {
+  position: fixed;
+  top: max(16px, env(safe-area-inset-top));
+  right: max(16px, env(safe-area-inset-right));
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  font-size: 32px;
+  line-height: 1;
+}
+.avatar-viewer-close:hover,
+.avatar-viewer-close:focus-visible {
+  background: rgba(255, 255, 255, 0.2);
+}
+
 /* ===== Каркас страницы ===== */
 .app-main {
   flex: 1;

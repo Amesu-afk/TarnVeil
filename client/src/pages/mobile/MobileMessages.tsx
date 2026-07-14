@@ -6,6 +6,7 @@ import { Icon } from '../../components/ui/Icon'
 import MobileHeader from '../../shell/MobileHeader'
 import { cx } from '../../lib/ui'
 import { formatTime, renderPreview } from '../../lib/format'
+import { attachmentPreview } from '../../lib/messagePreview'
 import { useAppData, type Conversation, type GroupDm } from '../../app/AppData'
 import { useVoiceCtx } from '../../app/VoiceProvider'
 import './mobile-ui.css'
@@ -79,7 +80,9 @@ export default function MobileMessages() {
               <span className="mm-convo-time">{convoTime(c.lastAt)}</span>
             </div>
             <div className="mm-convo-bottom">
-              <span className="mm-convo-last">{c.lastContent ? renderPreview(c.lastContent, c.user.id) : '—'}</span>
+              <span className="mm-convo-last">
+                {c.lastContent ? renderPreview(c.lastContent, c.user.id) : attachmentPreview({ attachmentUrl: c.lastAttachmentUrl, attachmentName: c.lastAttachmentName, attachmentType: c.lastAttachmentType }) || '—'}
+              </span>
               {unread ? <span className="m-badge">{unread}</span> : null}
             </div>
           </div>
@@ -111,7 +114,7 @@ export default function MobileMessages() {
             </div>
             <div className="mm-convo-bottom">
               <span className="mm-convo-last">
-                {last ? `${nameOf(last.sender)}: ${last.content || '📎 Вложение'}` : `${group.members.length} участников`}
+                {last ? `${nameOf(last.sender)}: ${last.content || attachmentPreview(last)}` : `${group.members.length} участников`}
               </span>
               {unread ? <span className="m-badge">{unread}</span> : null}
             </div>

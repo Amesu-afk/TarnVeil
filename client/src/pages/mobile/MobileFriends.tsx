@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import Avatar from '../../components/ui/Avatar'
+import ExpandableAvatar from '../../components/ui/ExpandableAvatar'
 import Modal from '../../components/ui/Modal'
 import { Icon } from '../../components/ui/Icon'
 import MobileHeader from '../../shell/MobileHeader'
@@ -294,7 +295,7 @@ export default function MobileFriends() {
       {profile && (
         <Modal title="Профиль" onClose={() => setProfile(null)}>
           <div className="mf-profile">
-            <Avatar name={nameOf(profile)} url={profile.avatarUrl} size={72} online={online.has(profile.id)} />
+            <ExpandableAvatar name={nameOf(profile)} url={profile.avatarUrl} size={72} online={online.has(profile.id)} />
             <div className="mf-profile-name">{nameOf(profile)}</div>
             <div className={cx('mf-profile-status', online.has(profile.id) && 'online')}>
               {online.has(profile.id) ? statusOf(profile.id) || 'в сети' : formatLastSeen(profile.lastSeenAt)}

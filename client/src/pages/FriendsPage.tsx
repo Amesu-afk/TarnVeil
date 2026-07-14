@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import PageShell from '../components/ui/PageShell'
 import Avatar from '../components/ui/Avatar'
+import ExpandableAvatar from '../components/ui/ExpandableAvatar'
 import Modal from '../components/ui/Modal'
 import { Icon } from '../components/ui/Icon'
 import { cx } from '../lib/ui'
@@ -347,7 +348,7 @@ function DesktopFriends() {
       {profile && (
         <Modal title="Профиль" onClose={() => setProfile(null)}>
           <div className="fr-profile">
-            <Avatar name={nameOf(profile)} url={profile.avatarUrl} size={72} online={online.has(profile.id)} />
+            <ExpandableAvatar name={nameOf(profile)} url={profile.avatarUrl} size={72} online={online.has(profile.id)} />
             <div className="fr-profile-name">{nameOf(profile)}</div>
             <div className={cx('fr-profile-status', online.has(profile.id) && 'online')}>
               {online.has(profile.id) ? data.statusOf(profile.id) || 'в сети' : formatLastSeen(profile.lastSeenAt)}

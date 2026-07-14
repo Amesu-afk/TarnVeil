@@ -6,6 +6,7 @@ import { Icon } from '../components/ui/Icon'
 import UserAudioMenu, { type UserAudioMenuState } from '../components/ui/UserAudioMenu'
 import { cx } from '../lib/ui'
 import { formatLastSeen, renderPreview } from '../lib/format'
+import { attachmentPreview } from '../lib/messagePreview'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData, type PersonUser } from '../app/AppData'
 import { useVoiceCtx } from '../app/VoiceProvider'
@@ -562,7 +563,9 @@ export default function CallScreen() {
               <Avatar name={nameOf(c.user)} url={c.user.avatarUrl} size={40} online={online.has(c.user.id)} />
               <div className="cs-convo-info">
                 <span className="cs-convo-name">{nameOf(c.user)}</span>
-                <span className="cs-convo-sub">{c.user.id === peer.id ? 'Личный звонок' : c.lastContent ? renderPreview(c.lastContent, c.user.id) : ''}</span>
+                <span className="cs-convo-sub">
+                  {c.user.id === peer.id ? 'Личный звонок' : c.lastContent ? renderPreview(c.lastContent, c.user.id) : attachmentPreview({ attachmentUrl: c.lastAttachmentUrl, attachmentName: c.lastAttachmentName, attachmentType: c.lastAttachmentType })}
+                </span>
               </div>
             </button>
           ))}

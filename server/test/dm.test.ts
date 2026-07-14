@@ -40,6 +40,43 @@ describe('приватность личных сообщений', () => {
     expect(body.messages[0].content).toBe('секретное сообщение A→B')
   })
 
+  it('список диалогов возвращает метаданные последнего голосового сообщения', async () => {
+    await prisma.directMessage.create({
+      data: {
+        senderId: userA.id,
+        recipientId: userB.id,
+        content: '',
+        attachmentUrl: '/uploads/voice-test.webm',
+        attachmentName: 'Голосовое сообщение.webm',
+        attachmentType: 'audio/webm',
+        attachmentSize: 128
+      }
+    })
+
+    const res = await app.inject({
+      method: 'GET',
+      url: '/dm',
+      headers: authHeader(userA)
+    })
+    expect(res.statusCode).toBe(200)
+    const body = res.json() as {
+      conversations: {
+        user: { id: string }
+        lastContent: string
+        lastAttachmentUrl: string | null
+        lastAttachmentName: string | null
+        lastAttachmentType: string | null
+      }[]
+    }
+    const conversation = body.conversations.find((item) => item.user.id === userB.id)
+    expect(conversation).toMatchObject({
+      lastContent: '',
+      lastAttachmentUrl: '/uploads/voice-test.webm',
+      lastAttachmentName: 'Голосовое сообщение.webm',
+      lastAttachmentType: 'audio/webm'
+    })
+  })
+
   it('посторонний, запросив "свою переписку" с userA, не видит переписку userA↔userB', async () => {
     const res = await app.inject({
       method: 'GET',

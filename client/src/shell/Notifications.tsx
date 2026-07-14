@@ -4,6 +4,7 @@ import Avatar from '../components/ui/Avatar'
 import Modal from '../components/ui/Modal'
 import { Icon } from '../components/ui/Icon'
 import { formatAgo, renderPreview } from '../lib/format'
+import { attachmentPreview } from '../lib/messagePreview'
 import { useAppData, type Announcement } from '../app/AppData'
 
 // Сколько «непрочитанного» висит на колокольчике: входящие заявки в друзья +
@@ -123,7 +124,9 @@ export function NotificationsList({ onClose }: { onClose: () => void }) {
               <Avatar name={nameOf(c.user)} url={c.user.avatarUrl} size={40} />
               <div className="nt-item-body">
                 <div className="nt-item-name">{nameOf(c.user)}</div>
-                <div className="nt-item-sub">{c.lastContent ? renderPreview(c.lastContent, c.user.id) : '—'}</div>
+                <div className="nt-item-sub">
+                  {c.lastContent ? renderPreview(c.lastContent, c.user.id) : attachmentPreview({ attachmentUrl: c.lastAttachmentUrl, attachmentName: c.lastAttachmentName, attachmentType: c.lastAttachmentType }) || '—'}
+                </div>
               </div>
               <span className="nt-badge">{unreadDms[c.user.id]}</span>
             </button>
@@ -141,7 +144,9 @@ export function NotificationsList({ onClose }: { onClose: () => void }) {
               <Avatar name={group.name} size={40} />
               <div className="nt-item-body">
                 <div className="nt-item-name">{group.name}</div>
-                <div className="nt-item-sub">{group.lastMessage?.content || 'Новое сообщение'}</div>
+                <div className="nt-item-sub">
+                  {group.lastMessage ? group.lastMessage.content || attachmentPreview(group.lastMessage) || 'Новое сообщение' : 'Новое сообщение'}
+                </div>
               </div>
               <span className="nt-badge">{unreadGroupDms[group.id]}</span>
             </button>

@@ -36,6 +36,9 @@ export interface Conversation {
   lastMessageId: string
   lastContent: string
   lastAt: string
+  lastAttachmentUrl?: string | null
+  lastAttachmentName?: string | null
+  lastAttachmentType?: string | null
 }
 
 export interface DMReplyPreview {
@@ -413,7 +416,15 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       const preview = await decryptDmContent(other.id, m.content)
       // поднимаем диалог наверх списка
       setConversations((prev) => [
-        { user: other, lastMessageId: m.id, lastContent: preview || (m.attachmentUrl ? '📎 Вложение' : ''), lastAt: m.createdAt },
+        {
+          user: other,
+          lastMessageId: m.id,
+          lastContent: preview,
+          lastAt: m.createdAt,
+          lastAttachmentUrl: m.attachmentUrl,
+          lastAttachmentName: m.attachmentName,
+          lastAttachmentType: m.attachmentType,
+        },
         ...prev.filter((c) => c.user.id !== other.id),
       ])
       // непрочитанное — только если сообщение не от меня и диалог не открыт
@@ -433,7 +444,10 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
           conversation.lastMessageId === m.id
             ? {
                 ...conversation,
-                lastContent: preview || (m.attachmentUrl ? '📎 Вложение' : ''),
+                lastContent: preview,
+                lastAttachmentUrl: m.attachmentUrl,
+                lastAttachmentName: m.attachmentName,
+                lastAttachmentType: m.attachmentType,
               }
             : conversation
         )
@@ -766,8 +780,11 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
         {
           user: peer,
           lastMessageId: delivered.id,
-          lastContent: text || (attachment ? '📎 ' + attachment.name : ''),
+          lastContent: text,
           lastAt: delivered.createdAt,
+          lastAttachmentUrl: delivered.attachmentUrl,
+          lastAttachmentName: delivered.attachmentName,
+          lastAttachmentType: delivered.attachmentType,
         },
         ...prev.filter((c) => c.user.id !== peer.id),
       ])

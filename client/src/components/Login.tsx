@@ -50,8 +50,10 @@ export default function Login({ onAuth }: Props) {
   }
 
   return (
-    <main className={`auth-page${isInstalledApp ? ' auth-page--compact' : ''}`}>
-      {!isInstalledApp && (
+    // Android использует ту же адаптивную страницу, что и мобильный браузер.
+    // Compact-режим нужен только Electron, где маркетинговый блок внутри установленного приложения лишний.
+    <main className={`auth-page${IS_ELECTRON ? ' auth-page--compact' : ''}`}>
+      {!IS_ELECTRON && (
         <section className="auth-intro" aria-labelledby="auth-intro-title">
           <img className="auth-intro-logo" src={logoUrl} alt="" width={92} height={92} />
           <p className="auth-eyebrow">Общение без лишнего шума</p>

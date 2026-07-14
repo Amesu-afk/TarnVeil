@@ -5,6 +5,7 @@ import Avatar from '../components/ui/Avatar'
 import { Icon } from '../components/ui/Icon'
 import { cx } from '../lib/ui'
 import { formatTime, renderPreview } from '../lib/format'
+import { attachmentPreview } from '../lib/messagePreview'
 import { useAppData, type Conversation, type GroupDm } from '../app/AppData'
 import { useVoiceCtx } from '../app/VoiceProvider'
 import { useIsMobile } from '../lib/useIsMobile'
@@ -89,7 +90,9 @@ function DesktopMessages() {
               <span className="ms-convo-time">{convoTime(c.lastAt)}</span>
             </div>
             <div className="ms-convo-bottom">
-              <span className="ms-convo-last">{c.lastContent ? renderPreview(c.lastContent, id) : '—'}</span>
+              <span className="ms-convo-last">
+                {c.lastContent ? renderPreview(c.lastContent, id) : attachmentPreview({ attachmentUrl: c.lastAttachmentUrl, attachmentName: c.lastAttachmentName, attachmentType: c.lastAttachmentType }) || '—'}
+              </span>
               {unread ? <span className="ms-unread">{unread > 99 ? '99+' : unread}</span> : null}
             </div>
           </div>
@@ -126,7 +129,7 @@ function DesktopMessages() {
             </div>
             <div className="ms-convo-bottom">
               <span className="ms-convo-last">
-                {last ? `${nameOf(last.sender)}: ${last.content || (last.attachmentUrl ? '📎 Вложение' : '')}` : 'Группа создана'}
+                {last ? `${nameOf(last.sender)}: ${last.content || attachmentPreview(last)}` : 'Группа создана'}
               </span>
               {unread ? <span className="ms-unread">{unread > 99 ? '99+' : unread}</span> : null}
             </div>

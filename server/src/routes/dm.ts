@@ -50,13 +50,24 @@ export async function dmRoutes(app: FastifyInstance) {
         editedAt: true,
         deletedAt: true,
         senderId: true,
+        attachmentUrl: true,
+        attachmentName: true,
+        attachmentType: true,
         sender: { select: { id: true, username: true, displayName: true, avatarUrl: true } },
         recipient: { select: { id: true, username: true, displayName: true, avatarUrl: true } }
       }
     })
 
     const seen = new Set<string>()
-    const conversations: { user: { id: string; username: string }; lastMessageId: string; lastContent: string; lastAt: Date }[] = []
+    const conversations: {
+      user: { id: string; username: string; displayName: string | null; avatarUrl: string | null }
+      lastMessageId: string
+      lastContent: string
+      lastAt: Date
+      lastAttachmentUrl: string | null
+      lastAttachmentName: string | null
+      lastAttachmentType: string | null
+    }[] = []
     for (const m of rows) {
       const other = m.senderId === user.userId ? m.recipient : m.sender
       if (seen.has(other.id)) continue
@@ -65,7 +76,10 @@ export async function dmRoutes(app: FastifyInstance) {
         user: other,
         lastMessageId: m.id,
         lastContent: m.deletedAt ? 'Сообщение удалено' : decryptDM(m.content),
-        lastAt: m.createdAt
+        lastAt: m.createdAt,
+        lastAttachmentUrl: m.attachmentUrl,
+        lastAttachmentName: m.attachmentName,
+        lastAttachmentType: m.attachmentType
       })
     }
     return reply.send({ conversations })

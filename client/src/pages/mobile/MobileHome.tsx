@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import Avatar from '../../components/ui/Avatar'
+import ExpandableAvatar from '../../components/ui/ExpandableAvatar'
 import Modal from '../../components/ui/Modal'
 import { Icon } from '../../components/ui/Icon'
 import MobileHeader from '../../shell/MobileHeader'
@@ -11,6 +12,7 @@ import SettingsModal from '../../shell/SettingsModal'
 import { api, fileUrl } from '../../lib/api'
 import { cx } from '../../lib/ui'
 import { formatAgo, formatEventWhen, formatLastSeen, formatTime, renderPreview } from '../../lib/format'
+import { attachmentPreview } from '../../lib/messagePreview'
 import { useAppCtx } from '../../app/AppContext'
 import { useAppData, type Conversation, type PersonUser } from '../../app/AppData'
 import { useVoiceCtx } from '../../app/VoiceProvider'
@@ -179,7 +181,9 @@ export default function MobileHome() {
             <span className="m-convo-time">{convoTime(c.lastAt)}</span>
           </div>
           <div className="m-convo-text">
-            <span className="m-convo-last">{c.lastContent ? renderPreview(c.lastContent, c.user.id) : '—'}</span>
+            <span className="m-convo-last">
+              {c.lastContent ? renderPreview(c.lastContent, c.user.id) : attachmentPreview({ attachmentUrl: c.lastAttachmentUrl, attachmentName: c.lastAttachmentName, attachmentType: c.lastAttachmentType }) || '—'}
+            </span>
             {unread ? <span className="m-badge">{unread > 99 ? '99+' : unread}</span> : null}
           </div>
           <div className="m-convo-tag">
@@ -339,7 +343,7 @@ export default function MobileHome() {
       {profile && (
         <Modal title="Профиль" onClose={() => setProfile(null)}>
           <div className="m-home-profile">
-            <Avatar name={nameOf(profile)} url={profile.avatarUrl} size={76} online={online.has(profile.id)} />
+            <ExpandableAvatar name={nameOf(profile)} url={profile.avatarUrl} size={76} online={online.has(profile.id)} />
             <div className="m-home-profile-name">{nameOf(profile)}</div>
             <div className={cx('m-home-profile-status', online.has(profile.id) && 'online')}>
               {online.has(profile.id) ? statusOf(profile.id) || 'в сети' : formatLastSeen(profile.lastSeenAt)}
@@ -412,7 +416,9 @@ export default function MobileHome() {
                         <Avatar name={nameOf(c.user)} url={c.user.avatarUrl} size={40} online={online.has(c.user.id)} />
                         <div className="nt-item-body">
                           <div className="nt-item-name">{nameOf(c.user)}</div>
-                          <div className="nt-item-sub">{c.lastContent ? renderPreview(c.lastContent, c.user.id) : '—'}</div>
+                          <div className="nt-item-sub">
+                            {c.lastContent ? renderPreview(c.lastContent, c.user.id) : attachmentPreview({ attachmentUrl: c.lastAttachmentUrl, attachmentName: c.lastAttachmentName, attachmentType: c.lastAttachmentType }) || '—'}
+                          </div>
                         </div>
                       </button>
                     ))}
