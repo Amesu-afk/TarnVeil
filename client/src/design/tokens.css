@@ -12,24 +12,35 @@
    ============================================================ */
 :root {
   /* --- Поверхности (доп. слои поверх существующих bg/card) --- */
-  --bg-app: #0b0b11; /* фон страницы под оболочкой */
-  --bg-topnav: #0e0e15; /* верхняя панель навигации */
-  --surface: var(--card); /* карточка (= #16161f) */
-  --surface-2: #1c1c26; /* ховер карточки / поле ввода */
-  --surface-3: #23232f; /* выбранное / активное */
-  --surface-inset: #0c0c12; /* «утопленные» поля (поиск) */
+  --bg-app: #181818; /* фон страницы под оболочкой */
+  --bg-topnav: #101010; /* верхняя панель навигации */
+  --surface: var(--card); /* карточка (= #1e1e1e) */
+  --surface-2: #262626; /* ховер карточки / поле ввода */
+  --surface-3: #333333; /* выбранное / активное */
+  --surface-inset: #141414; /* «утопленные» поля (поиск) */
+  --surface-pop: #1e1e1e; /* фон модалок и поповеров (меню, дропдауны) */
 
   /* --- Линии / разделители --- */
   --line: var(--border);
-  --line-strong: rgba(255, 255, 255, 0.12);
+  --line-strong: rgba(255, 255, 255, 0.16);
 
   /* --- Бренд (алиасы к --accent + производные) --- */
   --brand: var(--accent);
   --brand-hover: var(--accent-hover);
   --brand-soft: var(--accent-soft);
-  --brand-ring: rgba(124, 92, 255, 0.45);
-  --brand-glow: rgba(124, 92, 255, 0.22); /* свечение/тень кнопок и логотипа — меняется темой */
-  --brand-grad: linear-gradient(135deg, #7c5cff, #5865f2);
+  --brand-ring: rgba(107, 78, 214, 0.34);
+  --brand-glow: rgba(107, 78, 214, 0.18); /* свечение/тень кнопок и логотипа — меняется темой */
+  --brand-bg-glow: rgba(107, 78, 214, 0.14);
+  --brand-bg-tint: rgba(107, 78, 214, 0.09);
+  --brand-bg-tint-soft: rgba(107, 78, 214, 0.055);
+  --brand-bg-glow-light: rgba(107, 78, 214, 0.08);
+  --brand-bg-tint-light: rgba(107, 78, 214, 0.045);
+  --brand-grad: linear-gradient(180deg, #7356de 0%, #6b4ed6 52%, #593cc4 100%);
+  --brand-grad-hover: linear-gradient(180deg, #795ce4 0%, #7154dc 52%, #5f42ca 100%);
+  --brand-control-border: rgba(107, 78, 214, 0.48);
+  --brand-control-shadow: 0 7px 18px rgba(107, 78, 214, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.2), inset 0 -1px 0 rgba(0, 0, 0, 0.16);
+  --brand-control-shadow-hover: 0 9px 22px rgba(107, 78, 214, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.24), inset 0 -1px 0 rgba(0, 0, 0, 0.14);
+  --brand-contrast: #fff;
 
   /* --- Статусы присутствия --- */
   --idle: #f0b232;
@@ -77,7 +88,45 @@
   --t-slow: 0.28s; /* крупные смены состояния */
 
   /* --- Размеры макета --- */
-  --topnav-h: 64px;
+  --topnav-h: 80px;
   --sidebar-w: 280px;
   --rightpanel-w: 340px;
+}
+
+/* ============================================================
+   СВЕТЛАЯ ТЕМА. Переопределяем только ПРИМИТИВНЫЕ цветовые токены —
+   алиасы (--surface=var(--card), --line=var(--border), --brand=var(--accent))
+   подхватывают их автоматически. Акцент (--accent*) задаётся инлайном из
+   lib/theme.ts и работает поверх обоих режимов. Ставится на documentElement
+   как data-theme="light" (см. applyThemeMode).
+   ============================================================ */
+:root[data-theme='light'] {
+  /* Поверхности: карточка светлее страницы — та же иерархия, что и в тёмной теме */
+  --bg-rail: #e7e9ef;
+  --bg-channels: #eef0f5;
+  --bg-main: #f6f7fb;
+  --bg-input: #ffffff;
+  --card: #ffffff;
+  --card-hover: #f0f1f6;
+  --active: #e7eaf2;
+  --bg-app: #edeff4;
+  --bg-topnav: #ffffff;
+  --surface-2: #eceef4; /* ховер карточки / поле */
+  --surface-3: #e0e3ec; /* выбранное / активное */
+  --surface-inset: #eaecf2; /* «утопленные» поля (поиск) */
+  --surface-pop: #ffffff; /* модалки и поповеры */
+
+  /* Линии / разделители — тёмные на светлом */
+  --border: rgba(0, 0, 0, 0.1);
+  --line-strong: rgba(0, 0, 0, 0.16);
+
+  /* Текст */
+  --text: #3b3d45;
+  --text-muted: #6b6f7a;
+  --text-bright: #14151a;
+
+  /* Тени мягче, чем в тёмной теме (там 0.3–0.5 непрозрачности) */
+  --sh-sm: 0 1px 2px rgba(0, 0, 0, 0.08);
+  --sh-md: 0 6px 18px rgba(0, 0, 0, 0.1);
+  --sh-lg: 0 18px 48px rgba(0, 0, 0, 0.18);
 }

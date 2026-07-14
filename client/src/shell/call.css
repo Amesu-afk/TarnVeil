@@ -484,7 +484,7 @@
   width: max(220px, 100%);
   max-width: 280px;
   padding: var(--sp-1);
-  background: #15151d;
+  background: var(--surface-pop);
   border: 1px solid var(--line-strong);
   border-radius: var(--r-md);
   box-shadow: var(--sh-lg);
@@ -1044,7 +1044,7 @@
 }
 .cs-sheet {
   width: 100%;
-  background: #15151d;
+  background: var(--surface-pop);
   border-radius: var(--r-lg) var(--r-lg) 0 0;
   padding: var(--sp-3) var(--sp-4) calc(var(--sp-5) + env(safe-area-inset-bottom));
   animation: csSheetIn 0.2s ease;

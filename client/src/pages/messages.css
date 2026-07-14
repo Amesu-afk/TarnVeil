@@ -63,7 +63,7 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  background: #15151d;
+  background: var(--surface-pop);
   border: 1px solid var(--line-strong);
   border-radius: var(--r-md);
   box-shadow: var(--sh-lg);
@@ -770,7 +770,7 @@
   overflow-y: auto;
 }
 .ms-new-item {
-  --dot-ring: #15151d;
+  --dot-ring: var(--surface-pop);
   display: flex;
   align-items: center;
   gap: var(--sp-3);
@@ -790,94 +790,8 @@
   color: var(--text-muted);
 }
 
-/* --- Создание группового чата --- */
-.gdm-create {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-3);
-}
-.gdm-create-label {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  color: var(--text-muted);
-  font-size: var(--fs-sm);
-  font-weight: 600;
-}
-.gdm-create-label input,
-.gdm-create-search {
-  min-height: 42px;
-  padding: 9px 11px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-sm);
-  background: var(--surface-inset);
-  color: var(--text-bright);
-}
-.gdm-create-search {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.gdm-create-search input {
-  flex: 1;
-  min-width: 0;
-  border: none;
-  outline: none;
-  background: transparent;
-  color: inherit;
-}
-.gdm-create-search span {
-  color: var(--text-muted);
-  font-size: var(--fs-xs);
-}
-.gdm-create-list {
-  max-height: 42vh;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.gdm-create-friend {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 10px;
-  border-radius: var(--r-sm);
-  color: var(--text-bright);
-  cursor: pointer;
-}
-.gdm-create-friend:hover {
-  background: var(--surface-2);
-}
-.gdm-create-friend input {
-  accent-color: var(--brand);
-}
-.gdm-create-error {
-  color: var(--danger);
-  font-size: var(--fs-sm);
-}
-.gdm-create-actions {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-3);
-}
-.gdm-create-actions span {
-  color: var(--text-muted);
-  font-size: var(--fs-xs);
-}
-.gdm-create-actions button {
-  min-height: 38px;
-  padding: 0 16px;
-  border-radius: var(--r-sm);
-  background: var(--brand);
-  color: #fff;
-  font-weight: 700;
-}
-.gdm-create-actions button:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
+/* Модалка создания группового чата переехала в потоки «Создать» (глобальный shell.css,
+   .gdm-create-*) — она открывается и из навбара на любой странице, не только отсюда. */
 
 /* --- Диалог --- */
 .ms-center {
@@ -1463,7 +1377,7 @@
   flex-wrap: wrap;
   gap: 2px;
   padding: var(--sp-2);
-  background: #15151d;
+  background: var(--surface-pop);
   border: 1px solid var(--line-strong);
   border-radius: var(--r-md);
   box-shadow: var(--sh-lg);

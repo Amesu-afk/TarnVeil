@@ -67,7 +67,7 @@ export default function CreateGroupDmModal({ onClose }: { onClose: () => void })
 
         <div className="gdm-create-list">
           {shown.length === 0 ? (
-            <div className="ms-new-empty">{friends.length ? 'Никого не найдено' : 'Сначала добавьте друзей'}</div>
+            <div className="cf-empty">{friends.length ? 'Никого не найдено' : 'Сначала добавьте друзей'}</div>
           ) : (
             shown.map((friend) => (
               <label className="gdm-create-friend" key={friend.id}>

@@ -1,21 +1,50 @@
 /* ===== «Главная» (дашборд). Префикс hm-. ===== */
 
+.page-3col.no-left.hm-shell {
+  grid-template-columns: minmax(0, 1fr) clamp(340px, 24.2vw, 418px);
+}
+.page-center.hm-center {
+  padding: 44px 76px 40px 52px;
+}
+.hm-shell .page-right {
+  width: min(340px, 100%);
+  justify-self: start;
+  margin: 20px 0 28px;
+  padding: var(--sp-5);
+}
+.hm-shell .page-right:not(.open) {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+:root:not([data-theme='light']) .hm-shell .page-right:not(.open) {
+  background: transparent;
+  box-shadow: none;
+}
+
 .hm-greet h1 {
   font-size: 38px;
   font-weight: 800;
+  line-height: 1.1;
   color: var(--text-bright);
 }
 .hm-greet p {
-  margin: 4px 0 var(--sp-6);
+  margin: 6px 0 var(--sp-6);
   font-size: var(--fs-md);
   color: var(--text-muted);
+}
+.emoji-img.hm-greet-wave {
+  width: 32px;
+  height: 32px;
+  margin-left: 5px;
+  vertical-align: -0.08em;
 }
 
 /* Карточки-сводки */
 .hm-cards {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: var(--sp-3);
+  gap: var(--sp-5);
 }
 .hm-card {
   display: grid;
@@ -23,12 +52,22 @@
   grid-template-areas: 'ic main' 'go go';
   align-items: center;
   gap: var(--sp-2) var(--sp-4);
-  padding: var(--sp-5);
+  min-height: 170px;
+  padding: 22px;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--r-lg);
   text-align: left;
   transition: border-color 0.14s, background 0.14s;
+}
+:root:not([data-theme='light']) .hm-card,
+:root:not([data-theme='light']) .hm-convo,
+:root:not([data-theme='light']) .hm-comm,
+:root:not([data-theme='light']) .hm-disc,
+:root:not([data-theme='light']) .hm-rp-card,
+:root:not([data-theme='light']) .hm-quick button {
+  background: var(--surface);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.022);
 }
 .hm-card:hover {
   border-color: var(--line-strong);
@@ -40,6 +79,7 @@
   height: 52px;
   display: grid;
   place-items: center;
+  border: 1px solid var(--brand-ring);
   border-radius: var(--r-md);
 }
 .hm-card-ic.purple {
@@ -85,7 +125,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin: var(--sp-6) 0 var(--sp-3);
+  margin: 30px 0 12px;
 }
 .hm-sec-head h2 {
   font-size: var(--fs-xl);
@@ -123,7 +163,8 @@
   display: flex;
   align-items: center;
   gap: var(--sp-3);
-  padding: var(--sp-3);
+  min-height: 72px;
+  padding: 10px 12px;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--r-lg);
@@ -227,7 +268,8 @@
   display: flex;
   align-items: center;
   gap: var(--sp-3);
-  padding: var(--sp-3);
+  min-height: 76px;
+  padding: 10px 12px;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--r-lg);
@@ -242,13 +284,62 @@
   flex: 1;
   min-width: 0;
 }
+.hm-comm-title-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+}
 .hm-comm-name {
   font-weight: 700;
   color: var(--text-bright);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .hm-comm-sub {
+  margin-top: 2px;
   font-size: var(--fs-sm);
   color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hm-role-badge {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: var(--r-xs);
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: 11px;
+  font-weight: 700;
+}
+.hm-comm-members,
+.hm-comm-last {
+  flex: none;
+  width: 140px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  text-align: left;
+}
+.hm-comm-online {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.hm-comm-online i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--online);
+  box-shadow: 0 0 10px rgba(45, 212, 111, 0.28);
+}
+.hm-comm-last strong {
+  color: var(--text);
+  font-weight: 500;
 }
 .hm-comm-arrow {
   flex: none;
@@ -308,7 +399,7 @@
 /* Правая панель */
 .hm-rp-title {
   margin: 0 0 var(--sp-3);
-  font-size: var(--fs-lg);
+  font-size: var(--fs-xl);
   font-weight: 800;
   color: var(--text-bright);
 }
@@ -448,30 +539,150 @@
 .hm-rp-link:hover {
   text-decoration: underline;
 }
-.hm-quick {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--sp-2);
-}
-.hm-quick button {
+/* ===== Карточка «Профиль и статус» (замена «Быстрого доступа») ===== */
+.hm-me {
   display: flex;
   flex-direction: column;
+  gap: var(--sp-3);
+}
+.hm-me-top {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+.hm-me-id {
+  min-width: 0;
+}
+.hm-me-name {
+  font-weight: 700;
+  color: var(--text-bright);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hm-me-presence {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.hm-me-presence > i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--online);
+  box-shadow: 0 0 8px rgba(45, 212, 111, 0.4);
+}
+.hm-me-presence.dnd {
+  color: var(--dnd);
+}
+.hm-me-presence.dnd > i {
+  background: var(--dnd);
+  box-shadow: 0 0 8px rgba(240, 67, 106, 0.4);
+}
+/* Редактор кастомного статуса */
+.hm-me-status {
+  display: flex;
   align-items: center;
   gap: var(--sp-2);
-  padding: var(--sp-4);
-  background: var(--surface);
+  padding: 0 8px 0 10px;
+  background: var(--surface-inset);
   border: 1px solid var(--line);
   border-radius: var(--r-md);
+}
+.hm-me-status:focus-within {
+  border-color: var(--brand-ring);
+}
+.hm-me-status > svg {
+  flex: none;
+  color: var(--text-muted);
+}
+.hm-me-status-input {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 0;
+  background: none;
+  border: none;
+  outline: none;
   color: var(--text);
   font-size: var(--fs-sm);
-  font-weight: 600;
-  transition: background 0.14s, border-color 0.14s, color 0.14s;
 }
-.hm-quick button:hover {
-  background: var(--surface-2);
-  border-color: var(--line-strong);
-  color: var(--text-bright);
+.hm-me-status-input::placeholder {
+  color: var(--text-muted);
 }
-.hm-quick button > svg {
+.hm-me-status-save {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--r-sm);
   color: var(--brand);
+}
+.hm-me-status-save:hover {
+  background: var(--surface-2);
+}
+/* Тумблер «Не беспокоить» (глобальный .toggle-switch из index.css) */
+.hm-me-dnd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  cursor: pointer;
+}
+.hm-me-dnd-text {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--fs-sm);
+  color: var(--text);
+}
+.hm-me-dnd-text > svg {
+  flex: none;
+  color: var(--text-muted);
+}
+
+/* ===== Заметный ховер интерактивных блоков дашборда =====
+   В тёмной теме фон блоков приходит из оверрайда с высокой специфичностью
+   (:root:not([data-theme='light']) .hm-card…), поэтому обычные `.hm-card:hover`
+   не могут поднять фон. Дублируем ховер с «тёмной» специфичностью и добавляем
+   подъём/тень, чтобы блок под курсором явно выделялся. Непрочитанный диалог
+   исключаем — у него свой брендовый градиент и левый кант. */
+.hm-card,
+.hm-convo,
+.hm-comm,
+.hm-disc {
+  transition:
+    background var(--t-base) var(--ease),
+    border-color var(--t-base) var(--ease),
+    box-shadow var(--t-base) var(--ease),
+    transform var(--t-fast) var(--ease);
+}
+:root:not([data-theme='light']) .hm-card:hover,
+:root:not([data-theme='light']) .hm-convo:not(.unread):hover,
+:root:not([data-theme='light']) .hm-comm:hover,
+:root:not([data-theme='light']) .hm-disc:hover {
+  background: var(--surface-2);
+  border-color: var(--brand-ring);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  transform: translateY(-1px);
+}
+
+@media (max-width: 1360px) {
+  .page-center.hm-center {
+    padding-right: var(--sp-8);
+    padding-left: var(--sp-8);
+  }
+  .hm-comm-members,
+  .hm-comm-last {
+    width: 126px;
+  }
+}
+
+@media (max-width: 1200px) {
+  .hm-comm-last {
+    display: none;
+  }
 }

@@ -5,20 +5,20 @@
 }
 
 :root {
-  --bg-rail: #0a0a0f;
-  --bg-channels: #0f0f15;
-  --bg-main: #0c0c12;
-  --bg-input: #1a1a23;
-  --card: #16161f;
-  --card-hover: #1d1d28;
-  --border: rgba(255, 255, 255, 0.07);
-  --text: #c9ccd6;
-  --text-muted: #8a8d99;
-  --text-bright: #f3f4f8;
-  --accent: #7c5cff;
-  --accent-hover: #6a4af0;
-  --accent-soft: rgba(124, 92, 255, 0.14);
-  --active: #20202b;
+  --bg-rail: #101010;
+  --bg-channels: #141414;
+  --bg-main: #181818;
+  --bg-input: #222222;
+  --card: #1e1e1e;
+  --card-hover: #262626;
+  --border: rgba(255, 255, 255, 0.1);
+  --text: #c6ccdc;
+  --text-muted: #8992aa;
+  --text-bright: #eef2ff;
+  --accent: #6b4ed6;
+  --accent-hover: #5f42c8;
+  --accent-soft: rgba(107, 78, 214, 0.12);
+  --active: #2c2c2c;
   --danger: #f0436a;
   --online: #2dd46f;
 }
@@ -216,17 +216,20 @@ summary,
 }
 
 button.primary {
-  background: linear-gradient(135deg, var(--accent), #9d6bff);
-  color: #fff;
+  background: var(--brand-grad);
+  color: var(--brand-contrast);
   padding: 11px;
-  border-radius: 6px;
+  border: 1px solid var(--brand-control-border);
+  border-radius: 10px;
   font-size: 15px;
   font-weight: 600;
-  transition: filter 0.15s, opacity 0.15s;
+  box-shadow: var(--brand-control-shadow);
+  transition: background 0.16s, box-shadow 0.16s, opacity 0.15s;
 }
 
 button.primary:hover {
-  filter: brightness(1.08);
+  background: var(--brand-grad-hover);
+  box-shadow: var(--brand-control-shadow-hover);
 }
 
 button.primary:disabled {

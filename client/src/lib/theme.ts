@@ -14,7 +14,7 @@ export interface AccentTheme {
 // Тона приглушённые (ниже насыщенность, выше светлота) — мягче для глаз, чем чистые tailwind-500.
 // Кроме пресетов доступен произвольный цвет (см. applyAccentColor) — пресеты лишь ярлыки.
 export const ACCENT_THEMES: AccentTheme[] = [
-  { id: 'violet', name: 'Фиолетовый', hex: '#8b7fe0' },
+  { id: 'violet', name: 'Фиолетовый', hex: '#6b4ed6' },
   { id: 'indigo', name: 'Индиго', hex: '#7a86dd' },
   { id: 'blue', name: 'Голубой', hex: '#5fa0d8' },
   { id: 'teal', name: 'Бирюзовый', hex: '#54b3a6' },
@@ -28,6 +28,7 @@ export const ACCENT_THEMES: AccentTheme[] = [
 const STORAGE_KEY = 'accentColor'
 const LEGACY_STORAGE_KEY = 'accentTheme' // старый формат (id пресета) — читаем один раз для миграции
 const DEFAULT_HEX = ACCENT_THEMES[0].hex
+const LEGACY_VIOLET_HEXES = new Set(['#7c5cff', '#8b7fe0'])
 
 function isHex(v: string): boolean {
   return /^#[0-9a-f]{6}$/i.test(v)
@@ -43,20 +44,50 @@ function rgba(hex: string, a: number): string {
   const [r, g, b] = hexToRgb(hex)
   return `rgba(${r}, ${g}, ${b}, ${a})`
 }
-// Смешать с чёрным (p<0 — темнее) или белым (p>0 — светлее), |p| в долях [0..1]
-function shade(hex: string, p: number): string {
+// Одинаковый сдвиг RGB-каналов сохраняет насыщенность лучше, чем смешивание с
+// белым/чёрным, и даёт спокойный вертикальный градиент как на референсе.
+function shiftChannels(hex: string, amount: number): string {
   const [r, g, b] = hexToRgb(hex)
-  const t = p < 0 ? 0 : 255
-  const f = Math.abs(p)
-  const mix = (c: number) => Math.round((t - c) * f + c)
+  const shift = (c: number) => Math.max(0, Math.min(255, c + amount))
   const hx = (c: number) => c.toString(16).padStart(2, '0')
-  return `#${hx(mix(r))}${hx(mix(g))}${hx(mix(b))}`
+  return `#${hx(shift(r))}${hx(shift(g))}${hx(shift(b))}`
+}
+
+// --- Светлый/тёмный режим ---
+// База в CSS тёмная (:root), светлые значения — в :root[data-theme="light"] (tokens.css).
+// Режим ставим атрибутом data-theme на documentElement; акцент (см. applyAccentColor)
+// работает поверх обоих режимов.
+export type ThemeMode = 'dark' | 'light'
+const MODE_KEY = 'themeMode'
+
+export function getThemeMode(): ThemeMode {
+  try {
+    return localStorage.getItem(MODE_KEY) === 'light' ? 'light' : 'dark'
+  } catch {
+    return 'dark'
+  }
+}
+
+export function applyThemeMode(mode: ThemeMode): void {
+  document.documentElement.setAttribute('data-theme', mode)
+  try {
+    localStorage.setItem(MODE_KEY, mode)
+  } catch {
+    /* приватный режим — не сохранится между сессиями */
+  }
 }
 
 export function getAccentColor(): string {
   try {
     const hex = localStorage.getItem(STORAGE_KEY)
-    if (hex && isHex(hex)) return hex
+    if (hex && isHex(hex)) {
+      const normalized = hex.toLowerCase()
+      if (LEGACY_VIOLET_HEXES.has(normalized)) {
+        localStorage.setItem(STORAGE_KEY, DEFAULT_HEX)
+        return DEFAULT_HEX
+      }
+      return hex
+    }
     // Миграция со старого формата (хранился id пресета, а не сам цвет)
     const legacyId = localStorage.getItem(LEGACY_STORAGE_KEY)
     const legacy = legacyId && ACCENT_THEMES.find((t) => t.id === legacyId)
@@ -69,13 +100,35 @@ export function getAccentColor(): string {
 
 export function applyAccentColor(hex: string): void {
   if (!isHex(hex)) return
+  const light = shiftChannels(hex, 8)
+  const lighter = shiftChannels(hex, 14)
+  const dark = shiftChannels(hex, -18)
+  const hover = shiftChannels(hex, 6)
+  const [r, g, b] = hexToRgb(hex)
+  const perceivedLightness = (r * 299 + g * 587 + b * 114) / 1000
   const s = document.documentElement.style
   s.setProperty('--accent', hex)
-  s.setProperty('--accent-hover', shade(hex, -0.14))
-  s.setProperty('--accent-soft', rgba(hex, 0.14))
-  s.setProperty('--brand-ring', rgba(hex, 0.45))
-  s.setProperty('--brand-glow', rgba(hex, 0.22))
-  s.setProperty('--brand-grad', `linear-gradient(135deg, ${shade(hex, 0.12)}, ${hex})`)
+  s.setProperty('--accent-hover', shiftChannels(hex, -12))
+  s.setProperty('--accent-soft', rgba(hex, 0.12))
+  s.setProperty('--brand-ring', rgba(hex, 0.34))
+  s.setProperty('--brand-glow', rgba(hex, 0.18))
+  s.setProperty('--brand-bg-glow', rgba(hex, 0.14))
+  s.setProperty('--brand-bg-tint', rgba(hex, 0.09))
+  s.setProperty('--brand-bg-tint-soft', rgba(hex, 0.055))
+  s.setProperty('--brand-bg-glow-light', rgba(hex, 0.08))
+  s.setProperty('--brand-bg-tint-light', rgba(hex, 0.045))
+  s.setProperty('--brand-grad', `linear-gradient(180deg, ${light} 0%, ${hex} 52%, ${dark} 100%)`)
+  s.setProperty('--brand-grad-hover', `linear-gradient(180deg, ${lighter} 0%, ${hover} 52%, ${shiftChannels(hex, -12)} 100%)`)
+  s.setProperty('--brand-control-border', rgba(hex, 0.48))
+  s.setProperty(
+    '--brand-control-shadow',
+    `0 7px 18px ${rgba(hex, 0.22)}, inset 0 1px 0 rgba(255, 255, 255, 0.2), inset 0 -1px 0 rgba(0, 0, 0, 0.16)`,
+  )
+  s.setProperty(
+    '--brand-control-shadow-hover',
+    `0 9px 22px ${rgba(hex, 0.28)}, inset 0 1px 0 rgba(255, 255, 255, 0.24), inset 0 -1px 0 rgba(0, 0, 0, 0.14)`,
+  )
+  s.setProperty('--brand-contrast', perceivedLightness > 168 ? '#141827' : '#fff')
   try {
     localStorage.setItem(STORAGE_KEY, hex)
   } catch {
@@ -85,5 +138,6 @@ export function applyAccentColor(hex: string): void {
 
 // Применить сохранённую тему на старте (вызывается в main.tsx до рендера — без мигания)
 export function initTheme(): void {
+  applyThemeMode(getThemeMode())
   applyAccentColor(getAccentColor())
 }

@@ -1,17 +1,11 @@
 import { useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { Icon } from '../components/ui/Icon'
+import type { CreateFlow } from './CreateFlows'
 
 // Нижняя шторка «Создать» (мобильный аналог дропдауна из TopNav).
-// Действия пока ведут в нужный раздел — реальные потоки создания подключим позже,
-// ровно как в десктопном CreateMenu.
-export default function CreateSheet({ onClose }: { onClose: () => void }) {
-  const nav = useNavigate()
-  function go(path: string) {
-    onClose()
-    nav(path)
-  }
-
+// Пункты открывают те же потоки, что и на десктопе (см. CreateFlows), через onPick —
+// само состояние открытой модалки держит родитель (MobileNav).
+export default function CreateSheet({ onClose, onPick }: { onClose: () => void; onPick: (flow: CreateFlow) => void }) {
   // Закрытие по Esc + блокировка прокрутки фона, пока шторка открыта.
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -41,7 +35,7 @@ export default function CreateSheet({ onClose }: { onClose: () => void }) {
           Личное общение
         </div>
         <div className="m-sheet-card">
-          <button className="m-sheet-item" onClick={() => go('/messages')}>
+          <button className="m-sheet-item" onClick={() => onPick('new-message')}>
             <span className="m-sheet-ic">
               <Icon name="message-plus" />
             </span>
@@ -51,7 +45,7 @@ export default function CreateSheet({ onClose }: { onClose: () => void }) {
             </span>
             <Icon name="chevron-right" size={20} className="m-sheet-arrow" />
           </button>
-          <button className="m-sheet-item" onClick={() => go('/messages')}>
+          <button className="m-sheet-item" onClick={() => onPick('group-dm')}>
             <span className="m-sheet-ic">
               <Icon name="group" />
             </span>
@@ -70,7 +64,7 @@ export default function CreateSheet({ onClose }: { onClose: () => void }) {
           Сообщества
         </div>
         <div className="m-sheet-card">
-          <button className="m-sheet-item" onClick={() => go('/communities')}>
+          <button className="m-sheet-item" onClick={() => onPick('community')}>
             <span className="m-sheet-ic">
               <Icon name="community-plus" />
             </span>
@@ -80,7 +74,7 @@ export default function CreateSheet({ onClose }: { onClose: () => void }) {
             </span>
             <Icon name="chevron-right" size={20} className="m-sheet-arrow" />
           </button>
-          <button className="m-sheet-item" onClick={() => go('/communities')}>
+          <button className="m-sheet-item" onClick={() => onPick('join')}>
             <span className="m-sheet-ic">
               <Icon name="link" />
             </span>

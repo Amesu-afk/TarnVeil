@@ -4,6 +4,7 @@ import { useAppData } from '../app/AppData'
 import { Icon } from '../components/ui/Icon'
 import { cx } from '../lib/ui'
 import CreateSheet from './CreateSheet'
+import CreateFlows, { type CreateFlow } from './CreateFlows'
 
 // Левая и правая группы вкладок — между ними по центру «висит» FAB «Создать».
 const LEFT = [
@@ -19,6 +20,7 @@ const RIGHT = [
 export default function MobileNav() {
   const { unreadDms, unreadGroupDms } = useAppData()
   const [createOpen, setCreateOpen] = useState(false)
+  const [createFlow, setCreateFlow] = useState<CreateFlow | null>(null)
   const totalUnread = Object.values(unreadDms).reduce((a, b) => a + b, 0) + Object.values(unreadGroupDms).reduce((a, b) => a + b, 0)
 
   function tab(n: { to: string; label: string; icon: string; end?: boolean; badge?: string }) {
@@ -47,7 +49,16 @@ export default function MobileNav() {
         </button>
         {RIGHT.map(tab)}
       </nav>
-      {createOpen && <CreateSheet onClose={() => setCreateOpen(false)} />}
+      {createOpen && (
+        <CreateSheet
+          onClose={() => setCreateOpen(false)}
+          onPick={(flow) => {
+            setCreateOpen(false)
+            setCreateFlow(flow)
+          }}
+        />
+      )}
+      <CreateFlows flow={createFlow} onClose={() => setCreateFlow(null)} />
     </>
   )
 }

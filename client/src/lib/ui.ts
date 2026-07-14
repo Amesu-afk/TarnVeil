@@ -15,3 +15,34 @@ export function initial(name: string): string {
 export function cx(...parts: Array<string | false | null | undefined>): string {
   return parts.filter(Boolean).join(' ')
 }
+
+// Копирование текста в буфер обмена с запасным путём. navigator.clipboard есть только в
+// безопасном контексте (https/localhost) — в упакованном Electron (file://) и на нативной
+// Android-сборке (https://localhost внутри WebView) он может отсутствовать или бросать
+// исключение. В таких случаях откатываемся на старый execCommand через скрытую textarea.
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text)
+      return true
+    }
+  } catch {
+    /* провалимся на execCommand ниже */
+  }
+  try {
+    const ta = document.createElement('textarea')
+    ta.value = text
+    ta.setAttribute('readonly', '')
+    ta.style.position = 'fixed'
+    ta.style.top = '-9999px'
+    ta.style.opacity = '0'
+    document.body.appendChild(ta)
+    ta.focus()
+    ta.select()
+    const ok = document.execCommand('copy')
+    document.body.removeChild(ta)
+    return ok
+  } catch {
+    return false
+  }
+}

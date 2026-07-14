@@ -1,4 +1,4 @@
-package com.voxgrid.app;
+package ru.tarnveil.app;
 
 import android.os.Bundle;
 import com.getcapacitor.BridgeActivity;

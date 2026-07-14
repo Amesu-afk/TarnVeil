@@ -1,4 +1,4 @@
-package com.voxgrid.app;
+package ru.tarnveil.app;
 
 import static org.junit.Assert.assertEquals;
 

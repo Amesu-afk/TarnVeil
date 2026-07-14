@@ -1,4 +1,4 @@
-package com.voxgrid.app;
+package ru.tarnveil.app;
 
 import java.nio.charset.StandardCharsets;
 import java.security.KeyFactory;

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../components/ui/Icon'
 import { cx } from '../lib/ui'
-import { ACCENT_THEMES, applyAccentColor, getAccentColor } from '../lib/theme'
+import { ACCENT_THEMES, applyAccentColor, getAccentColor, applyThemeMode, getThemeMode, type ThemeMode } from '../lib/theme'
 
 // Выбор акцентного цвета («расцветки») интерфейса. Кнопка-палитра + поповер со свотчами
 // пресетов + произвольный цвет через нативный input[type=color] (вся палитра, не только пресеты).
@@ -9,6 +9,7 @@ import { ACCENT_THEMES, applyAccentColor, getAccentColor } from '../lib/theme'
 export default function ThemePicker({ btnClass = 'icon-btn' }: { btnClass?: string }) {
   const [open, setOpen] = useState(false)
   const [current, setCurrent] = useState(getAccentColor)
+  const [mode, setMode] = useState<ThemeMode>(getThemeMode)
   const wrap = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -24,6 +25,10 @@ export default function ThemePicker({ btnClass = 'icon-btn' }: { btnClass?: stri
     applyAccentColor(hex)
     setCurrent(hex)
   }
+  function pickMode(next: ThemeMode) {
+    applyThemeMode(next)
+    setMode(next)
+  }
 
   const isPreset = ACCENT_THEMES.some((t) => t.hex.toLowerCase() === current.toLowerCase())
 
@@ -34,6 +39,15 @@ export default function ThemePicker({ btnClass = 'icon-btn' }: { btnClass?: stri
       </button>
       {open && (
         <div className="theme-menu">
+          <div className="theme-menu-title">Режим</div>
+          <div className="theme-mode-seg" role="group" aria-label="Режим темы">
+            <button className={cx('theme-mode-opt', mode === 'light' && 'active')} onClick={() => pickMode('light')}>
+              <Icon name="sun" size={16} /> Светлая
+            </button>
+            <button className={cx('theme-mode-opt', mode === 'dark' && 'active')} onClick={() => pickMode('dark')}>
+              <Icon name="moon" size={16} /> Тёмная
+            </button>
+          </div>
           <div className="theme-menu-title">Цвет оформления</div>
           <div className="theme-swatches">
             {ACCENT_THEMES.map((t) => (

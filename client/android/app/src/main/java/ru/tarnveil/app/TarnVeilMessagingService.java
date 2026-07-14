@@ -1,4 +1,4 @@
-package com.voxgrid.app;
+package ru.tarnveil.app;
 
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -22,8 +22,8 @@ import org.json.JSONObject;
 
 public class TarnVeilMessagingService extends FirebaseMessagingService {
     static final String CHANNEL_MESSAGES = "messages_v2";
-    static final String ACTION_REPLY = "com.voxgrid.app.NOTIFICATION_REPLY";
-    static final String ACTION_READ = "com.voxgrid.app.NOTIFICATION_READ";
+    static final String ACTION_REPLY = "ru.tarnveil.app.NOTIFICATION_REPLY";
+    static final String ACTION_READ = "ru.tarnveil.app.NOTIFICATION_READ";
     static final String EXTRA_FROM_USER_ID = "from_user_id";
     static final String EXTRA_PEER_PUBLIC_KEY = "peer_public_key";
     static final String EXTRA_ENCRYPTED = "encrypted";

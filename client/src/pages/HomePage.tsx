@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import PageShell from '../components/ui/PageShell'
 import Avatar from '../components/ui/Avatar'
+import EmojiImg from '../components/EmojiImg'
 import { Icon } from '../components/ui/Icon'
 import { cx } from '../lib/ui'
 import { api } from '../lib/api'
@@ -60,11 +61,59 @@ function plural(n: number, one: string, few: string, many: string): string {
   return many
 }
 
+function communityActivity(iso?: string): string {
+  if (!iso) return 'Пока нет постов'
+  const d = new Date(iso)
+  const now = new Date()
+  const yesterday = new Date()
+  yesterday.setDate(yesterday.getDate() - 1)
+  const time = formatTime(iso)
+  if (d.toDateString() === now.toDateString()) return `Сегодня, ${time}`
+  if (d.toDateString() === yesterday.toDateString()) return `Вчера, ${time}`
+  return `${d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })}, ${time}`
+}
+
+function communityRole(role?: string): string | null {
+  if (role === 'owner') return 'Владелец'
+  if (role === 'admin') return 'Админ'
+  if (role === 'moderator') return 'Модератор'
+  return null
+}
+
 function DesktopHome() {
   const nav = useNavigate()
-  const { user, token } = useAppCtx()
+  const { user, token, onUserUpdate } = useAppCtx()
   const voice = useVoiceCtx()
-  const { conversations, unreadDms, unreadGroupDms, online, nameOf, friends, servers, statusOf, voiceChannelOf } = useAppData()
+  const { conversations, unreadDms, unreadGroupDms, online, nameOf, friends, servers, statusOf, setStatus, voiceChannelOf } =
+    useAppData()
+
+  // Профиль и статус (правая панель): кастомный статус + «Не беспокоить» (meName объявлен ниже)
+  const myStatus = statusOf(user.id) || ''
+  const [statusDraft, setStatusDraft] = useState(myStatus)
+  // Один раз засеваем поле статусом, который приходит в presence уже после монтирования
+  const statusSeeded = useRef(false)
+  useEffect(() => {
+    if (!statusSeeded.current && myStatus) {
+      setStatusDraft(myStatus)
+      statusSeeded.current = true
+    }
+  }, [myStatus])
+  const statusDirty = statusDraft.trim() !== myStatus
+  function saveMyStatus() {
+    setStatus(statusDraft.trim())
+  }
+  function clearMyStatus() {
+    setStatusDraft('')
+    setStatus('')
+  }
+  async function toggleDnd() {
+    try {
+      const d = await api.updateNotificationPrefs({ dndEnabled: !user.dndEnabled }, token)
+      onUserUpdate(d.user)
+    } catch {
+      /* игнор — не критично */
+    }
+  }
 
   const [events, setEvents] = useState<UpcomingEvent[]>([])
   useEffect(() => {
@@ -107,7 +156,6 @@ function DesktopHome() {
       const all = lists
         .flat()
         .sort((a, b) => +new Date(b.updatedAt) - +new Date(a.updatedAt))
-        .slice(0, 5)
       setDiscussions(all)
     })
     return () => {
@@ -159,6 +207,52 @@ function DesktopHome() {
 
   const right = (
     <div>
+      <div className="hm-rp-title">Профиль</div>
+      <div className="hm-rp-card hm-me">
+        <div className="hm-me-top">
+          <Avatar name={meName} url={user.avatarUrl} size={46} />
+          <div className="hm-me-id">
+            <div className="hm-me-name">{meName}</div>
+            <div className={cx('hm-me-presence', user.dndEnabled && 'dnd')}>
+              <i /> {user.dndEnabled ? 'Не беспокоить' : 'В сети'}
+            </div>
+          </div>
+        </div>
+        <div className="hm-me-status">
+          <Icon name="edit" size={15} />
+          <input
+            className="hm-me-status-input"
+            value={statusDraft}
+            onChange={(e) => setStatusDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                saveMyStatus()
+                e.currentTarget.blur()
+              }
+            }}
+            placeholder="Чем занят?"
+            maxLength={80}
+          />
+          {statusDirty ? (
+            <button className="hm-me-status-save" title="Сохранить" onClick={saveMyStatus}>
+              <Icon name="check" size={16} />
+            </button>
+          ) : (
+            !!statusDraft && (
+              <button className="hm-me-status-save" title="Очистить статус" onClick={clearMyStatus}>
+                <Icon name="close" size={15} />
+              </button>
+            )
+          )}
+        </div>
+        <label className="hm-me-dnd">
+          <span className="hm-me-dnd-text">
+            <Icon name="moon" size={16} /> Не беспокоить
+          </span>
+          <input type="checkbox" className="toggle-switch" checked={!!user.dndEnabled} onChange={toggleDnd} />
+        </label>
+      </div>
+
       <div className="hm-rp-title">Сегодня</div>
       {nextEvent ? (
         <div className="hm-rp-card">
@@ -229,34 +323,14 @@ function DesktopHome() {
           Все друзья ›
         </button>
       </div>
-
-      <div className="hm-rp-title">Быстрый доступ</div>
-      <div className="hm-quick">
-        <button onClick={() => nav('/communities')}>
-          <Icon name="communities" size={20} />
-          <span>Сообщества</span>
-        </button>
-        <button onClick={() => nav('/friends')}>
-          <Icon name="friends" size={20} />
-          <span>Друзья</span>
-        </button>
-        <button onClick={() => nav('/messages')}>
-          <Icon name="chat" size={20} />
-          <span>Сообщения</span>
-        </button>
-        <button onClick={() => nav('/friends', { state: { tab: 'favorites' } })}>
-          <Icon name="star" size={20} />
-          <span>Избранные</span>
-        </button>
-      </div>
     </div>
   )
 
   return (
-    <PageShell right={right}>
+    <PageShell right={right} className="hm-shell" centerClassName="hm-center">
       <div className="hm-greet">
         <h1>
-          {greetingWord()}, {meName}
+          {greetingWord()}, {meName} <EmojiImg em="👋" className="hm-greet-wave" />
         </h1>
         <p>Всё важное в одном месте</p>
       </div>
@@ -313,18 +387,34 @@ function DesktopHome() {
             </button>
           </div>
           <div className="hm-list">
-            {servers.slice(0, 3).map((s) => (
-              <button className="hm-comm" key={s.id} onClick={() => nav(`/communities/${s.id}`)}>
-                <Avatar name={s.name} size={44} />
-                <div className="hm-comm-info">
-                  <div className="hm-comm-name">{s.name}</div>
-                  <div className="hm-comm-sub">
-                    {s.members.length} {plural(s.members.length, 'участник', 'участника', 'участников')}
+            {servers.slice(0, 3).map((s) => {
+              const myRole = communityRole(s.members.find((m) => m.id === user.id)?.role)
+              const onlineCount = s.members.filter((m) => online.has(m.id)).length
+              const latest = discussions.find((d) => d.serverId === s.id)
+              return (
+                <button className="hm-comm" key={s.id} onClick={() => nav(`/communities/${s.id}`)}>
+                  <Avatar name={s.name} url={s.avatarUrl} size={52} />
+                  <div className="hm-comm-info">
+                    <div className="hm-comm-title-row">
+                      <div className="hm-comm-name">{s.name}</div>
+                      {myRole && <span className="hm-role-badge">{myRole}</span>}
+                    </div>
+                    <div className="hm-comm-sub">
+                      {s.description || 'Пространство для общения и обсуждений'}
+                    </div>
                   </div>
-                </div>
-                <Icon name="chevron-right" size={18} className="hm-comm-arrow" />
-              </button>
-            ))}
+                  <div className="hm-comm-members">
+                    <span>{s.members.length} {plural(s.members.length, 'участник', 'участника', 'участников')}</span>
+                    <span className="hm-comm-online"><i /> {onlineCount} онлайн</span>
+                  </div>
+                  <div className="hm-comm-last">
+                    <span>Последний пост</span>
+                    <strong>{communityActivity(latest?.updatedAt)}</strong>
+                  </div>
+                  <Icon name="chevron-right" size={18} className="hm-comm-arrow" />
+                </button>
+              )
+            })}
           </div>
         </>
       )}
@@ -338,7 +428,7 @@ function DesktopHome() {
             </button>
           </div>
           <div className="hm-list">
-            {discussions.map((d) => (
+            {discussions.slice(0, 5).map((d) => (
               <button
                 className="hm-disc"
                 key={d.id}

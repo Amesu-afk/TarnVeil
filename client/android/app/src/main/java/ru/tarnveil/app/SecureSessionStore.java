@@ -1,4 +1,4 @@
-package com.voxgrid.app;
+package ru.tarnveil.app;
 
 import android.content.Context;
 import android.content.SharedPreferences;

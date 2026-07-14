@@ -320,7 +320,7 @@
   z-index: 41;
   min-width: 210px;
   padding: 6px;
-  background: #15151d;
+  background: var(--surface-pop);
   border: 1px solid var(--line-strong);
   border-radius: var(--r-md);
   box-shadow: var(--sh-lg);
@@ -500,7 +500,7 @@
   color: #f5a3b2;
 }
 .fr-profile {
-  --dot-ring: #15151d;
+  --dot-ring: var(--surface-pop);
   display: flex;
   flex-direction: column;
   align-items: center;

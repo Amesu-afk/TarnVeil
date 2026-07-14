@@ -33,9 +33,12 @@
   background: var(--brand-soft);
   color: var(--brand);
 }
+/* .blue исторически был отдельным синим, но на десктопе обе карточки давно на бренде
+   (см. .hm-card-ic.blue). Тут синий был захардкожен и игнорировал тему — приводим к бренду,
+   чтобы иконка «Сообщества» совпадала с «Сообщениями» и с десктопом при любой теме. */
 .m-stat-ic.blue {
-  background: rgba(74, 124, 232, 0.16);
-  color: #6f9cff;
+  background: var(--brand-soft);
+  color: var(--brand);
 }
 .m-stat-head {
   display: flex;

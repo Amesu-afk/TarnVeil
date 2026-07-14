@@ -19,7 +19,7 @@
 
 /* На мобилке убираем десктопные отступы у области страницы. */
 .app-root.mobile .app-main {
-  background: var(--bg-app);
+  background: transparent;
 }
 
 /* Голосовая плашка занимает собственную полосу над нижней навигацией. */
@@ -238,7 +238,7 @@
   max-height: 86vh;
   overflow-y: auto;
   padding: 10px var(--sp-4) calc(env(safe-area-inset-bottom) + var(--sp-5));
-  background: #15151d;
+  background: var(--surface-pop);
   border-top-left-radius: var(--r-xl);
   border-top-right-radius: var(--r-xl);
   border-top: 1px solid var(--line-strong);

@@ -11,7 +11,7 @@
   z-index: 81;
   width: 224px;
   padding: var(--sp-2);
-  background: #15151d;
+  background: var(--surface-pop);
   border: 1px solid var(--line-strong);
   border-radius: var(--r-md);
   box-shadow: var(--sh-lg);

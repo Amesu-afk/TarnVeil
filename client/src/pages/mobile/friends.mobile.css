@@ -243,7 +243,7 @@
   z-index: 51;
   min-width: 210px;
   padding: 6px;
-  background: #15151d;
+  background: var(--surface-pop);
   border: 1px solid var(--line-strong);
   border-radius: var(--r-md);
   box-shadow: var(--sh-lg);
@@ -379,7 +379,7 @@
   align-items: center;
   gap: 6px;
   text-align: center;
-  --dot-ring: #15151d;
+  --dot-ring: var(--surface-pop);
 }
 .mf-profile-name {
   font-size: var(--fs-xl);

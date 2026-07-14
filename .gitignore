@@ -19,7 +19,8 @@ npm-debug.log*
 # окружение / секреты
 .env
 .env.*
-firebase-service-account.json
+firebase-service-account.json*
+*firebase-adminsdk*.json
 google-services.json*
 *.keystore
 keystore.properties*

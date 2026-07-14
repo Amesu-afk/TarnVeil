@@ -8,6 +8,8 @@
   height: 100dvh;
   display: flex;
   flex-direction: column;
+  /* Ровный фон без градиента (по просьбе): спокойный тёмно-серый, не режет глаз.
+     --bg-app задаётся per-mode в tokens.css (тёмный #181818 / светлый). */
   background: var(--bg-app);
 }
 
@@ -21,6 +23,17 @@
   padding: 0 var(--sp-5);
   background: var(--bg-topnav);
   border-bottom: 1px solid var(--line);
+  /* Свой контекст наложения — выше контента страницы, но ниже модалок (z-index 44+).
+     В тёмной теме backdrop-filter (ниже) сам создаёт stacking context и «запирает»
+     выпадающие меню навбара (.user-menu/.notif-menu/.search-menu) внутри него —
+     без этого z-index они уходят ПОД контент правой панели (аватар, тумблеры). */
+  position: relative;
+  z-index: 30;
+}
+:root:not([data-theme='light']) .topnav {
+  background: rgba(16, 16, 16, 0.94);
+  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.4);
+  backdrop-filter: blur(18px);
 }
 
 .topnav-logo {
@@ -66,7 +79,7 @@
 .nav-item.active {
   color: var(--text-bright);
   background: var(--brand-soft);
-  box-shadow: inset 0 -2px 0 var(--brand);
+  box-shadow: 0 0 0 1px var(--brand-ring), 0 8px 24px var(--brand-glow);
 }
 .nav-item svg {
   flex: none;
@@ -92,23 +105,150 @@
   position: relative;
 }
 .btn-create {
+  position: relative;
+  overflow: hidden;
   display: inline-flex;
   align-items: center;
   gap: var(--sp-2);
-  padding: 9px 16px;
-  border-radius: var(--r-md);
-  background: var(--brand);
-  color: #fff;
+  min-height: 44px;
+  padding: 0 18px;
+  border: 1px solid var(--brand-control-border);
+  border-radius: 10px;
+  background: var(--brand-grad);
+  color: var(--brand-contrast);
   font-size: var(--fs-md);
   font-weight: 700;
-  box-shadow: 0 4px 14px var(--brand-glow);
-  transition: background 0.16s, transform 0.08s;
+  box-shadow: var(--brand-control-shadow);
+  transition: background 0.16s, box-shadow 0.16s, transform 0.12s;
+}
+.btn-create::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.13), transparent 52%);
+  pointer-events: none;
+}
+.btn-create > * {
+  position: relative;
+  z-index: 1;
 }
 .btn-create:hover {
-  background: var(--brand-hover);
+  background: var(--brand-grad-hover);
+  box-shadow: var(--brand-control-shadow-hover);
+  transform: translateY(-1px);
 }
 .btn-create:active {
-  transform: scale(0.96);
+  transform: translateY(0) scale(0.98);
+}
+
+/* Единый «пузырь» для основных действий. Бейджи, статусы и опасные кнопки
+   намеренно не входят в список: они сохраняют собственную семантику. */
+button:is(
+  .btn-create,
+  .primary,
+  .gdm-create-actions > button,
+  .user-menu-save,
+  .hm-event-join,
+  .hm-rp-join,
+  .fr-add-btn,
+  .fr-btn-primary,
+  .ms-new-btn,
+  .ms-send,
+  .ms-act.call,
+  .cm-open,
+  .cm-rp-btn.primary,
+  .ds-new,
+  .th-send,
+  .cmu-invite-btn,
+  .cmu-invite-copy,
+  .cmu-vbtn.join,
+  .sp-controlbar .sp-ctl.primary,
+  .cs-share-btn:not(.on),
+  .mc-create-btn,
+  .mc-form-submit:not(.ghost),
+  .mf-add-btn,
+  .mf-btn-primary,
+  .mf-form-submit,
+  .m-today-join,
+  .m-fab
+) {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--brand-control-border);
+  background: var(--brand-grad);
+  color: var(--brand-contrast);
+  box-shadow: var(--brand-control-shadow);
+}
+button:is(
+  .btn-create,
+  .primary,
+  .gdm-create-actions > button,
+  .user-menu-save,
+  .hm-event-join,
+  .hm-rp-join,
+  .fr-add-btn,
+  .fr-btn-primary,
+  .ms-new-btn,
+  .ms-send,
+  .ms-act.call,
+  .cm-open,
+  .cm-rp-btn.primary,
+  .ds-new,
+  .th-send,
+  .cmu-invite-btn,
+  .cmu-invite-copy,
+  .cmu-vbtn.join,
+  .sp-controlbar .sp-ctl.primary,
+  .cs-share-btn:not(.on),
+  .mc-create-btn,
+  .mc-form-submit:not(.ghost),
+  .mf-add-btn,
+  .mf-btn-primary,
+  .mf-form-submit,
+  .m-today-join,
+  .m-fab
+)::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.12), transparent 48%);
+  pointer-events: none;
+}
+button:is(
+  .btn-create,
+  .primary,
+  .gdm-create-actions > button,
+  .user-menu-save,
+  .hm-event-join,
+  .hm-rp-join,
+  .fr-add-btn,
+  .fr-btn-primary,
+  .ms-new-btn,
+  .ms-send,
+  .ms-act.call,
+  .cm-open,
+  .cm-rp-btn.primary,
+  .ds-new,
+  .th-send,
+  .cmu-invite-btn,
+  .cmu-invite-copy,
+  .cmu-vbtn.join,
+  .sp-controlbar .sp-ctl.primary,
+  .cs-share-btn:not(.on),
+  .mc-create-btn,
+  .mc-form-submit:not(.ghost),
+  .mf-add-btn,
+  .mf-btn-primary,
+  .mf-form-submit,
+  .m-today-join,
+  .m-fab
+):hover:not(:disabled) {
+  background: var(--brand-grad-hover);
+  color: var(--brand-contrast);
+  box-shadow: var(--brand-control-shadow-hover);
+  filter: none;
 }
 
 .create-menu {
@@ -117,7 +257,7 @@
   left: 0;
   width: 340px;
   padding: var(--sp-2);
-  background: #15151d;
+  background: var(--surface-pop);
   border: 1px solid var(--line-strong);
   border-radius: var(--r-lg);
   box-shadow: var(--sh-lg);
@@ -239,7 +379,7 @@
   display: flex;
   align-items: center;
   gap: var(--sp-2);
-  width: clamp(240px, 30vw, 440px);
+  width: clamp(240px, 24vw, 360px);
   padding: 8px 12px;
   background: var(--surface-inset);
   border: 1px solid var(--line);
@@ -270,7 +410,7 @@
   max-height: 60vh;
   overflow-y: auto;
   padding: var(--sp-2);
-  background: #15151d;
+  background: var(--surface-pop);
   border: 1px solid var(--line-strong);
   border-radius: var(--r-lg);
   box-shadow: var(--sh-lg);
@@ -355,7 +495,7 @@
   z-index: 60;
   width: 208px;
   padding: var(--sp-3);
-  background: #15151d;
+  background: var(--surface-pop);
   border: 1px solid var(--line-strong);
   border-radius: var(--r-lg);
   box-shadow: var(--sh-lg);
@@ -368,6 +508,39 @@
   letter-spacing: 0.04em;
   color: var(--text-muted);
   margin-bottom: var(--sp-3);
+}
+/* Сегмент-переключатель светлая/тёмная */
+.theme-mode-seg {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: var(--sp-4);
+  background: var(--surface-inset);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+}
+.theme-mode-opt {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 6px;
+  border-radius: var(--r-sm);
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  transition: background 0.14s, color 0.14s;
+}
+.theme-mode-opt svg {
+  flex: none;
+}
+.theme-mode-opt:hover {
+  color: var(--text-bright);
+}
+.theme-mode-opt.active {
+  background: var(--brand);
+  color: #fff;
 }
 .theme-swatches {
   display: grid;
@@ -387,7 +560,7 @@
   transform: scale(1.1);
 }
 .theme-swatch.active {
-  box-shadow: 0 0 0 2px #15151d, 0 0 0 4px rgba(255, 255, 255, 0.75);
+  box-shadow: 0 0 0 2px var(--surface-pop), 0 0 0 4px var(--text-bright);
 }
 .theme-swatch svg {
   filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.55));
@@ -409,7 +582,7 @@
   padding: 0;
 }
 .theme-swatch-custom.active {
-  box-shadow: 0 0 0 2px #15151d, 0 0 0 4px rgba(255, 255, 255, 0.75);
+  box-shadow: 0 0 0 2px var(--surface-pop), 0 0 0 4px var(--text-bright);
 }
 .icon-btn {
   position: relative;
@@ -729,7 +902,7 @@
   max-height: 86vh;
   overflow-y: auto;
   padding: var(--sp-6);
-  background: #15151d;
+  background: var(--surface-pop);
   border: 1px solid var(--line-strong);
   border-radius: var(--r-lg);
   box-shadow: var(--sh-lg);
@@ -753,6 +926,178 @@
   color: var(--text-bright);
 }
 
+/* ===== Потоки «Создать» (модалки из меню CreateMenu/CreateSheet) ===== */
+/* Открываются из навбара на любой странице, поэтому стили глобальные (в shell.css),
+   а не в messages.css/communities.css конкретных страниц. */
+
+/* Поиск людей в «Новое сообщение» */
+.cf-search {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-3);
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface-inset);
+  color: var(--text-muted);
+}
+.cf-search input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: none;
+  color: var(--text-bright);
+  font-size: var(--fs-md);
+}
+.cf-list-label {
+  padding: var(--sp-1) 2px var(--sp-2);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+.cf-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 46vh;
+  overflow-y: auto;
+}
+.cf-person {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  text-align: left;
+  color: var(--text-bright);
+  transition: background 0.14s;
+}
+.cf-person:hover {
+  background: var(--surface-2);
+}
+.cf-person-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cf-status {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  box-sizing: border-box;
+  border: 2px solid var(--text-faint, #4b4b57);
+  border-radius: 50%;
+}
+.cf-status.on {
+  border-color: var(--success, #3ba55d);
+  background: var(--success, #3ba55d);
+}
+.cf-empty {
+  padding: var(--sp-5);
+  text-align: center;
+  color: var(--text-muted);
+}
+.cf-hint {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+}
+
+/* Форма (создание сообщества, групповой чат, вступление по ссылке) */
+.gdm-create {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+.gdm-create-label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.gdm-create-label input,
+.gdm-create-search {
+  min-height: 42px;
+  padding: 9px 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface-inset);
+  color: var(--text-bright);
+}
+.gdm-create-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.gdm-create-search input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: inherit;
+}
+.gdm-create-search span {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+.gdm-create-list {
+  max-height: 42vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.gdm-create-friend {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  color: var(--text-bright);
+  cursor: pointer;
+}
+.gdm-create-friend:hover {
+  background: var(--surface-2);
+}
+.gdm-create-friend input {
+  accent-color: var(--brand);
+}
+.gdm-create-error {
+  color: var(--danger);
+  font-size: var(--fs-sm);
+}
+.gdm-create-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+.gdm-create-actions span {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+.gdm-create-actions button {
+  min-height: 38px;
+  padding: 0 16px;
+  border-radius: var(--r-sm);
+  background: var(--brand);
+  color: #fff;
+  font-weight: 700;
+}
+.gdm-create-actions button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 /* ===== Плавающий голос-бар (виден на любой странице, пока в голосе) ===== */
 .voice-float {
   position: fixed;
@@ -763,7 +1108,7 @@
   align-items: center;
   gap: var(--sp-3);
   padding: 10px 12px;
-  background: #15151d;
+  background: var(--surface-pop);
   border: 1px solid var(--line-strong);
   border-radius: var(--r-md);
   box-shadow: var(--sh-lg);
@@ -853,7 +1198,7 @@
   bottom: var(--sp-5);
   z-index: 80;
   padding: 11px 16px;
-  background: #15151d;
+  background: var(--surface-pop);
   border: 1px solid var(--line-strong);
   border-radius: var(--r-md);
   box-shadow: var(--sh-lg);
@@ -876,7 +1221,7 @@
   width: 320px;
   padding: var(--sp-6);
   text-align: center;
-  background: #15151d;
+  background: var(--surface-pop);
   border: 1px solid var(--line-strong);
   border-radius: var(--r-lg);
   box-shadow: var(--sh-lg);
@@ -970,13 +1315,13 @@
   right: 0;
   width: 290px;
   padding: var(--sp-3);
-  background: #15151d;
+  background: var(--surface-pop);
   border: 1px solid var(--line-strong);
   border-radius: var(--r-lg);
   box-shadow: var(--sh-lg);
   z-index: 60;
   animation: cmIn 0.14s ease;
-  --dot-ring: #15151d;
+  --dot-ring: var(--surface-pop);
 }
 .user-menu-head {
   display: flex;
@@ -1254,6 +1599,23 @@
   padding-top: var(--sp-3);
   border-top: 1px solid var(--line);
 }
+/* Триггер «Удалить аккаунт» — контурный (спокойный) вид: прозрачный фон, красный
+   контур и текст; заливается красным только на ховере. Скоуп по ПРЯМОМУ потомку —
+   кнопка «Удалить навсегда» (.btn-danger.small внутри .set-pw-form) остаётся сплошной. */
+.settings-danger-zone > .btn-danger {
+  padding: 10px;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  background: transparent;
+  border: 1px solid rgba(240, 67, 106, 0.45);
+  color: #f5a3a5;
+}
+.settings-danger-zone > .btn-danger:hover {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+}
 
 /* ===== Колокольчик: дропдаун уведомлений (десктоп) ===== */
 .topnav-notif {
@@ -1267,7 +1629,7 @@
   max-height: 70vh;
   overflow-y: auto;
   padding: var(--sp-2);
-  background: #15151d;
+  background: var(--surface-pop);
   border: 1px solid var(--line-strong);
   border-radius: var(--r-lg);
   box-shadow: var(--sh-lg);
@@ -1604,7 +1966,7 @@
   max-width: calc(100vw - 24px);
   display: flex;
   flex-direction: column;
-  background: #15151d;
+  background: var(--surface-pop);
   border: 1px solid var(--line-strong);
   border-radius: var(--r-md);
   box-shadow: var(--sh-lg);

@@ -533,6 +533,7 @@
 }
 .cmu-invite-code code {
   flex: 1;
+  min-width: 0; /* иначе флекс не даёт сжаться, и длинная ссылка ломает раскладку строки */
   padding: 11px 14px;
   background: var(--surface-inset);
   border: 1px solid var(--line-strong);
@@ -540,6 +541,30 @@
   color: var(--text-bright);
   font-size: var(--fs-lg);
   letter-spacing: 0.05em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Компактная кнопка «Код»/«Ссылка». Раньше тут был .cm-rp-btn из communities.css — он
+   width:100% (жадный, съедал строку и обрезал ссылку до пары символов) и вообще из чужого
+   файла (стиль подхватывался, только если пользователь заходил в список сообществ). */
+.cmu-invite-copy {
+  flex: none;
+  padding: 10px 16px;
+  border-radius: var(--r-sm);
+  background: var(--brand);
+  color: #fff;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  white-space: nowrap;
+  transition: background 0.14s;
+}
+.cmu-invite-copy:hover {
+  background: var(--brand-hover);
+}
+.cmu-invite-copy:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 .cmu-invite-code + .cmu-invite-code {
   margin-top: var(--sp-2);
@@ -2790,7 +2815,7 @@
   z-index: 5;
   margin: 2px 0 calc(var(--sp-6) * -1);
   padding: var(--sp-4) 0 var(--sp-6);
-  background: linear-gradient(180deg, rgba(21, 21, 29, 0.94), #15151d 28%);
+  background: linear-gradient(180deg, rgba(21, 21, 29, 0.94), var(--surface-pop) 28%);
 }
 
 /* Кнопки форм (футер настроек сообщества + «Сгенерировать новую ссылку» в InviteModal) —

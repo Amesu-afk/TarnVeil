@@ -1,4 +1,4 @@
-package com.voxgrid.app;
+package ru.tarnveil.app;
 
 import android.app.NotificationManager;
 import android.content.BroadcastReceiver;

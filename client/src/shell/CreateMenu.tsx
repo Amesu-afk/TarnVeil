@@ -1,25 +1,15 @@
 import { useNavigate } from 'react-router-dom'
 import { Icon } from '../components/ui/Icon'
+import type { CreateFlow } from './CreateFlows'
 
-// Выпадающее меню «Создать» из навбара.
-// Пока действия просто ведут на нужный раздел — реальные потоки создания
-// (новый диалог, групповой чат, новое сообщество, вступление по коду) подключим позже.
-export default function CreateMenu({ onClose }: { onClose: () => void }) {
+// Выпадающее меню «Создать» из навбара. Пункты открывают соответствующие модалки-потоки
+// (см. CreateFlows) через onPick — само состояние открытой модалки держит родитель (TopNav),
+// потому что меню закрывается сразу по выбору, а модалка должна пережить его закрытие.
+export default function CreateMenu({ onClose, onPick }: { onClose: () => void; onPick: (flow: CreateFlow) => void }) {
   const nav = useNavigate()
-  function go(path: string) {
+  function goCommunities() {
     onClose()
-    nav(path)
-  }
-  // Принимает и голый код (aB3dEfGh), и полную ссылку (…/#/join/aB3dEfGh) — вытаскиваем код
-  // после "join/", если он там есть, иначе считаем весь ввод кодом. JoinPage сам вступит.
-  function joinByLink() {
-    onClose()
-    const raw = window.prompt('Вставьте код приглашения или ссылку:')
-    if (!raw) return
-    const trimmed = raw.trim()
-    const match = trimmed.match(/join\/([^/?#]+)/)
-    const code = match ? match[1] : trimmed
-    if (code) nav(`/join/${code}`)
+    nav('/communities')
   }
 
   return (
@@ -35,7 +25,7 @@ export default function CreateMenu({ onClose }: { onClose: () => void }) {
       </div>
 
       <div className="cm-group">Личное общение</div>
-      <button className="cm-item" onClick={() => go('/messages')}>
+      <button className="cm-item" onClick={() => onPick('new-message')}>
         <span className="cm-ic">
           <Icon name="message-plus" />
         </span>
@@ -45,7 +35,7 @@ export default function CreateMenu({ onClose }: { onClose: () => void }) {
         </span>
         <Icon name="chevron-right" size={18} className="cm-arrow" />
       </button>
-      <button className="cm-item" onClick={() => go('/messages')}>
+      <button className="cm-item" onClick={() => onPick('group-dm')}>
         <span className="cm-ic">
           <Icon name="group" />
         </span>
@@ -57,7 +47,7 @@ export default function CreateMenu({ onClose }: { onClose: () => void }) {
       </button>
 
       <div className="cm-group">Сообщества</div>
-      <button className="cm-item" onClick={() => go('/communities')}>
+      <button className="cm-item" onClick={() => onPick('community')}>
         <span className="cm-ic">
           <Icon name="community-plus" />
         </span>
@@ -67,7 +57,7 @@ export default function CreateMenu({ onClose }: { onClose: () => void }) {
         </span>
         <Icon name="chevron-right" size={18} className="cm-arrow" />
       </button>
-      <button className="cm-item" onClick={joinByLink}>
+      <button className="cm-item" onClick={() => onPick('join')}>
         <span className="cm-ic">
           <Icon name="link" />
         </span>
@@ -81,7 +71,7 @@ export default function CreateMenu({ onClose }: { onClose: () => void }) {
       <div className="cm-foot">
         <Icon name="communities" size={16} />
         <span>Обсуждение создаётся внутри выбранного сообщества</span>
-        <button className="cm-link" onClick={() => go('/communities')}>
+        <button className="cm-link" onClick={goCommunities}>
           Перейти в сообщества
         </button>
       </div>

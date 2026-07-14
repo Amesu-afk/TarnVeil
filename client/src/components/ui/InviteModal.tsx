@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import QRCode from 'qrcode'
 import Modal from './Modal'
 import { api, appOrigin } from '../../lib/api'
+import { copyText } from '../../lib/ui'
 
 // Общая модалка приглашения — используется и из CommunityLayout (меню "..."), и из Overview
 // (кнопка на баннере). Код + ссылка + QR генерируются от одного и того же api.createInvite.
@@ -57,11 +58,9 @@ export default function InviteModal({
     }
   }, [link])
 
-  function copy(what: 'code' | 'link') {
-    navigator.clipboard
-      ?.writeText(what === 'code' ? code : link)
-      .then(() => setCopied(what))
-      .catch(() => {})
+  async function copy(what: 'code' | 'link') {
+    const ok = await copyText(what === 'code' ? code : link)
+    if (ok) setCopied(what)
   }
 
   return (
@@ -121,13 +120,13 @@ export default function InviteModal({
 
       <div className="cmu-invite-code">
         <code>{code || 'генерируем…'}</code>
-        <button className="cm-rp-btn primary" onClick={() => copy('code')} disabled={!code}>
+        <button className="cmu-invite-copy" onClick={() => copy('code')} disabled={!code}>
           {copied === 'code' ? 'Скопировано ✓' : 'Код'}
         </button>
       </div>
       <div className="cmu-invite-code link">
         <code>{link || '—'}</code>
-        <button className="cm-rp-btn primary" onClick={() => copy('link')} disabled={!link}>
+        <button className="cmu-invite-copy" onClick={() => copy('link')} disabled={!link}>
           {copied === 'link' ? 'Скопировано ✓' : 'Ссылка'}
         </button>
       </div>

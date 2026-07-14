@@ -11,6 +11,7 @@ import { fileUrl } from '../lib/api'
 import logoUrl from '../assets/logo-ghost.svg'
 import { cx } from '../lib/ui'
 import CreateMenu from './CreateMenu'
+import CreateFlows, { type CreateFlow } from './CreateFlows'
 import ThemePicker from './ThemePicker'
 import SettingsModal from './SettingsModal'
 import { NotificationsList, useNotifCount } from './Notifications'
@@ -29,6 +30,7 @@ export default function TopNav() {
   const { statusOf, setStatus, nameOf } = useAppData()
   const nav = useNavigate()
   const [createOpen, setCreateOpen] = useState(false)
+  const [createFlow, setCreateFlow] = useState<CreateFlow | null>(null)
   const createWrap = useRef<HTMLDivElement>(null)
   const [userOpen, setUserOpen] = useState(false)
   const [statusDraft, setStatusDraft] = useState('')
@@ -159,7 +161,15 @@ export default function TopNav() {
           <Icon name="plus" size={18} />
           <span>Создать</span>
         </button>
-        {createOpen && <CreateMenu onClose={() => setCreateOpen(false)} />}
+        {createOpen && (
+          <CreateMenu
+            onClose={() => setCreateOpen(false)}
+            onPick={(flow) => {
+              setCreateOpen(false)
+              setCreateFlow(flow)
+            }}
+          />
+        )}
       </div>
 
       <div className="topnav-search" ref={searchWrap}>
@@ -342,6 +352,7 @@ export default function TopNav() {
       </div>
     </header>
     {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}
+    <CreateFlows flow={createFlow} onClose={() => setCreateFlow(null)} />
     </>
   )
 }

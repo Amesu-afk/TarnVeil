@@ -200,7 +200,7 @@
   overflow-y: auto;
   margin-top: var(--sp-2);
   padding: var(--sp-2);
-  background: #15151d;
+  background: var(--surface-pop);
   border: 1px solid var(--line-strong);
   border-radius: var(--r-md);
   box-shadow: var(--sh-md);
