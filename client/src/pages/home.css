@@ -7,8 +7,6 @@
   padding: 44px 76px 40px 52px;
 }
 .hm-shell .page-right {
-  width: min(340px, 100%);
-  justify-self: start;
   margin: 20px 0 28px;
   padding: var(--sp-5);
 }
