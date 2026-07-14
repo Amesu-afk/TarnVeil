@@ -926,6 +926,55 @@ button:is(
   color: var(--text-bright);
 }
 
+/* Предложение обновления Android должно быть видно поверх любых мобильных шторок. */
+.android-update-overlay {
+  z-index: 1000;
+}
+.android-update-modal {
+  width: min(420px, calc(100vw - 24px));
+}
+.android-update-version {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-bottom: var(--sp-4);
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+.android-update-notes {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 var(--sp-4);
+  padding-left: 20px;
+  color: var(--text);
+  line-height: 1.45;
+}
+.android-update-hint {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+}
+.android-update-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--sp-3);
+  margin-top: var(--sp-5);
+}
+.android-update-actions button {
+  min-width: 112px;
+}
+.android-update-later {
+  padding: 10px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  color: var(--text);
+  background: var(--surface-2);
+}
+.android-update-later:hover {
+  background: var(--surface-3);
+}
+
 /* ===== Потоки «Создать» (модалки из меню CreateMenu/CreateSheet) ===== */
 /* Открываются из навбара на любой странице, поэтому стили глобальные (в shell.css),
    а не в messages.css/communities.css конкретных страниц. */

@@ -1365,7 +1365,7 @@ export default function DmPage() {
 
   return (
     <>
-      <PageShell sidebar={sidebar} right={isMobile ? undefined : right} centerClassName="ms-center">
+      <PageShell sidebar={sidebar} right={isMobile ? undefined : right} className="ms-dlg-shell" centerClassName="ms-center">
         <div className="ms-dlg">
         <div className="ms-dlg-head">
           {isMobile && (

@@ -8,6 +8,13 @@ if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
 }
 
+// Единый источник версии для APK и опубликованного манифеста обновлений.
+def androidReleaseFile = file("../../public/android-release.json")
+if (!androidReleaseFile.exists()) {
+    throw new GradleException("Missing client/public/android-release.json")
+}
+def androidRelease = new groovy.json.JsonSlurper().parse(androidReleaseFile)
+
 android {
     namespace = "ru.tarnveil.app"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -15,8 +22,8 @@ android {
         applicationId "ru.tarnveil.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 3
-        versionName "1.2"
+        versionCode androidRelease.versionCode as Integer
+        versionName androidRelease.versionName as String
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

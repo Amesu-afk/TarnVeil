@@ -70,6 +70,8 @@ export default function GroupDmPage() {
 
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [addMembersOpen, setAddMembersOpen] = useState(false)
+  // Мобильная шторка «Сведения» (участники, настройки, выход) — открывается тапом по шапке
+  const [infoOpen, setInfoOpen] = useState(false)
   const [editName, setEditName] = useState('')
   const [editAvatarUrl, setEditAvatarUrl] = useState<string | null>(null)
   const [selectedFriends, setSelectedFriends] = useState<string[]>([])
@@ -448,16 +450,25 @@ export default function GroupDmPage() {
   ) : null
 
   return (
-    <PageShell sidebar={isMobile ? undefined : <MessagesSidebar activeTab="groups" />} right={isMobile ? undefined : right} centerClassName="ms-center">
+    <PageShell sidebar={isMobile ? undefined : <MessagesSidebar activeTab="groups" />} right={isMobile ? undefined : right} className="ms-dlg-shell" centerClassName="ms-center">
       <div className="ms-dlg">
         <div className="ms-dlg-head">
           {isMobile && <button className="ms-back" onClick={() => nav('/messages')} aria-label="Назад"><Icon name="chevron-left" size={22} /></button>}
-          <Avatar name={group?.name || 'Группа'} url={group?.avatarUrl} size={40} />
-          <div className="ms-dlg-meta">
+          {isMobile ? (
+            <button type="button" className="ms-peer-avatar-btn" aria-label="Сведения о группе" onClick={() => setInfoOpen(true)}>
+              <Avatar name={group?.name || 'Группа'} url={group?.avatarUrl} size={40} />
+            </button>
+          ) : (
+            <Avatar name={group?.name || 'Группа'} url={group?.avatarUrl} size={40} />
+          )}
+          <div
+            className="ms-dlg-meta"
+            onClick={isMobile ? () => setInfoOpen(true) : undefined}
+            style={isMobile ? { cursor: 'pointer' } : undefined}
+          >
             <div className="ms-dlg-name">{group?.name || 'Групповой чат'}</div>
             <div className="ms-dlg-status">{group?.members.length || 0} участников</div>
           </div>
-          {isMobile && <button className="ms-icon-btn" title="Выйти из группы" onClick={() => void leave()}><Icon name="close" size={18} /></button>}
         </div>
 
         <div className="ms-scrollwrap">
@@ -523,6 +534,18 @@ export default function GroupDmPage() {
           </div>
         </form>
       </div>
+
+      {isMobile && infoOpen && (
+        <div className="ms-info-sheet">
+          <header className="ms-info-sheet-head">
+            <button className="ms-back" onClick={() => setInfoOpen(false)} aria-label="Назад">
+              <Icon name="chevron-left" size={22} />
+            </button>
+            <span>Сведения</span>
+          </header>
+          <div className="ms-info-sheet-body">{right}</div>
+        </div>
+      )}
 
       {settingsOpen && group && (
         <Modal title="Настройки группы" onClose={() => setSettingsOpen(false)}>

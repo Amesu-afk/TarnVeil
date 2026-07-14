@@ -863,6 +863,11 @@
   .ms-dlg-head {
     padding-right: 56px;
   }
+  /* Гамбургер — по вертикальному центру шапки диалога (шапка 64px, кнопка 38px),
+     иначе он с дефолтным top (topnav + sp-8) провисает ниже шапки, поверх ленты. */
+  .ms-dlg-shell .page-right-toggle {
+    top: calc(var(--topnav-h) + 13px);
+  }
 }
 .ms-msgs {
   flex: 1;

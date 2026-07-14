@@ -474,3 +474,8 @@
   overflow-y: auto;
   padding: var(--sp-4) var(--sp-4) calc(var(--sp-8) + env(safe-area-inset-bottom));
 }
+/* Модалки, открытые из шторки «Сведения» (настройки группы, добавление участников),
+   должны перекрывать её: базовый z-index модалки 100 < 150 у шторки. */
+.app-root.mobile .ui-modal-overlay {
+  z-index: 190;
+}
