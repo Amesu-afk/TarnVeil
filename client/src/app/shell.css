@@ -1574,6 +1574,74 @@ button:is(
   display: flex;
   gap: var(--sp-2);
 }
+
+/* Кадрирование аватара перед загрузкой. Предпросмотр один в один повторяет
+   квадратный crop 512×512; pointer events работают и мышью, и пальцем. */
+.avatar-crop-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-3);
+}
+.avatar-crop-preview {
+  position: relative;
+  width: 220px;
+  height: 220px;
+  flex: none;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--surface-inset);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  box-shadow: 0 0 0 1px var(--line-strong), 0 10px 30px rgba(0, 0, 0, 0.28);
+}
+.avatar-crop-preview:active {
+  cursor: grabbing;
+}
+.avatar-crop-preview img {
+  position: absolute;
+  max-width: none;
+  pointer-events: none;
+  user-select: none;
+}
+.avatar-crop-ring {
+  position: absolute;
+  inset: 0;
+  border: 2px solid rgba(255, 255, 255, 0.72);
+  border-radius: 50%;
+  pointer-events: none;
+}
+.avatar-crop-hint {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  text-align: center;
+}
+.avatar-crop-control {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 76px 1fr;
+  align-items: center;
+  gap: var(--sp-3);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.avatar-crop-control input[type='range'] {
+  width: 100%;
+  accent-color: var(--brand);
+}
+.avatar-crop-actions {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--sp-2);
+  margin-top: var(--sp-1);
+}
+.avatar-crop-actions button {
+  min-height: 40px;
+}
 .settings-panel .set-input {
   flex: 1;
   min-width: 0;

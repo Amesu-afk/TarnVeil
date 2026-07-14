@@ -237,6 +237,17 @@
   gap: var(--sp-3);
   padding: var(--sp-3) var(--sp-4);
 }
+.m-today-user {
+  width: 100%;
+  text-align: left;
+}
+.m-today-user:active {
+  background: var(--surface-2);
+}
+.m-today-arrow {
+  flex: none;
+  color: var(--text-muted);
+}
 .m-today-ic {
   width: 44px;
   height: 44px;
@@ -293,6 +304,41 @@
   text-align: center;
   font-size: var(--fs-sm);
   color: var(--text-muted);
+}
+
+.m-home-profile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+.m-home-profile-name {
+  margin-top: var(--sp-3);
+  color: var(--text-bright);
+  font-size: var(--fs-xl);
+  font-weight: 800;
+}
+.m-home-profile-status {
+  margin-top: 4px;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+.m-home-profile-status.online {
+  color: var(--online);
+}
+.m-home-profile-action {
+  width: 100%;
+  min-height: 42px;
+  margin-top: var(--sp-4);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border-radius: var(--r-sm);
+  background: var(--brand);
+  color: #fff;
+  font-size: var(--fs-sm);
+  font-weight: 700;
 }
 
 /* Заглушка-кнопка календаря */

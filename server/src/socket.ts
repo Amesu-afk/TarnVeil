@@ -550,13 +550,21 @@ export function setupSocket(io: Server) {
     sendVoiceStateToSocket(socket).catch(() => {})
 
     // Кастомный статус: сохраняем в БД + обновляем presence живьём для всех
-    on('set_status', async ({ text }: { text?: string }) => {
-      const status = (text || '').trim().slice(0, 80) || null
-      socket.data.statusText = status
-      const e = online.get(user.userId)
-      if (e) e.statusText = status
-      await prisma.user.update({ where: { id: user.userId }, data: { statusText: status } }).catch(() => {})
-      io.emit('presence', presenceList())
+    on('set_status', async (
+      payload: { text?: string } | undefined,
+      ack?: (result: { ok: boolean; error?: string; statusText?: string | null }) => void
+    ) => {
+      const status = (payload?.text || '').trim().slice(0, 80) || null
+      try {
+        await prisma.user.update({ where: { id: user.userId }, data: { statusText: status } })
+        socket.data.statusText = status
+        const e = online.get(user.userId)
+        if (e) e.statusText = status
+        io.emit('presence', presenceList())
+        ack?.({ ok: true, statusText: status })
+      } catch {
+        ack?.({ ok: false, error: 'Не удалось сохранить статус' })
+      }
     })
 
     console.log(`🔌 ${user.username} подключился (${socket.id})`)

@@ -192,7 +192,7 @@ interface AppData {
   nicknames: Record<string, string>
   setFriendNickname: (userId: string, value: string) => void
   statusOf: (id: string) => string | null
-  setStatus: (text: string) => void
+  setStatus: (text: string) => Promise<void>
   reloadGroupDms: () => void
 }
 
@@ -352,7 +352,28 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     const sock = connectSocket(token)
     setSocket(sock)
 
-    sock.on('presence', (list: PersonUser[]) => setOnlineUsers(list))
+    const onPresence = (list: PersonUser[]) => {
+      setOnlineUsers(list)
+      // Presence — самый свежий источник статуса. Сохраняем его и в уже загруженных
+      // карточках друзей/диалогов, чтобы статус не пропадал при следующем обновлении
+      // списка online (особенно после сворачивания Android-приложения).
+      const liveById = new Map(list.map((person) => [person.id, person]))
+      setFriends((prev) =>
+        prev.map((friend) => {
+          const live = liveById.get(friend.id)
+          return live ? { ...friend, statusText: live.statusText ?? null } : friend
+        })
+      )
+      setConversations((prev) =>
+        prev.map((conversation) => {
+          const live = liveById.get(conversation.user.id)
+          return live
+            ? { ...conversation, user: { ...conversation.user, statusText: live.statusText ?? null } }
+            : conversation
+        })
+      )
+    }
+    sock.on('presence', onPresence)
     sock.on('voice_state', (st: Record<string, { userId: string }[]>) => setVoiceState(st || {}))
 
     // Сообщаем серверу, активно ли приложение (видимо ли). На мобилке свёрнутый WebView ещё
@@ -543,7 +564,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       document.removeEventListener('visibilitychange', emitAppState)
       sock.off('connect', onConnect)
       sock.off('disconnect', onDisconnect)
-      sock.off('presence')
+      sock.off('presence', onPresence)
       sock.off('voice_state')
       sock.off('dm_message')
       sock.off('dm_message_updated')
@@ -579,11 +600,18 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const online = useMemo(() => new Set(onlineUsers.map((u) => u.id)), [onlineUsers])
   const statuses = useMemo(() => {
     const m = new Map<string, string>()
-    onlineUsers.forEach((u) => {
+    friends.forEach((u) => {
       if (u.statusText) m.set(u.id, u.statusText)
     })
+    conversations.forEach((c) => {
+      if (c.user.statusText) m.set(c.user.id, c.user.statusText)
+    })
+    onlineUsers.forEach((u) => {
+      if (u.statusText) m.set(u.id, u.statusText)
+      else m.delete(u.id)
+    })
     return m
-  }, [onlineUsers])
+  }, [friends, conversations, onlineUsers])
   const statusOf = useCallback((id: string): string | null => statuses.get(id) || null, [statuses])
 
   // Голос-presence: в каком голосовом канале/звонке сейчас пользователь (из voice_state сокета)
@@ -887,10 +915,33 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     [socket]
   )
   const setStatus = useCallback(
-    (text: string) => {
-      socket?.emit('set_status', { text })
-    },
-    [socket]
+    (text: string): Promise<void> =>
+      new Promise((resolve, reject) => {
+        if (!socket?.connected) {
+          reject(new Error('Нет соединения с сервером'))
+          return
+        }
+        const next = text.trim().slice(0, 80)
+        socket.timeout(10_000).emit(
+          'set_status',
+          { text: next },
+          (timeoutError: Error | null, result?: { ok: boolean; error?: string }) => {
+            if (timeoutError) {
+              reject(new Error('Сервер не подтвердил изменение статуса'))
+              return
+            }
+            if (!result?.ok) {
+              reject(new Error(result?.error || 'Не удалось обновить статус'))
+              return
+            }
+            setOnlineUsers((prev) =>
+              prev.map((person) => (person.id === meId ? { ...person, statusText: next || null } : person))
+            )
+            resolve()
+          }
+        )
+      }),
+    [socket, meId]
   )
 
   const unseenAnnouncementCount = useMemo(

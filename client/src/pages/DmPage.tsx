@@ -1280,7 +1280,7 @@ export default function DmPage() {
         <Avatar name={nameOf(peer)} url={peer.avatarUrl} size={64} online={isOnline} />
         <div className="ms-info-name">{nameOf(peer)}</div>
         <div className={cx('ms-info-status', isOnline && 'online')}>
-          {isOnline ? 'в сети' : formatLastSeen(peer.lastSeenAt)}
+          {isOnline ? statusOf(userId) || 'в сети' : formatLastSeen(peer.lastSeenAt)}
         </div>
       </div>
 
@@ -1373,7 +1373,14 @@ export default function DmPage() {
               <Icon name="chevron-left" size={22} />
             </button>
           )}
-          <Avatar name={nameOf(peer)} url={peer.avatarUrl} size={40} online={isOnline} />
+          <button
+            type="button"
+            className="ms-peer-avatar-btn"
+            aria-label={`Открыть профиль ${nameOf(peer)}`}
+            onClick={() => (isMobile ? setInfoOpen(true) : setProfileOpen(true))}
+          >
+            <Avatar name={nameOf(peer)} url={peer.avatarUrl} size={40} online={isOnline} />
+          </button>
           <div
             className="ms-dlg-meta"
             onClick={isMobile ? () => setInfoOpen(true) : undefined}
@@ -1381,7 +1388,7 @@ export default function DmPage() {
           >
             <div className="ms-dlg-name">{nameOf(peer)}</div>
             <div className={cx('ms-dlg-status', isOnline && 'online')}>
-              {isOnline ? 'в сети' : formatLastSeen(peer.lastSeenAt)}
+              {isOnline ? statusOf(userId) || 'в сети' : formatLastSeen(peer.lastSeenAt)}
             </div>
           </div>
           <div className="ms-dlg-actions">

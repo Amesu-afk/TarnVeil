@@ -133,6 +133,15 @@
   place-items: center;
 }
 
+/* В нативной Android-шапке кнопок меньше, поэтому абсолютное right:0 у ThemePicker
+   раскрывала меню влево за край экрана. На мобильной оболочке открываем его вправо
+   от самой кнопки и ограничиваем шириной viewport. */
+.app-root.mobile .theme-menu {
+  right: auto;
+  left: 0;
+  width: min(208px, calc(100vw - 24px));
+}
+
 /* ===== Нижний таб-бар ===== */
 .m-nav {
   flex: none;
@@ -410,6 +419,17 @@
 .app-root.mobile .ms-back:active {
   background: var(--surface-2);
   color: var(--text-bright);
+}
+
+.ms-peer-avatar-btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+}
+
+.app-root.mobile .ms-peer-avatar-btn:active {
+  transform: scale(0.94);
 }
 
 /* Композер личного диалога на мобилке: симметричные отступы (на узких экранах

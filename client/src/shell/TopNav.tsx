@@ -126,13 +126,15 @@ export default function TopNav() {
     setUserOpen((v) => !v)
   }
   function saveStatus() {
-    setStatus(statusDraft.trim())
-    setUserOpen(false)
+    void setStatus(statusDraft.trim())
+      .then(() => setUserOpen(false))
+      .catch(() => {})
   }
   function clearStatus() {
-    setStatus('')
     setStatusDraft('')
-    setUserOpen(false)
+    void setStatus('')
+      .then(() => setUserOpen(false))
+      .catch(() => {})
   }
 
   return (

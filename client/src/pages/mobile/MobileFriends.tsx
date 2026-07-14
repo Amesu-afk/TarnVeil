@@ -80,7 +80,14 @@ export default function MobileFriends() {
   function onlineCard(f: PersonUser) {
     return (
       <div className="mf-oc" key={f.id}>
-        <Avatar name={nameOf(f)} url={f.avatarUrl} size={48} online />
+        <button
+          type="button"
+          className="mf-oc-avatar"
+          onClick={() => setProfile(f)}
+          aria-label={`Открыть профиль ${nameOf(f)}`}
+        >
+          <Avatar name={nameOf(f)} url={f.avatarUrl} size={48} online />
+        </button>
         <div className="mf-oc-name">{nameOf(f)}</div>
         <div className="mf-oc-status">{statusOf(f.id) || 'в сети'}</div>
         <button className="mf-oc-chat" aria-label="Написать" onClick={() => nav(`/messages/${f.id}`)}>
@@ -141,7 +148,12 @@ export default function MobileFriends() {
   function request(r: FriendRequest, kind: 'in' | 'out') {
     return (
       <div className="mf-req" key={r.id}>
-        <div className="mf-req-head">
+        <button
+          type="button"
+          className="mf-req-head"
+          onClick={() => setProfile(r.user)}
+          aria-label={`Открыть профиль ${nameOf(r.user)}`}
+        >
           <Avatar name={nameOf(r.user)} url={r.user.avatarUrl} size={44} />
           <div className="mf-req-info">
             <div className="mf-row-name">{nameOf(r.user)}</div>
@@ -149,7 +161,7 @@ export default function MobileFriends() {
               {kind === 'in' ? 'Хотел(а) бы добавить вас в друзья' : 'Заявка отправлена'}
             </div>
           </div>
-        </div>
+        </button>
         {kind === 'in' ? (
           <div className="mf-req-actions">
             <button className="mf-btn-ghost" onClick={() => data.declineRequest(r.id)}>Отклонить</button>

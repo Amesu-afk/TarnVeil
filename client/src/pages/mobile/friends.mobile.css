@@ -124,6 +124,21 @@
   border: 1px solid var(--line);
   border-radius: var(--r-lg);
 }
+.mf-oc-avatar {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+}
+.mf-oc-avatar:active {
+  transform: scale(0.94);
+}
+.mf-req-head {
+  width: 100%;
+  text-align: left;
+}
+.mf-req-head:active {
+  opacity: 0.86;
+}
 .mf-oc-name {
   margin-top: 8px;
   font-weight: 700;

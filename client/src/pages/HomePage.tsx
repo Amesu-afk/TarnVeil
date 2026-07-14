@@ -100,11 +100,11 @@ function DesktopHome() {
   }, [myStatus])
   const statusDirty = statusDraft.trim() !== myStatus
   function saveMyStatus() {
-    setStatus(statusDraft.trim())
+    void setStatus(statusDraft.trim()).catch(() => {})
   }
   function clearMyStatus() {
     setStatusDraft('')
-    setStatus('')
+    void setStatus('').catch(() => {})
   }
   async function toggleDnd() {
     try {

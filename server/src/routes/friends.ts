@@ -17,8 +17,8 @@ export async function friendsRoutes(app: FastifyInstance) {
         OR: [{ requesterId: user.userId }, { addresseeId: user.userId }]
       },
       select: {
-        requester: { select: { id: true, username: true, displayName: true, avatarUrl: true, lastSeenAt: true } },
-        addressee: { select: { id: true, username: true, displayName: true, avatarUrl: true, lastSeenAt: true } }
+        requester: { select: { id: true, username: true, displayName: true, avatarUrl: true, lastSeenAt: true, statusText: true } },
+        addressee: { select: { id: true, username: true, displayName: true, avatarUrl: true, lastSeenAt: true, statusText: true } }
       }
     })
     const friends = rows.map((r) => (r.requester.id === user.userId ? r.addressee : r.requester))
@@ -34,12 +34,12 @@ export async function friendsRoutes(app: FastifyInstance) {
       prisma.friendship.findMany({
         where: { status: 'pending', addresseeId: user.userId },
         orderBy: { createdAt: 'desc' },
-        select: { id: true, requester: { select: { id: true, username: true, displayName: true, avatarUrl: true, lastSeenAt: true } } }
+        select: { id: true, requester: { select: { id: true, username: true, displayName: true, avatarUrl: true, lastSeenAt: true, statusText: true } } }
       }),
       prisma.friendship.findMany({
         where: { status: 'pending', requesterId: user.userId },
         orderBy: { createdAt: 'desc' },
-        select: { id: true, addressee: { select: { id: true, username: true, displayName: true, avatarUrl: true, lastSeenAt: true } } }
+        select: { id: true, addressee: { select: { id: true, username: true, displayName: true, avatarUrl: true, lastSeenAt: true, statusText: true } } }
       })
     ])
     return reply.send({
@@ -59,7 +59,7 @@ export async function friendsRoutes(app: FastifyInstance) {
 
     const target = await prisma.user.findUnique({
       where: { username: name },
-      select: { id: true, username: true, displayName: true, avatarUrl: true, lastSeenAt: true }
+      select: { id: true, username: true, displayName: true, avatarUrl: true, lastSeenAt: true, statusText: true }
     })
     if (!target) return reply.code(404).send({ error: 'Пользователь не найден' })
     if (target.id === user.userId) return reply.code(400).send({ error: 'Нельзя добавить самого себя' })

@@ -2,10 +2,10 @@ import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'r
 import { useNavigate } from 'react-router-dom'
 import Modal from '../components/ui/Modal'
 import Avatar from '../components/ui/Avatar'
+import AvatarCropModal from '../components/AvatarCropModal'
 import { Icon } from '../components/ui/Icon'
 import { api, appOrigin } from '../lib/api'
 import { rewrapForNewPassword } from '../lib/e2ee'
-import { downscaleImage } from '../lib/image'
 import { cx } from '../lib/ui'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData } from '../app/AppData'
@@ -47,6 +47,7 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
   const [statusDraft, setStatusDraft] = useState(() => statusOf(user.id) || '')
   const [msg, setMsg] = useState('')
   const [avatarBusy, setAvatarBusy] = useState(false)
+  const [avatarCropFile, setAvatarCropFile] = useState<File | null>(null)
   const avatarInput = useRef<HTMLInputElement>(null)
 
   const [mics, setMics] = useState<MediaDeviceInfo[]>([])
@@ -114,20 +115,29 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
     }
   }
 
-  function saveStatus() {
-    setStatus(statusDraft.trim())
-    setMsg(statusDraft.trim() ? 'Статус обновлён ✓' : 'Статус очищен ✓')
+  async function saveStatus(value?: string) {
+    const nextStatus = (value ?? statusDraft).trim()
+    setMsg('')
+    try {
+      await setStatus(nextStatus)
+      setMsg(nextStatus ? 'Статус обновлён ✓' : 'Статус очищен ✓')
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : 'Не удалось обновить статус')
+    }
   }
 
-  async function pickAvatar(e: ChangeEvent<HTMLInputElement>) {
+  function pickAvatar(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     e.target.value = ''
     if (!file) return
+    setAvatarCropFile(file)
+  }
+  async function uploadAvatar(file: File) {
+    setAvatarCropFile(null)
     setAvatarBusy(true)
     setMsg('')
     try {
-      const prepared = await downscaleImage(file, 512, 0.85)
-      const up = await api.uploadFile(prepared, token)
+      const up = await api.uploadFile(file, token)
       const d = await api.setAvatar(up.url, token)
       onUserUpdate(d.user)
     } catch (e2) {
@@ -211,7 +221,8 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
   const activeMeta = TABS.find((t) => t.id === tab)!
 
   return (
-    <Modal title="Настройки" onClose={onClose} width={720} className="settings-modal">
+    <>
+      <Modal title="Настройки" onClose={onClose} width={720} className="settings-modal">
       <div className="settings-layout">
         <nav className="settings-nav">
           {TABS.map((t) => (
@@ -272,12 +283,12 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
                   value={statusDraft}
                   onChange={(e) => setStatusDraft(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter') saveStatus()
+                    if (e.key === 'Enter') void saveStatus()
                   }}
                   placeholder="Чем занят?"
                   maxLength={80}
                 />
-                <button type="button" className="primary small" onClick={saveStatus}>
+                <button type="button" className="primary small" onClick={() => void saveStatus()}>
                   Сохранить
                 </button>
               </div>
@@ -292,8 +303,7 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
                   className="ghost-btn"
                   onClick={() => {
                     setStatusDraft('')
-                    setStatus('')
-                    setMsg('Статус очищен ✓')
+                    void saveStatus('')
                   }}
                 >
                   Очистить
@@ -504,6 +514,14 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
           {msg && <div className="add-friend-msg" style={{ marginTop: 10 }}>{msg}</div>}
         </div>
       </div>
-    </Modal>
+      </Modal>
+      {avatarCropFile && (
+        <AvatarCropModal
+          file={avatarCropFile}
+          onClose={() => setAvatarCropFile(null)}
+          onApply={(file) => void uploadAvatar(file)}
+        />
+      )}
+    </>
   )
 }

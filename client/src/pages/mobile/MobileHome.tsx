@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import Avatar from '../../components/ui/Avatar'
+import Modal from '../../components/ui/Modal'
 import { Icon } from '../../components/ui/Icon'
 import MobileHeader from '../../shell/MobileHeader'
 import ThemePicker from '../../shell/ThemePicker'
@@ -9,9 +10,9 @@ import { NotificationsList, useNotifCount } from '../../shell/Notifications'
 import SettingsModal from '../../shell/SettingsModal'
 import { api, fileUrl } from '../../lib/api'
 import { cx } from '../../lib/ui'
-import { formatAgo, formatEventWhen, formatTime, renderPreview } from '../../lib/format'
+import { formatAgo, formatEventWhen, formatLastSeen, formatTime, renderPreview } from '../../lib/format'
 import { useAppCtx } from '../../app/AppContext'
-import { useAppData, type Conversation } from '../../app/AppData'
+import { useAppData, type Conversation, type PersonUser } from '../../app/AppData'
 import { useVoiceCtx } from '../../app/VoiceProvider'
 import { useQuickSearch } from '../../lib/useQuickSearch'
 import './mobile-ui.css'
@@ -84,6 +85,7 @@ export default function MobileHome() {
   const [calOpen, setCalOpen] = useState(false)
   const [notifOpen, setNotifOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [profile, setProfile] = useState<PersonUser | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchQ, setSearchQ] = useState('')
   const notifCount = useNotifCount()
@@ -305,7 +307,13 @@ export default function MobileHome() {
         ) : null}
 
         {onlineFriends.map((f) => (
-          <div className="m-today" key={f.id}>
+          <button
+            type="button"
+            className="m-today m-today-user"
+            key={f.id}
+            onClick={() => setProfile(f)}
+            aria-label={`Открыть профиль ${nameOf(f)}`}
+          >
             <Avatar name={nameOf(f)} url={f.avatarUrl} size={42} online />
             <div className="m-today-body">
               <div className="m-today-name">{nameOf(f)}</div>
@@ -313,7 +321,8 @@ export default function MobileHome() {
                 <i className="m-dot" /> {statusOf(f.id) || 'в сети'}
               </div>
             </div>
-          </div>
+            <Icon name="chevron-right" size={18} className="m-today-arrow" />
+          </button>
         ))}
 
         {!nextEvent && onlineFriends.length === 0 && <div className="m-today-empty">На сегодня ничего нет</div>}
@@ -326,6 +335,29 @@ export default function MobileHome() {
       </button>
 
       {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}
+
+      {profile && (
+        <Modal title="Профиль" onClose={() => setProfile(null)}>
+          <div className="m-home-profile">
+            <Avatar name={nameOf(profile)} url={profile.avatarUrl} size={76} online={online.has(profile.id)} />
+            <div className="m-home-profile-name">{nameOf(profile)}</div>
+            <div className={cx('m-home-profile-status', online.has(profile.id) && 'online')}>
+              {online.has(profile.id) ? statusOf(profile.id) || 'в сети' : formatLastSeen(profile.lastSeenAt)}
+            </div>
+            <button
+              type="button"
+              className="m-home-profile-action"
+              onClick={() => {
+                const person = profile
+                setProfile(null)
+                nav(`/messages/${person.id}`)
+              }}
+            >
+              <Icon name="chat" size={17} /> Написать
+            </button>
+          </div>
+        </Modal>
+      )}
 
       {searchOpen && (
         <div className="m-sheet-overlay" onClick={() => setSearchOpen(false)}>
