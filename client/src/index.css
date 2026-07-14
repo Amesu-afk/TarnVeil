@@ -131,9 +131,13 @@ summary,
 }
 
 .auth-page {
-  min-height: 100vh;
-  min-height: 100dvh;
+  /* Фиксированная высота (не min-height!) — иначе .auth-page растёт под контент и
+     её overflow-y:auto не создаёт скролл, а body{overflow:hidden} режет низ/верх.
+     С height + overflow-y:auto страница логина прокручивается сама. */
+  height: 100vh;
+  height: 100dvh;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   display: grid;
   grid-template-columns: minmax(0, 600px) 380px;
   align-items: center;
