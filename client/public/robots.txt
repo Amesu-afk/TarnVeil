@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /auth/
+Disallow: /uploads/
+Disallow: /socket.io/
+
+Sitemap: https://tarnveil.ru/sitemap.xml

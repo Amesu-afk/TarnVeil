@@ -22,6 +22,8 @@ export default function Login({ onAuth }: Props) {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const isNative = Capacitor.isNativePlatform()
+  const isInstalledApp = isNative || IS_ELECTRON
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -48,12 +50,29 @@ export default function Login({ onAuth }: Props) {
   }
 
   return (
-    <div className="center">
+    <main className={`auth-page${isInstalledApp ? ' auth-page--compact' : ''}`}>
+      {!isInstalledApp && (
+        <section className="auth-intro" aria-labelledby="auth-intro-title">
+          <img className="auth-intro-logo" src={logoUrl} alt="" width={92} height={92} />
+          <p className="auth-eyebrow">Общение без лишнего шума</p>
+          <h1 id="auth-intro-title">TarnVeil — мессенджер для общения и сообществ</h1>
+          <p className="auth-intro-lead">
+            Личные и групповые сообщения, обсуждения, голосовые комнаты и видеозвонки в одном приложении.
+          </p>
+          <ul className="auth-features">
+            <li><strong>Сообщения</strong><span>Личные и групповые чаты, файлы, реакции и голосовые сообщения</span></li>
+            <li><strong>Сообщества</strong><span>Обсуждения, роли, правила и инструменты модерации</span></li>
+            <li><strong>Звонки</strong><span>Голосовая и видеосвязь, а также пространственные аудиокомнаты</span></li>
+            <li><strong>На всех устройствах</strong><span>Веб-версия, приложения для Windows и Android</span></li>
+          </ul>
+          <a className="auth-more" href="/about.html">Подробнее о возможностях TarnVeil →</a>
+        </section>
+      )}
       <form className="auth-card" onSubmit={submit}>
-        {Capacitor.isNativePlatform() && (
+        {isNative && (
           <img className="auth-logo" src={logoUrl} alt="TarnVeil" width={108} height={108} />
         )}
-        <h1 className="logo">TarnVeil</h1>
+        {isInstalledApp ? <h1 className="logo">TarnVeil</h1> : <div className="logo">TarnVeil</div>}
         <p className="subtitle">{mode === 'login' ? 'С возвращением!' : 'Создай аккаунт'}</p>
 
         <label>{mode === 'register' ? 'Логин (для входа)' : 'Имя пользователя'}</label>
@@ -104,7 +123,7 @@ export default function Login({ onAuth }: Props) {
         </button>
 
         {/* Внутри десктопного приложения кнопка «для Windows» не нужна — оно уже установлено */}
-        {!Capacitor.isNativePlatform() && !IS_ELECTRON && (
+        {!isNative && !IS_ELECTRON && (
           <a className="download-app windows" href={fileUrl('/download/tarnveil-setup.exe')} download>
             <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
               <path d="M3 5.5 10.5 4.4v7.1H3V5.5Zm0 13 7.5 1.1v-7H3v5.9ZM11.5 4.25 21 3v8.5h-9.5v-7.25Zm0 15.5L21 21v-8.5h-9.5v7.25Z" />
@@ -112,7 +131,7 @@ export default function Login({ onAuth }: Props) {
             Скачать приложение для Windows
           </a>
         )}
-        {!Capacitor.isNativePlatform() && (
+        {!isNative && (
           <a className="download-app" href={fileUrl('/download/tarnveil.apk')} download>
             <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
               <path d="M12 3a1 1 0 0 1 1 1v9.59l3.3-3.3a1 1 0 1 1 1.4 1.42l-5 5a1 1 0 0 1-1.4 0l-5-5a1 1 0 1 1 1.4-1.42l3.3 3.3V4a1 1 0 0 1 1-1Z" />
@@ -133,6 +152,6 @@ export default function Login({ onAuth }: Props) {
           Политика конфиденциальности
         </a>
       </form>
-    </div>
+    </main>
   )
 }
