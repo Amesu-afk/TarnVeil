@@ -74,6 +74,10 @@ export default function Login({ onAuth }: Props) {
         {!IS_ELECTRON && (
           <img className="auth-logo" src={logoUrl} alt="TarnVeil" width={108} height={108} />
         )}
+        <div className="auth-mobile-heading">
+          <p className="auth-eyebrow">Общение без лишнего шума</p>
+          <h1>TarnVeil — мессенджер для общения и сообществ</h1>
+        </div>
         {isInstalledApp ? <h1 className="logo">TarnVeil</h1> : <div className="logo">TarnVeil</div>}
         <p className="subtitle">{mode === 'login' ? 'С возвращением!' : 'Создай аккаунт'}</p>
 

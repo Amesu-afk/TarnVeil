@@ -248,6 +248,10 @@ summary,
   flex-direction: column;
 }
 
+.auth-mobile-heading {
+  display: none;
+}
+
 .auth-logo {
   display: block;
   width: 108px;
@@ -418,9 +422,8 @@ button.link:hover {
     padding-bottom: 48px;
   }
 
-  /* На узких экранах форма входа — первой (сразу видно логин + логотип),
-     маркетинг-интро уходит вниз. Логотип показываем в карточке, а дублирующий
-     в интро прячем. */
+  /* На узких экранах форма входа — первой. Короткий слоган показываем прямо
+     под призраком, а подробное описание возможностей оставляем ниже формы. */
   .auth-card {
     order: 1;
   }
@@ -430,6 +433,30 @@ button.link:hover {
   .auth-logo {
     width: 88px;
     height: 88px;
+  }
+
+  .auth-mobile-heading {
+    display: block;
+    margin: 6px 0 18px;
+    text-align: center;
+  }
+
+  .auth-mobile-heading .auth-eyebrow {
+    margin-bottom: 8px;
+    font-size: 11px;
+  }
+
+  .auth-mobile-heading h1 {
+    color: var(--text-bright);
+    font-size: clamp(24px, 6.5vw, 28px);
+    line-height: 1.1;
+    letter-spacing: -0.03em;
+  }
+
+  .auth-card .logo,
+  .auth-intro > .auth-eyebrow,
+  .auth-intro > h1 {
+    display: none;
   }
 
   .auth-intro {
