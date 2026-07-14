@@ -69,7 +69,9 @@ export default function Login({ onAuth }: Props) {
         </section>
       )}
       <form className="auth-card" onSubmit={submit}>
-        {isNative && (
+        {/* Логотип в карточке: в приложении (native) и в мобильном вебе, где карточка идёт
+            первой. На десктоп-вебе логотип уже в левом интро — там скрыт через CSS. */}
+        {!IS_ELECTRON && (
           <img className="auth-logo" src={logoUrl} alt="TarnVeil" width={108} height={108} />
         )}
         {isInstalledApp ? <h1 className="logo">TarnVeil</h1> : <div className="logo">TarnVeil</div>}

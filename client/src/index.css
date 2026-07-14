@@ -401,6 +401,14 @@ button.link:hover {
   text-decoration: underline;
 }
 
+/* Десктоп-веб: логотип в карточке скрыт — он уже есть в левом интро.
+   В карточке он нужен только в приложении (compact) и в мобильном вебе (ниже). */
+@media (min-width: 941px) {
+  .auth-page:not(.auth-page--compact) .auth-logo {
+    display: none;
+  }
+}
+
 @media (max-width: 940px) {
   .auth-page {
     grid-template-columns: minmax(0, 560px);
@@ -410,14 +418,26 @@ button.link:hover {
     padding-bottom: 48px;
   }
 
+  /* На узких экранах форма входа — первой (сразу видно логин + логотип),
+     маркетинг-интро уходит вниз. Логотип показываем в карточке, а дублирующий
+     в интро прячем. */
+  .auth-card {
+    order: 1;
+  }
+  .auth-intro {
+    order: 2;
+  }
+  .auth-logo {
+    width: 88px;
+    height: 88px;
+  }
+
   .auth-intro {
     text-align: center;
   }
 
   .auth-intro-logo {
-    width: 72px;
-    height: 72px;
-    margin: 0 auto 14px;
+    display: none;
   }
 
   .auth-intro h1,
