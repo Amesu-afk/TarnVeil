@@ -9,16 +9,24 @@
     <meta name="theme-color" content="#181818" />
     <link rel="canonical" href="https://tarnveil.ru/" />
     <link rel="icon" type="image/svg+xml" href="/logo-ghost.svg" />
+    <link rel="icon" type="image/png" sizes="96x96" href="/favicon-96.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta property="og:type" content="website" />
     <meta property="og:locale" content="ru_RU" />
     <meta property="og:site_name" content="TarnVeil" />
     <meta property="og:title" content="TarnVeil — мессенджер и сообщества" />
     <meta property="og:description" content="Личные и групповые сообщения, сообщества, обсуждения, голосовые и видеозвонки — в браузере, Windows и Android." />
     <meta property="og:url" content="https://tarnveil.ru/" />
-    <meta property="og:image" content="https://tarnveil.ru/logo-ghost.svg" />
-    <meta name="twitter:card" content="summary" />
+    <meta property="og:image" content="https://tarnveil.ru/og-cover.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="TarnVeil — мессенджер, сообщества и звонки" />
+    <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="TarnVeil — мессенджер и сообщества" />
     <meta name="twitter:description" content="Общение, сообщества и звонки в браузере, Windows и Android." />
+    <meta name="twitter:image" content="https://tarnveil.ru/og-cover.png" />
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -51,7 +59,22 @@
     <title>TarnVeil — мессенджер и сообщества</title>
   </head>
   <body>
-    <div id="root"></div>
+    <!-- Статический контент для поисковых роботов без JS (Яндекс и др.).
+         React (createRoot().render) заменяет содержимое #root при монтировании,
+         поэтому реальные пользователи видят его лишь мгновение как экран загрузки. -->
+    <div id="root">
+      <div style="min-height:100vh;display:flex;align-items:center;justify-content:center;background:#181818;color:#eef2ff;font-family:'Segoe UI',system-ui,-apple-system,sans-serif;padding:32px;box-sizing:border-box">
+        <main style="max-width:640px;text-align:center">
+          <img src="/logo-ghost.svg" alt="" width="88" height="88" style="opacity:.95" />
+          <h1 style="font-size:32px;line-height:1.2;margin:16px 0 12px">TarnVeil — мессенджер для общения и сообществ</h1>
+          <p style="color:#a8afc0;font-size:18px;line-height:1.6;margin:0 0 20px">
+            Личные и групповые сообщения, тематические сообщества, обсуждения, голосовые комнаты и видеозвонки — в браузере, а также в приложениях для Windows и Android.
+          </p>
+          <p style="color:#8b91a3;font-size:15px;margin:0 0 24px">Загружаем приложение…</p>
+          <p style="font-size:15px;margin:0"><a href="/about.html" style="color:#a998ff">Подробнее о возможностях TarnVeil →</a></p>
+        </main>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
