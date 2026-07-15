@@ -803,6 +803,14 @@ button:is(
 .user-profile-modal {
   width: min(420px, calc(100vw - 24px));
 }
+/* Профиль рендерится в UserProfileProvider ВНЕ .app-root, поэтому мобильный
+   подъём .app-root.mobile .ui-modal-overlay (190) на него не действует —
+   без этого правила профиль прячется под шторкой «Сведения» (z-index 150).
+   Составной селектор: базовый .ui-modal-overlay объявлен ниже по файлу и при
+   равной специфичности перебил бы одиночный класс. */
+.ui-modal-overlay.user-profile-overlay {
+  z-index: 190;
+}
 .user-profile-card {
   display: flex;
   flex-direction: column;

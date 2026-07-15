@@ -84,7 +84,7 @@ export function UserProfileProvider({ children }: { children: ReactNode }) {
     <UserProfileContext.Provider value={value}>
       {children}
       {profile && (
-        <Modal title="Профиль" onClose={close} className="user-profile-modal">
+        <Modal title="Профиль" onClose={close} className="user-profile-modal" overlayClassName="user-profile-overlay">
           <div className="user-profile-card">
             <ExpandableAvatar
               name={data.nameOf(profile)}

@@ -56,13 +56,17 @@ export default function AvatarCropModal({
     if (!image || !size || processing) return
     setProcessing(true)
     try {
+      // Размер по исходнику (до 1024): аватар смотрят на весь экран с зумом,
+      // жёсткие 512 мылили картинку; выше исходного не растягиваем — пустые байты.
+      const outputSide = Math.round(clamp(cropSide, 512, 1024))
       const canvas = document.createElement('canvas')
-      canvas.width = 512
-      canvas.height = 512
+      canvas.width = outputSide
+      canvas.height = outputSide
       const ctx = canvas.getContext('2d')
       if (!ctx) throw new Error('Не удалось подготовить изображение')
-      ctx.drawImage(image, sourceX, sourceY, cropSide, cropSide, 0, 0, 512, 512)
-      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/webp', 0.9))
+      ctx.imageSmoothingQuality = 'high'
+      ctx.drawImage(image, sourceX, sourceY, cropSide, cropSide, 0, 0, outputSide, outputSide)
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/webp', 0.92))
       if (!blob) throw new Error('Не удалось подготовить изображение')
       onApply(new File([blob], 'avatar.webp', { type: 'image/webp' }))
     } finally {
