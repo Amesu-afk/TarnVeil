@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import PageShell from '../components/ui/PageShell'
 import Avatar from '../components/ui/Avatar'
 import ExpandableAvatar from '../components/ui/ExpandableAvatar'
+import ChatImage from '../components/ui/ChatImage'
 import { ProfileAvatar, ProfileName, useUserProfile } from '../components/ui/UserProfile'
 import VoiceMessage from '../components/VoiceMessage'
 import MediaPicker, { type MediaTab } from '../components/MediaPicker'
@@ -12,7 +13,7 @@ import { Icon } from '../components/ui/Icon'
 import Modal from '../components/ui/Modal'
 import { api, fileUrl } from '../lib/api'
 import { downscaleImage } from '../lib/image'
-import { formatDayLabel, formatTime, isGifOnly, isEmojiOnly, renderContent } from '../lib/format'
+import { formatDayLabel, formatSize, formatTime, isGifOnly, isEmojiOnly, renderContent } from '../lib/format'
 import { cx } from '../lib/ui'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData, type Attachment, type DMReactionSummary, type GroupDm, type GroupDmMessage } from '../app/AppData'
@@ -33,6 +34,7 @@ function mergeGroupMessage(list: GroupDmMessage[], delivered: GroupDmMessage) {
 }
 
 const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🔥'] as const
+const MAX_GROUP_ATTACHMENTS = 10
 
 function applyGroupMessageUpdate(list: GroupDmMessage[], updated: GroupDmMessage) {
   return list.map((message) => {
@@ -93,7 +95,7 @@ export default function GroupDmPage() {
   const [nextCursor, setNextCursor] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [text, setText] = useState('')
-  const [pendingFile, setPendingFile] = useState<Attachment | null>(null)
+  const [pendingFiles, setPendingFiles] = useState<Attachment[]>([])
   const [uploading, setUploading] = useState(false)
   // Открытая вкладка поповера композера (эмодзи/гифки/стикеры); null — закрыт
   const [pickerTab, setPickerTab] = useState<MediaTab | null>(null)
@@ -257,24 +259,43 @@ export default function GroupDmPage() {
   }
 
   async function upload(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0]
+    const files = Array.from(event.target.files || [])
     event.target.value = ''
-    if (!file) return
+    if (files.length === 0 || uploading) return
+    const available = MAX_GROUP_ATTACHMENTS - pendingFiles.length
+    if (available <= 0) {
+      setSendError(`Можно отправить не больше ${MAX_GROUP_ATTACHMENTS} файлов за раз`)
+      return
+    }
+    const selected = files.slice(0, available)
+    const uploaded: Attachment[] = []
+    let failed = 0
     setUploading(true)
     setSendError('')
     try {
-      setPendingFile(await api.uploadFile(await downscaleImage(file), token))
-    } catch (reason) {
-      setSendError(reason instanceof Error ? reason.message : 'Не удалось загрузить файл')
+      for (const file of selected) {
+        try {
+          uploaded.push(await api.uploadFile(await downscaleImage(file), token))
+        } catch {
+          failed += 1
+        }
+      }
+      if (uploaded.length > 0) setPendingFiles((current) => [...current, ...uploaded])
+      const skipped = files.length - selected.length
+      if (failed || skipped) {
+        const parts = []
+        if (failed) parts.push(`Не удалось загрузить: ${failed}`)
+        if (skipped) parts.push(`Лимит — ${MAX_GROUP_ATTACHMENTS} файлов`)
+        setSendError(parts.join('. '))
+      }
     } finally {
       setUploading(false)
     }
   }
 
-  async function deliver(openText: string, file: Attachment | null) {
+  async function deliver(openText: string, file: Attachment | null, selectedReply: GroupDmMessage | null) {
     if ((!openText && !file) || !group) return
     const clientId = `groupdm:${crypto.randomUUID()}`
-    const selectedReply = replyTo
     const optimistic: GroupDmMessage = {
       id: `pending:${clientId}`,
       clientId,
@@ -304,7 +325,6 @@ export default function GroupDmPage() {
       sender: { id: user.id, username: user.username, displayName: user.displayName, avatarUrl: user.avatarUrl },
     }
     setMessages((prev) => [...prev, optimistic])
-    setReplyTo(null)
     setSendError('')
     requestAnimationFrame(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }))
     try {
@@ -327,18 +347,28 @@ export default function GroupDmPage() {
       return
     }
     const openText = text.trim()
-    const file = pendingFile
-    if (!openText && !file) return
+    const files = pendingFiles
+    if (!openText && files.length === 0) return
+    const selectedReply = replyTo
     setText('')
-    setPendingFile(null)
-    await deliver(openText, file)
+    setPendingFiles([])
+    setReplyTo(null)
+    if (files.length > 0) {
+      files.forEach((file, index) => {
+        void deliver(index === 0 ? openText : '', file, index === 0 ? selectedReply : null)
+      })
+    } else {
+      await deliver(openText, null, selectedReply)
+    }
   }
 
   // Гифка/стикер из пикера уезжает сразу отдельным сообщением: в тексте только URL,
   // получатели рендерят его инлайн-анимацией (см. renderContent в lib/format).
   function sendGif(url: string) {
     setPickerTab(null)
-    void deliver(url, null)
+    const selectedReply = replyTo
+    setReplyTo(null)
+    void deliver(url, null, selectedReply)
   }
 
   function showMessageMenu(message: GroupDmMessage, clientX: number, clientY: number) {
@@ -610,7 +640,7 @@ export default function GroupDmPage() {
               <>
                 {message.content && <span>{renderContent(message.content, membersMap, undefined, undefined, undefined, token)}</span>}
                 {message.attachmentUrl && (image ? (
-                  <img src={fileUrl(message.attachmentUrl)} alt="" onClick={() => window.open(fileUrl(message.attachmentUrl!), '_blank')} />
+                  <ChatImage src={fileUrl(message.attachmentUrl)} alt={message.attachmentName || 'Изображение'} />
                 ) : audio ? (
                   <VoiceMessage src={fileUrl(message.attachmentUrl)} />
                 ) : (
@@ -788,16 +818,33 @@ export default function GroupDmPage() {
               onClose={() => setPickerTab(null)}
             />
           )}
-          {!editingMessage && pendingFile && (
-            <div className="ms-attach">
-              <Icon name="link" size={16} />
-              <span className="ms-attach-name">{pendingFile.name}</span>
-              <button type="button" className="ms-attach-x" onClick={() => setPendingFile(null)}><Icon name="close" size={14} /></button>
+          {!editingMessage && pendingFiles.length > 0 && (
+            <div className="ms-attach-list" aria-label="Выбранные файлы">
+              {pendingFiles.map((file, index) => (
+                <div className="ms-attach" key={`${file.url}:${index}`}>
+                  {file.type.startsWith('image/') ? (
+                    <img className="ms-attach-thumb" src={fileUrl(file.url)} alt="" />
+                  ) : (
+                    <Icon name="link" size={16} />
+                  )}
+                  <span className="ms-attach-name">{file.name}</span>
+                  <span className="ms-attach-size">{formatSize(file.size)}</span>
+                  <button
+                    type="button"
+                    className="ms-attach-x"
+                    aria-label={`Убрать ${file.name}`}
+                    onClick={() => setPendingFiles((current) => current.filter((_, itemIndex) => itemIndex !== index))}
+                  >
+                    <Icon name="close" size={14} />
+                  </button>
+                </div>
+              ))}
             </div>
           )}
+          {!editingMessage && uploading && <div className="ms-attach"><span className="ms-attach-load">Загрузка файлов…</span></div>}
           {sendError && <div className="ms-attach-err">{sendError}</div>}
           <div className="ms-comp-row">
-            <input ref={fileRef} type="file" hidden onChange={upload} />
+            <input ref={fileRef} type="file" hidden multiple onChange={upload} />
             <button type="button" className="ms-comp-ic" title="Прикрепить файл" disabled={uploading || !!editingMessage} onClick={() => fileRef.current?.click()}>
               <Icon name="paperclip" size={20} />
             </button>
@@ -834,7 +881,7 @@ export default function GroupDmPage() {
             <button
               className="ms-send"
               type="submit"
-              disabled={uploading || editingBusy || (editingMessage ? !text.trim() || text.trim() === editingMessage.content.trim() : !text.trim() && !pendingFile)}
+              disabled={uploading || editingBusy || (editingMessage ? !text.trim() || text.trim() === editingMessage.content.trim() : !text.trim() && pendingFiles.length === 0)}
               title={editingMessage ? 'Сохранить изменения' : 'Отправить'}
             >
               <Icon name="send" size={20} />

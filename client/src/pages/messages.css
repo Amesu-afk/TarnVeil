@@ -965,6 +965,7 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+  min-width: 0;
   max-width: min(620px, 72%);
 }
 .ms-row.own .ms-message {
@@ -998,6 +999,7 @@
   background: var(--surface-2);
 }
 .ms-bubble {
+  box-sizing: border-box;
   max-width: 100%;
   padding: 8px 12px;
   border-radius: 14px;
@@ -1035,8 +1037,11 @@
 }
 .ms-bubble img {
   display: block;
-  max-width: 320px;
+  width: auto;
+  height: auto;
+  max-width: min(320px, 100%);
   max-height: 320px;
+  object-fit: contain;
   margin-top: 4px;
   border-radius: 10px;
   cursor: pointer;
@@ -1134,6 +1139,8 @@
 .gdm-bubble.media-only,
 .gdm-row.own .gdm-bubble.media-only {
   position: relative;
+  max-width: 100%;
+  overflow: hidden;
   padding: 0;
   background: transparent;
 }
@@ -1267,6 +1274,7 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+  min-width: 0;
   max-width: min(620px, 72%);
 }
 .gdm-row.own .gdm-message {
@@ -1279,6 +1287,8 @@
   font-weight: 700;
 }
 .gdm-bubble {
+  box-sizing: border-box;
+  max-width: 100%;
   padding: 8px 12px;
   border-radius: 14px 14px 14px 5px;
   background: var(--surface);
@@ -1310,8 +1320,11 @@
 }
 .gdm-bubble img {
   display: block;
-  max-width: 320px;
+  width: auto;
+  height: auto;
+  max-width: min(320px, 100%);
   max-height: 320px;
+  object-fit: contain;
   margin-top: 5px;
   border-radius: 10px;
   cursor: pointer;
@@ -1399,11 +1412,24 @@
   color: #fff;
 }
 @media (max-width: 768px) {
+  .ms-message,
   .gdm-message {
     max-width: 84%;
   }
+  .ms-bubble.media-only,
+  .gdm-bubble.media-only {
+    width: min(320px, calc(100vw - 96px));
+  }
+  .ms-bubble.media-only .msg-gif-wrap,
+  .gdm-bubble.media-only .msg-gif-wrap,
+  .ms-bubble.media-only .msg-gif,
+  .gdm-bubble.media-only .msg-gif {
+    width: 100%;
+    max-width: 100%;
+  }
+  .ms-bubble img,
   .gdm-bubble img {
-    max-width: min(280px, 70vw);
+    max-width: min(280px, 100%);
   }
 }
 .ms-typing {
@@ -1543,6 +1569,19 @@
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--r-md);
+}
+.ms-attach-list {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  gap: var(--sp-2);
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: thin;
+}
+.ms-attach-list .ms-attach {
+  flex: 0 0 auto;
+  max-width: min(320px, 84vw);
 }
 .ms-attach-thumb {
   width: 34px;

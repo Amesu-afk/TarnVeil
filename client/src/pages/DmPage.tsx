@@ -13,6 +13,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import PageShell from '../components/ui/PageShell'
 import Avatar from '../components/ui/Avatar'
 import ExpandableAvatar from '../components/ui/ExpandableAvatar'
+import ChatImage from '../components/ui/ChatImage'
 import Modal from '../components/ui/Modal'
 import VoiceMessage from '../components/VoiceMessage'
 import MediaPicker, { type MediaTab } from '../components/MediaPicker'
@@ -54,6 +55,14 @@ function highlight(text: string, q: string): ReactNode {
 
 function newDmClientId(): string {
   return `dm:${crypto.randomUUID()}`
+}
+
+const MAX_PENDING_ATTACHMENTS = 10
+
+interface PendingDmAttachment {
+  attachment: Attachment
+  fileKey: string | null
+  previewUrl: string | null
 }
 
 // Рендер вложения. Если у сообщения есть fileKey — файл зашифрован (см. lib/e2ee encryptFile):
@@ -101,7 +110,7 @@ function DmAttachmentView({
 
   const displayUrl = fileKey ? blobUrl! : fileUrl(url)
   if (mimeType.startsWith('image')) {
-    return <img src={displayUrl} alt="" onClick={() => window.open(displayUrl, '_blank')} />
+    return <ChatImage src={displayUrl} alt={name || 'Изображение'} />
   }
   if (mimeType.startsWith('audio')) {
     return <VoiceMessage src={displayUrl} />
@@ -208,16 +217,12 @@ export default function DmPage() {
   const [nextCursor, setNextCursor] = useState<string | null>(null)
   const [text, setText] = useState('')
   const [peerTyping, setPeerTyping] = useState(false)
-  const [pendingFile, setPendingFile] = useState<Attachment | null>(null)
-  const [pendingFileKey, setPendingFileKey] = useState<string | null>(null)
-  // Локальный blob-URL для превью в композере — НЕ серверный URL: если файл шифруется перед
-  // загрузкой, сервер отдаёт только шифротекст, и fileUrl(pendingFile.url) показал бы битую картинку.
-  const [pendingPreviewUrl, setPendingPreviewUrl] = useState<string | null>(null)
+  const [pendingFiles, setPendingFiles] = useState<PendingDmAttachment[]>([])
+  const pendingFilesRef = useRef<PendingDmAttachment[]>([])
+  pendingFilesRef.current = pendingFiles
   useEffect(() => {
-    return () => {
-      if (pendingPreviewUrl) URL.revokeObjectURL(pendingPreviewUrl)
-    }
-  }, [pendingPreviewUrl])
+    return () => pendingFilesRef.current.forEach((item) => item.previewUrl && URL.revokeObjectURL(item.previewUrl))
+  }, [])
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState('')
   // Открытая вкладка поповера композера (эмодзи/гифки/стикеры); null — закрыт
@@ -819,13 +824,23 @@ export default function DmPage() {
       void saveEditedMessage()
       return
     }
-    if (!text.trim() && !pendingFile) return
-    void enqueueDm(text, pendingFile ?? undefined, undefined, replyTo, pendingFileKey ?? undefined)
+    if (!text.trim() && pendingFiles.length === 0) return
+    if (pendingFiles.length > 0) {
+      pendingFiles.forEach((item, index) => {
+        void enqueueDm(
+          index === 0 ? text : '',
+          item.attachment,
+          undefined,
+          index === 0 ? replyTo : null,
+          item.fileKey ?? undefined
+        )
+      })
+    } else {
+      void enqueueDm(text, undefined, undefined, replyTo)
+    }
     setText('')
     setReplyTo(null)
-    setPendingFile(null)
-    setPendingFileKey(null)
-    setPendingPreviewUrl(null)
+    clearPendingFiles()
     setUploadError('')
     setPickerTab(null)
   }
@@ -939,48 +954,100 @@ export default function DmPage() {
     })
   }
 
-  async function uploadAttachment(file: File) {
-    setUploadError('')
-    setUploading(true)
+  async function prepareAttachment(file: File): Promise<PendingDmAttachment> {
+    const prepared = await downscaleImage(file)
+    const previewUrl = prepared.type.startsWith('image/') ? URL.createObjectURL(prepared) : null
     try {
-      const prepared = await downscaleImage(file)
-      setPendingPreviewUrl(URL.createObjectURL(prepared))
       if (e2eStatus === 'active') {
         // Шифруем файл одноразовым ключом ДО загрузки — сервер увидит только шифротекст.
         const { blob, keyB64 } = await encryptFile(prepared)
-        const res = await api.uploadFile(new File([blob], prepared.name, { type: prepared.type }), token)
-        setPendingFile(res)
-        setPendingFileKey(keyB64)
-      } else {
-        const res = await api.uploadFile(prepared, token)
-        setPendingFile(res)
-        setPendingFileKey(null)
+        const attachment = await api.uploadFile(new File([blob], prepared.name, { type: prepared.type }), token)
+        return { attachment, fileKey: keyB64, previewUrl }
       }
-    } catch (err) {
-      setUploadError(err instanceof Error ? err.message : 'Не удалось загрузить файл')
+      const attachment = await api.uploadFile(prepared, token)
+      return { attachment, fileKey: null, previewUrl }
+    } catch (error) {
+      if (previewUrl) URL.revokeObjectURL(previewUrl)
+      throw error
+    }
+  }
+
+  async function uploadAttachments(files: File[]) {
+    if (uploading || files.length === 0) return
+    const available = MAX_PENDING_ATTACHMENTS - pendingFilesRef.current.length
+    if (available <= 0) {
+      setUploadError(`Можно отправить не больше ${MAX_PENDING_ATTACHMENTS} файлов за раз`)
+      return
+    }
+    const selected = files.slice(0, available)
+    const uploaded: PendingDmAttachment[] = []
+    let failed = 0
+    setUploadError('')
+    setUploading(true)
+    try {
+      for (const file of selected) {
+        try {
+          uploaded.push(await prepareAttachment(file))
+        } catch {
+          failed += 1
+        }
+      }
+      if (uploaded.length > 0) {
+        setPendingFiles((current) => {
+          const next = [...current, ...uploaded]
+          pendingFilesRef.current = next
+          return next
+        })
+      }
+      const skipped = files.length - selected.length
+      if (failed || skipped) {
+        const parts = []
+        if (failed) parts.push(`Не удалось загрузить: ${failed}`)
+        if (skipped) parts.push(`Лимит — ${MAX_PENDING_ATTACHMENTS} файлов`)
+        setUploadError(parts.join('. '))
+      }
     } finally {
       setUploading(false)
     }
   }
+
+  function clearPendingFiles() {
+    pendingFilesRef.current.forEach((item) => item.previewUrl && URL.revokeObjectURL(item.previewUrl))
+    pendingFilesRef.current = []
+    setPendingFiles([])
+  }
+
+  function removePendingFile(index: number) {
+    setPendingFiles((current) => {
+      const removed = current[index]
+      if (removed?.previewUrl) URL.revokeObjectURL(removed.previewUrl)
+      const next = current.filter((_, itemIndex) => itemIndex !== index)
+      pendingFilesRef.current = next
+      return next
+    })
+    setUploadError('')
+  }
+
   function handleFilePick(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0]
+    const files = Array.from(e.target.files || [])
     e.target.value = ''
-    if (file) uploadAttachment(file)
+    void uploadAttachments(files)
   }
   function handlePaste(e: ClipboardEvent<HTMLTextAreaElement>) {
     if (editingMessage) return
     const items = e.clipboardData?.items
     if (!items) return
+    const files: File[] = []
     for (let i = 0; i < items.length; i++) {
       const it = items[i]
       if (it.kind === 'file' && it.type.startsWith('image/')) {
         const file = it.getAsFile()
-        if (file) {
-          e.preventDefault()
-          uploadAttachment(file)
-        }
-        return
+        if (file) files.push(file)
       }
+    }
+    if (files.length > 0) {
+      e.preventDefault()
+      void uploadAttachments(files)
     }
   }
 
@@ -1068,7 +1135,7 @@ export default function DmPage() {
   }
   const canSubmitMessage = editingMessage
     ? !!text.trim() && text.trim() !== editingMessage.content.trim()
-    : !!text.trim() || !!pendingFile
+    : !!text.trim() || pendingFiles.length > 0
   // Остановить запись/освободить микрофон при уходе со страницы
   useEffect(() => {
     return () => {
@@ -1582,7 +1649,7 @@ export default function DmPage() {
         {peerTyping && <div className="ms-typing">{nameOf(peer)} печатает…</div>}
 
         <form className="ms-composer" onSubmit={send}>
-          <input type="file" ref={fileInputRef} hidden onChange={handleFilePick} />
+          <input type="file" ref={fileInputRef} hidden multiple onChange={handleFilePick} />
           {editingMessage ? (
             <div className="ms-replying editing">
               <Icon name="edit" size={17} />
@@ -1618,40 +1685,35 @@ export default function DmPage() {
               onClose={() => setPickerTab(null)}
             />
           )}
-          {!editingMessage && (pendingFile || uploading || uploadError) && (
-            <div className="ms-attach">
-              {uploading ? (
-                <span className="ms-attach-load">Загрузка…</span>
-              ) : pendingFile ? (
-                <>
-                  {pendingFile.type.startsWith('image/') ? (
-                    // Локальный blob-превью, а не серверный URL — если файл зашифрован,
-                    // сервер отдаёт только шифротекст (см. uploadAttachment).
-                    <img className="ms-attach-thumb" src={pendingPreviewUrl ?? fileUrl(pendingFile.url)} alt="" />
+          {!editingMessage && pendingFiles.length > 0 && (
+            <div className="ms-attach-list" aria-label="Выбранные файлы">
+              {pendingFiles.map((item, index) => (
+                <div className="ms-attach" key={`${item.attachment.url}:${index}`}>
+                  {item.attachment.type.startsWith('image/') ? (
+                    // Локальный blob-превью, а не серверный URL — при E2EE сервер хранит шифротекст.
+                    <img className="ms-attach-thumb" src={item.previewUrl ?? fileUrl(item.attachment.url)} alt="" />
                   ) : (
                     <Icon name="link" size={16} />
                   )}
-                  <span className="ms-attach-name">{pendingFile.name}</span>
-                  <span className="ms-attach-size">{formatSize(pendingFile.size)}</span>
+                  <span className="ms-attach-name">{item.attachment.name}</span>
+                  <span className="ms-attach-size">{formatSize(item.attachment.size)}</span>
                   <button
                     type="button"
                     className="ms-attach-x"
                     title="Убрать"
-                    onClick={() => {
-                      setPendingFile(null)
-                      setPendingFileKey(null)
-                      setPendingPreviewUrl(null)
-                      setUploadError('')
-                    }}
+                    aria-label={`Убрать ${item.attachment.name}`}
+                    onClick={() => removePendingFile(index)}
                   >
                     <Icon name="close" size={14} />
                   </button>
-                </>
-              ) : (
-                <span className="ms-attach-err">{uploadError}</span>
-              )}
+                </div>
+              ))}
             </div>
           )}
+          {!editingMessage && uploading && (
+            <div className="ms-attach"><span className="ms-attach-load">Загрузка файлов…</span></div>
+          )}
+          {!editingMessage && uploadError && <div className="ms-attach-err">{uploadError}</div>}
           {voiceSending && (
             <div className="ms-attach">
               <span className="ms-attach-load">Отправка голосового…</span>

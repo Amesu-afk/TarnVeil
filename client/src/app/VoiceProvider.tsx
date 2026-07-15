@@ -3,6 +3,7 @@ import type { ConnectionQuality } from 'livekit-client'
 import { useVoice, type AudioProcessing, type CallParticipant, type CallVideo } from '../lib/useVoice'
 import { useSpatial, type SpatialApi } from '../lib/useSpatial'
 import { startRingtone, stopRingtone } from '../lib/sounds'
+import { setNativeCallAudioActive } from '../lib/nativeCallAudio'
 import { useAppCtx } from './AppContext'
 import { useAppData, type PersonUser } from './AppData'
 
@@ -103,6 +104,17 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const [callNote, setCallNote] = useState('')
   const [callSeconds, setCallSeconds] = useState(0)
   const [callExpanded, setCallExpanded] = useState(true)
+
+  // Только личный звонок переводит Android в разговорный аудиорежим. Голосовые
+  // каналы и пространственные комнаты продолжают работать как обычное медиа.
+  useEffect(() => {
+    // Для исходящего включаем режим уже во время дозвона: тогда WebRTC создаёт
+    // AudioTrack сразу в правильном системном потоке, а не после ответа собеседника.
+    void setNativeCallAudioActive(callStatus !== null)
+  }, [callStatus])
+  useEffect(() => () => {
+    void setNativeCallAudioActive(false)
+  }, [])
 
   // Выбор устройств — состояние (живое переключение через useVoice), стартовое из localStorage
   const [micId, setMicIdState] = useState(() => localStorage.getItem('micId') || '')

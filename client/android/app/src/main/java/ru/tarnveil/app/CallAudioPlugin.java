@@ -1,0 +1,214 @@
+package ru.tarnveil.app;
+
+import android.app.Activity;
+import android.content.Context;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
+import android.media.AudioDeviceCallback;
+import android.media.AudioDeviceInfo;
+import android.media.AudioManager;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+
+import java.util.List;
+
+@CapacitorPlugin(name = "CallAudio")
+public class CallAudioPlugin extends Plugin implements SensorEventListener {
+    private AudioManager audioManager;
+    private SensorManager sensorManager;
+    private Sensor proximitySensor;
+    private boolean callActive;
+    private boolean nearEar;
+    private int previousAudioMode = AudioManager.MODE_NORMAL;
+    private int previousVolumeStream = AudioManager.USE_DEFAULT_STREAM_TYPE;
+    private boolean previousSpeakerphone;
+
+    private final AudioDeviceCallback audioDeviceCallback = new AudioDeviceCallback() {
+        @Override
+        public void onAudioDevicesAdded(AudioDeviceInfo[] addedDevices) {
+            routeCallAudio();
+        }
+
+        @Override
+        public void onAudioDevicesRemoved(AudioDeviceInfo[] removedDevices) {
+            routeCallAudio();
+        }
+    };
+
+    @Override
+    public void load() {
+        audioManager = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
+        sensorManager = (SensorManager) getContext().getSystemService(Context.SENSOR_SERVICE);
+        proximitySensor = sensorManager == null ? null : sensorManager.getDefaultSensor(Sensor.TYPE_PROXIMITY);
+    }
+
+    @PluginMethod
+    public void start(PluginCall call) {
+        Activity activity = getActivity();
+        if (activity == null || audioManager == null) {
+            call.reject("Аудиосистема Android недоступна");
+            return;
+        }
+
+        activity.runOnUiThread(() -> {
+            if (!callActive) {
+                previousAudioMode = audioManager.getMode();
+                previousVolumeStream = activity.getVolumeControlStream();
+                previousSpeakerphone = audioManager.isSpeakerphoneOn();
+                callActive = true;
+                nearEar = false;
+
+                // WebRTC-звонок должен управлять разговорным потоком, иначе аппаратные
+                // клавиши Android меняют громкость мультимедиа, а не собеседника.
+                audioManager.setMode(AudioManager.MODE_IN_COMMUNICATION);
+                activity.setVolumeControlStream(AudioManager.STREAM_VOICE_CALL);
+
+                audioManager.registerAudioDeviceCallback(
+                    audioDeviceCallback,
+                    new Handler(Looper.getMainLooper())
+                );
+                if (proximitySensor != null && sensorManager != null) {
+                    sensorManager.registerListener(this, proximitySensor, SensorManager.SENSOR_DELAY_NORMAL);
+                }
+            }
+
+            routeCallAudio();
+            JSObject result = new JSObject();
+            result.put("proximityAvailable", proximitySensor != null);
+            call.resolve(result);
+        });
+    }
+
+    @PluginMethod
+    public void stop(PluginCall call) {
+        Activity activity = getActivity();
+        if (activity == null) {
+            call.resolve();
+            return;
+        }
+        activity.runOnUiThread(() -> {
+            stopCallAudio(activity);
+            call.resolve();
+        });
+    }
+
+    @Override
+    public void onSensorChanged(SensorEvent event) {
+        if (!callActive || event.sensor.getType() != Sensor.TYPE_PROXIMITY || event.values.length == 0) return;
+
+        // У бинарных датчиков «далеко» равно maximumRange, «близко» — меньше него.
+        boolean nextNearEar = event.values[0] < event.sensor.getMaximumRange();
+        if (nextNearEar == nearEar) return;
+        nearEar = nextNearEar;
+        routeCallAudio();
+    }
+
+    @Override
+    public void onAccuracyChanged(Sensor sensor, int accuracy) {
+        // Для бинарного датчика приближения точность не влияет на маршрутизацию.
+    }
+
+    private void routeCallAudio() {
+        if (!callActive || audioManager == null) return;
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            AudioDeviceInfo external = findExternalCommunicationDevice();
+            if (external != null) {
+                // Не выдёргиваем звук из подключённых наушников/Bluetooth.
+                audioManager.setCommunicationDevice(external);
+                return;
+            }
+
+            int preferredType = nearEar
+                ? AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
+                : AudioDeviceInfo.TYPE_BUILTIN_SPEAKER;
+            AudioDeviceInfo preferred = findCommunicationDevice(preferredType);
+            if (preferred == null && nearEar) {
+                preferred = findCommunicationDevice(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER);
+            }
+            if (preferred != null) audioManager.setCommunicationDevice(preferred);
+            return;
+        }
+
+        // До Android 12 setCommunicationDevice отсутствует: false отдаёт системе
+        // разговорный динамик/гарнитуру, true — нижний громкий динамик.
+        if (hasExternalOutput()) {
+            audioManager.setSpeakerphoneOn(false);
+        } else {
+            audioManager.setSpeakerphoneOn(!nearEar);
+        }
+    }
+
+    private AudioDeviceInfo findCommunicationDevice(int type) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null;
+        List<AudioDeviceInfo> devices = audioManager.getAvailableCommunicationDevices();
+        for (AudioDeviceInfo device : devices) {
+            if (device.getType() == type) return device;
+        }
+        return null;
+    }
+
+    private AudioDeviceInfo findExternalCommunicationDevice() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null;
+        AudioDeviceInfo current = audioManager.getCommunicationDevice();
+        if (current != null && isExternalDevice(current.getType())) return current;
+        for (AudioDeviceInfo device : audioManager.getAvailableCommunicationDevices()) {
+            if (isExternalDevice(device.getType())) return device;
+        }
+        return null;
+    }
+
+    private boolean hasExternalOutput() {
+        for (AudioDeviceInfo device : audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
+            if (isExternalDevice(device.getType())) return true;
+        }
+        return false;
+    }
+
+    private boolean isExternalDevice(int type) {
+        return type == AudioDeviceInfo.TYPE_WIRED_HEADSET
+            || type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES
+            || type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+            || type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+            || type == AudioDeviceInfo.TYPE_USB_DEVICE
+            || type == AudioDeviceInfo.TYPE_USB_ACCESSORY
+            || type == AudioDeviceInfo.TYPE_USB_HEADSET
+            || type == AudioDeviceInfo.TYPE_HEARING_AID
+            || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && (
+                type == AudioDeviceInfo.TYPE_BLE_HEADSET
+                    || type == AudioDeviceInfo.TYPE_BLE_SPEAKER
+            ));
+    }
+
+    private void stopCallAudio(Activity activity) {
+        if (!callActive || audioManager == null) return;
+        callActive = false;
+        nearEar = false;
+
+        if (sensorManager != null) sensorManager.unregisterListener(this);
+        audioManager.unregisterAudioDeviceCallback(audioDeviceCallback);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            audioManager.clearCommunicationDevice();
+        } else {
+            audioManager.setSpeakerphoneOn(previousSpeakerphone);
+        }
+        audioManager.setMode(previousAudioMode);
+        activity.setVolumeControlStream(previousVolumeStream);
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        Activity activity = getActivity();
+        if (activity != null) stopCallAudio(activity);
+        super.handleOnDestroy();
+    }
+}
