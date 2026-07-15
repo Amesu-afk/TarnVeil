@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef, Suspense, type ChangeEvent, type FormEvent } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router-dom'
 import Avatar from '../../components/ui/Avatar'
+import ExpandableAvatar from '../../components/ui/ExpandableAvatar'
 import Modal from '../../components/ui/Modal'
 import InviteModal from '../../components/ui/InviteModal'
 import { Icon } from '../../components/ui/Icon'
@@ -434,7 +435,7 @@ export default function CommunityLayout() {
     return (
       <div className="cmu-layout" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg-base)' }}>
         <div className="cmu-onboarding-card" style={{ maxWidth: 500, width: '100%', background: 'var(--bg-panel)', padding: 32, borderRadius: 16, textAlign: 'center', boxShadow: '0 8px 24px rgba(0,0,0,0.2)' }}>
-          <Avatar name={community.name} url={community.avatarUrl} size={80} style={{ margin: '0 auto 16px' }} />
+          <ExpandableAvatar name={community.name} url={community.avatarUrl} size={80} style={{ margin: '0 auto 16px' }} />
           <h2 style={{ fontSize: 24, marginBottom: 8, color: 'var(--text-bright)' }}>Добро пожаловать в {community.name}</h2>
           <p style={{ fontSize: 15, color: 'var(--text-muted)', marginBottom: 24 }}>Перед тем как начать общаться, пожалуйста, ознакомьтесь с правилами.</p>
           <div style={{ textAlign: 'left', background: 'var(--bg-input)', padding: 16, borderRadius: 8, maxHeight: 300, overflowY: 'auto', marginBottom: 24, color: 'var(--text-base)', whiteSpace: 'pre-wrap', lineHeight: 1.5 }}>
@@ -462,7 +463,7 @@ export default function CommunityLayout() {
             <button className="cmm-back" onClick={() => nav('/communities')} aria-label="Назад">
               <Icon name="chevron-left" size={22} />
             </button>
-            <Avatar name={community.name} url={community.avatarUrl} size={30} />
+            <ExpandableAvatar name={community.name} url={community.avatarUrl} size={30} />
             <div className="cmm-srv-name">{community.name}</div>
             <div className="cmm-more-wrap">
               <button className="m-iconbtn" aria-label="Ещё" onClick={() => setMenuOpen((o) => !o)}>
@@ -556,7 +557,7 @@ export default function CommunityLayout() {
           borderBottom: community.bannerUrl ? 'none' : undefined,
           textShadow: community.bannerUrl ? '0 1px 2px rgba(0,0,0,0.8)' : undefined
         }}>
-          <Avatar name={community.name} url={community.avatarUrl} size={44} />
+          <ExpandableAvatar name={community.name} url={community.avatarUrl} size={44} />
           <div className="cmu-srv-meta">
             <div className="cmu-srv-name">{community.name}</div>
             <div className="cmu-srv-sub">

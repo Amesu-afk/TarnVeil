@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type Fo
 import { useNavigate, useParams } from 'react-router-dom'
 import PageShell from '../components/ui/PageShell'
 import Avatar from '../components/ui/Avatar'
+import ExpandableAvatar from '../components/ui/ExpandableAvatar'
 import { ProfileAvatar, ProfileName, useUserProfile } from '../components/ui/UserProfile'
 import VoiceMessage from '../components/VoiceMessage'
 import MediaPicker, { type MediaTab } from '../components/MediaPicker'
@@ -670,7 +671,7 @@ export default function GroupDmPage() {
   const right = group ? (
     <div>
       <div className="ms-info-head">
-        <Avatar name={group.name} url={group.avatarUrl} size={64} />
+        <ExpandableAvatar name={group.name} url={group.avatarUrl} size={64} />
         <div className="ms-info-name">{group.name}</div>
         <div className="ms-info-status">{group.members.length} участников</div>
         {isOwner && (

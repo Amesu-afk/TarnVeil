@@ -191,6 +191,40 @@ export default function ChatMediaGallery({
   const [preview, setPreview] = useState<Preview | null>(null)
   const loadAllRef = useRef(loadAll)
   loadAllRef.current = loadAll
+  const tabsRef = useRef<HTMLDivElement | null>(null)
+  const [tabsScroll, setTabsScroll] = useState({ canScrollPrev: false, canScrollNext: false })
+
+  const updateTabsScroll = () => {
+    const el = tabsRef.current
+    if (!el) return
+    const maxScrollLeft = Math.max(0, el.scrollWidth - el.clientWidth)
+    const next = { canScrollPrev: el.scrollLeft > 6, canScrollNext: el.scrollLeft < maxScrollLeft - 6 }
+    setTabsScroll((current) =>
+      current.canScrollPrev === next.canScrollPrev && current.canScrollNext === next.canScrollNext ? current : next
+    )
+  }
+
+  useEffect(() => {
+    const el = tabsRef.current
+    if (!el) return
+    updateTabsScroll()
+    const onScroll = () => updateTabsScroll()
+    el.addEventListener('scroll', onScroll, { passive: true })
+    window.addEventListener('resize', onScroll)
+    const resizeObserver = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onScroll) : null
+    resizeObserver?.observe(el)
+    return () => {
+      el.removeEventListener('scroll', onScroll)
+      window.removeEventListener('resize', onScroll)
+      resizeObserver?.disconnect()
+    }
+  }, [])
+
+  function scrollTabs(direction: 'prev' | 'next') {
+    const el = tabsRef.current
+    if (!el) return
+    el.scrollBy({ left: (direction === 'next' ? 1 : -1) * Math.max(80, Math.round(el.clientWidth * 0.7)), behavior: 'smooth' })
+  }
 
   useEffect(() => {
     setAllItems((current) => mergeItems(current, items))
@@ -254,21 +288,50 @@ export default function ChatMediaGallery({
   ]
   const activeCount = tabs.find((item) => item.id === tab)?.count || 0
 
+  // Счётчики приходят после дозагрузки истории и меняют ширину вкладок
+  useEffect(() => {
+    updateTabsScroll()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [groups])
+
   return (
     <div className="chat-media-gallery">
-      <div className="chat-media-tabs" role="tablist" aria-label="Материалы чата">
-        {tabs.map((item) => (
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === item.id}
-            className={cx('chat-media-tab', tab === item.id && 'active')}
-            key={item.id}
-            onClick={() => setTab(item.id)}
-          >
-            {item.label}<b>{item.count}</b>
-          </button>
-        ))}
+      <div className="chat-media-tabs-rail">
+        <button
+          type="button"
+          className="chat-media-tabs-arrow prev"
+          onClick={() => scrollTabs('prev')}
+          disabled={!tabsScroll.canScrollPrev}
+          aria-label="Показать предыдущие вкладки"
+        >
+          <Icon name="chevron-left" size={14} />
+        </button>
+        <div ref={tabsRef} className="chat-media-tabs" role="tablist" aria-label="Материалы чата">
+          {tabs.map((item) => (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === item.id}
+              className={cx('chat-media-tab', tab === item.id && 'active')}
+              key={item.id}
+              onClick={(event) => {
+                setTab(item.id)
+                event.currentTarget.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' })
+              }}
+            >
+              {item.label}<b>{item.count}</b>
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          className="chat-media-tabs-arrow next"
+          onClick={() => scrollTabs('next')}
+          disabled={!tabsScroll.canScrollNext}
+          aria-label="Показать следующие вкладки"
+        >
+          <Icon name="chevron-right" size={14} />
+        </button>
       </div>
 
       {loading && <div className="chat-media-state"><span className="chat-media-spinner" /> Загружаем всю историю…</div>}

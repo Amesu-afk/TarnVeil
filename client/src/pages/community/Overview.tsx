@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useOutletContext } from 'react-router-dom'
 import Avatar from '../../components/ui/Avatar'
+import ExpandableAvatar from '../../components/ui/ExpandableAvatar'
 import { ProfileName, useUserProfile } from '../../components/ui/UserProfile'
 import InviteModal from '../../components/ui/InviteModal'
 import { Icon } from '../../components/ui/Icon'
@@ -107,7 +108,7 @@ export default function Overview() {
           textShadow: community.bannerUrl ? '0 1px 2px rgba(0,0,0,0.8)' : undefined,
         }}
       >
-        <Avatar name={community.name} url={community.avatarUrl} size={64} />
+        <ExpandableAvatar name={community.name} url={community.avatarUrl} size={64} />
         <div className="cmu-banner-info">
           <h1>{community.name}</h1>
           <div className="cmu-banner-stats">

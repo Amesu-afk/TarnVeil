@@ -745,7 +745,12 @@ button:is(
   border-radius: clamp(20px, 6vw, 48px);
   object-fit: contain;
   box-shadow: 0 24px 80px rgba(0, 0, 0, 0.55);
-  cursor: default;
+  cursor: zoom-in;
+  /* Жесты зума/панорамы обрабатываем сами через pointer events */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-drag: none;
+  will-change: transform;
 }
 .avatar-viewer-close {
   position: fixed;
