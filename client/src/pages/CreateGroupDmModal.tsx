@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import Modal from '../components/ui/Modal'
-import Avatar from '../components/ui/Avatar'
+import { ProfileAvatar } from '../components/ui/UserProfile'
 import { Icon } from '../components/ui/Icon'
 import { api } from '../lib/api'
 import { useAppCtx } from '../app/AppContext'
@@ -70,16 +70,17 @@ export default function CreateGroupDmModal({ onClose }: { onClose: () => void })
             <div className="cf-empty">{friends.length ? 'Никого не найдено' : 'Сначала добавьте друзей'}</div>
           ) : (
             shown.map((friend) => (
-              <label className="gdm-create-friend" key={friend.id}>
+              <div className="gdm-create-friend" key={friend.id}>
                 <input
+                  id={`new-group-member-${friend.id}`}
                   type="checkbox"
                   checked={selected.has(friend.id)}
                   disabled={!selected.has(friend.id) && selected.size >= 9}
                   onChange={() => toggle(friend.id)}
                 />
-                <Avatar name={nameOf(friend)} url={friend.avatarUrl} size={38} online={online.has(friend.id)} />
-                <span>{nameOf(friend)}</span>
-              </label>
+                <ProfileAvatar user={friend} size={38} online={online.has(friend.id)} />
+                <label htmlFor={`new-group-member-${friend.id}`}>{nameOf(friend)}</label>
+              </div>
             ))
           )}
         </div>

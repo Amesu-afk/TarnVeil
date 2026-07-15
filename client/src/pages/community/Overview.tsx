@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useOutletContext } from 'react-router-dom'
 import Avatar from '../../components/ui/Avatar'
+import { ProfileName, useUserProfile } from '../../components/ui/UserProfile'
 import InviteModal from '../../components/ui/InviteModal'
 import { Icon } from '../../components/ui/Icon'
 import { api } from '../../lib/api'
@@ -32,6 +33,7 @@ export default function Overview() {
   const { token } = useAppCtx()
   const { online, nameOf } = useAppData()
   const isMobile = useIsMobile()
+  const { openUserProfile } = useUserProfile()
 
   const [inviteOpen, setInviteOpen] = useState(false)
   const [discussions, setDiscussions] = useState<DiscussionLite[]>([])
@@ -70,7 +72,7 @@ export default function Overview() {
       <div className="cmu-rp-card">
         <div className="cmu-rp-row">
           <span>Владелец</span>
-          <b>{owner ? nameOf(owner) : '—'}</b>
+          {owner ? <ProfileName user={owner} className="cmu-rp-owner" /> : <b>—</b>}
         </div>
         <div className="cmu-rp-row">
           <span>Участников</span>
@@ -146,10 +148,10 @@ export default function Overview() {
       ) : (
         <div className="cmu-members-grid">
           {onlineMembers.slice(0, 8).map((m) => (
-            <div className="cmu-member-chip" key={m.id}>
+            <button type="button" className="cmu-member-chip" key={m.id} onClick={() => openUserProfile(m)}>
               <Avatar name={nameOf(m)} url={m.avatarUrl} size={36} online />
               <span>{nameOf(m)}</span>
-            </div>
+            </button>
           ))}
         </div>
       )}
@@ -162,10 +164,10 @@ export default function Overview() {
       </div>
       <div className="cmu-members-grid">
         {community.members.slice(0, 8).map((m) => (
-          <div className="cmu-member-chip" key={m.id}>
+          <button type="button" className="cmu-member-chip" key={m.id} onClick={() => openUserProfile(m)}>
             <Avatar name={nameOf(m)} url={m.avatarUrl} size={36} online={online.has(m.id)} />
             <span>{nameOf(m)}</span>
-          </div>
+          </button>
         ))}
       </div>
 

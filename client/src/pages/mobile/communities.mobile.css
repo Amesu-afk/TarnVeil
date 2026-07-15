@@ -60,6 +60,11 @@
   display: block;
   padding: var(--sp-4);
   text-align: left;
+  cursor: pointer;
+}
+.mc-main:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
 }
 .mc-main:active {
   background: var(--surface-2);
@@ -109,6 +114,12 @@
   box-shadow: 0 0 0 2px var(--surface);
 }
 .mc-mini:first-child {
+  margin-left: 0;
+}
+.mc-avatars > .profile-avatar-button + .profile-avatar-button {
+  margin-left: -8px;
+}
+.mc-avatars .profile-avatar-button .mc-mini {
   margin-left: 0;
 }
 .mc-more {

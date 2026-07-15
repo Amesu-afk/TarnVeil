@@ -161,6 +161,12 @@
 .cm-mini:first-child {
   margin-left: 0;
 }
+.cm-card-avatars > .profile-avatar-button + .profile-avatar-button {
+  margin-left: -8px;
+}
+.cm-card-avatars .profile-avatar-button .cm-mini {
+  margin-left: 0;
+}
 .cm-more {
   margin-left: var(--sp-2);
   font-size: var(--fs-xs);

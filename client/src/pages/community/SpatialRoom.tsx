@@ -3,6 +3,7 @@ import Avatar from '../../components/ui/Avatar'
 import Modal from '../../components/ui/Modal'
 import { Icon } from '../../components/ui/Icon'
 import UserAudioMenu, { type UserAudioMenuState } from '../../components/ui/UserAudioMenu'
+import { useUserProfile } from '../../components/ui/UserProfile'
 import { cx } from '../../lib/ui'
 import { useAppCtx } from '../../app/AppContext'
 import { useVoiceCtx } from '../../app/VoiceProvider'
@@ -25,6 +26,7 @@ const LANDMARKS: { label: string; x: number; y: number }[] = [
 export default function SpatialRoom() {
   const { user } = useAppCtx()
   const voice = useVoiceCtx()
+  const { openUserProfile } = useUserProfile()
   const { spatial } = voice
   const floorRef = useRef<HTMLDivElement>(null)
   const stageRef = useRef<HTMLDivElement>(null)
@@ -114,6 +116,19 @@ export default function SpatialRoom() {
         className={cx('sp-actor', speaking && 'speaking', `sp-${tier}`)}
         style={{ left: `${p.x * 100}%`, top: `${p.y * 100}%`, opacity }}
         title={`${p.name} · ${TIER_LABEL[tier]}`}
+        role="button"
+        tabIndex={0}
+        onPointerDown={stop}
+        onClick={(event) => {
+          event.stopPropagation()
+          openUserProfile({ id: p.userId, username: p.username, displayName: p.name, avatarUrl: p.avatarUrl })
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault()
+            openUserProfile({ id: p.userId, username: p.username, displayName: p.name, avatarUrl: p.avatarUrl })
+          }
+        }}
         onContextMenu={(e) => {
           e.preventDefault()
           e.stopPropagation()
@@ -197,6 +212,19 @@ export default function SpatialRoom() {
                 className={cx('sp-actor', 'me', voice.speaking.has(user.username) && 'speaking', voice.muted && 'muted')}
                 style={{ left: `${spatial.myPos.x * 100}%`, top: `${spatial.myPos.y * 100}%` }}
                 title="Вы"
+                role="button"
+                tabIndex={0}
+                onPointerDown={stop}
+                onClick={(event) => {
+                  event.stopPropagation()
+                  openUserProfile(user)
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault()
+                    openUserProfile(user)
+                  }
+                }}
               >
                 <Avatar name={user.displayName || user.username} url={user.avatarUrl} size={52} />
                 <span className="sp-actor-name">Вы</span>
@@ -310,7 +338,19 @@ export default function SpatialRoom() {
                       {TIER_GROUP[tier]} ({TIER_RANGE[tier]})
                     </div>
                     {groups[tier].map(({ peer }) => (
-                      <div className="sp-grp-row" key={peer.userId}>
+                      <div
+                        className="sp-grp-row"
+                        key={peer.userId}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => openUserProfile({ id: peer.userId, username: peer.username, displayName: peer.name, avatarUrl: peer.avatarUrl })}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter' || event.key === ' ') {
+                            event.preventDefault()
+                            openUserProfile({ id: peer.userId, username: peer.username, displayName: peer.name, avatarUrl: peer.avatarUrl })
+                          }
+                        }}
+                      >
                         <Avatar name={peer.name} url={peer.avatarUrl} size={34} />
                         <span className="sp-grp-name">{peer.name}</span>
                         <span className={cx('sp-tag', `sp-${tier}`)}>{TIER_LABEL[tier]}</span>

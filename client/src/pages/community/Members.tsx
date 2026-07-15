@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useOutletContext, useNavigate } from 'react-router-dom'
 import Avatar from '../../components/ui/Avatar'
 import ExpandableAvatar from '../../components/ui/ExpandableAvatar'
+import { ProfileAvatar } from '../../components/ui/UserProfile'
 import { Icon } from '../../components/ui/Icon'
 import Modal from '../../components/ui/Modal'
 import { cx } from '../../lib/ui'
@@ -350,17 +351,17 @@ export default function Members() {
                 <div className="ms-empty">Нет друзей для добавления</div>
               ) : (
                 data.friends.filter(f => !community.members.some(m => m.id === f.id)).map(f => (
-                  <label key={f.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 12px', cursor: 'pointer', background: 'var(--bg-3)', borderRadius: 4 }}>
-                    <input type="checkbox" checked={selectedFriends.includes(f.id)} onChange={(e) => {
+                  <div key={f.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 12px', background: 'var(--bg-3)', borderRadius: 4 }}>
+                    <input id={`community-member-${f.id}`} type="checkbox" checked={selectedFriends.includes(f.id)} onChange={(e) => {
                       if (e.target.checked) {
                         setSelectedFriends(prev => [...prev, f.id])
                       } else {
                         setSelectedFriends(prev => prev.filter(id => id !== f.id))
                       }
                     }} />
-                    <Avatar name={nameOf(f)} url={f.avatarUrl} size={32} online={online.has(f.id)} />
-                    <span>{nameOf(f)}</span>
-                  </label>
+                    <ProfileAvatar user={f} size={32} online={online.has(f.id)} />
+                    <label htmlFor={`community-member-${f.id}`} style={{ flex: 1, cursor: 'pointer' }}>{nameOf(f)}</label>
+                  </div>
                 ))
               )}
             </div>
@@ -376,7 +377,7 @@ export default function Members() {
         <Modal title={punishType === 'mute' ? 'Замутить' : punishType === 'ban' ? 'Забанить' : 'Кикнуть'} onClose={() => setPunishTarget(null)}>
           <div className="cmu-settings-form">
             <div className="cmu-set-header">
-              <Avatar name={nameOf(punishTarget)} url={punishTarget.avatarUrl} size={48} />
+              <ProfileAvatar user={punishTarget} size={48} />
               <div style={{ flex: 1 }}>
                 <div style={{ fontWeight: 700, color: 'var(--text-bright)' }}>{nameOf(punishTarget)}</div>
                 <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>@{punishTarget.username}</div>

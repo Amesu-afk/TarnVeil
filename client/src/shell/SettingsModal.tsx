@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'r
 import { useNavigate } from 'react-router-dom'
 import Modal from '../components/ui/Modal'
 import Avatar from '../components/ui/Avatar'
+import ExpandableAvatar from '../components/ui/ExpandableAvatar'
 import AvatarCropModal from '../components/AvatarCropModal'
 import { Icon } from '../components/ui/Icon'
 import { api, appOrigin } from '../lib/api'
@@ -260,7 +261,7 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
             <div className="settings-panel">
               <label className="settings-label">Аватар</label>
               <div className="settings-av-wrap">
-                <Avatar name={user.displayName || user.username} url={user.avatarUrl} size={64} />
+                <ExpandableAvatar name={user.displayName || user.username} url={user.avatarUrl} size={64} />
                 <div className="settings-av-actions">
                   <input ref={avatarInput} type="file" accept="image/*" style={{ display: 'none' }} onChange={pickAvatar} />
                   <button type="button" className="primary small" onClick={() => avatarInput.current?.click()} disabled={avatarBusy}>

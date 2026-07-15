@@ -767,6 +767,115 @@ button:is(
   background: rgba(255, 255, 255, 0.2);
 }
 
+.profile-avatar-button,
+.profile-name-button {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.profile-avatar-button {
+  display: inline-flex;
+  flex: none;
+  border-radius: 32%;
+}
+.profile-avatar-button:hover .ui-avatar,
+.profile-name-button:hover {
+  filter: brightness(1.12);
+}
+.profile-avatar-button:focus-visible,
+.profile-name-button:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 3px;
+}
+.profile-name-button {
+  display: inline;
+  text-align: inherit;
+}
+.user-profile-modal {
+  width: min(420px, calc(100vw - 24px));
+}
+.user-profile-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 8px 4px 4px;
+  text-align: center;
+}
+.user-profile-name {
+  margin-top: 14px;
+  color: var(--text-bright);
+  font-size: 22px;
+  font-weight: 800;
+}
+.user-profile-username {
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+.user-profile-status {
+  margin-top: 8px;
+  color: var(--text-muted);
+  font-size: 14px;
+}
+.user-profile-status.online {
+  color: var(--online);
+}
+.user-profile-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  margin-top: 20px;
+}
+.user-profile-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 9px 15px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-3);
+  color: var(--text-bright);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.user-profile-action.primary {
+  border-color: transparent;
+  background: var(--brand);
+  color: white;
+}
+.user-profile-action:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+.user-profile-feedback {
+  margin-top: 12px;
+  font-size: 13px;
+}
+.user-profile-feedback.ok {
+  color: var(--online);
+}
+.user-profile-feedback.error {
+  color: var(--red);
+}
+
+@media (max-width: 720px) {
+  .user-profile-actions {
+    flex-direction: column;
+  }
+  .user-profile-action {
+    width: 100%;
+  }
+}
+
 /* ===== Каркас страницы ===== */
 .app-main {
   flex: 1;
@@ -1241,6 +1350,11 @@ button:is(
 }
 .gdm-create-friend input {
   accent-color: var(--brand);
+}
+.gdm-create-friend > label {
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
 }
 .gdm-create-error {
   color: var(--danger);

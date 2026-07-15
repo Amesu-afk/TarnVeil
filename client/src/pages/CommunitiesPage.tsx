@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import PageShell from '../components/ui/PageShell'
 import Avatar from '../components/ui/Avatar'
+import { ProfileAvatar } from '../components/ui/UserProfile'
 import Modal from '../components/ui/Modal'
 import { Icon } from '../components/ui/Icon'
 import { avatarColor, cx } from '../lib/ui'
@@ -110,7 +111,7 @@ function DesktopCommunities() {
             </div>
             <div className="cm-card-avatars">
               {s.members.slice(0, 5).map((m) => (
-                <Avatar key={m.id} name={nameOf(m)} url={m.avatarUrl} size={26} className="cm-mini" />
+                <ProfileAvatar key={m.id} user={m} size={26} className="cm-mini" />
               ))}
               {s.members.length > 5 && <span className="cm-more">+{s.members.length - 5}</span>}
             </div>

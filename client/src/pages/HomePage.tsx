@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import PageShell from '../components/ui/PageShell'
 import Avatar from '../components/ui/Avatar'
+import ExpandableAvatar from '../components/ui/ExpandableAvatar'
 import EmojiImg from '../components/EmojiImg'
 import { Icon } from '../components/ui/Icon'
 import { cx } from '../lib/ui'
@@ -213,7 +214,7 @@ function DesktopHome() {
       <div className="hm-rp-title">Профиль</div>
       <div className="hm-rp-card hm-me">
         <div className="hm-me-top">
-          <Avatar name={meName} url={user.avatarUrl} size={46} />
+          <ExpandableAvatar name={meName} url={user.avatarUrl} size={46} />
           <div className="hm-me-id">
             <div className="hm-me-name">{meName}</div>
             <div className={cx('hm-me-presence', user.dndEnabled && 'dnd')}>

@@ -2,9 +2,11 @@ import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type Fo
 import { useNavigate, useParams } from 'react-router-dom'
 import PageShell from '../components/ui/PageShell'
 import Avatar from '../components/ui/Avatar'
+import { ProfileAvatar, ProfileName, useUserProfile } from '../components/ui/UserProfile'
 import VoiceMessage from '../components/VoiceMessage'
 import MediaPicker, { type MediaTab } from '../components/MediaPicker'
 import EmojiImg from '../components/EmojiImg'
+import ChatMediaGallery, { hasChatMedia, type ChatMediaItem } from '../components/ChatMediaGallery'
 import { Icon } from '../components/ui/Icon'
 import Modal from '../components/ui/Modal'
 import { api, fileUrl } from '../lib/api'
@@ -78,6 +80,7 @@ export default function GroupDmPage() {
     online,
   } = useAppData()
   const nav = useNavigate()
+  const { openUserProfile } = useUserProfile()
   const isMobile = useIsMobile()
   const [fallbackGroup, setFallbackGroup] = useState<GroupDm | null>(null)
   const [groupChecked, setGroupChecked] = useState(false)
@@ -577,12 +580,12 @@ export default function GroupDmPage() {
     const audio = message.attachmentUrl && (message.attachmentType || '').startsWith('audio')
     items.push(
       <div className={cx('gdm-row', own && 'own', message.pinned && 'pinned')} key={message.id} data-group-mid={message.id}>
-        {!own && <Avatar name={nameOf(message.sender)} url={message.sender.avatarUrl} size={32} online={online.has(message.senderId)} />}
+        {!own && <ProfileAvatar user={message.sender} size={32} online={online.has(message.senderId)} />}
         {own && !message.deletedAt && message.delivery !== 'sending' && message.delivery !== 'error' && (
           <button type="button" className="ms-message-more" aria-label="Действия сообщения" onClick={(event) => openSideMenu(event, message)}>⋯</button>
         )}
         <div className="gdm-message">
-          {!own && <div className="gdm-author">{nameOf(message.sender)}</div>}
+          {!own && <ProfileName user={message.sender} className="gdm-author" />}
           <div
             className={cx(
               'gdm-bubble',
@@ -647,6 +650,23 @@ export default function GroupDmPage() {
 
   const isOwner = group?.ownerId === user.id
 
+  async function loadAllMedia(): Promise<ChatMediaItem[]> {
+    const media: GroupDmMessage[] = []
+    let cursor: string | null = null
+    let more = true
+
+    while (more) {
+      const page = await api.getGroupDmMessages(groupId, token, cursor || undefined, 100)
+      const pageMessages = (page.messages || []) as GroupDmMessage[]
+      media.push(...pageMessages.filter(hasChatMedia))
+      more = !!page.hasMore
+      cursor = page.nextCursor || null
+      if (!cursor) break
+    }
+
+    return media
+  }
+
   const right = group ? (
     <div>
       <div className="ms-info-head">
@@ -676,11 +696,16 @@ export default function GroupDmPage() {
       <div className="gdm-members">
         {group.members.map((member) => (
           <div className="gdm-member" key={member.id} style={{ display: 'flex', alignItems: 'center' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: 1 }}>
+            <button
+              type="button"
+              className="gdm-member-profile"
+              onClick={() => openUserProfile(member)}
+              aria-label={`Открыть профиль ${nameOf(member)}`}
+            >
               <Avatar name={nameOf(member)} url={member.avatarUrl} size={32} online={online.has(member.id)} />
               <span style={{ textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }}>{nameOf(member)}</span>
               {member.id === group.ownerId && <small>создатель</small>}
-            </div>
+            </button>
             {isOwner && member.id !== user.id && (
               <button className="ms-icon-btn" onClick={() => handleRemoveMember(member.id)} title="Удалить">
                 <Icon name="close" size={16} />
@@ -691,6 +716,12 @@ export default function GroupDmPage() {
       </div>
       <button className="gdm-leave" onClick={() => void leave()}>Выйти из группы</button>
       {isOwner && <button className="gdm-leave" style={{ color: 'var(--red)', marginTop: 8 }} onClick={() => void handleDeleteGroup()}>Удалить группу</button>}
+      <div className="ms-info-sec">Материалы чата</div>
+      <ChatMediaGallery
+        conversationKey={`group:${groupId}`}
+        items={messages.filter(hasChatMedia)}
+        loadAll={loadAllMedia}
+      />
     </div>
   ) : null
 
@@ -860,8 +891,8 @@ export default function GroupDmPage() {
                 <div className="ms-empty">Нет друзей для добавления</div>
               ) : (
                 friends.filter(f => !group.members.some(m => m.id === f.id)).map(f => (
-                  <label key={f.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 12px', cursor: 'pointer', background: 'var(--bg-3)', borderRadius: 4 }}>
-                    <input type="checkbox" checked={selectedFriends.includes(f.id)} onChange={(e) => {
+                  <div key={f.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 12px', background: 'var(--bg-3)', borderRadius: 4 }}>
+                    <input id={`group-member-${f.id}`} type="checkbox" checked={selectedFriends.includes(f.id)} onChange={(e) => {
                       if (e.target.checked) {
                         if (group.members.length + selectedFriends.length >= 10) return alert('Максимум 10 участников')
                         setSelectedFriends(prev => [...prev, f.id])
@@ -869,9 +900,9 @@ export default function GroupDmPage() {
                         setSelectedFriends(prev => prev.filter(id => id !== f.id))
                       }
                     }} />
-                    <Avatar name={nameOf(f)} url={f.avatarUrl} size={32} online={online.has(f.id)} />
-                    <span>{nameOf(f)}</span>
-                  </label>
+                    <ProfileAvatar user={f} size={32} online={online.has(f.id)} />
+                    <label htmlFor={`group-member-${f.id}`} style={{ flex: 1, cursor: 'pointer' }}>{nameOf(f)}</label>
+                  </div>
                 ))
               )}
             </div>

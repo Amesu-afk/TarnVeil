@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useNavigate, useOutletContext } from 'react-router-dom'
-import Avatar from '../../components/ui/Avatar'
+import { ProfileAvatar, ProfileName } from '../../components/ui/UserProfile'
 import Modal from '../../components/ui/Modal'
 import { Icon } from '../../components/ui/Icon'
 import { cx } from '../../lib/ui'
@@ -113,7 +113,19 @@ export default function Discussions() {
 
   function renderCard(d: DiscussionItem) {
     return (
-      <button className={cx('ds-card', d.pinned && 'pinned')} key={d.id} onClick={() => openThread(d.id)}>
+      <div
+        className={cx('ds-card', d.pinned && 'pinned')}
+        key={d.id}
+        role="button"
+        tabIndex={0}
+        onClick={() => openThread(d.id)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault()
+            openThread(d.id)
+          }
+        }}
+      >
         {d.pinned && (
           <div className="ds-pinned-label">
             <Icon name="pin" size={13} /> Закреплённая тема
@@ -146,14 +158,15 @@ export default function Discussions() {
         </div>
         <div className="ds-card-foot">
           <span className="ds-card-author">
-            <Avatar name={nameOf(d.author)} url={d.author.avatarUrl} size={22} /> {nameOf(d.author)}
+            <ProfileAvatar user={d.author} size={22} />
+            <ProfileName user={d.author} />
           </span>
           <span className="ds-card-stats">
             <Icon name="chat" size={14} /> {d.posts} {plural(d.posts, 'сообщение', 'сообщения', 'сообщений')} ·{' '}
             {formatAgo(d.updatedAt)}
           </span>
         </div>
-      </button>
+      </div>
     )
   }
 

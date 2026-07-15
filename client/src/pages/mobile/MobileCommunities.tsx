@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import Avatar from '../../components/ui/Avatar'
+import { ProfileAvatar } from '../../components/ui/UserProfile'
 import Modal from '../../components/ui/Modal'
 import { Icon } from '../../components/ui/Icon'
 import MobileHeader from '../../shell/MobileHeader'
@@ -124,7 +125,18 @@ export default function MobileCommunities() {
     return (
       <div className="mc-card" key={s.id}>
         <div className="mc-accent" style={{ background: avatarColor(s.name) }} />
-        <button className="mc-main" onClick={() => nav(`/communities/${s.id}`)}>
+        <div
+          className="mc-main"
+          role="button"
+          tabIndex={0}
+          onClick={() => nav(`/communities/${s.id}`)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault()
+              nav(`/communities/${s.id}`)
+            }
+          }}
+        >
           <div className="mc-top">
             <Avatar name={s.name} size={52} />
             <div className="mc-info">
@@ -140,11 +152,11 @@ export default function MobileCommunities() {
           </div>
           <div className="mc-avatars">
             {s.members.slice(0, 5).map((m) => (
-              <Avatar key={m.id} name={nameOf(m)} url={m.avatarUrl} size={24} className="mc-mini" />
+              <ProfileAvatar key={m.id} user={m} size={24} className="mc-mini" />
             ))}
             {s.members.length > 5 && <span className="mc-more">+{s.members.length - 5}</span>}
           </div>
-        </button>
+        </div>
         <button
           className={cx('mc-star', fav && 'on')}
           aria-label={fav ? 'Убрать из избранного' : 'В избранное'}

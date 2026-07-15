@@ -7,6 +7,7 @@ import CallBar from '../shell/CallBar'
 import CallScreen from '../shell/CallScreen'
 import IncomingCall from '../shell/IncomingCall'
 import { AppDataProvider } from './AppData'
+import { UserProfileProvider } from '../components/ui/UserProfile'
 import { VoiceProvider } from './VoiceProvider'
 import { useIsMobile } from '../lib/useIsMobile'
 import { cx } from '../lib/ui'
@@ -29,23 +30,25 @@ export default function AppShell() {
   const section = location.pathname.split('/')[1] || 'home'
   return (
     <AppDataProvider>
-      <VoiceProvider>
-        <div className={cx('app-root', isMobile && 'mobile')}>
-          {!isMobile && <TopNav />}
-          <div className="app-main">
-            <div className="page-fade" key={section}>
-              <Suspense fallback={<div className="center">Загрузка…</div>}>
-                <Outlet />
-              </Suspense>
+      <UserProfileProvider>
+        <VoiceProvider>
+          <div className={cx('app-root', isMobile && 'mobile')}>
+            {!isMobile && <TopNav />}
+            <div className="app-main">
+              <div className="page-fade" key={section}>
+                <Suspense fallback={<div className="center">Загрузка…</div>}>
+                  <Outlet />
+                </Suspense>
+              </div>
             </div>
+            <VoiceBar />
+            <CallBar />
+            <CallScreen />
+            <IncomingCall />
+            {isMobile && !immersive && <MobileNav />}
           </div>
-          <VoiceBar />
-          <CallBar />
-          <CallScreen />
-          <IncomingCall />
-          {isMobile && !immersive && <MobileNav />}
-        </div>
-      </VoiceProvider>
+        </VoiceProvider>
+      </UserProfileProvider>
     </AppDataProvider>
   )
 }

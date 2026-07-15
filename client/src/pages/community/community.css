@@ -397,6 +397,19 @@
   font-size: var(--fs-sm);
   font-weight: 600;
   color: var(--text-bright);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s, background 0.14s;
+}
+.cmu-member-chip:hover,
+.cmu-member-chip:focus-visible {
+  border-color: var(--brand-ring);
+  background: var(--surface-2);
+}
+.cmu-member-chip:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
 }
 .cmu-member-chip span {
   overflow: hidden;
@@ -614,6 +627,10 @@
 }
 .cmu-rp-row b {
   color: var(--text-bright);
+}
+.cmu-rp-owner {
+  color: var(--text-bright);
+  font-weight: 700;
 }
 .cmu-soon {
   display: flex;
@@ -854,6 +871,17 @@
   font-weight: 600;
   color: var(--text-bright);
 }
+.cmu-vpart[role='button'] {
+  cursor: pointer;
+}
+.cmu-vpart[role='button']:hover,
+.cmu-vpart[role='button']:focus-visible {
+  border-color: var(--brand-ring);
+}
+.cmu-vpart[role='button']:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
 .cmu-vpart.speaking {
   border-color: var(--online);
 }
@@ -1059,6 +1087,15 @@
     opacity 0.2s;
   pointer-events: none;
 }
+.sp-actor[role='button'] {
+  pointer-events: auto;
+  cursor: pointer;
+}
+.sp-actor[role='button']:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 6px;
+  border-radius: 18px;
+}
 .sp-actor.me {
   z-index: 3;
 }
@@ -1159,6 +1196,18 @@
   align-items: center;
   gap: 9px;
   padding: 5px 0;
+}
+.sp-grp-row[role='button'] {
+  cursor: pointer;
+  border-radius: var(--r-sm);
+}
+.sp-grp-row[role='button']:hover,
+.sp-grp-row[role='button']:focus-visible {
+  background: var(--surface-2);
+}
+.sp-grp-row[role='button']:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
 }
 .sp-grp-name {
   flex: 1;

@@ -4,6 +4,7 @@ import Avatar from '../../components/ui/Avatar'
 import Modal from '../../components/ui/Modal'
 import { Icon } from '../../components/ui/Icon'
 import UserAudioMenu, { type UserAudioMenuState } from '../../components/ui/UserAudioMenu'
+import { useUserProfile } from '../../components/ui/UserProfile'
 import { cx } from '../../lib/ui'
 import { api } from '../../lib/api'
 import { formatEventWhen } from '../../lib/format'
@@ -38,6 +39,7 @@ export default function Voice() {
   const { token, user } = useAppCtx()
   const data = useAppData()
   const voice = useVoiceCtx()
+  const { openUserProfile } = useUserProfile()
   const isOwner = community.ownerId === user.id
   const myRole = community.members.find((m) => m.id === user.id)?.role
   const canManage = isOwner || !!user.isAdmin || myRole === 'admin'
@@ -361,10 +363,22 @@ export default function Voice() {
                   </div>
                   {here && voice.participants.length > 0 && (
                     <div className="cmu-vparts">
-                      {voice.participants.map((p) => (
+                      {voice.participants.map((p) => {
+                        const profile = community.members.find((member) => member.username === p.username)
+                          || (p.isLocal ? user : null)
+                        return (
                         <div
                           className={cx('cmu-vpart', voice.speaking.has(p.username) && 'speaking')}
                           key={p.identity}
+                          role={profile ? 'button' : undefined}
+                          tabIndex={profile ? 0 : undefined}
+                          onClick={profile ? () => openUserProfile(profile) : undefined}
+                          onKeyDown={profile ? (event) => {
+                            if (event.key === 'Enter' || event.key === ' ') {
+                              event.preventDefault()
+                              openUserProfile(profile)
+                            }
+                          } : undefined}
                           onContextMenu={(e) => {
                             if (p.isLocal) return
                             e.preventDefault()
@@ -378,7 +392,8 @@ export default function Voice() {
                             <Icon name="deafen" size={14} className="cmu-vdeafen" />
                           )}
                         </div>
-                      ))}
+                        )
+                      })}
                     </div>
                   )}
                 </div>

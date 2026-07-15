@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useMemo, type ChangeEvent, type ClipboardE
 import { createPortal } from 'react-dom'
 import { useNavigate, useOutletContext, useParams } from 'react-router-dom'
 import Avatar from '../../components/ui/Avatar'
+import { ProfileAvatar, ProfileName } from '../../components/ui/UserProfile'
 import MediaPicker, { type MediaTab } from '../../components/MediaPicker'
 import { Icon } from '../../components/ui/Icon'
 import { cx } from '../../lib/ui'
@@ -377,10 +378,10 @@ export default function Thread() {
   function renderPost(p: ThreadPost, isReply: boolean): ReactNode {
     return (
       <div className={cx('th-post', isReply && 'reply')} key={p.id}>
-        <Avatar name={nameOf(p.author)} url={p.author.avatarUrl} size={isReply ? 30 : 38} />
+        <ProfileAvatar user={p.author} size={isReply ? 30 : 38} />
         <div className="th-post-body">
           <div className="th-post-head">
-            <span className="th-post-author">{nameOf(p.author)}</span>
+            <ProfileName user={p.author} className="th-post-author" />
             <span className="th-post-time">{formatAgo(p.createdAt)}</span>
           </div>
           {p.content && (
@@ -677,9 +678,7 @@ export default function Thread() {
         <div className="th-rp-title th-rp-sub">Активные участники</div>
         <div className="th-rp-card">
           <div className="th-participants">
-            {participants.slice(0, 12).map((m) => (
-              <Avatar key={m.id} name={nameOf(m)} url={m.avatarUrl} size={32} />
-            ))}
+            {participants.slice(0, 12).map((m) => <ProfileAvatar key={m.id} user={m} size={32} />)}
             {participants.length === 0 && <div className="ds-rp-empty">Пока никого</div>}
           </div>
         </div>
@@ -723,9 +722,7 @@ export default function Thread() {
             <div className="th-rp-title th-rp-sub">Активные участники</div>
             <div className="th-rp-card">
               <div className="th-participants">
-                {participants.slice(0, 12).map((m) => (
-                  <Avatar key={m.id} name={nameOf(m)} url={m.avatarUrl} size={32} />
-                ))}
+                {participants.slice(0, 12).map((m) => <ProfileAvatar key={m.id} user={m} size={32} />)}
                 {participants.length === 0 && <div className="ds-rp-empty">Пока никого</div>}
               </div>
             </div>

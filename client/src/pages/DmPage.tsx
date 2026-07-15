@@ -17,6 +17,7 @@ import Modal from '../components/ui/Modal'
 import VoiceMessage from '../components/VoiceMessage'
 import MediaPicker, { type MediaTab } from '../components/MediaPicker'
 import EmojiImg from '../components/EmojiImg'
+import ChatMediaGallery, { hasChatMedia, type ChatMediaItem } from '../components/ChatMediaGallery'
 import { Icon } from '../components/ui/Icon'
 import { cx } from '../lib/ui'
 import { api, fileUrl } from '../lib/api'
@@ -1149,12 +1150,22 @@ export default function DmPage() {
     }
   }, [searchOpen, sq, userId, token, historyLoading, hasMore, nextCursor, meId, searchRetryKey])
 
-  // Файлы и ссылки для инфо-панели
-  const files = messages.filter((m) => m.attachmentUrl).slice(-10).reverse()
-  const links = messages
-    .flatMap((m) => (m.content.match(/https?:\/\/\S+/g) || []).map((url) => ({ url, id: m.id })))
-    .reverse()
-    .slice(0, 10)
+  async function loadAllMedia(): Promise<ChatMediaItem[]> {
+    const media: DMMessage[] = []
+    let cursor: string | null = null
+    let more = true
+
+    while (more) {
+      const page = await api.getDmMessages(userId, token, cursor || undefined, 100)
+      const decrypted = await decryptList<DMMessage>(userId, page.messages || [])
+      media.push(...decrypted.filter(hasChatMedia))
+      more = !!page.hasMore
+      cursor = page.nextCursor || null
+      if (!cursor) break
+    }
+
+    return media
+  }
 
   const searchResults = sq
     ? messages
@@ -1350,29 +1361,12 @@ export default function DmPage() {
         </>
       )}
 
-      <div className="ms-info-sec">Медиа, ссылки и файлы</div>
-      {files.length === 0 && links.length === 0 ? (
-        <div className="ms-info-empty">Файлов и ссылок пока нет</div>
-      ) : (
-        <div className="ms-info-list">
-          {files.map((m) => (
-            <div className="ms-info-file" key={m.id}>
-              <Icon name="link" size={16} />
-              <a href={fileUrl(m.attachmentUrl!)} target="_blank" rel="noreferrer">
-                {m.attachmentName || 'файл'}
-              </a>
-            </div>
-          ))}
-          {links.map((l, i) => (
-            <div className="ms-info-file" key={'l' + i}>
-              <Icon name="link" size={16} />
-              <a href={l.url} target="_blank" rel="noreferrer">
-                {l.url}
-              </a>
-            </div>
-          ))}
-        </div>
-      )}
+      <div className="ms-info-sec">Материалы чата</div>
+      <ChatMediaGallery
+        conversationKey={`dm:${userId}`}
+        items={messages.filter(hasChatMedia)}
+        loadAll={loadAllMedia}
+      />
     </div>
   )
   const sidebar = isMobile ? undefined : <MessagesSidebar />
