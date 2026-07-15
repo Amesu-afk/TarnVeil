@@ -696,6 +696,13 @@ export default function DmPage() {
     showMessageMenu(m, e.clientX, e.clientY)
   }
 
+  function openMessageMenuFromButton(e: MouseEvent<HTMLButtonElement>, m: DMMessage) {
+    clearTimeout(messageMenuTimerRef.current)
+    e.stopPropagation()
+    const rect = e.currentTarget.getBoundingClientRect()
+    showMessageMenu(m, rect.left, rect.bottom + 4)
+  }
+
   function replyOnDoubleClick(e: MouseEvent<HTMLDivElement>, m: DMMessage) {
     clearTimeout(messageMenuTimerRef.current)
     if (!canOpenMessageMenu(e, m)) return
@@ -1191,6 +1198,9 @@ export default function DmPage() {
     const own = m.senderId === meId
     items.push(
       <div className={cx('ms-row', own && 'own', m.pinned && 'pinned')} key={m.id} data-mid={m.id}>
+        {own && !m.deletedAt && m.delivery !== 'sending' && m.delivery !== 'error' && (
+          <button type="button" className="ms-message-more" aria-label="Действия сообщения" onClick={(event) => openMessageMenuFromButton(event, m)}>⋯</button>
+        )}
         <div className="ms-message">
           <div
             className={cx(
@@ -1271,6 +1281,9 @@ export default function DmPage() {
             </div>
           )}
         </div>
+        {!own && !m.deletedAt && m.delivery !== 'sending' && m.delivery !== 'error' && (
+          <button type="button" className="ms-message-more" aria-label="Действия сообщения" onClick={(event) => openMessageMenuFromButton(event, m)}>⋯</button>
+        )}
       </div>
     )
   }

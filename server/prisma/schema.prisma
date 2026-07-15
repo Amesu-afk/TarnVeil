@@ -12,12 +12,12 @@ datasource db {
 
 // Пользователь
 model User {
-  id           String   @id @default(cuid())
-  username     String   @unique // логин — уникальный, для входа и добавления в друзья
+  id           String    @id @default(cuid())
+  username     String    @unique // логин — уникальный, для входа и добавления в друзья
   displayName  String? // ник для отображения в чатах (если пусто — показываем username)
   avatarUrl    String? // картинка-аватарка (url в /uploads); пусто — цветная буква
   passwordHash String
-  createdAt    DateTime @default(now())
+  createdAt    DateTime  @default(now())
   lastSeenAt   DateTime? // когда последний раз был онлайн (обновляем при отключении сокета)
   statusText   String? // кастомный статус («Играю в…», «Слушаю…»); показывается, пока онлайн
 
@@ -55,49 +55,50 @@ model User {
   favorites    Favorite[]
 
   // Друзья (заявки в обе стороны)
-  friendRequestsSent     Friendship[] @relation("FriendRequester")
-  friendRequestsReceived Friendship[] @relation("FriendAddressee")
+  friendRequestsSent     Friendship[]             @relation("FriendRequester")
+  friendRequestsReceived Friendship[]             @relation("FriendAddressee")
   // Личные сообщения
-  dmSent     DirectMessage[] @relation("DMSender")
-  dmReceived DirectMessage[] @relation("DMRecipient")
-  dmReactions DirectMessageReaction[]
-  ownedGroupDms      GroupDm[]        @relation("GroupDmOwner")
-  groupDmMemberships GroupDmMember[]
-  groupDmMessages    GroupDmMessage[] @relation("GroupDmSender")
+  dmSent                 DirectMessage[]          @relation("DMSender")
+  dmReceived             DirectMessage[]          @relation("DMRecipient")
+  dmReactions            DirectMessageReaction[]
+  ownedGroupDms          GroupDm[]                @relation("GroupDmOwner")
+  groupDmMemberships     GroupDmMember[]
+  groupDmMessages        GroupDmMessage[]         @relation("GroupDmSender")
+  groupDmReactions       GroupDmMessageReaction[]
   // «До куда прочитано» по каналам и личке (для индикатора непрочитанного)
-  readStates ReadState[]
+  readStates             ReadState[]
   // Персональные ники: которые поставил я (Owner) и которые поставили мне (Target)
-  nicknamesSet  FriendNickname[] @relation("NicknameOwner")
-  nicknamesGot  FriendNickname[] @relation("NicknameTarget")
+  nicknamesSet           FriendNickname[]         @relation("NicknameOwner")
+  nicknamesGot           FriendNickname[]         @relation("NicknameTarget")
   // Токены устройств для push-уведомлений (FCM)
-  pushTokens    PushToken[]
+  pushTokens             PushToken[]
   // Форум (Фаза 2): мои обсуждения, посты и реакции
-  discussions   Discussion[]     @relation("DiscussionAuthor")
-  forumPosts    Post[]           @relation("PostAuthor")
-  reactions     Reaction[]
+  discussions            Discussion[]             @relation("DiscussionAuthor")
+  forumPosts             Post[]                   @relation("PostAuthor")
+  reactions              Reaction[]
   // События (Фаза 2)
-  events        Event[]          @relation("EventOrganizer")
-  eventRsvps    EventRsvp[]
+  events                 Event[]                  @relation("EventOrganizer")
+  eventRsvps             EventRsvp[]
   // Блокировки: кого заблокировал я и кто заблокировал меня
-  blocksMade    Block[]          @relation("BlockBlocker")
-  blocksGot     Block[]          @relation("BlockBlocked")
+  blocksMade             Block[]                  @relation("BlockBlocker")
+  blocksGot              Block[]                  @relation("BlockBlocked")
   // Жалобы, которые я подал (модерация)
-  reportsMade   Report[]         @relation("ReportReporter")
+  reportsMade            Report[]                 @relation("ReportReporter")
 
   @@index([avatarUrl])
 }
 
 // Сервер (как «гильдия» в Discord) — контейнер для каналов
 model Server {
-  id        String   @id @default(cuid())
-  name        String
-  description String?
-  avatarUrl   String?
-  bannerUrl   String?
-  ownerId     String
+  id                String   @id @default(cuid())
+  name              String
+  description       String?
+  avatarUrl         String?
+  bannerUrl         String?
+  ownerId           String
   rules             String   @default("")
   onboardingEnabled Boolean  @default(false)
-  createdAt DateTime @default(now())
+  createdAt         DateTime @default(now())
 
   owner       User         @relation("ServerOwner", fields: [ownerId], references: [id])
   channels    Channel[]
@@ -113,12 +114,12 @@ model Server {
 
 // Участие пользователя в сервере (связь многие-ко-многим)
 model Membership {
-  id       String   @id @default(cuid())
-  userId   String
-  serverId String
-  role     String   @default("member") // member | moderator | admin (владелец — по Server.ownerId)
-  joinedAt DateTime @default(now())
-  rulesAccepted Boolean @default(false)
+  id            String   @id @default(cuid())
+  userId        String
+  serverId      String
+  role          String   @default("member") // member | moderator | admin (владелец — по Server.ownerId)
+  joinedAt      DateTime @default(now())
+  rulesAccepted Boolean  @default(false)
 
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
   server Server @relation(fields: [serverId], references: [id], onDelete: Cascade)
@@ -128,13 +129,13 @@ model Membership {
 
 // Канал внутри сервера
 model Channel {
-  id        String   @id @default(cuid())
-  name      String
-  type      String   @default("text") // text | voice (голос — в Фазе 3)
-  serverId  String
+  id         String   @id @default(cuid())
+  name       String
+  type       String   @default("text") // text | voice (голос — в Фазе 3)
+  serverId   String
   categoryId String?
-  isPrivate Boolean  @default(false)
-  createdAt DateTime @default(now())
+  isPrivate  Boolean  @default(false)
+  createdAt  DateTime @default(now())
 
   server   Server    @relation(fields: [serverId], references: [id], onDelete: Cascade)
   category Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
@@ -166,12 +167,12 @@ model Message {
 
 // Приглашение в сервер: по короткому коду можно вступить
 model Invite {
-  code      String   @id
+  code      String    @id
   serverId  String
   createdBy String
-  createdAt DateTime @default(now())
-  maxUses   Int      @default(0)
-  uses      Int      @default(0)
+  createdAt DateTime  @default(now())
+  maxUses   Int       @default(0)
+  uses      Int       @default(0)
   expiresAt DateTime?
 
   server Server @relation(fields: [serverId], references: [id], onDelete: Cascade)
@@ -193,16 +194,16 @@ model Friendship {
 
 // Личное сообщение один-на-один (текст). Диалог = все сообщения между двумя пользователями.
 model DirectMessage {
-  id          String   @id @default(cuid())
+  id          String    @id @default(cuid())
   clientId    String?
   replyToId   String?
   senderId    String
   recipientId String
   content     String
-  createdAt   DateTime @default(now())
+  createdAt   DateTime  @default(now())
   editedAt    DateTime?
   deletedAt   DateTime?
-  pinned      Boolean  @default(false)
+  pinned      Boolean   @default(false)
 
   // Необязательное вложение (как у Message): метаданные, сам файл в server/uploads
   attachmentUrl  String?
@@ -210,16 +211,16 @@ model DirectMessage {
   attachmentType String?
   attachmentSize Int?
 
-  sender    User @relation("DMSender", fields: [senderId], references: [id], onDelete: Cascade)
-  recipient User @relation("DMRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
-  replyTo   DirectMessage?  @relation("DMReplies", fields: [replyToId], references: [id], onDelete: SetNull)
-  replies   DirectMessage[] @relation("DMReplies")
+  sender    User                    @relation("DMSender", fields: [senderId], references: [id], onDelete: Cascade)
+  recipient User                    @relation("DMRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  replyTo   DirectMessage?          @relation("DMReplies", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies   DirectMessage[]         @relation("DMReplies")
   reactions DirectMessageReaction[]
 
+  @@unique([senderId, clientId])
   @@index([senderId, recipientId, createdAt])
   @@index([replyToId])
   @@index([attachmentUrl])
-  @@unique([senderId, clientId])
 }
 
 // Реакция на сообщение в личке. Один пользователь может поставить каждый эмодзи один раз.
@@ -270,24 +271,46 @@ model GroupDmMember {
 }
 
 model GroupDmMessage {
-  id          String   @id @default(cuid())
-  clientId    String?
-  groupId     String
-  senderId    String
-  content     String
-  createdAt   DateTime @default(now())
+  id        String    @id @default(cuid())
+  clientId  String?
+  groupId   String
+  senderId  String
+  content   String
+  createdAt DateTime  @default(now())
+  replyToId String?
+  editedAt  DateTime?
+  deletedAt DateTime?
+  pinned    Boolean   @default(false)
 
   attachmentUrl  String?
   attachmentName String?
   attachmentType String?
   attachmentSize Int?
 
-  group  GroupDm @relation(fields: [groupId], references: [id], onDelete: Cascade)
-  sender User    @relation("GroupDmSender", fields: [senderId], references: [id], onDelete: Cascade)
+  group     GroupDm                  @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  sender    User                     @relation("GroupDmSender", fields: [senderId], references: [id], onDelete: Cascade)
+  replyTo   GroupDmMessage?          @relation("GroupDmReplies", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies   GroupDmMessage[]         @relation("GroupDmReplies")
+  reactions GroupDmMessageReaction[]
 
   @@unique([senderId, clientId])
   @@index([groupId, createdAt])
+  @@index([replyToId])
   @@index([attachmentUrl])
+}
+
+model GroupDmMessageReaction {
+  id        String   @id @default(cuid())
+  messageId String
+  userId    String
+  emoji     String
+  createdAt DateTime @default(now())
+
+  message GroupDmMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId, emoji])
+  @@index([userId])
 }
 
 // Отметка «до куда прочитано» в чате — чтобы показывать непрочитанное между заходами.
@@ -491,15 +514,15 @@ model AdminAction {
 
 // Наказание участника сообщества (мут, бан, кик). Хранит историю.
 model Punishment {
-  id         String    @id @default(cuid())
-  serverId   String
-  userId     String
+  id          String    @id @default(cuid())
+  serverId    String
+  userId      String
   moderatorId String
-  type       String    // 'mute' | 'ban' | 'kick'
-  reason     String    @default("")
-  expiresAt  DateTime?
-  revokedAt  DateTime?
-  createdAt  DateTime  @default(now())
+  type        String // 'mute' | 'ban' | 'kick'
+  reason      String    @default("")
+  expiresAt   DateTime?
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
 
   @@index([serverId, userId, type])
 }

@@ -92,14 +92,20 @@ export interface Attachment {
 export interface GroupDmMessage {
   id: string
   clientId?: string | null
+  replyToId?: string | null
+  replyTo?: DMReplyPreview | null
   groupId: string
   senderId: string
   content: string
   createdAt: string
+  editedAt?: string | null
+  deletedAt?: string | null
+  pinned?: boolean
   attachmentUrl?: string | null
   attachmentName?: string | null
   attachmentType?: string | null
   attachmentSize?: number | null
+  reactions?: DMReactionSummary[]
   delivery?: 'sending' | 'sent' | 'error'
   sender: PersonUser
 }
@@ -183,8 +189,11 @@ interface AppData {
     groupId: string,
     content: string,
     attachment?: Attachment,
-    clientId?: string
+    clientId?: string,
+    replyToId?: string
   ) => Promise<GroupDmMessage>
+  editGroupDm: (messageId: string, content: string) => Promise<GroupDmMessage>
+  deleteGroupDm: (messageId: string) => Promise<GroupDmMessage>
   markDmRead: (userId: string) => void
   markGroupDmRead: (groupId: string) => void
   markDiscussionRead: (discussionId: string) => void
@@ -478,6 +487,14 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       }
     })
 
+    sock.on('group_dm_message_updated', (message: GroupDmMessage) => {
+      setGroupDms((prev) => prev.map((group) =>
+        group.id === message.groupId && group.lastMessage?.id === message.id
+          ? { ...group, lastMessage: message }
+          : group
+      ))
+    })
+
     sock.on('group_dm_update', () => {
       loadGroupDms()
     })
@@ -583,6 +600,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       sock.off('dm_message')
       sock.off('dm_message_updated')
       sock.off('group_dm_message')
+      sock.off('group_dm_message_updated')
       sock.off('group_dm_update')
       sock.off('discussion_activity')
       sock.off('friend_request')
@@ -844,7 +862,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       groupId: string,
       content: string,
       attachment?: Attachment,
-      clientId?: string
+      clientId?: string,
+      replyToId?: string
     ): Promise<GroupDmMessage> => {
       const text = content.trim()
       if (!text && !attachment) throw new Error('Пустое сообщение')
@@ -853,10 +872,46 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       return new Promise<GroupDmMessage>((resolve, reject) => {
         socket.timeout(15_000).emit(
           'group_dm_send',
-          { groupId, content: text, attachment: attachment ?? undefined, clientId: localId },
+          { groupId, content: text, attachment: attachment ?? undefined, clientId: localId, replyToId },
           (timeoutError: Error | null, result?: { ok: boolean; error?: string; message?: GroupDmMessage }) => {
             if (timeoutError) return reject(new Error('Сервер не подтвердил отправку'))
             if (!result?.ok || !result.message) return reject(new Error(result?.error || 'Не удалось отправить сообщение'))
+            resolve({ ...result.message, delivery: 'sent' })
+          }
+        )
+      })
+    },
+    [socket]
+  )
+  const editGroupDm = useCallback(
+    async (messageId: string, content: string): Promise<GroupDmMessage> => {
+      const text = content.trim()
+      if (!text) throw new Error('Пустое сообщение')
+      if (!socket?.connected) throw new Error('Нет соединения с сервером')
+      return new Promise<GroupDmMessage>((resolve, reject) => {
+        socket.timeout(15_000).emit(
+          'group_dm_edit',
+          { messageId, content: text },
+          (timeoutError: Error | null, result?: { ok: boolean; error?: string; message?: GroupDmMessage }) => {
+            if (timeoutError) return reject(new Error('Сервер не подтвердил изменение'))
+            if (!result?.ok || !result.message) return reject(new Error(result?.error || 'Не удалось изменить сообщение'))
+            resolve({ ...result.message, delivery: 'sent' })
+          }
+        )
+      })
+    },
+    [socket]
+  )
+  const deleteGroupDm = useCallback(
+    async (messageId: string): Promise<GroupDmMessage> => {
+      if (!socket?.connected) throw new Error('Нет соединения с сервером')
+      return new Promise<GroupDmMessage>((resolve, reject) => {
+        socket.timeout(15_000).emit(
+          'group_dm_delete',
+          { messageId },
+          (timeoutError: Error | null, result?: { ok: boolean; error?: string; message?: GroupDmMessage }) => {
+            if (timeoutError) return reject(new Error('Сервер не подтвердил удаление'))
+            if (!result?.ok || !result.message) return reject(new Error(result?.error || 'Не удалось удалить сообщение'))
             resolve({ ...result.message, delivery: 'sent' })
           }
         )
@@ -1004,6 +1059,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     editDm,
     deleteDm,
     sendGroupDm,
+    editGroupDm,
+    deleteGroupDm,
     markDmRead,
     markGroupDmRead,
     markDiscussionRead,

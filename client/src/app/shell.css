@@ -1011,6 +1011,36 @@ button:is(
   font-size: var(--fs-sm);
   line-height: 1.45;
 }
+.android-update-progress {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 var(--sp-4);
+}
+.android-update-progress-label {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--text);
+  font-size: var(--fs-sm);
+}
+.android-update-progress-track {
+  height: 8px;
+  overflow: hidden;
+  border-radius: var(--r-pill);
+  background: var(--surface-inset);
+}
+.android-update-progress-track span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--brand);
+  transition: width 0.18s ease;
+}
+.android-update-error {
+  margin-top: 10px;
+  color: var(--danger);
+  font-size: var(--fs-sm);
+}
 .android-update-actions {
   display: flex;
   justify-content: flex-end;
@@ -1029,6 +1059,42 @@ button:is(
 }
 .android-update-later:hover {
   background: var(--surface-3);
+}
+.settings-update-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  padding: var(--sp-4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+}
+.settings-update-card > div {
+  display: grid;
+  gap: 5px;
+}
+.settings-update-card strong {
+  color: var(--text-bright);
+}
+.settings-update-card span,
+.settings-update-message {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+}
+.settings-update-progress {
+  display: flex;
+  justify-content: space-between;
+  margin-top: var(--sp-3);
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+@media (max-width: 640px) {
+  .settings-update-card {
+    align-items: stretch;
+    flex-direction: column;
+  }
 }
 
 /* ===== Потоки «Создать» (модалки из меню CreateMenu/CreateSheet) ===== */

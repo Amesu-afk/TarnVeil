@@ -1,9 +1,9 @@
 import type { FastifyInstance } from 'fastify'
 import { prisma } from '../lib/prisma'
-import { decryptDM } from '../lib/dmCrypto'
 import { emitToUser } from '../lib/realtime'
 import { requireActiveUser } from '../lib/requireActiveUser'
 import { acceptUploadUrl } from '../lib/attachment'
+import { groupDmMessageInclude, groupDmMessageOutput } from '../lib/groupDmMessage'
 
 const userSelect = { id: true, username: true, displayName: true, avatarUrl: true } as const
 
@@ -28,7 +28,7 @@ export async function groupDmRoutes(app: FastifyInstance) {
             messages: {
               take: 1,
               orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-              include: { sender: { select: userSelect } }
+              include: groupDmMessageInclude
             }
           }
         }
@@ -55,12 +55,7 @@ export async function groupDmRoutes(app: FastifyInstance) {
           updatedAt: group.updatedAt,
           members: group.members.map((member) => member.user),
           unreadCount,
-          lastMessage: last
-            ? {
-                ...last,
-                content: decryptDM(last.content)
-              }
-            : null
+          lastMessage: last ? groupDmMessageOutput(last, user.userId) : null
         }
       })
     )
@@ -138,14 +133,14 @@ export async function groupDmRoutes(app: FastifyInstance) {
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
       ...(before ? { cursor: { id: before }, skip: 1 } : {}),
-      include: { sender: { select: userSelect } }
+      include: groupDmMessageInclude
     })
     const hasMore = rows.length > limit
     const page = rows.slice(0, limit)
     const nextCursor = hasMore && page.length ? page[page.length - 1].id : null
     page.reverse()
     return reply.send({
-      messages: page.map((message) => ({ ...message, content: decryptDM(message.content) })),
+      messages: page.map((message) => groupDmMessageOutput(message, user.userId)),
       hasMore,
       nextCursor
     })

@@ -1,9 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type FormEvent, type MouseEvent, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import PageShell from '../components/ui/PageShell'
 import Avatar from '../components/ui/Avatar'
 import VoiceMessage from '../components/VoiceMessage'
 import MediaPicker, { type MediaTab } from '../components/MediaPicker'
+import EmojiImg from '../components/EmojiImg'
 import { Icon } from '../components/ui/Icon'
 import Modal from '../components/ui/Modal'
 import { api, fileUrl } from '../lib/api'
@@ -11,7 +12,7 @@ import { downscaleImage } from '../lib/image'
 import { formatDayLabel, formatTime, isGifOnly, isEmojiOnly, renderContent } from '../lib/format'
 import { cx } from '../lib/ui'
 import { useAppCtx } from '../app/AppContext'
-import { useAppData, type Attachment, type GroupDm, type GroupDmMessage } from '../app/AppData'
+import { useAppData, type Attachment, type DMReactionSummary, type GroupDm, type GroupDmMessage } from '../app/AppData'
 import { useIsMobile } from '../lib/useIsMobile'
 import MessagesSidebar from './MessagesSidebar'
 import './messages.css'
@@ -28,6 +29,38 @@ function mergeGroupMessage(list: GroupDmMessage[], delivered: GroupDmMessage) {
   )
 }
 
+const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🔥'] as const
+
+function applyGroupMessageUpdate(list: GroupDmMessage[], updated: GroupDmMessage) {
+  return list.map((message) => {
+    if (message.id === updated.id) return { ...updated, delivery: 'sent' as const }
+    if (message.replyTo?.id !== updated.id) return message
+    return {
+      ...message,
+      replyTo: {
+        ...message.replyTo,
+        content: updated.content,
+        attachmentUrl: updated.attachmentUrl,
+        attachmentName: updated.attachmentName,
+        attachmentType: updated.attachmentType,
+        editedAt: updated.editedAt,
+        deletedAt: updated.deletedAt,
+      },
+    }
+  })
+}
+
+function applyGroupReactionUpdate(list: GroupDmMessage[], messageId: string, reactions: DMReactionSummary[]) {
+  return list.map((message) => message.id === messageId ? { ...message, reactions } : message)
+}
+
+function replyPreviewText(message: NonNullable<GroupDmMessage['replyTo']> | GroupDmMessage) {
+  if (message.deletedAt) return 'Сообщение удалено'
+  if (message.content) return message.content
+  if ((message.attachmentType || '').startsWith('audio')) return 'Голосовое сообщение'
+  return message.attachmentName || 'Вложение'
+}
+
 export default function GroupDmPage() {
   const { groupId = '' } = useParams()
   const { token, user } = useAppCtx()
@@ -36,6 +69,8 @@ export default function GroupDmPage() {
     groupDms,
     friends,
     sendGroupDm,
+    editGroupDm,
+    deleteGroupDm,
     markGroupDmRead,
     setActiveGroupDm,
     reloadGroupDms,
@@ -59,7 +94,14 @@ export default function GroupDmPage() {
   // Открытая вкладка поповера композера (эмодзи/гифки/стикеры); null — закрыт
   const [pickerTab, setPickerTab] = useState<MediaTab | null>(null)
   const [sendError, setSendError] = useState('')
+  const [replyTo, setReplyTo] = useState<GroupDmMessage | null>(null)
+  const [editingMessage, setEditingMessage] = useState<GroupDmMessage | null>(null)
+  const [editingBusy, setEditingBusy] = useState(false)
+  const [editError, setEditError] = useState('')
+  const [menuFor, setMenuFor] = useState<{ msg: GroupDmMessage; x: number; y: number } | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const draftBeforeEditRef = useRef('')
   const listRef = useRef<HTMLDivElement>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
   const restoreHeightRef = useRef<number | null>(null)
@@ -126,6 +168,13 @@ export default function GroupDmPage() {
     function onUpdate(payload: { groupId?: string }) {
       if (payload?.groupId === groupId) reloadGroupDms()
     }
+    function onMessageUpdated(message: GroupDmMessage) {
+      if (message.groupId !== groupId) return
+      setMessages((prev) => applyGroupMessageUpdate(prev, message))
+    }
+    function onReactionsUpdated(payload: { messageId: string; reactions: DMReactionSummary[] }) {
+      setMessages((prev) => applyGroupReactionUpdate(prev, payload.messageId, payload.reactions))
+    }
     // Догрузка пропущенного после реконнекта: socket.io не буферизует события за время разрыва,
     // поэтому сообщения, пришедшие пока сокета не было, в live-ленту не попадают. Перечитываем
     // последнюю страницу и вливаем недостающее по id.
@@ -158,11 +207,15 @@ export default function GroupDmPage() {
     socket.on('connect', onConnect)
     socket.on('disconnect', onDisconnect)
     socket.on('group_dm_message', onMessage)
+    socket.on('group_dm_message_updated', onMessageUpdated)
+    socket.on('group_dm_reactions_updated', onReactionsUpdated)
     socket.on('group_dm_update', onUpdate)
     return () => {
       socket.off('connect', onConnect)
       socket.off('disconnect', onDisconnect)
       socket.off('group_dm_message', onMessage)
+      socket.off('group_dm_message_updated', onMessageUpdated)
+      socket.off('group_dm_reactions_updated', onReactionsUpdated)
       socket.off('group_dm_update', onUpdate)
     }
   }, [socket, groupId, token, user.id, markGroupDmRead, reloadGroupDms])
@@ -217,9 +270,24 @@ export default function GroupDmPage() {
   async function deliver(openText: string, file: Attachment | null) {
     if ((!openText && !file) || !group) return
     const clientId = `groupdm:${crypto.randomUUID()}`
+    const selectedReply = replyTo
     const optimistic: GroupDmMessage = {
       id: `pending:${clientId}`,
       clientId,
+      replyToId: selectedReply?.id ?? null,
+      replyTo: selectedReply
+        ? {
+            id: selectedReply.id,
+            content: selectedReply.content,
+            senderId: selectedReply.senderId,
+            attachmentUrl: selectedReply.attachmentUrl,
+            attachmentName: selectedReply.attachmentName,
+            attachmentType: selectedReply.attachmentType,
+            editedAt: selectedReply.editedAt,
+            deletedAt: selectedReply.deletedAt,
+            sender: selectedReply.sender,
+          }
+        : null,
       groupId,
       senderId: user.id,
       content: openText,
@@ -232,10 +300,11 @@ export default function GroupDmPage() {
       sender: { id: user.id, username: user.username, displayName: user.displayName, avatarUrl: user.avatarUrl },
     }
     setMessages((prev) => [...prev, optimistic])
+    setReplyTo(null)
     setSendError('')
     requestAnimationFrame(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }))
     try {
-      const delivered = await sendGroupDm(groupId, openText, file || undefined, clientId)
+      const delivered = await sendGroupDm(groupId, openText, file || undefined, clientId, selectedReply?.id)
       if (activeGroupRef.current === groupId) setMessages((prev) => mergeGroupMessage(prev, delivered))
     } catch (reason) {
       setMessages((prev) =>
@@ -249,6 +318,10 @@ export default function GroupDmPage() {
 
   async function send(event: FormEvent) {
     event.preventDefault()
+    if (editingMessage) {
+      await saveEditedMessage()
+      return
+    }
     const openText = text.trim()
     const file = pendingFile
     if (!openText && !file) return
@@ -262,6 +335,133 @@ export default function GroupDmPage() {
   function sendGif(url: string) {
     setPickerTab(null)
     void deliver(url, null)
+  }
+
+  function showMessageMenu(message: GroupDmMessage, clientX: number, clientY: number) {
+    if (message.delivery === 'sending' || message.delivery === 'error' || message.deletedAt) return
+    const width = 238
+    const height = 210
+    setMenuFor({
+      msg: message,
+      x: Math.max(8, Math.min(clientX, window.innerWidth - width)),
+      y: Math.max(8, Math.min(clientY, window.innerHeight - height)),
+    })
+  }
+
+  function openMessageMenu(event: MouseEvent<HTMLElement>, message: GroupDmMessage) {
+    if ((event.target as HTMLElement).closest('a, img, audio, button')) return
+    event.preventDefault()
+    showMessageMenu(message, event.clientX, event.clientY)
+  }
+
+  function openSideMenu(event: MouseEvent<HTMLButtonElement>, message: GroupDmMessage) {
+    event.stopPropagation()
+    const rect = event.currentTarget.getBoundingClientRect()
+    showMessageMenu(message, rect.left, rect.bottom + 4)
+  }
+
+  function beginReply(message: GroupDmMessage) {
+    if (message.deletedAt || message.delivery === 'sending' || message.delivery === 'error') return
+    if (editingMessage) cancelEditing()
+    setReplyTo(message)
+    setMenuFor(null)
+    requestAnimationFrame(() => textareaRef.current?.focus())
+  }
+
+  function cancelEditing() {
+    setEditingMessage(null)
+    setEditingBusy(false)
+    setEditError('')
+    setText(draftBeforeEditRef.current)
+    draftBeforeEditRef.current = ''
+  }
+
+  function beginEdit(message: GroupDmMessage) {
+    if (message.senderId !== user.id || message.deletedAt || !message.content) return
+    draftBeforeEditRef.current = text
+    setReplyTo(null)
+    setEditingMessage(message)
+    setEditError('')
+    setText(message.content)
+    setMenuFor(null)
+    requestAnimationFrame(() => textareaRef.current?.focus())
+  }
+
+  async function saveEditedMessage() {
+    if (!editingMessage || editingBusy) return
+    const nextText = text.trim()
+    if (!nextText || nextText === editingMessage.content.trim()) return
+    setEditingBusy(true)
+    setEditError('')
+    try {
+      const updated = await editGroupDm(editingMessage.id, nextText)
+      setMessages((prev) => applyGroupMessageUpdate(prev, updated))
+      cancelEditing()
+    } catch (reason) {
+      setEditingBusy(false)
+      setEditError(reason instanceof Error ? reason.message : 'Не удалось изменить сообщение')
+    }
+  }
+
+  async function removeGroupMessage(message: GroupDmMessage) {
+    if (message.senderId !== user.id || message.deletedAt) return
+    if (!window.confirm('Удалить это сообщение для всех участников?')) return
+    try {
+      const updated = await deleteGroupDm(message.id)
+      setMessages((prev) => applyGroupMessageUpdate(prev, updated))
+      if (editingMessage?.id === message.id) cancelEditing()
+      if (replyTo?.id === message.id) setReplyTo(null)
+    } catch (reason) {
+      window.alert(reason instanceof Error ? reason.message : 'Не удалось удалить сообщение')
+    }
+  }
+
+  async function toggleGroupReaction(message: GroupDmMessage, emoji: string) {
+    setMenuFor(null)
+    if (!socket?.connected) return window.alert('Нет соединения с сервером')
+    try {
+      const result = await new Promise<{ messageId: string; reactions: DMReactionSummary[] }>((resolve, reject) => {
+        socket.timeout(10_000).emit(
+          'group_dm_reaction_toggle',
+          { messageId: message.id, emoji },
+          (timeoutError: Error | null, response?: { ok: boolean; error?: string; messageId?: string; reactions?: DMReactionSummary[] }) => {
+            if (timeoutError) return reject(new Error('Сервер не подтвердил реакцию'))
+            if (!response?.ok || !response.messageId || !response.reactions)
+              return reject(new Error(response?.error || 'Не удалось изменить реакцию'))
+            resolve({ messageId: response.messageId, reactions: response.reactions })
+          }
+        )
+      })
+      setMessages((prev) => applyGroupReactionUpdate(prev, result.messageId, result.reactions))
+    } catch (reason) {
+      window.alert(reason instanceof Error ? reason.message : 'Не удалось изменить реакцию')
+    }
+  }
+
+  async function toggleGroupPin(message: GroupDmMessage) {
+    setMenuFor(null)
+    if (!socket?.connected) return window.alert('Нет соединения с сервером')
+    try {
+      const updated = await new Promise<GroupDmMessage>((resolve, reject) => {
+        socket.timeout(10_000).emit(
+          'group_dm_pin_toggle',
+          { messageId: message.id },
+          (timeoutError: Error | null, response?: { ok: boolean; error?: string; message?: GroupDmMessage }) => {
+            if (timeoutError) return reject(new Error('Сервер не подтвердил закрепление'))
+            if (!response?.ok || !response.message)
+              return reject(new Error(response?.error || 'Не удалось изменить закрепление'))
+            resolve(response.message)
+          }
+        )
+      })
+      setMessages((prev) => applyGroupMessageUpdate(prev, updated))
+    } catch (reason) {
+      window.alert(reason instanceof Error ? reason.message : 'Не удалось изменить закрепление')
+    }
+  }
+
+  function scrollToMessage(messageId: string) {
+    document.querySelector<HTMLElement>(`[data-group-mid="${CSS.escape(messageId)}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
   }
 
   async function leave() {
@@ -376,26 +576,71 @@ export default function GroupDmPage() {
     const image = message.attachmentUrl && (message.attachmentType || '').startsWith('image')
     const audio = message.attachmentUrl && (message.attachmentType || '').startsWith('audio')
     items.push(
-      <div className={cx('gdm-row', own && 'own')} key={message.id}>
+      <div className={cx('gdm-row', own && 'own', message.pinned && 'pinned')} key={message.id} data-group-mid={message.id}>
         {!own && <Avatar name={nameOf(message.sender)} url={message.sender.avatarUrl} size={32} online={online.has(message.senderId)} />}
+        {own && !message.deletedAt && message.delivery !== 'sending' && message.delivery !== 'error' && (
+          <button type="button" className="ms-message-more" aria-label="Действия сообщения" onClick={(event) => openSideMenu(event, message)}>⋯</button>
+        )}
         <div className="gdm-message">
           {!own && <div className="gdm-author">{nameOf(message.sender)}</div>}
-          <div className={cx('gdm-bubble', !message.attachmentUrl && !!message.content && isGifOnly(message.content) && 'media-only', !message.attachmentUrl && !!message.content && isEmojiOnly(message.content) && 'emoji-only')}>
-            {message.content && <span>{renderContent(message.content, membersMap, undefined, undefined, undefined, token)}</span>}
-            {message.attachmentUrl && (image ? (
-              <img src={fileUrl(message.attachmentUrl)} alt="" onClick={() => window.open(fileUrl(message.attachmentUrl!), '_blank')} />
-            ) : audio ? (
-              <VoiceMessage src={fileUrl(message.attachmentUrl)} />
+          <div
+            className={cx(
+              'gdm-bubble',
+              message.deletedAt && 'deleted',
+              !message.deletedAt && !message.attachmentUrl && !message.replyTo && !!message.content && isGifOnly(message.content) && 'media-only',
+              !message.deletedAt && !message.attachmentUrl && !message.replyTo && !!message.content && isEmojiOnly(message.content) && 'emoji-only'
+            )}
+            onClick={(event) => openMessageMenu(event, message)}
+            onDoubleClick={() => beginReply(message)}
+            onContextMenu={(event) => openMessageMenu(event, message)}
+          >
+            {!message.deletedAt && message.replyTo && (
+              <button type="button" className="ms-reply-quote" onClick={() => scrollToMessage(message.replyTo!.id)}>
+                <strong>{nameOf(message.replyTo.sender)}</strong>
+                <span>{replyPreviewText(message.replyTo)}</span>
+              </button>
+            )}
+            {message.deletedAt ? (
+              <span className="ms-deleted-text">Сообщение удалено</span>
             ) : (
-              <a className="ms-file" href={fileUrl(message.attachmentUrl)} target="_blank" rel="noreferrer">
-                <Icon name="link" size={15} /> {message.attachmentName || 'файл'}
-              </a>
-            ))}
+              <>
+                {message.content && <span>{renderContent(message.content, membersMap, undefined, undefined, undefined, token)}</span>}
+                {message.attachmentUrl && (image ? (
+                  <img src={fileUrl(message.attachmentUrl)} alt="" onClick={() => window.open(fileUrl(message.attachmentUrl!), '_blank')} />
+                ) : audio ? (
+                  <VoiceMessage src={fileUrl(message.attachmentUrl)} />
+                ) : (
+                  <a className="ms-file" href={fileUrl(message.attachmentUrl)} target="_blank" rel="noreferrer">
+                    <Icon name="link" size={15} /> {message.attachmentName || 'файл'}
+                  </a>
+                ))}
+              </>
+            )}
+            {message.editedAt && !message.deletedAt && <span className="ms-edited">изменено</span>}
+            {message.pinned && !message.deletedAt && <span className="gdm-pinned" title="Закреплено"><Icon name="pin" size={11} /></span>}
             <span className="gdm-time">{formatTime(message.createdAt)}</span>
             {own && message.delivery === 'sending' && <Icon name="clock" size={12} />}
             {own && message.delivery === 'error' && <Icon name="retry" size={12} />}
           </div>
+          {!message.deletedAt && !!message.reactions?.length && (
+            <div className="ms-reactions" aria-label="Реакции на сообщение">
+              {message.reactions.map((reaction) => (
+                <button
+                  type="button"
+                  className={cx('ms-reaction', reaction.mine && 'mine')}
+                  key={reaction.emoji}
+                  onClick={() => void toggleGroupReaction(message, reaction.emoji)}
+                >
+                  <EmojiImg em={reaction.emoji} />
+                  <b>{reaction.count}</b>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
+        {!own && !message.deletedAt && message.delivery !== 'sending' && message.delivery !== 'error' && (
+          <button type="button" className="ms-message-more" aria-label="Действия сообщения" onClick={(event) => openSideMenu(event, message)}>⋯</button>
+        )}
       </div>
     )
   }
@@ -482,16 +727,36 @@ export default function GroupDmPage() {
         </div>
 
         <form className="ms-composer" onSubmit={send}>
+          {editingMessage ? (
+            <div className="ms-replying editing">
+              <Icon name="edit" size={17} />
+              <div>
+                <strong>Редактирование сообщения</strong>
+                <span className={editError ? 'error' : undefined}>{editError || 'Enter — сохранить, Esc — отменить'}</span>
+              </div>
+              <button type="button" aria-label="Отменить редактирование" onClick={cancelEditing}><Icon name="close" size={16} /></button>
+            </div>
+          ) : replyTo ? (
+            <div className="ms-replying">
+              <Icon name="reply" size={17} />
+              <div>
+                <strong>Ответ для {nameOf(replyTo.sender)}</strong>
+                <span>{replyPreviewText(replyTo)}</span>
+              </div>
+              <button type="button" aria-label="Отменить ответ" onClick={() => setReplyTo(null)}><Icon name="close" size={16} /></button>
+            </div>
+          ) : null}
           {pickerTab && (
             <MediaPicker
-              tab={pickerTab}
+              tab={editingMessage ? 'emoji' : pickerTab}
               onTabChange={setPickerTab}
+              mediaEnabled={!editingMessage}
               onPickEmoji={(em) => setText((t) => t + em)}
               onPickGif={(gif) => sendGif(gif.url)}
               onClose={() => setPickerTab(null)}
             />
           )}
-          {pendingFile && (
+          {!editingMessage && pendingFile && (
             <div className="ms-attach">
               <Icon name="link" size={16} />
               <span className="ms-attach-name">{pendingFile.name}</span>
@@ -501,17 +766,23 @@ export default function GroupDmPage() {
           {sendError && <div className="ms-attach-err">{sendError}</div>}
           <div className="ms-comp-row">
             <input ref={fileRef} type="file" hidden onChange={upload} />
-            <button type="button" className="ms-comp-ic" title="Прикрепить файл" disabled={uploading} onClick={() => fileRef.current?.click()}>
+            <button type="button" className="ms-comp-ic" title="Прикрепить файл" disabled={uploading || !!editingMessage} onClick={() => fileRef.current?.click()}>
               <Icon name="paperclip" size={20} />
             </button>
             <div className="ms-comp-field">
               <textarea
+                ref={textareaRef}
                 value={text}
                 onChange={(event) => setText(event.target.value)}
                 placeholder={`Сообщение в «${group?.name || 'группу'}»`}
                 rows={1}
                 maxLength={2000}
                 onKeyDown={(event) => {
+                  if (event.key === 'Escape' && editingMessage) {
+                    event.preventDefault()
+                    cancelEditing()
+                    return
+                  }
                   if (event.key === 'Enter' && !event.shiftKey) {
                     event.preventDefault()
                     event.currentTarget.form?.requestSubmit()
@@ -528,7 +799,12 @@ export default function GroupDmPage() {
                 <Icon name="smile" size={20} />
               </button>
             </div>
-            <button className="ms-send" type="submit" disabled={uploading || (!text.trim() && !pendingFile)} title="Отправить">
+            <button
+              className="ms-send"
+              type="submit"
+              disabled={uploading || editingBusy || (editingMessage ? !text.trim() || text.trim() === editingMessage.content.trim() : !text.trim() && !pendingFile)}
+              title={editingMessage ? 'Сохранить изменения' : 'Отправить'}
+            >
               <Icon name="send" size={20} />
             </button>
           </div>
@@ -605,6 +881,55 @@ export default function GroupDmPage() {
             </div>
           </div>
         </Modal>
+      )}
+
+      {menuFor && (
+        <>
+          <div
+            className="ms-ctx-backdrop"
+            onClick={() => setMenuFor(null)}
+            onContextMenu={(event) => { event.preventDefault(); setMenuFor(null) }}
+          />
+          <div className="ms-ctx" style={{ left: menuFor.x, top: menuFor.y }} role="menu">
+            <div className="ms-ctx-reactions" aria-label="Быстрые реакции">
+              {QUICK_REACTIONS.map((emoji) => (
+                <button
+                  type="button"
+                  className={menuFor.msg.reactions?.some((reaction) => reaction.emoji === emoji && reaction.mine) ? 'mine' : ''}
+                  key={emoji}
+                  onClick={() => void toggleGroupReaction(menuFor.msg, emoji)}
+                >
+                  <EmojiImg em={emoji} />
+                </button>
+              ))}
+            </div>
+            <div className="ms-ctx-divider" />
+            <button type="button" onClick={() => beginReply(menuFor.msg)}>
+              <Icon name="reply" size={16} /> Ответить
+            </button>
+            {menuFor.msg.senderId === user.id && !!menuFor.msg.content && (
+              <button type="button" onClick={() => beginEdit(menuFor.msg)}>
+                <Icon name="edit" size={16} /> Изменить
+              </button>
+            )}
+            <button type="button" onClick={() => void toggleGroupPin(menuFor.msg)}>
+              <Icon name="pin" size={16} /> {menuFor.msg.pinned ? 'Открепить' : 'Закрепить'}
+            </button>
+            {menuFor.msg.senderId === user.id && (
+              <button
+                type="button"
+                className="danger"
+                onClick={() => {
+                  const message = menuFor.msg
+                  setMenuFor(null)
+                  void removeGroupMessage(message)
+                }}
+              >
+                <Icon name="trash" size={16} /> Удалить
+              </button>
+            )}
+          </div>
+        </>
       )}
     </PageShell>
   )

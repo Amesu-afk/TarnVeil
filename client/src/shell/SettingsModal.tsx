@@ -10,6 +10,7 @@ import { cx } from '../lib/ui'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData } from '../app/AppData'
 import { useVoiceCtx } from '../app/VoiceProvider'
+import { useAndroidUpdate } from '../components/AndroidUpdatePrompt'
 
 interface AdminUser {
   id: string
@@ -20,7 +21,7 @@ interface AdminUser {
   messageCount?: number
 }
 
-type SettingsTab = 'profile' | 'voice' | 'notifications' | 'privacy' | 'account'
+type SettingsTab = 'profile' | 'voice' | 'notifications' | 'privacy' | 'updates' | 'account'
 
 // Навигация — только текст (без иконок): у активного пункта акцентная полоса слева.
 // sub — подзаголовок в шапке активного раздела.
@@ -29,6 +30,7 @@ const TABS: { id: SettingsTab; label: string; sub: string }[] = [
   { id: 'voice', label: 'Голос и звук', sub: 'Устройства и обработка микрофона' },
   { id: 'notifications', label: 'Уведомления', sub: 'Что присылать в push' },
   { id: 'privacy', label: 'Приватность', sub: 'Блокировки и данные' },
+  { id: 'updates', label: 'Обновление', sub: 'Проверка версии и установка Android' },
   { id: 'account', label: 'Аккаунт', sub: 'Пароль, сессия и удаление' },
 ]
 
@@ -39,6 +41,7 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
   const { user, token, onUserUpdate, onLogout, onTokenUpdate } = useAppCtx()
   const { statusOf, setStatus } = useAppData()
   const voice = useVoiceCtx()
+  const androidUpdate = useAndroidUpdate()
   const nav = useNavigate()
 
   const [tab, setTab] = useState<SettingsTab>('profile')
@@ -63,6 +66,7 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
   const [delPw, setDelPw] = useState('')
   const [delMsg, setDelMsg] = useState('')
   const [delBusy, setDelBusy] = useState(false)
+  const [updateMessage, setUpdateMessage] = useState('')
 
   // Сообщение-результат относится к конкретному действию — при смене вкладки убираем
   function switchTab(next: SettingsTab) {
@@ -219,6 +223,15 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
   }
 
   const activeMeta = TABS.find((t) => t.id === tab)!
+
+  async function checkAndroidUpdate() {
+    setUpdateMessage('')
+    const result = await androidUpdate.checkForUpdates(true)
+    if (result === 'available') setUpdateMessage('Найдена новая версия — открылось окно обновления.')
+    if (result === 'current') setUpdateMessage('У вас установлена последняя версия TarnVeil.')
+    if (result === 'unsupported') setUpdateMessage('Проверка APK доступна только в приложении TarnVeil для Android.')
+    if (result === 'error') setUpdateMessage(androidUpdate.error || 'Не удалось проверить обновления. Повторите позже.')
+  }
 
   return (
     <>
@@ -435,6 +448,37 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
                   Политика конфиденциальности
                 </a>
               </div>
+            </div>
+          )}
+
+          {tab === 'updates' && (
+            <div className="settings-panel">
+              <label className="settings-label">Версия TarnVeil для Android</label>
+              <div className="settings-update-card">
+                <div>
+                  <strong>{androidUpdate.installedVersion ? `Установлена версия ${androidUpdate.installedVersion}` : 'Проверка версии приложения'}</strong>
+                  <span>
+                    {androidUpdate.supported
+                      ? 'Можно вручную проверить обновление, даже если раньше вы отказались от установки.'
+                      : 'Откройте этот раздел в приложении TarnVeil на Android.'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="primary small"
+                  disabled={androidUpdate.checking || androidUpdate.installing || !androidUpdate.supported}
+                  onClick={() => void checkAndroidUpdate()}
+                >
+                  {androidUpdate.checking ? 'Проверяем…' : 'Проверить обновления'}
+                </button>
+              </div>
+              {androidUpdate.installing && androidUpdate.progress && (
+                <div className="settings-update-progress">
+                  <span>Загрузка обновления</span>
+                  <b>{androidUpdate.progress.percent}%</b>
+                </div>
+              )}
+              {updateMessage && <div className="settings-hint settings-update-message">{updateMessage}</div>}
             </div>
           )}
 
