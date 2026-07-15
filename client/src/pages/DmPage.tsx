@@ -1440,9 +1440,11 @@ export default function DmPage() {
               </button>
               {moreOpen && (
                 <>
-                  <div className="fr-menu-backdrop" onClick={() => setMoreOpen(false)} />
-                  <div className="fr-menu">
+                  <div className="ms-header-menu-backdrop" onClick={() => setMoreOpen(false)} />
+                  <div className="ms-header-menu" role="menu" aria-label="Действия с пользователем">
                     <button
+                      type="button"
+                      role="menuitem"
                       onClick={() => {
                         setProfileOpen(true)
                         setMoreOpen(false)
@@ -1452,6 +1454,8 @@ export default function DmPage() {
                     </button>
                     {isFriend && (
                       <button
+                        type="button"
+                        role="menuitem"
                         onClick={() => {
                           toggleFavorite(userId)
                           setMoreOpen(false)
@@ -1460,18 +1464,18 @@ export default function DmPage() {
                         <Icon name="star" size={16} /> {favorites.has(userId) ? 'Убрать из избранного' : 'В избранное'}
                       </button>
                     )}
-                    <button onClick={reportUser}>
+                    <button type="button" role="menuitem" onClick={reportUser}>
                       <Icon name="shield" size={16} /> Пожаловаться
                     </button>
-                    <button className="fr-menu-danger" onClick={clearConversation}>
+                    <button type="button" role="menuitem" className="ms-header-menu-danger" onClick={clearConversation}>
                       <Icon name="trash" size={16} /> Удалить переписку
                     </button>
                     {isFriend && (
-                      <button className="fr-menu-danger" onClick={removeFriendAndLeave}>
+                      <button type="button" role="menuitem" className="ms-header-menu-danger" onClick={removeFriendAndLeave}>
                         <Icon name="close" size={16} /> Удалить из друзей
                       </button>
                     )}
-                    <button className="fr-menu-danger" onClick={blockAndLeave}>
+                    <button type="button" role="menuitem" className="ms-header-menu-danger" onClick={blockAndLeave}>
                       <Icon name="close" size={16} /> Заблокировать
                     </button>
                   </div>
