@@ -2458,30 +2458,43 @@ button:is(
   padding: 0 var(--sp-2) var(--sp-2);
 }
 .gif-picker-grid {
-  column-count: 2;
-  column-gap: 6px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.gif-picker-stickers .gif-picker-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 .gif-picker-item {
   position: relative;
   display: block;
   width: 100%;
-  margin-bottom: 6px;
-  break-inside: avoid;
   border-radius: var(--r-sm);
   overflow: hidden;
 }
 .gif-picker-item-pick {
   display: block;
   width: 100%;
+  aspect-ratio: 8 / 5;
   padding: 0;
+  overflow: hidden;
+  background: var(--surface-2);
+}
+.gif-picker-stickers .gif-picker-item-pick {
+  aspect-ratio: 1;
 }
 .gif-picker-item img {
   display: block;
   width: 100%;
+  height: 100%;
+  object-fit: cover;
   background: var(--surface-2);
 }
+.gif-picker-stickers .gif-picker-item img {
+  object-fit: contain;
+  padding: 6px;
+}
 .gif-picker-item img.load-error {
-  min-height: 96px;
   object-fit: contain;
 }
 .gif-picker-item:hover {

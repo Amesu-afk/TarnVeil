@@ -229,7 +229,7 @@ export default function MediaPicker({
   const showSections = !query.trim() && (favs.length > 0 || frequentShown.length > 0)
 
   return (
-    <div className="gif-picker" ref={rootRef} onKeyDown={(e) => e.key === 'Escape' && onClose()}>
+    <div className={`gif-picker gif-picker-${tab}`} ref={rootRef} onKeyDown={(e) => e.key === 'Escape' && onClose()}>
       <div className="gif-picker-tabs">
         <button type="button" className={'gif-picker-tab' + (tab === 'emoji' ? ' active' : '')} onClick={() => switchTab('emoji')}>
           Эмодзи
