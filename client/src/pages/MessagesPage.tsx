@@ -131,7 +131,14 @@ function DesktopMessages() {
             </div>
             <div className="ms-convo-bottom">
               <span className="ms-convo-last">
-                {last ? `${nameOf(last.sender)}: ${last.content || attachmentPreview(last)}` : 'Группа создана'}
+                {/* renderPreview: гифка/стикер в группе — подпись «GIF»/«Стикер», а не голая ссылка */}
+                {last ? (
+                  <>
+                    {nameOf(last.sender)}: {last.content ? renderPreview(last.content, last.id) : attachmentPreview(last) || '—'}
+                  </>
+                ) : (
+                  'Группа создана'
+                )}
               </span>
               {unread ? <span className="ms-unread">{unread > 99 ? '99+' : unread}</span> : null}
             </div>

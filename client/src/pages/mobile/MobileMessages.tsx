@@ -114,7 +114,13 @@ export default function MobileMessages() {
             </div>
             <div className="mm-convo-bottom">
               <span className="mm-convo-last">
-                {last ? `${nameOf(last.sender)}: ${last.content || attachmentPreview(last)}` : `${group.members.length} участников`}
+                {last ? (
+                  <>
+                    {nameOf(last.sender)}: {last.content ? renderPreview(last.content, last.id) : attachmentPreview(last) || '—'}
+                  </>
+                ) : (
+                  `${group.members.length} участников`
+                )}
               </span>
               {unread ? <span className="m-badge">{unread}</span> : null}
             </div>

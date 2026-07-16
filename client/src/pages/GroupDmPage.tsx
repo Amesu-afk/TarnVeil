@@ -6,7 +6,7 @@ import ExpandableAvatar from '../components/ui/ExpandableAvatar'
 import ChatImage from '../components/ui/ChatImage'
 import { ProfileAvatar, ProfileName, useUserProfile } from '../components/ui/UserProfile'
 import VoiceMessage from '../components/VoiceMessage'
-import MediaPicker, { type MediaTab } from '../components/MediaPicker'
+import MediaPicker, { mediaPickerRecentlyUsed, type MediaTab } from '../components/MediaPicker'
 import EmojiImg from '../components/EmojiImg'
 import ChatMediaGallery, { hasChatMedia, type ChatMediaItem } from '../components/ChatMediaGallery'
 import { Icon } from '../components/ui/Icon'
@@ -383,6 +383,8 @@ export default function GroupDmPage() {
   }
 
   function openMessageMenu(event: MouseEvent<HTMLElement>, message: GroupDmMessage) {
+    // «Хвост» тапа по пикеру гифок (мобилка) — см. mediaPickerRecentlyUsed
+    if (mediaPickerRecentlyUsed()) return
     if ((event.target as HTMLElement).closest('a, img, audio, button')) return
     event.preventDefault()
     showMessageMenu(message, event.clientX, event.clientY)

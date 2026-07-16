@@ -21,6 +21,19 @@ export type GifPick = { url: string; title: string; width: number; height: numbe
 
 type GifItem = SavedGif
 
+// «Пикер только что использовался/закрылся». На мобилке тап по гифке (или мимо пикера)
+// после размонтирования пикера порождает клик по элементу, оказавшемуся под пальцем —
+// обычно по сообщению, и у того мгновенно открывалось контекстное меню. Страницы чатов
+// проверяют метку в обработчиках меню и глушат такие клики.
+const PICKER_CLICK_SHIELD_MS = 450
+let lastPickerInteractionAt = 0
+export function markMediaPickerInteraction(): void {
+  lastPickerInteractionAt = Date.now()
+}
+export function mediaPickerRecentlyUsed(): boolean {
+  return Date.now() - lastPickerInteractionAt < PICKER_CLICK_SHIELD_MS
+}
+
 // Единый поповер композера: вкладки Эмодзи | GIF | Стикеры.
 // Эмодзи вставляется в текст (пикер не закрывается), гифка/стикер шлётся сразу
 // отдельным сообщением. Данные GIF/стикеров — наш /gifs (прокси к Klipy).
@@ -65,6 +78,13 @@ export default function MediaPicker({
 
   const kind: GifKind = tab === 'stickers' ? 'stickers' : 'gifs'
   const favIds = useMemo(() => new Set(favs.map((g) => g.id)), [favs])
+
+  useEffect(() => {
+    // Пикер только что размонтировали (выбор гифки/клик мимо) — тап, который это вызвал,
+    // на мобилке долетает кликом до сообщения, оказавшегося под пальцем. Метку читают
+    // обработчики меню сообщений (см. mediaPickerRecentlyUsed).
+    return () => markMediaPickerInteraction()
+  }, [])
 
   // Клик мимо пикера (по чату, полю ввода и т.п.) закрывает его. Кнопку-смайлик
   // ([data-picker-toggle]) пропускаем — она закрывает сама, иначе клик по ней
@@ -140,6 +160,7 @@ export default function MediaPicker({
   }
 
   function pickGif(gif: GifItem) {
+    markMediaPickerInteraction()
     recordGifUse(user.id, kind, gif)
     // Стикер помечаем #sticker в URL, чтобы превью диалога отличало его от гифки;
     // на рендер картинки фрагмент не влияет (браузер отбрасывает его при загрузке).

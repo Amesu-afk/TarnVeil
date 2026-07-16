@@ -145,7 +145,11 @@ export function NotificationsList({ onClose }: { onClose: () => void }) {
               <div className="nt-item-body">
                 <div className="nt-item-name">{group.name}</div>
                 <div className="nt-item-sub">
-                  {group.lastMessage ? group.lastMessage.content || attachmentPreview(group.lastMessage) || 'Новое сообщение' : 'Новое сообщение'}
+                  {group.lastMessage
+                    ? group.lastMessage.content
+                      ? renderPreview(group.lastMessage.content, group.id)
+                      : attachmentPreview(group.lastMessage) || 'Новое сообщение'
+                    : 'Новое сообщение'}
                 </div>
               </div>
               <span className="nt-badge">{unreadGroupDms[group.id]}</span>

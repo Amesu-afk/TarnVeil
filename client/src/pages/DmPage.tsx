@@ -16,7 +16,7 @@ import ExpandableAvatar from '../components/ui/ExpandableAvatar'
 import ChatImage from '../components/ui/ChatImage'
 import Modal from '../components/ui/Modal'
 import VoiceMessage from '../components/VoiceMessage'
-import MediaPicker, { type MediaTab } from '../components/MediaPicker'
+import MediaPicker, { mediaPickerRecentlyUsed, type MediaTab } from '../components/MediaPicker'
 import EmojiImg from '../components/EmojiImg'
 import ChatMediaGallery, { hasChatMedia, type ChatMediaItem } from '../components/ChatMediaGallery'
 import { Icon } from '../components/ui/Icon'
@@ -676,6 +676,9 @@ export default function DmPage() {
   // и сразу включает ответ на сообщение. Правая кнопка открывает меню без задержки.
   function canOpenMessageMenu(e: MouseEvent<HTMLDivElement>, m: DMMessage) {
     if (m.delivery === 'sending' || m.delivery === 'error' || m.deletedAt) return false
+    // «Хвост» тапа по пикеру гифок (мобилка): после его закрытия клик долетает
+    // до сообщения под пальцем — меню от такого клика не открываем
+    if (mediaPickerRecentlyUsed()) return false
     if ((e.target as HTMLElement).closest('a, img, audio, button')) return false
     return (window.getSelection()?.toString() ?? '').length === 0
   }
