@@ -34,7 +34,6 @@ export default function MobileFriends() {
   const [addName, setAddName] = useState('')
   const [addMsg, setAddMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [profile, setProfile] = useState<PersonUser | null>(null)
-  const [menuFor, setMenuFor] = useState<string | null>(null)
 
   const query = q.trim().toLowerCase()
   const byName = (a: PersonUser, b: PersonUser) => nameOf(a).localeCompare(nameOf(b), 'ru')
@@ -69,7 +68,6 @@ export default function MobileFriends() {
   async function handleRemove(f: PersonUser) {
     if (!window.confirm(`Удалить ${nameOf(f)} из друзей?`)) return
     await data.removeFriend(f.id)
-    setMenuFor(null)
     setProfile(null)
   }
   function openAdd() {
@@ -78,6 +76,9 @@ export default function MobileFriends() {
     setAddOpen(true)
   }
 
+  // Меню ⋯ убрано: тап по другу и так открывает профиль (там избранное и удаление),
+  // а в ряду остаются два прямых действия — написать и позвонить. Иконки в едином
+  // оформлении (.mf-ic) и в строках, и в карточках «Сейчас в сети».
   function onlineCard(f: PersonUser) {
     return (
       <div className="mf-oc" key={f.id}>
@@ -91,9 +92,14 @@ export default function MobileFriends() {
         </button>
         <div className="mf-oc-name">{nameOf(f)}</div>
         <div className="mf-oc-status">{statusOf(f.id) || 'в сети'}</div>
-        <button className="mf-oc-chat" aria-label="Написать" onClick={() => nav(`/messages/${f.id}`)}>
-          <Icon name="chat" size={16} />
-        </button>
+        <div className="mf-oc-actions">
+          <button className="mf-ic" aria-label="Написать" onClick={() => nav(`/messages/${f.id}`)}>
+            <Icon name="chat" size={18} />
+          </button>
+          <button className="mf-ic" aria-label="Позвонить" onClick={() => voice.startCall(f)}>
+            <Icon name="phone" size={18} />
+          </button>
+        </div>
       </div>
     )
   }
@@ -118,30 +124,9 @@ export default function MobileFriends() {
         <button className="mf-ic" aria-label="Написать" onClick={() => nav(`/messages/${f.id}`)}>
           <Icon name="chat" size={18} />
         </button>
-        <div className="mf-more">
-          <button className="mf-ic" aria-label="Ещё" onClick={() => setMenuFor(menuFor === f.id ? null : f.id)}>
-            <Icon name="dots" size={18} />
-          </button>
-          {menuFor === f.id && (
-            <>
-              <div className="mf-menu-backdrop" onClick={() => setMenuFor(null)} />
-              <div className="mf-menu">
-                <button onClick={() => { setProfile(f); setMenuFor(null) }}>
-                  <Icon name="friends" size={16} /> Профиль
-                </button>
-                <button onClick={() => { voice.startCall(f); setMenuFor(null) }}>
-                  <Icon name="phone" size={16} /> Позвонить
-                </button>
-                <button onClick={() => { data.toggleFavorite(f.id); setMenuFor(null) }}>
-                  <Icon name="star" size={16} /> {fav ? 'Убрать из избранного' : 'В избранное'}
-                </button>
-                <button className="mf-menu-danger" onClick={() => handleRemove(f)}>
-                  <Icon name="close" size={16} /> Удалить из друзей
-                </button>
-              </div>
-            </>
-          )}
-        </div>
+        <button className="mf-ic" aria-label="Позвонить" onClick={() => voice.startCall(f)}>
+          <Icon name="phone" size={18} />
+        </button>
       </div>
     )
   }
@@ -320,6 +305,12 @@ export default function MobileFriends() {
                 }}
               >
                 <Icon name="phone" size={16} /> Позвонить
+              </button>
+              {/* Избранное живёт здесь: из строк списка меню ⋯ убрано, а профиль — и есть
+                  «карточка действий» по тапу на друга. Подпись обновляется без закрытия. */}
+              <button className="mf-btn-ghost" onClick={() => data.toggleFavorite(profile.id)}>
+                <Icon name="star" size={16} />{' '}
+                {favorites.has(profile.id) ? 'Убрать из избранного' : 'В избранное'}
               </button>
               <button className="mf-btn-ghost" onClick={() => handleRemove(profile)}>
                 Удалить

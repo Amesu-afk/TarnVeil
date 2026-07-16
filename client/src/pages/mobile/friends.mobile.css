@@ -157,17 +157,13 @@
   text-overflow: ellipsis;
   max-width: 100%;
 }
-.mf-oc-chat {
-  position: absolute;
-  top: var(--sp-3);
-  right: var(--sp-3);
-  width: 34px;
-  height: 34px;
-  display: grid;
-  place-items: center;
-  border-radius: var(--r-sm);
-  background: var(--brand-soft);
-  color: var(--brand);
+/* Действия карточки «Сейчас в сети» — ряд единых иконок (.mf-ic) под статусом;
+   раньше была одна абсолютная кнопка чата в углу (.mf-oc-chat) — второй (звонку)
+   там не хватало места, и стиль отличался от строк списка */
+.mf-oc-actions {
+  display: flex;
+  gap: var(--sp-2);
+  margin-top: var(--sp-2);
 }
 
 /* Список друзей */
@@ -229,6 +225,8 @@
 .mf-row-status.online {
   color: var(--online);
 }
+/* Единое оформление иконок-действий (строки списка и карточки «в сети»):
+   мягкая брендовая заливка — как у кнопок в списке диалогов */
 .mf-ic {
   flex: none;
   width: 40px;
@@ -236,53 +234,12 @@
   display: grid;
   place-items: center;
   border-radius: var(--r-md);
-  background: var(--surface-2);
-  color: var(--text);
+  background: var(--brand-soft);
+  color: var(--brand);
 }
 .mf-ic:active {
-  background: var(--surface-3);
+  filter: brightness(1.35);
 }
-.mf-more {
-  position: relative;
-  flex: none;
-}
-.mf-menu-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-}
-.mf-menu {
-  position: absolute;
-  top: calc(100% + 4px);
-  right: 0;
-  z-index: 51;
-  min-width: 210px;
-  padding: 6px;
-  background: var(--surface-pop);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-md);
-  box-shadow: var(--sh-lg);
-  display: flex;
-  flex-direction: column;
-}
-.mf-menu button {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 11px 10px;
-  border-radius: var(--r-sm);
-  text-align: left;
-  color: var(--text);
-  font-size: var(--fs-sm);
-  font-weight: 600;
-}
-.mf-menu button:active {
-  background: var(--surface-2);
-}
-.mf-menu-danger {
-  color: var(--danger) !important;
-}
-
 /* Заявки (имя/сообщение сверху, кнопки на всю ширину снизу) */
 .mf-req {
   display: flex;
