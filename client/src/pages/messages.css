@@ -725,6 +725,21 @@
   font-size: var(--fs-sm);
   color: var(--text-muted);
 }
+/* Кликабельное пустое состояние «Создайте первый групповой чат» — открывает создание группы */
+button.ms-empty-action {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  color: var(--brand);
+  font-weight: 600;
+  border-radius: var(--r-md);
+  transition: background 0.14s;
+}
+button.ms-empty-action:hover {
+  background: var(--brand-soft);
+}
 .ms-empty {
   padding: var(--sp-8);
   text-align: center;

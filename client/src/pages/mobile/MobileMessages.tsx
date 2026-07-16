@@ -192,7 +192,15 @@ export default function MobileMessages() {
           {tab !== 'direct' && (
             <>
               <div className="m-sec-head"><h2>Групповые чаты</h2></div>
-              {shownGroups.length ? <div className="m-card">{shownGroups.map(groupRow)}</div> : <div className="m-empty">{query ? 'Группы не найдены' : 'Создайте первый групповой чат'}</div>}
+              {shownGroups.length ? (
+                <div className="m-card">{shownGroups.map(groupRow)}</div>
+              ) : query ? (
+                <div className="m-empty">Группы не найдены</div>
+              ) : (
+                <button type="button" className="m-empty m-empty-action" onClick={() => setGroupOpen(true)}>
+                  <Icon name="user-plus" size={16} /> Создайте первый групповой чат
+                </button>
+              )}
             </>
           )}
 

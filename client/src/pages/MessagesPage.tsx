@@ -11,6 +11,7 @@ import { useVoiceCtx } from '../app/VoiceProvider'
 import { useIsMobile } from '../lib/useIsMobile'
 import MobileMessages from './mobile/MobileMessages'
 import MessagesSidebar, { isMessagesTab, type MessagesTab } from './MessagesSidebar'
+import CreateGroupDmModal from './CreateGroupDmModal'
 import './messages.css'
 
 type Tab = MessagesTab
@@ -45,6 +46,7 @@ function DesktopMessages() {
     return isMessagesTab(state?.tab) ? state.tab : 'all'
   })
   const [q, setQ] = useState('')
+  const [groupOpen, setGroupOpen] = useState(false) // создание группы из пустого состояния списка
   // «Убрать из списка» — локально (история на сервере не удаляется): прячем диалог,
   // пока в нём не появится новое сообщение (lastAt станет позже момента скрытия).
   // Храним {userId: когда скрыт} в localStorage — переживает перезагрузку.
@@ -199,7 +201,15 @@ function DesktopMessages() {
               <>
                 <div className="ms-section ms-section-groups">Групповые чаты</div>
                 <div className="ms-convos">
-                  {shownGroups.length ? shownGroups.map(renderGroup) : <div className="ms-empty">{query ? 'Группы не найдены' : 'Создайте первый групповой чат'}</div>}
+                  {shownGroups.length ? (
+                    shownGroups.map(renderGroup)
+                  ) : query ? (
+                    <div className="ms-empty">Группы не найдены</div>
+                  ) : (
+                    <button type="button" className="ms-empty ms-empty-action" onClick={() => setGroupOpen(true)}>
+                      <Icon name="user-plus" size={16} /> Создайте первый групповой чат
+                    </button>
+                  )}
                 </div>
               </>
             )}
@@ -212,6 +222,7 @@ function DesktopMessages() {
         )}
       </PageShell>
 
+      {groupOpen && <CreateGroupDmModal onClose={() => setGroupOpen(false)} />}
     </>
   )
 }

@@ -94,6 +94,8 @@
   text-overflow: ellipsis;
 }
 
+/* Иконки-действия списка (трубка/закреп) — единый мягкий брендовый стиль,
+   как в друзьях (.mf-ic) и десктопном списке диалогов; раньше трубка была серой */
 .mm-call,
 .mm-pin {
   flex: none;
@@ -102,15 +104,26 @@
   display: grid;
   place-items: center;
   border-radius: var(--r-md);
-  background: var(--surface-2);
-  color: var(--text);
-}
-.mm-call:active {
-  background: var(--surface-3);
-}
-.mm-pin {
   background: var(--brand-soft);
   color: var(--brand);
+}
+.mm-call:active,
+.mm-pin:active {
+  filter: brightness(1.35);
+}
+
+/* Кликабельное пустое состояние «Создайте первый групповой чат» */
+.m-empty-action {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  color: var(--brand);
+  font-weight: 600;
+}
+.m-empty-action:active {
+  filter: brightness(1.35);
 }
 
 .mm-secure {
