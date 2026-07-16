@@ -5,3 +5,16 @@ contextBridge.exposeInMainWorld('electronSafeStorage', {
   decrypt: (text) => ipcRenderer.invoke('safe-decrypt', text),
   isAvailable: () => ipcRenderer.invoke('safe-is-available')
 })
+
+// Мост обновлений десктоп-приложения (см. DesktopUpdatePrompt.tsx): версия установленной
+// сборки + скачивание и запуск установщика главным процессом с прогрессом загрузки.
+contextBridge.exposeInMainWorld('electronApp', {
+  getVersion: () => ipcRenderer.invoke('app-get-version'),
+  downloadAndInstallUpdate: (url) => ipcRenderer.invoke('update-download-install', url),
+  // Возвращает функцию отписки — модалка снимает слушатель при размонтировании
+  onUpdateDownloadProgress: (callback) => {
+    const listener = (_event, progress) => callback(progress)
+    ipcRenderer.on('update-download-progress', listener)
+    return () => ipcRenderer.removeListener('update-download-progress', listener)
+  }
+})

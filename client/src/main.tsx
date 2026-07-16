@@ -1,6 +1,7 @@
 import ReactDOM from 'react-dom/client'
 import App from './App'
 import { AndroidUpdateProvider } from './components/AndroidUpdatePrompt'
+import { DesktopUpdateProvider } from './components/DesktopUpdatePrompt'
 import { initTheme } from './lib/theme'
 import './index.css'
 import './design/tokens.css'
@@ -11,6 +12,8 @@ initTheme()
 
 ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
   <AndroidUpdateProvider>
-    <App />
+    <DesktopUpdateProvider>
+      <App />
+    </DesktopUpdateProvider>
   </AndroidUpdateProvider>,
 )

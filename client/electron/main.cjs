@@ -1,7 +1,13 @@
 // Главный процесс Electron — создаёт окно приложения.
 // Это обычный Node-процесс (CommonJS), поэтому файл с расширением .cjs.
-const { app, BrowserWindow, session, shell, ipcMain, safeStorage } = require('electron')
+const { app, BrowserWindow, session, shell, ipcMain, safeStorage, net } = require('electron')
 const path = require('path')
+const fs = require('fs')
+
+// Единственный хост, с которого разрешено скачивать обновления (тот же PROD_API,
+// что и на клиенте) — рендерер передаёт URL, и без этой проверки скомпрометированная
+// страница могла бы попросить главный процесс скачать и запустить произвольный exe.
+const UPDATE_HOST = 'tarnveil.ru'
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -88,4 +94,62 @@ ipcMain.handle('safe-decrypt', async (event, ciphertextB64) => {
 
 ipcMain.handle('safe-is-available', async () => {
   return safeStorage.isEncryptionAvailable()
+})
+
+// ===== Обновление приложения (проверка версии — на странице, установка — здесь) =====
+
+// Версия приложения из package.json (в упакованном виде — версия установленной сборки).
+// Рендереру самому её не узнать: страница «не знает», каким exe она открыта.
+ipcMain.handle('app-get-version', () => app.getVersion())
+
+// Скачать установщик во временную папку и запустить. Качает главный процесс: у страницы
+// (file://) нет ни прав писать на диск, ни возможности запустить exe. Прогресс шлём
+// рендереру событиями update-download-progress — модалка рисует полосу загрузки.
+ipcMain.handle('update-download-install', async (event, url) => {
+  let target
+  try {
+    target = new URL(String(url))
+  } catch {
+    throw new Error('Некорректный адрес обновления')
+  }
+  if (target.protocol !== 'https:' || target.hostname !== UPDATE_HOST) {
+    throw new Error(`Обновления разрешены только с ${UPDATE_HOST}`)
+  }
+
+  const installerPath = path.join(app.getPath('temp'), 'tarnveil-setup.exe')
+  await new Promise((resolve, reject) => {
+    const request = net.request(target.toString())
+    request.on('response', (response) => {
+      if (response.statusCode !== 200) {
+        reject(new Error(`Сервер обновлений вернул ${response.statusCode}`))
+        return
+      }
+      const rawLength = response.headers['content-length']
+      const totalBytes = Number(Array.isArray(rawLength) ? rawLength[0] : rawLength ?? 0) || 0
+      let bytesDownloaded = 0
+      const out = fs.createWriteStream(installerPath)
+      out.on('error', reject)
+      response.on('data', (chunk) => {
+        bytesDownloaded += chunk.length
+        out.write(chunk)
+        if (!event.sender.isDestroyed()) {
+          event.sender.send('update-download-progress', {
+            percent: totalBytes ? Math.round((bytesDownloaded / totalBytes) * 100) : 0,
+            bytesDownloaded,
+            totalBytes
+          })
+        }
+      })
+      response.on('end', () => out.end(resolve))
+      response.on('error', reject)
+    })
+    request.on('error', reject)
+    request.end()
+  })
+
+  const openError = await shell.openPath(installerPath)
+  if (openError) throw new Error(openError)
+  // Установщик запущен — закрываем приложение, иначе он не сможет перезаписать наши файлы.
+  // Небольшая пауза, чтобы ответ этого invoke успел долететь до рендерера.
+  setTimeout(() => app.quit(), 800)
 })
