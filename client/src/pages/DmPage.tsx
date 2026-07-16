@@ -536,6 +536,13 @@ export default function DmPage() {
     restoreScrollHeightRef.current = null
   }, [messages])
 
+  // На мобильном пикер встраивается под композером и отнимает высоту у ленты.
+  // Доматываем после его фактического появления; ResizeObserver в helper поймает
+  // и последующее расширение viewport после закрытия экранной клавиатуры.
+  useLayoutEffect(() => {
+    if (isMobile && pickerTab) scrollChatBottomOnKeyboard(msgsRef.current)
+  }, [isMobile, pickerTab])
+
   // На высоком экране первая страница может не создать полосу прокрутки.
   // В таком случае автоматически добираем страницы, пока лента не заполнится.
   useEffect(() => {
@@ -1754,6 +1761,9 @@ export default function DmPage() {
                   rows={1}
                   // Мобилка: клавиатура сжимает экран — доматываем чат к последнему сообщению
                   onFocus={() => {
+                    if (isMobile) scrollChatBottomOnKeyboard(msgsRef.current)
+                  }}
+                  onPointerDown={() => {
                     if (isMobile) scrollChatBottomOnKeyboard(msgsRef.current)
                   }}
                   onChange={(e) => {

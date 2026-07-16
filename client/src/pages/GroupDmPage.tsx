@@ -239,6 +239,10 @@ export default function GroupDmPage() {
     restoreHeightRef.current = null
   }, [messages])
 
+  useLayoutEffect(() => {
+    if (isMobile && pickerTab) scrollChatBottomOnKeyboard(listRef.current)
+  }, [isMobile, pickerTab])
+
   async function loadOlder() {
     if (loading || loadingOlder || !hasMore || !nextCursor) return
     setLoadingOlder(true)
@@ -861,6 +865,9 @@ export default function GroupDmPage() {
                 maxLength={2000}
                 // Мобилка: клавиатура сжимает экран — доматываем чат к последнему сообщению
                 onFocus={() => {
+                  if (isMobile) scrollChatBottomOnKeyboard(listRef.current)
+                }}
+                onPointerDown={() => {
                   if (isMobile) scrollChatBottomOnKeyboard(listRef.current)
                 }}
                 onKeyDown={(event) => {

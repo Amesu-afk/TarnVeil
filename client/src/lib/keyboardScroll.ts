@@ -1,21 +1,67 @@
-// Мобильная клавиатура и лента чата. При фокусе композера экранная клавиатура
-// сжимает viewport, и последние сообщения уезжают под неё — чат выглядит
-// «промотанным вверх». Доматываем ленту вниз трижды: сразу (если клавиатура уже
-// открыта), после паузы (анимация появления) и по факту resize визуального
-// вьюпорта — самый надёжный сигнал, но приходит не во всех WebView одинаково.
-// Слушатель resize одноразовый по таймауту, чтобы не копиться от каждого фокуса.
+// Mobile keyboards and the inline media picker both change the height of the
+// message list asynchronously. A single scroll on focus is too early in some
+// Android WebViews, and focus may not fire at all when the keyboard was hidden
+// with the system Back button while the textarea remained focused.
+//
+// Keep the list pinned for the short transition window and react to the actual
+// container/visual viewport resize. Repeated calls replace the previous session
+// for the same list, so pointerdown + focus do not accumulate listeners.
+const activeSessions = new WeakMap<HTMLElement, () => void>()
+
 export function scrollChatBottomOnKeyboard(container: HTMLElement | null): void {
   if (!container) return
+
+  activeSessions.get(container)?.()
+
+  let stopped = false
+  const timers: number[] = []
+  const frames = new Set<number>()
+  const viewport = window.visualViewport
+
   const scroll = () => {
+    if (stopped || !container.isConnected) return
     container.scrollTop = container.scrollHeight
   }
-  scroll()
-  setTimeout(scroll, 150)
-  setTimeout(scroll, 400)
-  const viewport = window.visualViewport
-  if (viewport) {
-    const onResize = () => scroll()
-    viewport.addEventListener('resize', onResize)
-    setTimeout(() => viewport.removeEventListener('resize', onResize), 1200)
+
+  const scheduleFrame = (callback: () => void) => {
+    const frame = window.requestAnimationFrame(() => {
+      frames.delete(frame)
+      callback()
+    })
+    frames.add(frame)
   }
+
+  const pinBottom = () => {
+    scroll()
+    scheduleFrame(() => {
+      scroll()
+      if (!stopped) scheduleFrame(scroll)
+    })
+  }
+
+  const resizeObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(pinBottom)
+  resizeObserver?.observe(container)
+  viewport?.addEventListener('resize', pinBottom)
+  viewport?.addEventListener('scroll', pinBottom)
+  window.addEventListener('resize', pinBottom)
+
+  const cleanup = () => {
+    if (stopped) return
+    stopped = true
+    timers.forEach((timer) => window.clearTimeout(timer))
+    frames.forEach((frame) => window.cancelAnimationFrame(frame))
+    frames.clear()
+    resizeObserver?.disconnect()
+    viewport?.removeEventListener('resize', pinBottom)
+    viewport?.removeEventListener('scroll', pinBottom)
+    window.removeEventListener('resize', pinBottom)
+    if (activeSessions.get(container) === cleanup) activeSessions.delete(container)
+  }
+
+  activeSessions.set(container, cleanup)
+  pinBottom()
+  for (const delay of [80, 180, 320, 520, 850, 1200]) {
+    timers.push(window.setTimeout(pinBottom, delay))
+  }
+  timers.push(window.setTimeout(cleanup, 1600))
 }
