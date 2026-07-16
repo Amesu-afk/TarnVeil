@@ -690,12 +690,15 @@
   width: 36px;
   padding: 0;
 }
+/* Звонок — в том же оформлении, что и «Написать» (мягкая брендовая заливка);
+   раньше был ярким градиентным пузырём из общего списка shell.css и выбивался из ряда */
 .ms-act.call {
-  color: #fff;
-  background: var(--brand-grad);
+  color: var(--brand);
+  background: var(--brand-soft);
 }
 .ms-act.call:hover {
-  filter: brightness(1.1);
+  background: var(--brand-soft);
+  filter: brightness(1.35);
 }
 .ms-act.danger {
   color: var(--danger);
@@ -913,7 +916,9 @@
    иначе он наезжает на кнопки поиск/звонок/⋯. */
 @media (min-width: 769px) and (max-width: 1080px) {
   .ms-dlg-head {
-    padding-right: 56px;
+    /* Резерв = позиция гамбургера (right: sp-8 − 1px) + его ширина (38px) + зазор (sp-2).
+       Раньше стояло 56px на глаз — кнопка ⋯ склеивалась с гамбургером (перекрытие 13px). */
+    padding-right: calc(var(--sp-8) - 1px + 38px + var(--sp-2));
   }
   /* Гамбургер — по вертикальному центру шапки диалога (шапка 64px, кнопка 38px),
      иначе он с дефолтным top (topnav + sp-8) провисает ниже шапки, поверх ленты. */
