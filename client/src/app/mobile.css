@@ -438,6 +438,33 @@
   padding: var(--sp-3) var(--sp-3) calc(var(--sp-3) + env(safe-area-inset-bottom));
 }
 
+/* Пикер медиа на телефоне занимает место экранной клавиатуры: строка ввода
+   остаётся над ним, а лента чата сжимается на высоту панели, как в Telegram.
+   На десктопе .gif-picker по-прежнему остаётся всплывающим поповером. */
+.app-root.mobile .th-composer {
+  display: flex;
+  flex-direction: column;
+}
+
+.app-root.mobile .ms-composer .gif-picker,
+.app-root.mobile .th-composer .gif-picker {
+  position: static;
+  order: 100;
+  width: 100%;
+  max-width: none;
+  height: min(42dvh, 340px);
+  min-height: 0;
+  margin-top: 4px;
+  box-shadow: none;
+}
+
+.app-root.mobile .ms-composer .gif-picker-body,
+.app-root.mobile .th-composer .gif-picker-body {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+}
+
 /* Шторка «Сведения» (мобильная инфо-панель диалога: профиль, ник, закреплённые,
    общие сообщества, медиа) — выезжает поверх чата по тапу на имя в шапке. */
 .ms-info-sheet {

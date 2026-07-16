@@ -25,7 +25,7 @@ import { cx } from '../lib/ui'
 import { api, fileUrl } from '../lib/api'
 import { decryptList, getStatus, encryptFile, decryptFile } from '../lib/e2ee'
 import { downscaleImage } from '../lib/image'
-import { formatDayLabel, formatLastSeen, formatSize, formatTime, isGifOnly, isEmojiOnly, renderContent } from '../lib/format'
+import { formatDayLabel, formatSize, formatTime, isGifOnly, isEmojiOnly, renderContent } from '../lib/format'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData, type Attachment, type DMMessage, type DMReactionSummary, type PersonUser } from '../app/AppData'
 import { useVoiceCtx } from '../app/VoiceProvider'
@@ -198,7 +198,7 @@ export default function DmPage() {
   const { token, user } = useAppCtx()
   const meId = user.id
   const data = useAppData()
-  const { socket, friends, conversations, online, nameOf, nicknames, sendDm, editDm, deleteDm, markDmRead, setActiveDm, notifyDmTyping, setFriendNickname, favorites, toggleFavorite, removeFriend, deleteDmConversation, statusOf } =
+  const { socket, friends, conversations, online, nameOf, nicknames, sendDm, editDm, deleteDm, markDmRead, setActiveDm, notifyDmTyping, setFriendNickname, favorites, toggleFavorite, removeFriend, deleteDmConversation, statusOf, lastSeenLabel } =
     data
   const voice = useVoiceCtx()
   const nav = useNavigate()
@@ -1376,7 +1376,7 @@ export default function DmPage() {
         <ExpandableAvatar name={nameOf(peer)} url={peer.avatarUrl} size={64} online={isOnline} />
         <div className="ms-info-name">{nameOf(peer)}</div>
         <div className={cx('ms-info-status', isOnline && 'online')}>
-          {isOnline ? statusOf(userId) || 'в сети' : formatLastSeen(peer.lastSeenAt)}
+          {isOnline ? statusOf(userId) || 'в сети' : lastSeenLabel(userId, peer.lastSeenAt)}
         </div>
       </div>
 
@@ -1467,7 +1467,7 @@ export default function DmPage() {
           >
             <div className="ms-dlg-name">{nameOf(peer)}</div>
             <div className={cx('ms-dlg-status', isOnline && 'online')}>
-              {isOnline ? statusOf(userId) || 'в сети' : formatLastSeen(peer.lastSeenAt)}
+              {isOnline ? statusOf(userId) || 'в сети' : lastSeenLabel(userId, peer.lastSeenAt)}
             </div>
           </div>
           <div className="ms-dlg-actions">
@@ -1873,7 +1873,7 @@ export default function DmPage() {
             <ExpandableAvatar name={nameOf(peer)} url={peer.avatarUrl} size={72} online={isOnline} />
             <div className="fr-profile-name">{nameOf(peer)}</div>
             <div className={cx('fr-profile-status', isOnline && 'online')}>
-              {isOnline ? statusOf(userId) || 'в сети' : formatLastSeen(peer.lastSeenAt)}
+              {isOnline ? statusOf(userId) || 'в сети' : lastSeenLabel(userId, peer.lastSeenAt)}
             </div>
           </div>
         </Modal>

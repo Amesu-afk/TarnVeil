@@ -12,6 +12,7 @@ import type { Socket } from 'socket.io-client'
 import { api } from '../lib/api'
 import { connectSocket, disconnectSocket } from '../lib/socket'
 import { configure as e2eeConfigure, encryptDmContent, decryptDmContent, decryptList } from '../lib/e2ee'
+import { formatLastSeen } from '../lib/format'
 import { playNotification } from '../lib/sounds'
 import { useAppCtx } from './AppContext'
 
@@ -204,6 +205,7 @@ interface AppData {
   nicknames: Record<string, string>
   setFriendNickname: (userId: string, value: string) => void
   statusOf: (id: string) => string | null
+  lastSeenLabel: (id: string, fallback?: string | null) => string
   setStatus: (text: string) => Promise<void>
   reloadGroupDms: () => void
 }
@@ -225,6 +227,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   e2eeConfigure(token, meId)
 
   const [onlineUsers, setOnlineUsers] = useState<PersonUser[]>([])
+  const [lastSeenById, setLastSeenById] = useState<Record<string, string>>({})
+  const [presenceNow, setPresenceNow] = useState(() => Date.now())
   const [voiceState, setVoiceState] = useState<Record<string, { userId: string }[]>>({})
   const [friends, setFriends] = useState<PersonUser[]>([])
   const [servers, setServers] = useState<Community[]>([])
@@ -250,6 +254,13 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const activeDiscussionRef = useRef<string | null>(null)
   const typingSentRef = useRef(0)
   const nickSaveTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
+
+  // Относительные подписи «был 3 мин назад» должны идти сами, даже если в чате
+  // больше ничего не происходит и React не получает других обновлений состояния.
+  useEffect(() => {
+    const timer = window.setInterval(() => setPresenceNow(Date.now()), 30_000)
+    return () => window.clearInterval(timer)
+  }, [])
 
   const loadFriends = useCallback(async () => {
     try {
@@ -386,11 +397,26 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       )
     }
     sock.on('presence', onPresence)
+    const onPresenceLastSeen = (payload: { id?: string; lastSeenAt?: string }) => {
+      const id = payload?.id
+      const lastSeenAt = payload?.lastSeenAt
+      if (!id || !lastSeenAt) return
+      setLastSeenById((prev) => {
+        const previous = prev[id]
+        if (previous && new Date(previous).getTime() >= new Date(lastSeenAt).getTime()) return prev
+        return { ...prev, [id]: lastSeenAt }
+      })
+      setPresenceNow(Date.now())
+    }
+    sock.on('presence_last_seen', onPresenceLastSeen)
     sock.on('voice_state', (st: Record<string, { userId: string }[]>) => setVoiceState(st || {}))
 
     // Сообщаем серверу, активно ли приложение (видимо ли). На мобилке свёрнутый WebView ещё
     // висит подключённым, поэтому пуш сервер шлёт по «нет активного устройства», а не «оффлайн».
-    const emitAppState = () => sock.emit('app_state', { foreground: !document.hidden })
+    const emitAppState = () => {
+      sock.emit('app_state', { foreground: !document.hidden })
+      if (!document.hidden) setPresenceNow(Date.now())
+    }
     // socket.io не буферизует события за время разрыва: всё, что пришло, пока сокета не было
     // (фоновая вкладка/заморозка, спящий ноут, редеплой, смена сети), в live-состояние не
     // попадёт. После РЕАЛЬНОГО реконнекта перечитываем списки/счётчики, чтобы догнать пропущенное.
@@ -596,6 +622,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       sock.off('connect', onConnect)
       sock.off('disconnect', onDisconnect)
       sock.off('presence', onPresence)
+      sock.off('presence_last_seen', onPresenceLastSeen)
       sock.off('voice_state')
       sock.off('dm_message')
       sock.off('dm_message_updated')
@@ -645,6 +672,18 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     return m
   }, [friends, conversations, onlineUsers])
   const statusOf = useCallback((id: string): string | null => statuses.get(id) || null, [statuses])
+  const lastSeenLabel = useCallback(
+    (id: string, fallback?: string | null): string => {
+      const realtime = lastSeenById[id]
+      const parsedRealtime = realtime ? new Date(realtime).getTime() : 0
+      const parsedFallback = fallback ? new Date(fallback).getTime() : 0
+      const realtimeAt = Number.isFinite(parsedRealtime) ? parsedRealtime : 0
+      const fallbackAt = Number.isFinite(parsedFallback) ? parsedFallback : 0
+      const latest = realtimeAt >= fallbackAt ? realtime : fallback
+      return formatLastSeen(latest, presenceNow)
+    },
+    [lastSeenById, presenceNow]
+  )
 
   // Голос-presence: в каком голосовом канале/звонке сейчас пользователь (из voice_state сокета)
   const voiceByUser = useMemo(() => {
@@ -1071,6 +1110,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     nicknames,
     setFriendNickname,
     statusOf,
+    lastSeenLabel,
     setStatus,
     reloadGroupDms: loadGroupDms,
     reloadServers: loadServers,

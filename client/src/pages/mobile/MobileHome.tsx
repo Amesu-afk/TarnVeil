@@ -11,7 +11,7 @@ import { NotificationsList, useNotifCount } from '../../shell/Notifications'
 import SettingsModal from '../../shell/SettingsModal'
 import { api, fileUrl } from '../../lib/api'
 import { cx } from '../../lib/ui'
-import { formatAgo, formatEventWhen, formatLastSeen, formatTime, renderPreview } from '../../lib/format'
+import { formatAgo, formatEventWhen, formatTime, renderPreview } from '../../lib/format'
 import { attachmentPreview } from '../../lib/messagePreview'
 import { useAppCtx } from '../../app/AppContext'
 import { useAppData, type Conversation, type PersonUser } from '../../app/AppData'
@@ -74,7 +74,7 @@ export default function MobileHome() {
   const nav = useNavigate()
   const { user, token } = useAppCtx()
   const voice = useVoiceCtx()
-  const { conversations, unreadDms, online, nameOf, friends, servers, statusOf } = useAppData()
+  const { conversations, unreadDms, online, nameOf, friends, servers, statusOf, lastSeenLabel } = useAppData()
 
   const [events, setEvents] = useState<UpcomingEvent[]>([])
   useEffect(() => {
@@ -346,7 +346,7 @@ export default function MobileHome() {
             <ExpandableAvatar name={nameOf(profile)} url={profile.avatarUrl} size={76} online={online.has(profile.id)} />
             <div className="m-home-profile-name">{nameOf(profile)}</div>
             <div className={cx('m-home-profile-status', online.has(profile.id) && 'online')}>
-              {online.has(profile.id) ? statusOf(profile.id) || 'в сети' : formatLastSeen(profile.lastSeenAt)}
+              {online.has(profile.id) ? statusOf(profile.id) || 'в сети' : lastSeenLabel(profile.id, profile.lastSeenAt)}
             </div>
             <button
               type="button"

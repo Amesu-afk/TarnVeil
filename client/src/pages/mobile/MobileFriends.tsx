@@ -6,7 +6,6 @@ import Modal from '../../components/ui/Modal'
 import { Icon } from '../../components/ui/Icon'
 import MobileHeader from '../../shell/MobileHeader'
 import { cx } from '../../lib/ui'
-import { formatLastSeen } from '../../lib/format'
 import { useAppData, type FriendRequest, type PersonUser } from '../../app/AppData'
 import { useVoiceCtx } from '../../app/VoiceProvider'
 import './mobile-ui.css'
@@ -25,7 +24,7 @@ export default function MobileFriends() {
   const data = useAppData()
   const voice = useVoiceCtx()
   const nav = useNavigate()
-  const { friends, incoming, outgoing, favorites, online, nameOf, statusOf } = data
+  const { friends, incoming, outgoing, favorites, online, nameOf, statusOf, lastSeenLabel } = data
 
   const [tab, setTab] = useState<Tab>('all')
   const [searchOpen, setSearchOpen] = useState(false)
@@ -117,7 +116,7 @@ export default function MobileFriends() {
               {fav && <Icon name="star" size={12} className="mf-star" />}
             </div>
             <div className={cx('mf-row-status', on && 'online')}>
-              {on ? statusOf(f.id) || 'в сети' : formatLastSeen(f.lastSeenAt)}
+              {on ? statusOf(f.id) || 'в сети' : lastSeenLabel(f.id, f.lastSeenAt)}
             </div>
           </div>
         </button>
@@ -283,7 +282,7 @@ export default function MobileFriends() {
             <ExpandableAvatar name={nameOf(profile)} url={profile.avatarUrl} size={72} online={online.has(profile.id)} />
             <div className="mf-profile-name">{nameOf(profile)}</div>
             <div className={cx('mf-profile-status', online.has(profile.id) && 'online')}>
-              {online.has(profile.id) ? statusOf(profile.id) || 'в сети' : formatLastSeen(profile.lastSeenAt)}
+              {online.has(profile.id) ? statusOf(profile.id) || 'в сети' : lastSeenLabel(profile.id, profile.lastSeenAt)}
             </div>
             <div className="mf-profile-actions">
               <button

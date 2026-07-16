@@ -5,7 +5,7 @@ import Modal from '../components/ui/Modal'
 import { Icon } from '../components/ui/Icon'
 import UserAudioMenu, { type UserAudioMenuState } from '../components/ui/UserAudioMenu'
 import { cx } from '../lib/ui'
-import { formatLastSeen, renderPreview } from '../lib/format'
+import { renderPreview } from '../lib/format'
 import { attachmentPreview } from '../lib/messagePreview'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData, type PersonUser } from '../app/AppData'
@@ -136,7 +136,7 @@ export default function CallScreen() {
   const v = useVoiceCtx()
   const { user } = useAppCtx()
   const data = useAppData()
-  const { nameOf, conversations, online } = data
+  const { nameOf, conversations, online, lastSeenLabel } = data
   const isMobile = useIsMobile()
   const nav = useNavigate()
   const [addOpen, setAddOpen] = useState(false)
@@ -510,7 +510,7 @@ export default function CallScreen() {
             <Avatar name={nameOf(peer)} url={peer.avatarUrl} size={36} online={online.has(peer.id)} />
             <div className="cs-rrow-info">
               <div className="cs-rrow-name">{nameOf(peer)}</div>
-              <div className="cs-rrow-sub">{online.has(peer.id) ? 'звоним…' : formatLastSeen(peer.lastSeenAt)}</div>
+              <div className="cs-rrow-sub">{online.has(peer.id) ? 'звоним…' : lastSeenLabel(peer.id, peer.lastSeenAt)}</div>
             </div>
           </div>
         )}

@@ -68,8 +68,8 @@ function summarizeDmReactions(rows: { emoji: string; userId: string }[], viewerI
 }
 
 const dmMessageInclude = {
-  sender: { select: { id: true, username: true, displayName: true, avatarUrl: true } },
-  recipient: { select: { id: true, username: true, displayName: true, avatarUrl: true } },
+  sender: { select: { id: true, username: true, displayName: true, avatarUrl: true, lastSeenAt: true } },
+  recipient: { select: { id: true, username: true, displayName: true, avatarUrl: true, lastSeenAt: true } },
   replyTo: {
     select: {
       id: true,
@@ -124,14 +124,20 @@ function dmMessageOutput(message: DmMessageWithRelations) {
   }
 }
 
-// Кто сейчас онлайн (userId -> данные + число подключений)
-const online = new Map<string, { username: string; displayName: string; statusText: string | null; count: number }>()
+type OnlineEntry = { username: string; displayName: string; statusText: string | null; count: number }
+type PresenceUser = Omit<OnlineEntry, 'count'>
+
+// Подключённые сокеты пользователя. Само соединение ещё не означает «в сети»:
+// Android WebView и скрытая браузерная вкладка могут долго держать сокет в фоне.
+const online = new Map<string, OnlineEntry>()
 
 // Сколько «активных» (foreground) сокетов у пользователя. Клиент шлёт app_state при
 // сворачивании/разворачивании (visibilitychange). Пуш получателю шлём, когда активных нет —
 // иначе свёрнутый Android-WebView ещё висит в online (сокет не отвалился по таймауту), сервер
 // считал бы юзера онлайн и пуш бы не ушёл, а замороженная вкладка сообщение не показывает.
 const foreground = new Map<string, number>()
+const PRESENCE_OFFLINE_GRACE_MS = 25_000
+const presenceOfflineTimers = new Map<string, { timer: NodeJS.Timeout; user: PresenceUser }>()
 function hasForeground(userId: string): boolean {
   return (foreground.get(userId) || 0) > 0
 }
@@ -142,6 +148,14 @@ function removeForeground(userId: string): void {
   const n = Math.max(0, (foreground.get(userId) || 0) - 1)
   if (n === 0) foreground.delete(userId)
   else foreground.set(userId, n)
+}
+
+function presenceUser(entry: OnlineEntry): PresenceUser {
+  return {
+    username: entry.username,
+    displayName: entry.displayName,
+    statusText: entry.statusText
+  }
 }
 
 // Кто в каких голосовых каналах: channelId -> Map<socketId, {userId, username, displayName}>
@@ -186,12 +200,17 @@ const pendingCalls = new Map<string, { from: CallFrom; room: string; timer: Node
 const PENDING_CALL_TTL = 45000 // 45с — сколько ждём, пока вызываемый откроет приложение
 
 function presenceList() {
-  return Array.from(online.entries()).map(([id, v]) => ({
-    id,
-    username: v.username,
-    displayName: v.displayName,
-    statusText: v.statusText
-  }))
+  const result = new Map<string, PresenceUser>()
+  for (const [id, entry] of online) {
+    if (hasForeground(id)) result.set(id, presenceUser(entry))
+  }
+  // Короткий grace-период не даёт статусу мигать при переключении приложения,
+  // смене сети или быстрой перезагрузке страницы. Сокет уже может закрыться,
+  // поэтому данные пользователя храним вместе с таймером отдельно от online.
+  for (const [id, pending] of presenceOfflineTimers) {
+    if (!result.has(id)) result.set(id, pending.user)
+  }
+  return Array.from(result.entries()).map(([id, user]) => ({ id, ...user }))
 }
 
 // Состояние голосовых каналов: { channelId: [{socketId, userId, username, displayName}] }
@@ -264,6 +283,42 @@ const spamTracker = new Map<string, number[]>()
 
 export function setupSocket(io: Server) {
   setIO(io) // дать REST-роутам возможность слать события через сокет (друзья/личка)
+
+  const cancelPresenceOffline = (userId: string): boolean => {
+    const pending = presenceOfflineTimers.get(userId)
+    if (!pending) return false
+    clearTimeout(pending.timer)
+    presenceOfflineTimers.delete(userId)
+    return true
+  }
+
+  const touchLastSeen = (userId: string, at = new Date()) => {
+    // updateMany с условием сохраняет время монотонным: параллельные disconnect/connect
+    // с разных устройств не смогут поздним ответом откатить lastSeenAt назад.
+    prisma.user.updateMany({
+      where: { id: userId, OR: [{ lastSeenAt: null }, { lastSeenAt: { lt: at } }] },
+      data: { lastSeenAt: at }
+    }).catch(() => {})
+  }
+
+  const schedulePresenceOffline = (userId: string, user: PresenceUser) => {
+    if (hasForeground(userId) || presenceOfflineTimers.has(userId)) return
+    const timer = setTimeout(() => {
+      const pending = presenceOfflineTimers.get(userId)
+      if (!pending || pending.timer !== timer) return
+      presenceOfflineTimers.delete(userId)
+      if (hasForeground(userId)) return
+
+      const lastSeenAt = new Date()
+      touchLastSeen(userId, lastSeenAt)
+      // Отдельное событие сохраняет обратную совместимость: старые клиенты продолжат
+      // читать массив presence, новые сразу получат точное серверное время выхода.
+      io.emit('presence_last_seen', { id: userId, lastSeenAt: lastSeenAt.toISOString() })
+      io.emit('presence', presenceList())
+    }, PRESENCE_OFFLINE_GRACE_MS)
+    timer.unref()
+    presenceOfflineTimers.set(userId, { timer, user })
+  }
 
   function clearCallInvite(call: CallState, inviteeId: string) {
     const timer = call.inviteTimers.get(inviteeId)
@@ -518,6 +573,8 @@ export function setupSocket(io: Server) {
       .then((ms) => ms.forEach((m) => socket.join(`server:${m.serverId}`)))
       .catch(() => {})
 
+    // Новое активное устройство отменяет отложенный переход в офлайн.
+    cancelPresenceOffline(user.userId)
     const entry = online.get(user.userId)
     if (entry) entry.count++
     else
@@ -530,6 +587,9 @@ export function setupSocket(io: Server) {
     // Новый сокет считаем активным (foreground); клиент уточнит через app_state, если свёрнут.
     socket.data.foreground = true
     addForeground(user.userId)
+    // Даже если процесс аварийно перезапустится и disconnect не успеет записаться,
+    // в БД останется хотя бы время последнего успешного активного подключения.
+    touchLastSeen(user.userId)
     io.emit('presence', presenceList())
 
     const deliverPendingCall = () => {
@@ -547,11 +607,19 @@ export function setupSocket(io: Server) {
     on('app_state', ({ foreground: fg }: { foreground?: boolean }) => {
       const next = fg !== false
       if (socket.data.foreground === next) return
+      const wasPresent = hasForeground(user.userId) || presenceOfflineTimers.has(user.userId)
       socket.data.foreground = next
       if (next) {
+        cancelPresenceOffline(user.userId)
         addForeground(user.userId)
+        touchLastSeen(user.userId)
         deliverPendingCall()
-      } else removeForeground(user.userId)
+        if (!wasPresent) io.emit('presence', presenceList())
+      } else {
+        removeForeground(user.userId)
+        const current = online.get(user.userId)
+        if (current && !hasForeground(user.userId)) schedulePresenceOffline(user.userId, presenceUser(current))
+      }
     })
     sendVoiceStateToSocket(socket).catch(() => {})
 
@@ -1507,15 +1575,19 @@ export function setupSocket(io: Server) {
     })
 
     on('disconnect', () => {
+      const wasPresent = hasForeground(user.userId) || presenceOfflineTimers.has(user.userId)
+      const entryBeforeDisconnect = online.get(user.userId)
+      const userForPresence = entryBeforeDisconnect ? presenceUser(entryBeforeDisconnect) : null
       if (socket.data.foreground) removeForeground(user.userId)
       const e = online.get(user.userId)
       if (e) {
         e.count--
-        if (e.count <= 0) {
-          online.delete(user.userId)
-          // запоминаем «последний раз в сети»
-          prisma.user.update({ where: { id: user.userId }, data: { lastSeenAt: new Date() } }).catch(() => {})
-        }
+        if (e.count <= 0) online.delete(user.userId)
+      }
+      // Если пользователь уже был признан офлайн (фоновый сокет отключился после
+      // истечения grace), не возвращаем его ошибочно в online ещё на 25 секунд.
+      if (wasPresent && !hasForeground(user.userId) && userForPresence) {
+        schedulePresenceOffline(user.userId, userForPresence)
       }
       io.emit('presence', presenceList())
 

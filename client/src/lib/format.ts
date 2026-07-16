@@ -15,19 +15,26 @@ export function displayOf(u: { username: string; displayName?: string | null }):
 }
 
 // «Был(а) в сети» — относительное время (1-в-1 как в старом интерфейсе).
-export function formatLastSeen(iso?: string | null): string {
+export function formatLastSeen(iso?: string | null, now = Date.now()): string {
   if (!iso) return 'не в сети'
-  const sec = Math.floor((Date.now() - new Date(iso).getTime()) / 1000)
+  const timestamp = new Date(iso).getTime()
+  if (!Number.isFinite(timestamp)) return 'не в сети'
+  const sec = Math.max(0, Math.floor((now - timestamp) / 1000))
   if (sec < 60) return 'был(а) только что'
   const min = Math.floor(sec / 60)
   if (min < 60) return `был(а) ${min} мин назад`
   const hr = Math.floor(min / 60)
   if (hr < 24) return `был(а) ${hr} ч назад`
   const d = new Date(iso)
-  const yest = new Date()
+  const yest = new Date(now)
   yest.setDate(yest.getDate() - 1)
   if (d.toDateString() === yest.toDateString()) return 'был(а) вчера'
-  return 'был(а) ' + d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })
+  const includeYear = d.getFullYear() !== new Date(now).getFullYear()
+  return 'был(а) ' + d.toLocaleDateString('ru-RU', {
+    day: 'numeric',
+    month: 'long',
+    ...(includeYear ? { year: 'numeric' as const } : {})
+  })
 }
 
 // Время сообщения «ЧЧ:ММ».

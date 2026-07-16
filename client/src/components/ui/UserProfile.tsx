@@ -11,7 +11,6 @@ import { useNavigate } from 'react-router-dom'
 import { useAppCtx } from '../../app/AppContext'
 import { useAppData, type PersonUser } from '../../app/AppData'
 import { useVoiceCtx } from '../../app/VoiceProvider'
-import { formatLastSeen } from '../../lib/format'
 import { cx } from '../../lib/ui'
 import Avatar from './Avatar'
 import ExpandableAvatar from './ExpandableAvatar'
@@ -97,7 +96,7 @@ export function UserProfileProvider({ children }: { children: ReactNode }) {
             <div className="user-profile-name">{data.nameOf(profile)}</div>
             <div className="user-profile-username">@{profile.username}</div>
             <div className={cx('user-profile-status', online && 'online')}>
-              {online ? data.statusOf(profile.id) || 'в сети' : formatLastSeen(profile.lastSeenAt)}
+              {online ? data.statusOf(profile.id) || 'в сети' : data.lastSeenLabel(profile.id, profile.lastSeenAt)}
             </div>
             {!me && (
               <div className="user-profile-actions">

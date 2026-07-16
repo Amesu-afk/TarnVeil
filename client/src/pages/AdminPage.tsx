@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useAppCtx } from '../app/AppContext'
+import { useAppData } from '../app/AppData'
 import PageShell from '../components/ui/PageShell'
 import Modal from '../components/ui/Modal'
 import Avatar from '../components/ui/Avatar'
 import { Icon } from '../components/ui/Icon'
 import { api } from '../lib/api'
 import { cx } from '../lib/ui'
-import { formatLastSeen, formatAgo, plural } from '../lib/format'
+import { formatAgo, plural } from '../lib/format'
 import './admin.css'
 
 interface AdminUser {
@@ -104,6 +105,7 @@ type Tab = 'overview' | 'users' | 'reports' | 'audit' | 'announcements'
 // Админ-панель: единое «пространство» для модерации платформы (только для администратора).
 export default function AdminPage() {
   const { user, token } = useAppCtx()
+  const { lastSeenLabel } = useAppData()
   const [tab, setTab] = useState<Tab>('overview')
   const [stats, setStats] = useState<AdminStats | null>(null)
   const [users, setUsers] = useState<AdminUser[] | null>(null)
@@ -435,7 +437,7 @@ export default function AdminPage() {
                           {plural(u._count?.messages ?? 0, 'сообщение', 'сообщения', 'сообщений')} ·{' '}
                           {u._count?.ownedServers ?? 0}{' '}
                           {plural(u._count?.ownedServers ?? 0, 'сообщество', 'сообщества', 'сообществ')} ·{' '}
-                          {formatLastSeen(u.lastSeenAt)}
+                          {lastSeenLabel(u.id, u.lastSeenAt)}
                         </div>
                         {banned && (
                           <div className="adm-baninfo">

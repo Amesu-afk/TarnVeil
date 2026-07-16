@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type { FastifyInstance } from 'fastify'
@@ -8,6 +8,8 @@ import { makeApp, closeApp, registerUser, authHeader, type TestUser } from './he
 // проверяем и нормализацию ответа, и что прокси правильно строит запросы.
 let klipyMock: Server
 let klipyRequests: string[] = []
+let klipyDelayMs = 0
+let klipyUnavailable = false
 
 const KLIPY_PAGE = {
   result: true,
@@ -37,8 +39,17 @@ describe('GET /gifs (прокси к Klipy)', () => {
   beforeAll(async () => {
     klipyMock = createServer((req, res) => {
       klipyRequests.push(req.url || '')
-      res.setHeader('Content-Type', 'application/json')
-      res.end(JSON.stringify(KLIPY_PAGE))
+      const respond = () => {
+        if (klipyUnavailable) {
+          res.statusCode = 503
+          res.end('unavailable')
+          return
+        }
+        res.setHeader('Content-Type', 'application/json')
+        res.end(JSON.stringify(KLIPY_PAGE))
+      }
+      if (klipyDelayMs) setTimeout(respond, klipyDelayMs)
+      else respond()
     })
     await new Promise<void>((resolve) => klipyMock.listen(0, '127.0.0.1', resolve))
     const { port } = klipyMock.address() as AddressInfo
@@ -114,5 +125,44 @@ describe('GET /gifs (прокси к Klipy)', () => {
     expect(res2.statusCode).toBe(200)
     expect(klipyRequests.length).toBe(before + 1)
     expect(res2.json()).toEqual(res1.json())
+    expect(res2.headers['x-gif-cache']).toBe('hit')
+    expect(res2.headers['cache-control']).toContain('stale-while-revalidate')
+  })
+
+  it('объединяет одинаковые параллельные запросы в один запрос к Klipy', async () => {
+    process.env.KLIPY_API_KEY = 'test-key'
+    klipyDelayMs = 30
+    const before = klipyRequests.length
+    try {
+      const [res1, res2] = await Promise.all([
+        app.inject({ method: 'GET', url: '/gifs?q=параллельный', headers: authHeader(user) }),
+        app.inject({ method: 'GET', url: '/gifs?q=параллельный', headers: authHeader(user) })
+      ])
+      expect(res1.statusCode).toBe(200)
+      expect(res2.statusCode).toBe(200)
+      expect(klipyRequests.length).toBe(before + 1)
+    } finally {
+      klipyDelayMs = 0
+    }
+  })
+
+  it('мгновенно отдаёт последние данные при временном сбое Klipy', async () => {
+    process.env.KLIPY_API_KEY = 'test-key'
+    const initialNow = Date.now()
+    const now = vi.spyOn(Date, 'now').mockReturnValue(initialNow)
+    try {
+      const first = await app.inject({ method: 'GET', url: '/gifs?q=устаревший', headers: authHeader(user) })
+      expect(first.statusCode).toBe(200)
+
+      now.mockReturnValue(initialNow + 6 * 60 * 1000)
+      klipyUnavailable = true
+      const second = await app.inject({ method: 'GET', url: '/gifs?q=устаревший', headers: authHeader(user) })
+      expect(second.statusCode).toBe(200)
+      expect(second.headers['x-gif-cache']).toBe('stale')
+      expect(second.json()).toEqual(first.json())
+    } finally {
+      klipyUnavailable = false
+      now.mockRestore()
+    }
   })
 })

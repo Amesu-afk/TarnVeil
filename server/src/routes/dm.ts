@@ -53,14 +53,14 @@ export async function dmRoutes(app: FastifyInstance) {
         attachmentUrl: true,
         attachmentName: true,
         attachmentType: true,
-        sender: { select: { id: true, username: true, displayName: true, avatarUrl: true } },
-        recipient: { select: { id: true, username: true, displayName: true, avatarUrl: true } }
+        sender: { select: { id: true, username: true, displayName: true, avatarUrl: true, lastSeenAt: true } },
+        recipient: { select: { id: true, username: true, displayName: true, avatarUrl: true, lastSeenAt: true } }
       }
     })
 
     const seen = new Set<string>()
     const conversations: {
-      user: { id: string; username: string; displayName: string | null; avatarUrl: string | null }
+      user: { id: string; username: string; displayName: string | null; avatarUrl: string | null; lastSeenAt: Date | null }
       lastMessageId: string
       lastContent: string
       lastAt: Date

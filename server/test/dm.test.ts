@@ -8,12 +8,14 @@ describe('приватность личных сообщений', () => {
   let userB: TestUser
   let outsider: TestUser
   let messageId: string
+  const userBLastSeenAt = new Date('2026-07-15T12:34:56.000Z')
 
   beforeAll(async () => {
     app = await makeApp()
     userA = await registerUser(app)
     userB = await registerUser(app)
     outsider = await registerUser(app)
+    await prisma.user.update({ where: { id: userB.id }, data: { lastSeenAt: userBLastSeenAt } })
 
     // HTTP не создаёт личные сообщения (это идёт через Socket.IO — вне охвата этих
     // серверных тестов), поэтому переписку заводим напрямую через Prisma и проверяем
@@ -61,7 +63,7 @@ describe('приватность личных сообщений', () => {
     expect(res.statusCode).toBe(200)
     const body = res.json() as {
       conversations: {
-        user: { id: string }
+        user: { id: string; lastSeenAt: string | null }
         lastContent: string
         lastAttachmentUrl: string | null
         lastAttachmentName: string | null
@@ -70,6 +72,7 @@ describe('приватность личных сообщений', () => {
     }
     const conversation = body.conversations.find((item) => item.user.id === userB.id)
     expect(conversation).toMatchObject({
+      user: { id: userB.id, lastSeenAt: userBLastSeenAt.toISOString() },
       lastContent: '',
       lastAttachmentUrl: '/uploads/voice-test.webm',
       lastAttachmentName: 'Голосовое сообщение.webm',

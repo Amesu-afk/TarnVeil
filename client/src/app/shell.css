@@ -2480,6 +2480,10 @@ button:is(
   width: 100%;
   background: var(--surface-2);
 }
+.gif-picker-item img.load-error {
+  min-height: 96px;
+  object-fit: contain;
+}
 .gif-picker-item:hover {
   outline: 2px solid var(--brand);
 }

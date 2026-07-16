@@ -6,7 +6,6 @@ import ExpandableAvatar from '../components/ui/ExpandableAvatar'
 import Modal from '../components/ui/Modal'
 import { Icon } from '../components/ui/Icon'
 import { cx } from '../lib/ui'
-import { formatLastSeen } from '../lib/format'
 import { useAppData, type FriendRequest, type PersonUser } from '../app/AppData'
 import { useVoiceCtx } from '../app/VoiceProvider'
 import { useIsMobile } from '../lib/useIsMobile'
@@ -105,7 +104,7 @@ function DesktopFriends() {
               {nameOf(f)}
             </div>
             <div className={cx('fr-card-status', on && 'online')}>
-              {on ? data.statusOf(f.id) || 'в сети' : formatLastSeen(f.lastSeenAt)}
+              {on ? data.statusOf(f.id) || 'в сети' : data.lastSeenLabel(f.id, f.lastSeenAt)}
             </div>
           </div>
         </button>
@@ -139,7 +138,7 @@ function DesktopFriends() {
               {fav && <Icon name="star" size={13} className="fr-star" />}
             </div>
             <div className={cx('fr-row-status', on && 'online')}>
-              {on ? data.statusOf(f.id) || 'в сети' : formatLastSeen(f.lastSeenAt)}
+              {on ? data.statusOf(f.id) || 'в сети' : data.lastSeenLabel(f.id, f.lastSeenAt)}
             </div>
           </div>
         </button>
@@ -344,7 +343,7 @@ function DesktopFriends() {
             <ExpandableAvatar name={nameOf(profile)} url={profile.avatarUrl} size={72} online={online.has(profile.id)} />
             <div className="fr-profile-name">{nameOf(profile)}</div>
             <div className={cx('fr-profile-status', online.has(profile.id) && 'online')}>
-              {online.has(profile.id) ? data.statusOf(profile.id) || 'в сети' : formatLastSeen(profile.lastSeenAt)}
+              {online.has(profile.id) ? data.statusOf(profile.id) || 'в сети' : data.lastSeenLabel(profile.id, profile.lastSeenAt)}
             </div>
             <div className="fr-profile-actions">
               <button

@@ -6,8 +6,11 @@ import { requireActiveUser } from '../lib/requireActiveUser'
 // Env читаем в обработчике, а не на уровне модуля: тесты подставляют KLIPY_API_BASE
 // (локальный мок вместо реального API) уже после импорта приложения.
 const PER_PAGE = 24 // у Klipy минимум 8, максимум 50
-const CACHE_TTL = 5 * 60 * 1000
+const SEARCH_CACHE_TTL = 5 * 60 * 1000
+const TRENDING_CACHE_TTL = 15 * 60 * 1000
+const STALE_TTL = 6 * 60 * 60 * 1000
 const CACHE_MAX = 200
+const UPSTREAM_TIMEOUT = 6000
 
 export type GifItem = {
   id: string
@@ -20,7 +23,10 @@ export type GifItem = {
 
 type GifPage = { items: GifItem[]; hasNext: boolean }
 
-const cache = new Map<string, { expiresAt: number; data: GifPage }>()
+type CacheEntry = { freshUntil: number; staleUntil: number; data: GifPage }
+
+const cache = new Map<string, CacheEntry>()
+const inFlight = new Map<string, Promise<GifPage>>()
 
 // Достаёт первый доступный вариант файла: у Klipy item.file устроен как
 // { hd: { gif: {url,width,height}, webp: {...} }, md: {...}, sm: {...}, xs: {...} }.
@@ -66,6 +72,40 @@ function normalizeItem(item: any): GifItem | null {
   }
 }
 
+async function fetchPage(url: string): Promise<GifPage> {
+  const res = await fetch(url, { signal: AbortSignal.timeout(UPSTREAM_TIMEOUT) })
+  if (!res.ok) throw new Error(`HTTP ${res.status}`)
+  const body: any = await res.json()
+  if (!Array.isArray(body?.data?.data)) throw new Error('Unexpected GIF response')
+  const raw: any[] = body.data.data
+  return {
+    items: raw.map(normalizeItem).filter((item): item is GifItem => item !== null),
+    hasNext: !!body?.data?.has_next
+  }
+}
+
+// Одинаковые холодные запросы от нескольких клиентов не должны одновременно
+// дёргать Klipy. Один запрос обновляет общий кэш, остальные ждут тот же Promise.
+function refreshPage(cacheKey: string, url: string, freshTtl: number): Promise<GifPage> {
+  const pending = inFlight.get(cacheKey)
+  if (pending) return pending
+
+  const request = fetchPage(url)
+    .then((data) => {
+      const now = Date.now()
+      if (cache.size >= CACHE_MAX && !cache.has(cacheKey)) cache.delete(cache.keys().next().value as string)
+      cache.set(cacheKey, {
+        freshUntil: now + freshTtl,
+        staleUntil: now + STALE_TTL,
+        data
+      })
+      return data
+    })
+    .finally(() => inFlight.delete(cacheKey))
+  inFlight.set(cacheKey, request)
+  return request
+}
+
 export async function gifRoutes(app: FastifyInstance) {
   // GET /gifs?q=котики&page=1&kind=stickers — поиск; пустой q — трендовые.
   // kind=gifs (по умолчанию) или stickers — у Klipy это два одинаковых по формату каталога.
@@ -83,7 +123,15 @@ export async function gifRoutes(app: FastifyInstance) {
 
     const cacheKey = `${catalog}|${query}|${pageNum}`
     const cached = cache.get(cacheKey)
-    if (cached && cached.expiresAt > Date.now()) return reply.send(cached.data)
+    const now = Date.now()
+    const freshTtl = query ? SEARCH_CACHE_TTL : TRENDING_CACHE_TTL
+    const browserTtl = Math.floor(freshTtl / 1000)
+    const sendPage = (data: GifPage, cacheState: 'hit' | 'stale' | 'miss') => reply
+      .header('Cache-Control', `private, max-age=${browserTtl}, stale-while-revalidate=3600`)
+      .header('X-Gif-Cache', cacheState)
+      .send(data)
+
+    if (cached?.freshUntil && cached.freshUntil > now) return sendPage(cached.data, 'hit')
 
     // rating=pg-13 — контент-фильтр Klipy (как у Discord по умолчанию)
     const base = process.env.KLIPY_API_BASE || 'https://api.klipy.com'
@@ -92,24 +140,18 @@ export async function gifRoutes(app: FastifyInstance) {
       ? `${base}/api/v1/${key}/${catalog}/search?q=${encodeURIComponent(query)}&${params}`
       : `${base}/api/v1/${key}/${catalog}/trending?${params}`
 
-    let body: any
+    // Просроченные тренды/результаты показываем сразу и обновляем в фоне. Временная
+    // недоступность Klipy больше не превращает уже работавший пикер в пустую панель.
+    if (cached?.staleUntil && cached.staleUntil > now) {
+      void refreshPage(cacheKey, url, freshTtl).catch(() => undefined)
+      return sendPage(cached.data, 'stale')
+    }
+
     try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(8000) })
-      if (!res.ok) throw new Error(`HTTP ${res.status}`)
-      body = await res.json()
+      return sendPage(await refreshPage(cacheKey, url, freshTtl), 'miss')
     } catch {
       // Текст ошибки без деталей: URL содержит ключ, наружу его не отдаём
       return reply.code(502).send({ error: 'GIF-сервис сейчас недоступен' })
     }
-
-    const raw: any[] = Array.isArray(body?.data?.data) ? body.data.data : []
-    const data: GifPage = {
-      items: raw.map(normalizeItem).filter((item): item is GifItem => item !== null),
-      hasNext: !!body?.data?.has_next
-    }
-
-    if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value as string)
-    cache.set(cacheKey, { expiresAt: Date.now() + CACHE_TTL, data })
-    return reply.send(data)
   })
 }

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type UIEvent } from 'react'
-import { api } from '../lib/api'
 import { EMOJI_CATEGORIES } from '../lib/emoji'
+import { loadGifPage, prefetchTrendingMedia } from '../lib/gifSearchCache'
 import {
   getFavGifs,
   getFrequentEmojis,
@@ -13,6 +13,7 @@ import {
 } from '../lib/mediaPrefs'
 import { useAppCtx } from '../app/AppContext'
 import { markSticker } from '../lib/format'
+import { useIsMobile } from '../lib/useIsMobile'
 import EmojiImg from './EmojiImg'
 import { Icon } from './ui/Icon'
 
@@ -57,7 +58,9 @@ export default function MediaPicker({
   mediaEnabled?: boolean
 }) {
   const { token, user } = useAppCtx()
+  const isMobile = useIsMobile()
   const rootRef = useRef<HTMLDivElement>(null)
+  const searchRef = useRef<HTMLInputElement>(null)
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
   const [query, setQuery] = useState('')
@@ -86,6 +89,18 @@ export default function MediaPicker({
     return () => markMediaPickerInteraction()
   }, [])
 
+  // На телефоне пикер заменяет экранную клавиатуру. Снимаем фокус с композера
+  // сразу после открытия, чтобы WebView закрыл клавиатуру и освободил её место.
+  useEffect(() => {
+    if (!isMobile) return
+    const active = document.activeElement
+    if (active instanceof HTMLElement && !rootRef.current?.contains(active)) active.blur()
+  }, [isMobile])
+
+  useEffect(() => {
+    if (mediaEnabled) prefetchTrendingMedia(token)
+  }, [mediaEnabled, token])
+
   // Клик мимо пикера (по чату, полю ввода и т.п.) закрывает его. Кнопку-смайлик
   // ([data-picker-toggle]) пропускаем — она закрывает сама, иначе клик по ней
   // закрыл бы и тут же снова открыл пикер.
@@ -107,7 +122,7 @@ export default function MediaPicker({
     setLoading(true)
     setError('')
     try {
-      const res = await api.searchGifs(q, page, token, kind)
+      const res = await loadGifPage(q, page, token, kind)
       if (seq !== seqRef.current) return
       pageRef.current = page
       setItems((prev) => (append ? [...prev, ...res.items] : res.items))
@@ -149,6 +164,9 @@ export default function MediaPicker({
 
   function switchTab(next: MediaTab) {
     if (next === tab) return
+    // Если пользователь искал GIF и перешёл к стикерам (или обратно), старое
+    // поле поиска не должно удерживать мобильную клавиатуру открытой.
+    if (isMobile) searchRef.current?.blur()
     setQuery('')
     setHasNext(false)
     onTabChange(next)
@@ -168,12 +186,31 @@ export default function MediaPicker({
     onPickGif({ url, title: gif.title, width: gif.width, height: gif.height })
   }
 
-  function gifCell(gif: GifItem, keyPrefix: string) {
+  function gifCell(gif: GifItem, keyPrefix: string, priority = false) {
     const fav = favIds.has(gif.id)
     return (
       <div className="gif-picker-item" key={keyPrefix + gif.id}>
         <button type="button" className="gif-picker-item-pick" title={gif.title || 'GIF'} onClick={() => pickGif(gif)}>
-          <img src={gif.preview} alt={gif.title || 'GIF'} loading="lazy" referrerPolicy="no-referrer" />
+          <img
+            src={gif.preview}
+            alt={gif.title || 'GIF'}
+            loading={priority ? 'eager' : 'lazy'}
+            fetchPriority={priority ? 'high' : 'auto'}
+            decoding="async"
+            width={gif.width || undefined}
+            height={gif.height || undefined}
+            referrerPolicy="no-referrer"
+            onError={(event) => {
+              const image = event.currentTarget
+              if (image.dataset.fallback !== 'full' && gif.preview !== gif.url) {
+                image.dataset.fallback = 'full'
+                image.src = gif.url
+                return
+              }
+              image.dataset.fallback = 'failed'
+              image.classList.add('load-error')
+            }}
+          />
         </button>
         <button
           type="button"
@@ -245,9 +282,10 @@ export default function MediaPicker({
       ) : (
         <>
           <input
+            ref={searchRef}
             className="gif-picker-search"
             value={query}
-            autoFocus
+            autoFocus={!isMobile}
             placeholder={tab === 'stickers' ? 'Поиск стикеров…' : 'Поиск гифок…'}
             onChange={(event) => setQuery(event.target.value)}
             // Enter не должен отправлять форму композера, внутри которой открыт пикер
@@ -257,17 +295,17 @@ export default function MediaPicker({
             {showSections && favs.length > 0 && (
               <>
                 <div className="gif-picker-emoji-cat">Избранные</div>
-                <div className="gif-picker-grid">{favs.map((g) => gifCell(g, 'fav-'))}</div>
+                <div className="gif-picker-grid">{favs.map((g, index) => gifCell(g, 'fav-', index < 4))}</div>
               </>
             )}
             {showSections && frequentShown.length > 0 && (
               <>
                 <div className="gif-picker-emoji-cat">Часто используемые</div>
-                <div className="gif-picker-grid">{frequentShown.map((g) => gifCell(g, 'freq-'))}</div>
+                <div className="gif-picker-grid">{frequentShown.map((g, index) => gifCell(g, 'freq-', favs.length === 0 && index < 4))}</div>
               </>
             )}
             {showSections && items.length > 0 && <div className="gif-picker-emoji-cat">Популярные</div>}
-            {items.length > 0 && <div className="gif-picker-grid">{items.map((g) => gifCell(g, ''))}</div>}
+            {items.length > 0 && <div className="gif-picker-grid">{items.map((g, index) => gifCell(g, '', !showSections && index < 6))}</div>}
             {loading && <div className="gif-picker-state">Загрузка…</div>}
             {!loading && error && <div className="gif-picker-state error">{error}</div>}
             {!loading && !error && items.length === 0 && !showSections && <div className="gif-picker-state">Ничего не нашлось</div>}
