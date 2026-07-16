@@ -20,6 +20,7 @@ export async function adminRoutes(app: FastifyInstance) {
         username: true,
         displayName: true,
         avatarUrl: true,
+        isGuest: true,
         createdAt: true,
         lastSeenAt: true,
         bannedAt: true,

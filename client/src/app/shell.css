@@ -155,7 +155,6 @@ button:is(
   .fr-btn-primary,
   .ms-new-btn,
   .ms-send,
-  .ms-act.call,
   .cm-open,
   .cm-rp-btn.primary,
   .ds-new,
@@ -191,7 +190,6 @@ button:is(
   .fr-btn-primary,
   .ms-new-btn,
   .ms-send,
-  .ms-act.call,
   .cm-open,
   .cm-rp-btn.primary,
   .ds-new,
@@ -227,7 +225,6 @@ button:is(
   .fr-btn-primary,
   .ms-new-btn,
   .ms-send,
-  .ms-act.call,
   .cm-open,
   .cm-rp-btn.primary,
   .ds-new,
@@ -901,6 +898,48 @@ button:is(
   flex: 1;
   min-height: 0;
   overflow: hidden;
+}
+
+/* Плашка гостевого аккаунта — отдельная полоса между навбаром и контентом
+   (.app-root — flex-колонка, .app-main заберёт остальное). */
+.guest-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 14px;
+  background: var(--brand-soft);
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+  color: var(--text);
+}
+.guest-banner-text {
+  flex: 1;
+  min-width: 0;
+}
+.guest-banner-btn {
+  flex-shrink: 0;
+  padding: 4px 12px;
+  border-radius: var(--r-pill);
+  background: var(--brand);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.guest-banner-x {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  padding: 4px;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.guest-banner-x:hover {
+  color: var(--text);
+}
+/* На мобилке плашка — самый верх экрана: уважаем вырез/статус-бар. */
+.app-root.mobile .guest-banner {
+  padding-top: calc(7px + env(safe-area-inset-top));
 }
 /* Обёртка контента раздела: height:100% — чтобы внутренние layout'ы (.page-3col и т.п.)
    с height:100% получили определённую высоту. key={section} в AppShell перезапускает

@@ -272,9 +272,13 @@ export async function bootstrapWithPassword(t: string, uid: string, password: st
   }
 }
 
-// Пере-шифровать приватный ключ новым паролем (при смене пароля). pubKey не меняется,
-// поэтому вся прежняя переписка остаётся читаемой.
-export async function rewrapForNewPassword(newPassword: string): Promise<void> {
+// Пере-шифровать приватный ключ новым паролем (при смене пароля/закреплении гостя).
+// pubKey не меняется, поэтому вся прежняя переписка остаётся читаемой.
+// freshToken ОБЯЗАТЕЛЕН, если смена пароля подняла sessionVersion: токен в этом модуле
+// ещё старый (configure придёт только со следующим рендером), и запрос с ним получил бы
+// 401 → глобальный разлогин прямо посреди смены пароля.
+export async function rewrapForNewPassword(newPassword: string, freshToken?: string): Promise<void> {
+  if (freshToken) token = freshToken
   await ensureLoaded()
   if (!myPriv) return
   const encPriv = await wrapPriv(myPriv, newPassword)

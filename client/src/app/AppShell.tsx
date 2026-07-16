@@ -1,6 +1,7 @@
 import { Suspense } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import TopNav from '../shell/TopNav'
+import GuestBanner from '../shell/GuestBanner'
 import MobileNav from '../shell/MobileNav'
 import VoiceBar from '../shell/VoiceBar'
 import CallBar from '../shell/CallBar'
@@ -17,6 +18,8 @@ import './mobile.css'
 // на узких экранах (телефон/Capacitor) — нижний таб-бар (MobileNav).
 // AppDataProvider держит сокет/presence и общие данные; VoiceProvider — голос (LiveKit),
 // чтобы он не прерывался при переходах. Оба общие для оболочки, но НЕ для /legacy.
+// UserProfileProvider — ВНУТРИ VoiceProvider: из карточки профиля можно позвонить
+// (voice.startCall), поэтому ему нужен голосовой контекст.
 export default function AppShell() {
   const isMobile = useIsMobile()
   const location = useLocation()
@@ -30,10 +33,11 @@ export default function AppShell() {
   const section = location.pathname.split('/')[1] || 'home'
   return (
     <AppDataProvider>
-      <UserProfileProvider>
-        <VoiceProvider>
+      <VoiceProvider>
+        <UserProfileProvider>
           <div className={cx('app-root', isMobile && 'mobile')}>
             {!isMobile && <TopNav />}
+            <GuestBanner />
             <div className="app-main">
               <div className="page-fade" key={section}>
                 <Suspense fallback={<div className="center">Загрузка…</div>}>
@@ -47,8 +51,8 @@ export default function AppShell() {
             <IncomingCall />
             {isMobile && !immersive && <MobileNav />}
           </div>
-        </VoiceProvider>
-      </UserProfileProvider>
+        </UserProfileProvider>
+      </VoiceProvider>
     </AppDataProvider>
   )
 }

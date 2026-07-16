@@ -360,6 +360,52 @@ button.link:hover {
   text-decoration: underline;
 }
 
+/* Разделитель «или» между основной кнопкой входа и гостевой */
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 14px 0 10px;
+  color: var(--text-muted, #9a9aab);
+  font-size: 12px;
+}
+.auth-divider::before,
+.auth-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border, #3a3d45);
+}
+
+/* Гостевой вход — вторичная кнопка: заметная (рамка в цвет бренда), но без заливки,
+   чтобы не спорить с основной «Войти» */
+.auth-guest-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 11px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--brand, #7c5cff);
+  color: var(--brand, #7c5cff);
+  background: transparent;
+  font-size: 14px;
+  font-weight: 600;
+  transition: background 0.15s;
+}
+.auth-guest-btn:hover {
+  background: var(--brand-soft, rgba(124, 92, 255, 0.12));
+}
+.auth-guest-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.auth-guest-btn img {
+  flex-shrink: 0;
+}
+
 /* Кнопка скачивания приложения на экране входа */
 .download-app {
   display: inline-flex;

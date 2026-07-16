@@ -198,6 +198,10 @@
   background: rgba(237, 66, 69, 0.15);
   color: var(--danger);
 }
+.adm-badge.guest {
+  background: rgba(148, 155, 164, 0.15);
+  color: var(--text-muted);
+}
 
 .adm-actions {
   display: flex;

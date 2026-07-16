@@ -9,10 +9,21 @@ interface User {
   username: string
   displayName?: string | null
   isAdmin?: boolean
+  isGuest?: boolean
 }
 
 interface Props {
   onAuth: (token: string, user: User) => void
+}
+
+// Пароль гостевого аккаунта: случайный, пользователю не показывается. Он нужен только
+// здесь и сейчас — сервер сохранит его хэш, а bootstrapWithPassword зашифрует им приватный
+// ключ E2EE. Дальше гость живёт на токене; свои логин/пароль задаст при «закреплении».
+function randomGuestPassword(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(24))
+  let s = ''
+  for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i])
+  return btoa(s).replace(/[+/=]/g, '')
 }
 
 export default function Login({ onAuth }: Props) {
@@ -40,6 +51,23 @@ export default function Login({ onAuth }: Props) {
       await bootstrapWithPassword(data.token, data.user.id, password)
       // Медиа-токен для картинок /uploads/ — ДО onAuth, чтобы первый рендер
       // приложения сразу строил адреса с подписью (иначе 401 до следующего /auth/me)
+      setMediaToken(data.mediaToken)
+      onAuth(data.token, data.user)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Что-то пошло не так')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  // Гостевой вход: без формы — сервер генерирует логин, пароль случайный (см. randomGuestPassword)
+  async function enterAsGuest() {
+    setError('')
+    setBusy(true)
+    try {
+      const guestPassword = randomGuestPassword()
+      const data = await api.guest(guestPassword)
+      await bootstrapWithPassword(data.token, data.user.id, guestPassword)
       setMediaToken(data.mediaToken)
       onAuth(data.token, data.user)
     } catch (err) {
@@ -117,6 +145,16 @@ export default function Login({ onAuth }: Props) {
 
         <button type="submit" className="primary" disabled={busy}>
           {busy ? 'Подождите…' : mode === 'login' ? 'Войти' : 'Зарегистрироваться'}
+        </button>
+
+        {/* Гостевой вход — вторичная кнопка сразу под основной: новичок с инвайт-ссылки
+            должен увидеть путь «попробовать без регистрации», не выискивая его в ссылках */}
+        <div className="auth-divider">
+          <span>или</span>
+        </div>
+        <button type="button" className="auth-guest-btn" onClick={enterAsGuest} disabled={busy}>
+          <img src={logoUrl} alt="" width={18} height={18} aria-hidden="true" />
+          Заглянуть как гость — без регистрации
         </button>
 
         <button

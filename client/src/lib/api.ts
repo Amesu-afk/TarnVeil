@@ -186,6 +186,14 @@ export const api = {
   login: (username: string, password: string) =>
     request('/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) }),
 
+  // Гостевой вход: логин генерирует сервер, пароль — клиент (случайный, пользователю
+  // не показывается; нужен здесь для настройки ключей E2EE при входе)
+  guest: (password: string) => request('/auth/guest', { method: 'POST', body: JSON.stringify({ password }) }),
+
+  // «Закрепить аккаунт»: гость задаёт свои логин и пароль, флаг isGuest снимается
+  claimAccount: (username: string, password: string, token: string) =>
+    request('/auth/claim', { method: 'POST', body: JSON.stringify({ username, password }) }, token),
+
   me: (token: string) => request('/auth/me', {}, token),
 
   // Свежий медиа-токен для /uploads/ (см. setMediaToken) — обновляется в фоне

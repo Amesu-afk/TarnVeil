@@ -14,6 +14,7 @@ import CreateMenu from './CreateMenu'
 import CreateFlows, { type CreateFlow } from './CreateFlows'
 import ThemePicker from './ThemePicker'
 import SettingsModal from './SettingsModal'
+import GuestLogoutConfirm from '../components/GuestLogoutConfirm'
 import { NotificationsList, useNotifCount } from './Notifications'
 import { useQuickSearch } from '../lib/useQuickSearch'
 
@@ -38,6 +39,7 @@ export default function TopNav() {
   const [notifOpen, setNotifOpen] = useState(false)
   const notifWrap = useRef<HTMLDivElement>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [guestLogoutOpen, setGuestLogoutOpen] = useState(false)
   const notifCount = useNotifCount()
   const [search, setSearch] = useState('')
   const [searchOpen, setSearchOpen] = useState(false)
@@ -345,7 +347,16 @@ export default function TopNav() {
                   <Icon name="shield" size={16} /> Админ-панель
                 </button>
               )}
-              <button className="user-menu-logout" onClick={onLogout}>
+              <button
+                className="user-menu-logout"
+                onClick={() => {
+                  // У гостя нет пароля — выход теряет аккаунт навсегда, поэтому подтверждение
+                  if (user.isGuest) {
+                    setUserOpen(false)
+                    setGuestLogoutOpen(true)
+                  } else onLogout()
+                }}
+              >
                 <Icon name="leave" size={16} /> Выйти
               </button>
             </div>
@@ -354,6 +365,7 @@ export default function TopNav() {
       </div>
     </header>
     {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}
+    {guestLogoutOpen && <GuestLogoutConfirm onConfirm={onLogout} onClose={() => setGuestLogoutOpen(false)} />}
     <CreateFlows flow={createFlow} onClose={() => setCreateFlow(null)} />
     </>
   )

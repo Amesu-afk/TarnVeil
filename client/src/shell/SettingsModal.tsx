@@ -5,8 +5,10 @@ import Avatar from '../components/ui/Avatar'
 import ExpandableAvatar from '../components/ui/ExpandableAvatar'
 import AvatarCropModal from '../components/AvatarCropModal'
 import { Icon } from '../components/ui/Icon'
-import { api, appOrigin } from '../lib/api'
+import { api, appOrigin, setMediaToken, IS_ELECTRON } from '../lib/api'
 import { rewrapForNewPassword } from '../lib/e2ee'
+import GuestLogoutConfirm from '../components/GuestLogoutConfirm'
+import { useDesktopUpdate } from '../components/DesktopUpdatePrompt'
 import { cx } from '../lib/ui'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData } from '../app/AppData'
@@ -31,21 +33,23 @@ const TABS: { id: SettingsTab; label: string; sub: string }[] = [
   { id: 'voice', label: 'Голос и звук', sub: 'Устройства и обработка микрофона' },
   { id: 'notifications', label: 'Уведомления', sub: 'Что присылать в push' },
   { id: 'privacy', label: 'Приватность', sub: 'Блокировки и данные' },
-  { id: 'updates', label: 'Обновление', sub: 'Проверка версии и установка Android' },
+  { id: 'updates', label: 'Обновление', sub: 'Проверка версии и установка новых сборок' },
   { id: 'account', label: 'Аккаунт', sub: 'Пароль, сессия и удаление' },
 ]
 
 // Настройки аккаунта, разбитые на вкладки (навигация слева, как в Discord):
 // профиль, голос и звук, уведомления, приватность, аккаунт.
-// Открывается из меню аккаунта (десктоп — TopNav, мобилка — шапка «Главной»).
-export default function SettingsModal({ onClose }: { onClose: () => void }) {
+// Открывается из меню аккаунта (десктоп — TopNav, мобилка — шапка «Главной»);
+// initialTab — чтобы гостевой баннер открывал сразу вкладку «Аккаунт».
+export default function SettingsModal({ onClose, initialTab }: { onClose: () => void; initialTab?: SettingsTab }) {
   const { user, token, onUserUpdate, onLogout, onTokenUpdate } = useAppCtx()
   const { statusOf, setStatus } = useAppData()
   const voice = useVoiceCtx()
   const androidUpdate = useAndroidUpdate()
+  const desktopUpdate = useDesktopUpdate()
   const nav = useNavigate()
 
-  const [tab, setTab] = useState<SettingsTab>('profile')
+  const [tab, setTab] = useState<SettingsTab>(initialTab ?? 'profile')
 
   const [nick, setNick] = useState(user.displayName || '')
   const [statusDraft, setStatusDraft] = useState(() => statusOf(user.id) || '')
@@ -60,6 +64,13 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
   const [pwCur, setPwCur] = useState('')
   const [pwNew, setPwNew] = useState('')
   const [pwMsg, setPwMsg] = useState('')
+
+  // «Закрепить аккаунт» (только для гостя): свои логин + пароль вместо сгенерированных
+  const [claimU, setClaimU] = useState('')
+  const [claimPw, setClaimPw] = useState('')
+  const [claimMsg, setClaimMsg] = useState('')
+  const [claimBusy, setClaimBusy] = useState(false)
+  const [guestLogoutOpen, setGuestLogoutOpen] = useState(false)
 
   const [blocked, setBlocked] = useState<AdminUser[] | null>(null)
 
@@ -190,14 +201,47 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
       // Сервер увеличил sessionVersion (отзыв старых токенов на других устройствах) и
       // выдал новый — сохраняем его, иначе эта же сессия вылетит на следующем запросе.
       if (res?.token) onTokenUpdate(res.token)
+      // Медиа-токен тоже привязан к sessionVersion — без свежего картинки /uploads/ дадут 401
+      if (res?.mediaToken) setMediaToken(res.mediaToken)
       // Перешифровать приватный ключ E2EE под новый пароль, иначе после следующего входа
       // его нельзя будет расшифровать и старая переписка станет недоступна на новых устройствах.
-      await rewrapForNewPassword(pwNew)
+      // Свежий токен передаём явно: модуль e2ee ещё держит отозванный (sessionVersion вырос).
+      await rewrapForNewPassword(pwNew, res.token)
       setPwMsg('Пароль изменён ✓')
       setPwCur('')
       setPwNew('')
     } catch (e2) {
       setPwMsg(e2 instanceof Error ? e2.message : 'Не удалось сменить пароль')
+    }
+  }
+
+  // Гость закрепляет аккаунт: задаёт свои логин и пароль, isGuest снимается. Дальше это
+  // обычный аккаунт — можно входить с других устройств. Порядок как у смены пароля:
+  // сначала свежие токены (sessionVersion вырос), потом перешифровка ключа E2EE.
+  async function submitClaim(e: FormEvent) {
+    e.preventDefault()
+    if (claimBusy) return
+    if (claimPw.length < 6) {
+      setClaimMsg('Пароль — минимум 6 символов')
+      return
+    }
+    setClaimMsg('')
+    setClaimBusy(true)
+    try {
+      const res = await api.claimAccount(claimU.trim(), claimPw, token)
+      if (res?.token) onTokenUpdate(res.token)
+      if (res?.mediaToken) setMediaToken(res.mediaToken)
+      // Свежий токен обязателен: старый отозван sessionVersion++ (см. комментарий в submitPw)
+      await rewrapForNewPassword(claimPw, res.token)
+      // isGuest в ответе уже false — форма закрепления сменится обычной сменой пароля
+      onUserUpdate(res.user)
+      setClaimU('')
+      setClaimPw('')
+      setMsg('Аккаунт закреплён ✓ Теперь можно входить с любого устройства.')
+    } catch (e2) {
+      setClaimMsg(e2 instanceof Error ? e2.message : 'Не удалось закрепить аккаунт')
+    } finally {
+      setClaimBusy(false)
     }
   }
 
@@ -232,6 +276,15 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
     if (result === 'current') setUpdateMessage('У вас установлена последняя версия TarnVeil.')
     if (result === 'unsupported') setUpdateMessage('Проверка APK доступна только в приложении TarnVeil для Android.')
     if (result === 'error') setUpdateMessage(androidUpdate.error || 'Не удалось проверить обновления. Повторите позже.')
+  }
+
+  async function checkDesktopUpdate() {
+    setUpdateMessage('')
+    const result = await desktopUpdate.checkForUpdates(true)
+    if (result === 'available') setUpdateMessage('Найдена новая версия — открылось окно обновления.')
+    if (result === 'current') setUpdateMessage('У вас установлена последняя версия TarnVeil.')
+    if (result === 'unsupported') setUpdateMessage('Проверка доступна только в приложении TarnVeil для Windows.')
+    if (result === 'error') setUpdateMessage(desktopUpdate.error || 'Не удалось проверить обновления. Повторите позже.')
   }
 
   return (
@@ -288,7 +341,10 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
                   Сохранить
                 </button>
               </div>
-              <div className="settings-hint">Логин для входа: {user.username}</div>
+              <div className="settings-hint">
+                Логин для входа: {user.username}
+                {user.isGuest && ' · гостевой аккаунт'}
+              </div>
 
               <label className="settings-label">Статус</label>
               <div className="settings-row">
@@ -454,30 +510,58 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
 
           {tab === 'updates' && (
             <div className="settings-panel">
-              <label className="settings-label">Версия TarnVeil для Android</label>
-              <div className="settings-update-card">
-                <div>
-                  <strong>{androidUpdate.installedVersion ? `Установлена версия ${androidUpdate.installedVersion}` : 'Проверка версии приложения'}</strong>
-                  <span>
-                    {androidUpdate.supported
-                      ? 'Можно вручную проверить обновление, даже если раньше вы отказались от установки.'
-                      : 'Откройте этот раздел в приложении TarnVeil на Android.'}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  className="primary small"
-                  disabled={androidUpdate.checking || androidUpdate.installing || !androidUpdate.supported}
-                  onClick={() => void checkAndroidUpdate()}
-                >
-                  {androidUpdate.checking ? 'Проверяем…' : 'Проверить обновления'}
-                </button>
-              </div>
-              {androidUpdate.installing && androidUpdate.progress && (
-                <div className="settings-update-progress">
-                  <span>Загрузка обновления</span>
-                  <b>{androidUpdate.progress.percent}%</b>
-                </div>
+              {IS_ELECTRON ? (
+                <>
+                  <label className="settings-label">Версия TarnVeil для Windows</label>
+                  <div className="settings-update-card">
+                    <div>
+                      <strong>{desktopUpdate.installedVersion ? `Установлена версия ${desktopUpdate.installedVersion}` : 'Проверка версии приложения'}</strong>
+                      <span>Можно вручную проверить обновление, даже если раньше вы отказались от установки.</span>
+                    </div>
+                    <button
+                      type="button"
+                      className="primary small"
+                      disabled={desktopUpdate.checking || desktopUpdate.installing}
+                      onClick={() => void checkDesktopUpdate()}
+                    >
+                      {desktopUpdate.checking ? 'Проверяем…' : 'Проверить обновления'}
+                    </button>
+                  </div>
+                  {desktopUpdate.installing && desktopUpdate.progress && (
+                    <div className="settings-update-progress">
+                      <span>Загрузка обновления</span>
+                      <b>{desktopUpdate.progress.percent}%</b>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <>
+                  <label className="settings-label">Версия TarnVeil для Android</label>
+                  <div className="settings-update-card">
+                    <div>
+                      <strong>{androidUpdate.installedVersion ? `Установлена версия ${androidUpdate.installedVersion}` : 'Проверка версии приложения'}</strong>
+                      <span>
+                        {androidUpdate.supported
+                          ? 'Можно вручную проверить обновление, даже если раньше вы отказались от установки.'
+                          : 'Откройте этот раздел в приложении TarnVeil на Android или Windows.'}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      className="primary small"
+                      disabled={androidUpdate.checking || androidUpdate.installing || !androidUpdate.supported}
+                      onClick={() => void checkAndroidUpdate()}
+                    >
+                      {androidUpdate.checking ? 'Проверяем…' : 'Проверить обновления'}
+                    </button>
+                  </div>
+                  {androidUpdate.installing && androidUpdate.progress && (
+                    <div className="settings-update-progress">
+                      <span>Загрузка обновления</span>
+                      <b>{androidUpdate.progress.percent}%</b>
+                    </div>
+                  )}
+                </>
               )}
               {updateMessage && <div className="settings-hint settings-update-message">{updateMessage}</div>}
             </div>
@@ -485,29 +569,63 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
 
           {tab === 'account' && (
             <div className="settings-panel">
-              <label className="settings-label">Смена пароля</label>
-              <form className="set-pw-form" onSubmit={submitPw}>
-                <input
-                  type="password"
-                  className="set-input"
-                  placeholder="Текущий пароль"
-                  value={pwCur}
-                  onChange={(e) => setPwCur(e.target.value)}
-                  autoComplete="current-password"
-                />
-                <input
-                  type="password"
-                  className="set-input"
-                  placeholder="Новый пароль (мин. 6 символов)"
-                  value={pwNew}
-                  onChange={(e) => setPwNew(e.target.value)}
-                  autoComplete="new-password"
-                />
-                <button type="submit" className="primary small">
-                  Сохранить пароль
-                </button>
-                {pwMsg && <div className="add-friend-msg">{pwMsg}</div>}
-              </form>
+              {user.isGuest ? (
+                <>
+                  <label className="settings-label">Закрепить аккаунт</label>
+                  <div className="settings-hint">
+                    Аккаунт гостевой: он живёт только на этом устройстве, и войти в него на другом
+                    (или после чистки браузера) нельзя. Задай свои логин и пароль — аккаунт со всей
+                    перепиской останется за тобой.
+                  </div>
+                  <form className="set-pw-form" onSubmit={submitClaim}>
+                    <input
+                      className="set-input"
+                      placeholder="Логин (для входа)"
+                      value={claimU}
+                      onChange={(e) => setClaimU(e.target.value)}
+                      autoComplete="username"
+                    />
+                    <input
+                      type="password"
+                      className="set-input"
+                      placeholder="Пароль (мин. 6 символов)"
+                      value={claimPw}
+                      onChange={(e) => setClaimPw(e.target.value)}
+                      autoComplete="new-password"
+                    />
+                    <button type="submit" className="primary small" disabled={claimBusy}>
+                      {claimBusy ? 'Сохраняем…' : 'Закрепить аккаунт'}
+                    </button>
+                    {claimMsg && <div className="add-friend-msg">{claimMsg}</div>}
+                  </form>
+                </>
+              ) : (
+                <>
+                  <label className="settings-label">Смена пароля</label>
+                  <form className="set-pw-form" onSubmit={submitPw}>
+                    <input
+                      type="password"
+                      className="set-input"
+                      placeholder="Текущий пароль"
+                      value={pwCur}
+                      onChange={(e) => setPwCur(e.target.value)}
+                      autoComplete="current-password"
+                    />
+                    <input
+                      type="password"
+                      className="set-input"
+                      placeholder="Новый пароль (мин. 6 символов)"
+                      value={pwNew}
+                      onChange={(e) => setPwNew(e.target.value)}
+                      autoComplete="new-password"
+                    />
+                    <button type="submit" className="primary small">
+                      Сохранить пароль
+                    </button>
+                    {pwMsg && <div className="add-friend-msg">{pwMsg}</div>}
+                  </form>
+                </>
+              )}
 
               <label className="settings-label">Сессия</label>
               <div className="settings-actions">
@@ -523,36 +641,44 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
                     <Icon name="shield" size={16} /> Админ-панель
                   </button>
                 )}
-                <button type="button" className="btn-danger settings-action-btn" onClick={onLogout}>
+                <button
+                  type="button"
+                  className="btn-danger settings-action-btn"
+                  onClick={() => (user.isGuest ? setGuestLogoutOpen(true) : onLogout())}
+                >
                   <Icon name="leave" size={16} /> Выйти из аккаунта
                 </button>
               </div>
 
-              <div className="settings-danger-zone">
-                <button type="button" className="btn-danger settings-action-btn" onClick={() => setDelOpen((o) => !o)}>
-                  <Icon name="trash" size={16} /> Удалить аккаунт
-                </button>
-                {delOpen && (
-                  <form className="set-pw-form" onSubmit={doDeleteAccount}>
-                    <div className="settings-hint">
-                      Удаление аккаунта необратимо: пропадут ваши сообщения, личные диалоги, созданные
-                      сообщества и все данные.
-                    </div>
-                    <input
-                      type="password"
-                      className="set-input"
-                      placeholder="Подтвердите паролем"
-                      value={delPw}
-                      onChange={(e) => setDelPw(e.target.value)}
-                      autoComplete="current-password"
-                    />
-                    <button type="submit" className="btn-danger small" disabled={delBusy}>
-                      {delBusy ? 'Удаление…' : 'Удалить навсегда'}
-                    </button>
-                    {delMsg && <div className="add-friend-msg">{delMsg}</div>}
-                  </form>
-                )}
-              </div>
+              {/* Гостю удаление недоступно: подтверждение требует пароль, которого гость не знает.
+                  Терять нечего и так — выход без закрепления навсегда закрывает аккаунт. */}
+              {!user.isGuest && (
+                <div className="settings-danger-zone">
+                  <button type="button" className="btn-danger settings-action-btn" onClick={() => setDelOpen((o) => !o)}>
+                    <Icon name="trash" size={16} /> Удалить аккаунт
+                  </button>
+                  {delOpen && (
+                    <form className="set-pw-form" onSubmit={doDeleteAccount}>
+                      <div className="settings-hint">
+                        Удаление аккаунта необратимо: пропадут ваши сообщения, личные диалоги, созданные
+                        сообщества и все данные.
+                      </div>
+                      <input
+                        type="password"
+                        className="set-input"
+                        placeholder="Подтвердите паролем"
+                        value={delPw}
+                        onChange={(e) => setDelPw(e.target.value)}
+                        autoComplete="current-password"
+                      />
+                      <button type="submit" className="btn-danger small" disabled={delBusy}>
+                        {delBusy ? 'Удаление…' : 'Удалить навсегда'}
+                      </button>
+                      {delMsg && <div className="add-friend-msg">{delMsg}</div>}
+                    </form>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
@@ -567,6 +693,7 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
           onApply={(file) => void uploadAvatar(file)}
         />
       )}
+      {guestLogoutOpen && <GuestLogoutConfirm onConfirm={onLogout} onClose={() => setGuestLogoutOpen(false)} />}
     </>
   )
 }

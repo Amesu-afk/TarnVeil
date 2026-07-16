@@ -10,6 +10,7 @@ interface User {
   displayName?: string | null
   avatarUrl?: string | null
   isAdmin?: boolean
+  isGuest?: boolean
   notifyDm?: boolean
   notifyMention?: boolean
   notifyCall?: boolean

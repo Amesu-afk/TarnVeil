@@ -15,6 +15,7 @@ interface AdminUser {
   username: string
   displayName?: string | null
   avatarUrl?: string | null
+  isGuest?: boolean
   createdAt: string
   lastSeenAt?: string | null
   bannedAt?: string | null
@@ -426,6 +427,7 @@ export default function AdminPage() {
                         <div className="adm-name">
                           {u.displayName || u.username}
                           {u.isAdmin && <span className="adm-badge admin">админ</span>}
+                          {u.isGuest && <span className="adm-badge guest">гость</span>}
                           {banned && <span className="adm-badge ban">бан</span>}
                         </div>
                         <div className="adm-sub2">

@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify'
+import { randomInt } from 'crypto'
 import { prisma } from '../lib/prisma'
 import {
   hashPassword,
@@ -30,11 +31,34 @@ const ME_SELECT = {
   username: true,
   displayName: true,
   avatarUrl: true,
+  isGuest: true,
   notifyDm: true,
   notifyMention: true,
   notifyCall: true,
   dndEnabled: true
 } as const
+
+// Имя занято — проверяем БЕЗ учёта регистра. Иначе «Amesu1» и «amesu1» были бы
+// разными записями (в SQLite уникальность регистрозависима), и кто-то мог бы
+// зарегистрировать админский логин в другом регистре и получить права —
+// isAdmin() сравнивает имя в нижнем регистре. Регистраций мало и они под rate-limit,
+// поэтому скан всех имён тут допустим (при росте — отдельная нормализованная колонка).
+// excludeId — для закрепления гостя: своё текущее имя не считается занятым.
+async function usernameTaken(username: string, excludeId?: string): Promise<boolean> {
+  const lower = username.toLowerCase()
+  const all = await prisma.user.findMany({ select: { id: true, username: true } })
+  return all.some((u) => u.username.toLowerCase() === lower && u.id !== excludeId)
+}
+
+// Логин для гостя: «гость-» + 6 символов без визуальных двойников (0/o, 1/l, i).
+// Проходит usernameError (буквы/цифры/дефис, 12 символов) и почти не коллизится (~30^6),
+// но занятость всё равно проверяем — как и у обычной регистрации.
+const GUEST_SUFFIX_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789'
+function generateGuestUsername(): string {
+  let suffix = ''
+  for (let i = 0; i < 6; i++) suffix += GUEST_SUFFIX_ALPHABET[randomInt(GUEST_SUFFIX_ALPHABET.length)]
+  return `гость-${suffix}`
+}
 
 export async function authRoutes(app: FastifyInstance) {
   // Регистрация нового пользователя (строгий лимит — против спам-регистраций)
@@ -48,14 +72,7 @@ export async function authRoutes(app: FastifyInstance) {
     const cleanUsername = username.trim()
     const dn = (displayName ?? '').trim().slice(0, 32) || null
 
-    // Имя занято — проверяем БЕЗ учёта регистра. Иначе «Amesu1» и «amesu1» были бы
-    // разными записями (в SQLite уникальность регистрозависима), и кто-то мог бы
-    // зарегистрировать админский логин в другом регистре и получить права —
-    // isAdmin() сравнивает имя в нижнем регистре. Регистраций мало и они под rate-limit,
-    // поэтому скан всех имён тут допустим (при росте — отдельная нормализованная колонка).
-    const lower = cleanUsername.toLowerCase()
-    const all = await prisma.user.findMany({ select: { username: true } })
-    if (all.some((u) => u.username.toLowerCase() === lower)) {
+    if (await usernameTaken(cleanUsername)) {
       return reply.code(409).send({ error: 'Это имя уже занято' })
     }
 
@@ -73,8 +90,93 @@ export async function authRoutes(app: FastifyInstance) {
         username: user.username,
         displayName: user.displayName,
         avatarUrl: user.avatarUrl,
+        isGuest: user.isGuest,
         isAdmin: isAdmin({ username: user.username })
       }
+    })
+  })
+
+  // Гостевой вход: аккаунт без формы регистрации. Логин генерирует сервер, пароль —
+  // КЛИЕНТ (случайный, пользователю не показывается): он нужен клиенту в момент входа,
+  // чтобы завести ключи E2EE (bootstrapWithPassword — единственное место с паролем).
+  // Пока isGuest стоит, аккаунт живёт только на токене этого устройства; «закрепление»
+  // своих логина/пароля — /auth/claim ниже. Лимит тот же, что у регистрации.
+  app.post('/auth/guest', { config: { rateLimit: { max: 5, timeWindow: '5 minutes' } } }, async (request, reply) => {
+    const { password } = (request.body ?? {}) as AuthBody
+    if (!password) return reply.code(400).send({ error: 'Нет пароля' })
+    const pErr = passwordError(password)
+    if (pErr) return reply.code(400).send({ error: pErr })
+
+    let username = generateGuestUsername()
+    for (let attempt = 0; attempt < 5 && (await usernameTaken(username)); attempt++) {
+      username = generateGuestUsername()
+    }
+    if (await usernameTaken(username)) return reply.code(503).send({ error: 'Не удалось создать гостя, попробуйте ещё раз' })
+
+    const user = await prisma.user.create({
+      data: { username, passwordHash: await hashPassword(password), isGuest: true }
+    })
+
+    const token = signToken({ userId: user.id, username: user.username, sessionVersion: user.sessionVersion })
+    return reply.code(201).send({
+      token,
+      mediaToken: issueMediaToken(user.id, user.sessionVersion),
+      user: {
+        id: user.id,
+        username: user.username,
+        displayName: user.displayName,
+        avatarUrl: user.avatarUrl,
+        isGuest: true,
+        isAdmin: false
+      }
+    })
+  })
+
+  // «Закрепить аккаунт»: гость задаёт СВОИ логин и пароль, флаг isGuest снимается.
+  // Текущий пароль не спрашиваем — гость его не знает (сгенерирован и выброшен);
+  // подтверждение — живая сессия + сам флаг isGuest. Обычным аккаунтам смена логина
+  // закрыта: проверка isGuest ниже это гарантирует.
+  app.post('/auth/claim', { config: { rateLimit: { max: 10, timeWindow: '5 minutes' } } }, async (request, reply) => {
+    const active = await requireActiveUser(request, reply)
+    if (!active) return
+
+    const { username, password } = (request.body ?? {}) as AuthBody
+    if (!username || !password) return reply.code(400).send({ error: 'Укажи имя и пароль' })
+    const uErr = usernameError(username)
+    if (uErr) return reply.code(400).send({ error: uErr })
+    const pErr = passwordError(password)
+    if (pErr) return reply.code(400).send({ error: pErr })
+    const cleanUsername = username.trim()
+
+    const user = await prisma.user.findUnique({ where: { id: active.userId } })
+    if (!user) return reply.code(404).send({ error: 'Пользователь не найден' })
+    if (!user.isGuest) return reply.code(400).send({ error: 'Аккаунт уже закреплён' })
+
+    // Регистронезависимо, как в /auth/register — иначе гость мог бы занять админский
+    // логин в другом регистре и получить права (isAdmin сравнивает в нижнем регистре).
+    if (await usernameTaken(cleanUsername, user.id)) {
+      return reply.code(409).send({ error: 'Это имя уже занято' })
+    }
+
+    // sessionVersion++ как при смене пароля; плюс в токене лежит username — он изменился,
+    // поэтому свежий токен обязателен в любом случае.
+    const updated = await prisma.user.update({
+      where: { id: user.id },
+      data: {
+        username: cleanUsername,
+        passwordHash: await hashPassword(password),
+        isGuest: false,
+        sessionVersion: { increment: 1 }
+      },
+      select: { ...ME_SELECT, sessionVersion: true }
+    })
+    disconnectUserStaleSockets(updated.id, updated.sessionVersion)
+    const token = signToken({ userId: updated.id, username: updated.username, sessionVersion: updated.sessionVersion })
+    const { sessionVersion: _sv, ...me } = updated
+    return reply.send({
+      token,
+      mediaToken: issueMediaToken(updated.id, updated.sessionVersion),
+      user: { ...me, isAdmin: isAdmin(me) }
     })
   })
 
@@ -99,6 +201,7 @@ export async function authRoutes(app: FastifyInstance) {
         username: user.username,
         displayName: user.displayName,
         avatarUrl: user.avatarUrl,
+        isGuest: user.isGuest,
         isAdmin: isAdmin({ username: user.username })
       }
     })
@@ -158,7 +261,9 @@ export async function authRoutes(app: FastifyInstance) {
     // разрыв и уйдут на экран входа при следующей проверке сессии.
     disconnectUserStaleSockets(updated.id, updated.sessionVersion)
     const token = signToken({ userId: updated.id, username: updated.username, sessionVersion: updated.sessionVersion })
-    return reply.send({ ok: true, token })
+    // Свежий медиа-токен: старый привязан к прежнему sessionVersion и картинки /uploads/
+    // перестали бы открываться до следующего /auth/me
+    return reply.send({ ok: true, token, mediaToken: issueMediaToken(updated.id, updated.sessionVersion) })
   })
 
   // Сменить ник для отображения (логин не меняется)
