@@ -311,6 +311,16 @@ export default function MobileFriends() {
               >
                 <Icon name="chat" size={16} /> Написать
               </button>
+              <button
+                className="mf-btn-primary"
+                onClick={() => {
+                  const f = profile
+                  setProfile(null)
+                  voice.startCall(f)
+                }}
+              >
+                <Icon name="phone" size={16} /> Позвонить
+              </button>
               <button className="mf-btn-ghost" onClick={() => handleRemove(profile)}>
                 Удалить
               </button>

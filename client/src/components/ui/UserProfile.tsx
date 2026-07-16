@@ -10,6 +10,7 @@ import {
 import { useNavigate } from 'react-router-dom'
 import { useAppCtx } from '../../app/AppContext'
 import { useAppData, type PersonUser } from '../../app/AppData'
+import { useVoiceCtx } from '../../app/VoiceProvider'
 import { formatLastSeen } from '../../lib/format'
 import { cx } from '../../lib/ui'
 import Avatar from './Avatar'
@@ -33,6 +34,7 @@ export function UserProfileProvider({ children }: { children: ReactNode }) {
   const navigate = useNavigate()
   const { user } = useAppCtx()
   const data = useAppData()
+  const voice = useVoiceCtx()
   const [profile, setProfile] = useState<PersonUser | null>(null)
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
@@ -110,6 +112,21 @@ export function UserProfileProvider({ children }: { children: ReactNode }) {
                 >
                   <Icon name="chat" size={17} /> Написать
                 </button>
+                {/* Звонить можно только друзьям — сервер молча отбрасывает call_invite чужим
+                    (areFriends в socket.ts), поэтому не-другу кнопку не показываем вовсе */}
+                {friend && (
+                  <button
+                    type="button"
+                    className="user-profile-action primary"
+                    onClick={() => {
+                      const peer = profile
+                      close()
+                      voice.startCall(peer)
+                    }}
+                  >
+                    <Icon name="phone" size={17} /> Позвонить
+                  </button>
+                )}
                 {friend ? (
                   <button type="button" className="user-profile-action" disabled={busy} onClick={() => void removeFriend()}>
                     Удалить из друзей

@@ -48,7 +48,6 @@ function DesktopFriends() {
   const [addName, setAddName] = useState('')
   const [addMsg, setAddMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [profile, setProfile] = useState<PersonUser | null>(null)
-  const [menuFor, setMenuFor] = useState<string | null>(null)
 
   const query = q.trim().toLowerCase()
   const byName = (a: PersonUser, b: PersonUser) => nameOf(a).localeCompare(nameOf(b), 'ru')
@@ -76,7 +75,6 @@ function DesktopFriends() {
   async function handleRemove(f: PersonUser) {
     if (!window.confirm(`Удалить ${nameOf(f)} из друзей?`)) return
     await data.removeFriend(f.id)
-    setMenuFor(null)
     setProfile(null)
   }
   function openChat(f: PersonUser) {
@@ -89,11 +87,18 @@ function DesktopFriends() {
   }
 
   // --- рендер-хелперы ---
+  // Кнопки «Профиль» и меню ⋯ убраны: профиль открывается кликом по самому другу
+  // (аватар+имя), а звонок/избранное/удаление — сразу иконками в ряду действий.
   function renderCard(f: PersonUser) {
     const on = online.has(f.id)
     return (
       <div className="fr-card" key={f.id}>
-        <div className="fr-card-top">
+        <button
+          type="button"
+          className="fr-card-top fr-open-profile"
+          onClick={() => setProfile(f)}
+          aria-label={`Открыть профиль ${nameOf(f)}`}
+        >
           <Avatar name={nameOf(f)} url={f.avatarUrl} size={52} online={on} />
           <div className="fr-card-meta">
             <div className="fr-card-name" title={nameOf(f)}>
@@ -103,13 +108,13 @@ function DesktopFriends() {
               {on ? data.statusOf(f.id) || 'в сети' : formatLastSeen(f.lastSeenAt)}
             </div>
           </div>
-        </div>
+        </button>
         <div className="fr-card-actions">
-          <button className="fr-btn" onClick={() => setProfile(f)}>
-            <Icon name="friends" size={16} /> Профиль
-          </button>
           <button className="fr-icon-btn" title="Написать" onClick={() => openChat(f)}>
             <Icon name="chat" size={18} />
+          </button>
+          <button className="fr-icon-btn" title="Позвонить" onClick={() => voice.startCall(f)}>
+            <Icon name="phone" size={18} />
           </button>
         </div>
       </div>
@@ -121,52 +126,40 @@ function DesktopFriends() {
     const fav = favorites.has(f.id)
     return (
       <div className="fr-row" key={f.id}>
-        <Avatar name={nameOf(f)} url={f.avatarUrl} size={40} online={on} />
-        <div className="fr-row-info">
-          <div className="fr-row-name">
-            {nameOf(f)}
-            {fav && <Icon name="star" size={13} className="fr-star" />}
+        <button
+          type="button"
+          className="fr-open-profile"
+          onClick={() => setProfile(f)}
+          aria-label={`Открыть профиль ${nameOf(f)}`}
+        >
+          <Avatar name={nameOf(f)} url={f.avatarUrl} size={40} online={on} />
+          <div className="fr-row-info">
+            <div className="fr-row-name">
+              {nameOf(f)}
+              {fav && <Icon name="star" size={13} className="fr-star" />}
+            </div>
+            <div className={cx('fr-row-status', on && 'online')}>
+              {on ? data.statusOf(f.id) || 'в сети' : formatLastSeen(f.lastSeenAt)}
+            </div>
           </div>
-          <div className={cx('fr-row-status', on && 'online')}>
-            {on ? data.statusOf(f.id) || 'в сети' : formatLastSeen(f.lastSeenAt)}
-          </div>
-        </div>
+        </button>
         <div className="fr-row-actions">
-          <button className="fr-btn" onClick={() => setProfile(f)}>
-            <Icon name="friends" size={16} /> Профиль
-          </button>
           <button className="fr-icon-btn" title="Написать" onClick={() => openChat(f)}>
             <Icon name="chat" size={18} />
           </button>
-          <button className="fr-icon-btn" title="Ещё" onClick={() => setMenuFor(menuFor === f.id ? null : f.id)}>
-            <Icon name="dots" size={18} />
+          <button className="fr-icon-btn" title="Позвонить" onClick={() => voice.startCall(f)}>
+            <Icon name="phone" size={18} />
           </button>
-          {menuFor === f.id && (
-            <>
-              <div className="fr-menu-backdrop" onClick={() => setMenuFor(null)} />
-              <div className="fr-menu">
-                <button
-                  onClick={() => {
-                    voice.startCall(f)
-                    setMenuFor(null)
-                  }}
-                >
-                  <Icon name="phone" size={16} /> Позвонить
-                </button>
-                <button
-                  onClick={() => {
-                    data.toggleFavorite(f.id)
-                    setMenuFor(null)
-                  }}
-                >
-                  <Icon name="star" size={16} /> {fav ? 'Убрать из избранного' : 'В избранное'}
-                </button>
-                <button className="fr-menu-danger" onClick={() => handleRemove(f)}>
-                  <Icon name="close" size={16} /> Удалить из друзей
-                </button>
-              </div>
-            </>
-          )}
+          <button
+            className={cx('fr-icon-btn', fav && 'fav-on')}
+            title={fav ? 'Убрать из избранного' : 'В избранное'}
+            onClick={() => data.toggleFavorite(f.id)}
+          >
+            <Icon name="star" size={18} />
+          </button>
+          <button className="fr-icon-btn danger" title="Удалить из друзей" onClick={() => handleRemove(f)}>
+            <Icon name="close" size={18} />
+          </button>
         </div>
       </div>
     )
@@ -363,6 +356,16 @@ function DesktopFriends() {
                 }}
               >
                 <Icon name="chat" size={16} /> Написать
+              </button>
+              <button
+                className="fr-btn-primary"
+                onClick={() => {
+                  const f = profile
+                  setProfile(null)
+                  voice.startCall(f)
+                }}
+              >
+                <Icon name="phone" size={16} /> Позвонить
               </button>
               <button className="fr-btn-ghost" onClick={() => handleRemove(profile)}>
                 Удалить из друзей

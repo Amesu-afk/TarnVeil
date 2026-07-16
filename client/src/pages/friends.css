@@ -278,6 +278,28 @@
   background: var(--surface-3);
   color: var(--text-bright);
 }
+/* Избранный друг — звёздочка «горит» тем же цветом, что и метка у имени */
+.fr-icon-btn.fav-on {
+  color: var(--idle);
+}
+/* Удаление из друзей — красная семантика на ховере */
+.fr-icon-btn.danger:hover {
+  color: #fff;
+  background: var(--danger);
+}
+
+/* Аватар+имя как кнопка профиля (кнопки «Профиль» и меню ⋯ убраны из ряда действий) */
+.fr-open-profile {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  flex: 1;
+  width: 100%; /* в карточке (block-контейнер) flex:1 не работает — растягиваем шириной */
+  min-width: 0;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+}
 .fr-btn-primary {
   display: inline-flex;
   align-items: center;
@@ -521,10 +543,19 @@
 }
 .fr-profile-actions {
   display: flex;
+  /* Кнопок стало три («Позвонить») — без переноса они сжимались, и svg-иконки
+     внутри inline-flex усыхали до нечитаемых. Переносим ряд и запрещаем усадку. */
+  flex-wrap: wrap;
+  justify-content: center;
   gap: var(--sp-2);
   margin-top: var(--sp-5);
 }
 .fr-profile-actions .fr-btn-primary,
 .fr-profile-actions .fr-btn-ghost {
   padding: 10px 18px;
+  white-space: nowrap;
+}
+.fr-profile-actions .fr-btn-primary svg,
+.fr-profile-actions .fr-btn-ghost svg {
+  flex-shrink: 0;
 }

@@ -410,6 +410,9 @@
 }
 .mf-profile-actions {
   display: flex;
+  /* «Написать» и «Позвонить» — парой в первом ряду, «Удалить» — своим рядом ниже:
+     втроём на узком экране кнопки сжимались до нечитаемых */
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: var(--sp-4);
   width: 100%;
@@ -422,4 +425,12 @@
   justify-content: center;
   gap: 6px;
   padding: 11px;
+  white-space: nowrap;
+}
+.mf-profile-actions .mf-btn-primary svg,
+.mf-profile-actions .mf-btn-ghost svg {
+  flex-shrink: 0;
+}
+.mf-profile-actions .mf-btn-ghost {
+  flex-basis: 100%;
 }
