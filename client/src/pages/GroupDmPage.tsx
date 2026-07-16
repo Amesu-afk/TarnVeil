@@ -7,6 +7,7 @@ import ChatImage from '../components/ui/ChatImage'
 import { ProfileAvatar, ProfileName, useUserProfile } from '../components/ui/UserProfile'
 import VoiceMessage from '../components/VoiceMessage'
 import MediaPicker, { mediaPickerRecentlyUsed, type MediaTab } from '../components/MediaPicker'
+import { scrollChatBottomOnKeyboard } from '../lib/keyboardScroll'
 import EmojiImg from '../components/EmojiImg'
 import ChatMediaGallery, { hasChatMedia, type ChatMediaItem } from '../components/ChatMediaGallery'
 import { Icon } from '../components/ui/Icon'
@@ -858,6 +859,10 @@ export default function GroupDmPage() {
                 placeholder={`Сообщение в «${group?.name || 'группу'}»`}
                 rows={1}
                 maxLength={2000}
+                // Мобилка: клавиатура сжимает экран — доматываем чат к последнему сообщению
+                onFocus={() => {
+                  if (isMobile) scrollChatBottomOnKeyboard(listRef.current)
+                }}
                 onKeyDown={(event) => {
                   if (event.key === 'Escape' && editingMessage) {
                     event.preventDefault()

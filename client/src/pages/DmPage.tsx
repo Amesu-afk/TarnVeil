@@ -17,6 +17,7 @@ import ChatImage from '../components/ui/ChatImage'
 import Modal from '../components/ui/Modal'
 import VoiceMessage from '../components/VoiceMessage'
 import MediaPicker, { mediaPickerRecentlyUsed, type MediaTab } from '../components/MediaPicker'
+import { scrollChatBottomOnKeyboard } from '../lib/keyboardScroll'
 import EmojiImg from '../components/EmojiImg'
 import ChatMediaGallery, { hasChatMedia, type ChatMediaItem } from '../components/ChatMediaGallery'
 import { Icon } from '../components/ui/Icon'
@@ -1751,6 +1752,10 @@ export default function DmPage() {
                   ref={textareaRef}
                   value={text}
                   rows={1}
+                  // Мобилка: клавиатура сжимает экран — доматываем чат к последнему сообщению
+                  onFocus={() => {
+                    if (isMobile) scrollChatBottomOnKeyboard(msgsRef.current)
+                  }}
                   onChange={(e) => {
                     setText(e.target.value)
                     if (e.target.value) notifyDmTyping(userId)
