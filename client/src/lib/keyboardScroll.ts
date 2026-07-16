@@ -8,7 +8,7 @@
 // for the same list, so pointerdown + focus do not accumulate listeners.
 const activeSessions = new WeakMap<HTMLElement, () => void>()
 
-export function scrollChatBottomOnKeyboard(container: HTMLElement | null): void {
+export function scrollChatBottomOnKeyboard(container: HTMLElement | null, watchMediaForMs = 1600): void {
   if (!container) return
 
   activeSessions.get(container)?.()
@@ -40,10 +40,9 @@ export function scrollChatBottomOnKeyboard(container: HTMLElement | null): void 
   }
 
   const resizeObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(pinBottom)
-  resizeObserver?.observe(container)
-  viewport?.addEventListener('resize', pinBottom)
-  viewport?.addEventListener('scroll', pinBottom)
-  window.addEventListener('resize', pinBottom)
+  const onMediaSettled = (event: Event) => {
+    if (event.target instanceof HTMLImageElement || event.target instanceof HTMLVideoElement) pinBottom()
+  }
 
   const cleanup = () => {
     if (stopped) return
@@ -55,13 +54,29 @@ export function scrollChatBottomOnKeyboard(container: HTMLElement | null): void 
     viewport?.removeEventListener('resize', pinBottom)
     viewport?.removeEventListener('scroll', pinBottom)
     window.removeEventListener('resize', pinBottom)
+    container.removeEventListener('load', onMediaSettled, true)
+    container.removeEventListener('error', onMediaSettled, true)
+    container.removeEventListener('pointerdown', cleanup)
+    container.removeEventListener('touchstart', cleanup)
+    container.removeEventListener('wheel', cleanup)
     if (activeSessions.get(container) === cleanup) activeSessions.delete(container)
   }
 
   activeSessions.set(container, cleanup)
+  resizeObserver?.observe(container)
+  viewport?.addEventListener('resize', pinBottom)
+  viewport?.addEventListener('scroll', pinBottom)
+  window.addEventListener('resize', pinBottom)
+  container.addEventListener('load', onMediaSettled, true)
+  container.addEventListener('error', onMediaSettled, true)
+  // A pointer/wheel gesture means the user chose to read older messages. Stop
+  // the temporary pin before a late image load can pull the list back down.
+  container.addEventListener('pointerdown', cleanup)
+  container.addEventListener('touchstart', cleanup, { passive: true })
+  container.addEventListener('wheel', cleanup, { passive: true })
   pinBottom()
   for (const delay of [80, 180, 320, 520, 850, 1200]) {
     timers.push(window.setTimeout(pinBottom, delay))
   }
-  timers.push(window.setTimeout(cleanup, 1600))
+  timers.push(window.setTimeout(cleanup, Math.max(1600, watchMediaForMs)))
 }

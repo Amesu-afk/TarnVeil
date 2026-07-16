@@ -12,6 +12,7 @@ import {
   type SavedGif,
 } from '../lib/mediaPrefs'
 import { useAppCtx } from '../app/AppContext'
+import { fileUrl } from '../lib/api'
 import { markSticker } from '../lib/format'
 import { useIsMobile } from '../lib/useIsMobile'
 import EmojiImg from './EmojiImg'
@@ -200,9 +201,20 @@ export default function MediaPicker({
             width={gif.width || undefined}
             height={gif.height || undefined}
             referrerPolicy="no-referrer"
+            onLoad={(event) => {
+              event.currentTarget.classList.remove('load-error')
+            }}
             onError={(event) => {
               const image = event.currentTarget
-              if (image.dataset.fallback !== 'full' && gif.preview !== gif.url) {
+              if (!image.dataset.fallback) {
+                // Some mobile networks can reach the API but not Klipy's CDN.
+                // Retry the same small preview through TarnVeil before falling
+                // back to the much heavier full-size GIF.
+                image.dataset.fallback = 'proxy'
+                image.src = fileUrl(`/gifs/media?url=${encodeURIComponent(gif.preview)}`)
+                return
+              }
+              if (image.dataset.fallback === 'proxy' && gif.preview !== gif.url) {
                 image.dataset.fallback = 'full'
                 image.src = gif.url
                 return

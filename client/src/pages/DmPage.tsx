@@ -566,7 +566,8 @@ export default function DmPage() {
       return
     }
     if (justOpenedRef.current && messages.length > 0) {
-      bottomRef.current?.scrollIntoView() // мгновенно при открытии
+      if (isMobile) scrollChatBottomOnKeyboard(el, 5000)
+      else bottomRef.current?.scrollIntoView() // мгновенно при открытии
       justOpenedRef.current = false
       setNewCount(0)
       setShowScrollBtn(false)
@@ -579,7 +580,7 @@ export default function DmPage() {
     } else if (grew) {
       setNewCount((c) => c + 1)
     }
-  }, [messages, peerTyping, meId])
+  }, [messages, peerTyping, meId, isMobile])
 
   // Слежение за прокруткой ленты — показать/скрыть кнопку «вниз»
   function onMsgsScroll() {

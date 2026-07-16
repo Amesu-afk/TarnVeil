@@ -11,6 +11,8 @@ const TRENDING_CACHE_TTL = 15 * 60 * 1000
 const STALE_TTL = 6 * 60 * 60 * 1000
 const CACHE_MAX = 200
 const UPSTREAM_TIMEOUT = 6000
+const MEDIA_TIMEOUT = 8000
+const MEDIA_MAX_BYTES = 5 * 1024 * 1024
 
 export type GifItem = {
   id: string
@@ -27,6 +29,21 @@ type CacheEntry = { freshUntil: number; staleUntil: number; data: GifPage }
 
 const cache = new Map<string, CacheEntry>()
 const inFlight = new Map<string, Promise<GifPage>>()
+
+function allowedMediaUrl(raw: string): URL | null {
+  try {
+    const url = new URL(raw)
+    if (url.protocol === 'https:' && url.hostname === 'static.klipy.com') return url
+
+    // Local Klipy mock used by the route tests. KLIPY_API_BASE is not set in
+    // production, so arbitrary and internal hosts remain unavailable.
+    const testBase = process.env.KLIPY_API_BASE
+    if (testBase && url.origin === new URL(testBase).origin) return url
+  } catch {
+    // Invalid URLs are rejected below.
+  }
+  return null
+}
 
 // Достаёт первый доступный вариант файла: у Klipy item.file устроен как
 // { hd: { gif: {url,width,height}, webp: {...} }, md: {...}, sm: {...}, xs: {...} }.
@@ -107,6 +124,41 @@ function refreshPage(cacheKey: string, url: string, freshTtl: number): Promise<G
 }
 
 export async function gifRoutes(app: FastifyInstance) {
+  // Mobile networks and WebViews occasionally fail to reach Klipy's CDN even
+  // after the search request itself succeeded. The client uses this narrow
+  // proxy only as a fallback. Redirects, non-provider hosts and large files
+  // are rejected so the endpoint cannot be used as a general-purpose proxy.
+  app.get('/gifs/media', { config: { rateLimit: { max: 120, timeWindow: '1 minute' } } }, async (request, reply) => {
+    const { url: raw = '' } = request.query as { url?: string }
+    const url = allowedMediaUrl(raw)
+    if (!url) return reply.code(400).send({ error: 'Недопустимый адрес GIF-превью' })
+
+    try {
+      const response = await fetch(url, {
+        redirect: 'error',
+        signal: AbortSignal.timeout(MEDIA_TIMEOUT)
+      })
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+
+      const contentType = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase()
+      if (!['image/gif', 'image/webp', 'image/jpeg', 'image/png'].includes(contentType)) {
+        return reply.code(415).send({ error: 'Неподдерживаемый формат GIF-превью' })
+      }
+
+      const declaredSize = Number(response.headers.get('content-length')) || 0
+      if (declaredSize > MEDIA_MAX_BYTES) return reply.code(413).send({ error: 'GIF-превью слишком большое' })
+      const body = Buffer.from(await response.arrayBuffer())
+      if (body.length > MEDIA_MAX_BYTES) return reply.code(413).send({ error: 'GIF-превью слишком большое' })
+
+      return reply
+        .header('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800')
+        .header('X-Content-Type-Options', 'nosniff')
+        .type(contentType)
+        .send(body)
+    } catch {
+      return reply.code(502).send({ error: 'Превью сейчас недоступно' })
+    }
+  })
   // GET /gifs?q=котики&page=1&kind=stickers — поиск; пустой q — трендовые.
   // kind=gifs (по умолчанию) или stickers — у Klipy это два одинаковых по формату каталога.
   app.get('/gifs', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (request, reply) => {

@@ -10,6 +10,7 @@ let klipyMock: Server
 let klipyRequests: string[] = []
 let klipyDelayMs = 0
 let klipyUnavailable = false
+let klipyMockOrigin = ''
 
 const KLIPY_PAGE = {
   result: true,
@@ -39,6 +40,11 @@ describe('GET /gifs (прокси к Klipy)', () => {
   beforeAll(async () => {
     klipyMock = createServer((req, res) => {
       klipyRequests.push(req.url || '')
+      if (req.url?.startsWith('/media/')) {
+        res.setHeader('Content-Type', 'image/webp')
+        res.end('fake-webp')
+        return
+      }
       const respond = () => {
         if (klipyUnavailable) {
           res.statusCode = 503
@@ -53,7 +59,8 @@ describe('GET /gifs (прокси к Klipy)', () => {
     })
     await new Promise<void>((resolve) => klipyMock.listen(0, '127.0.0.1', resolve))
     const { port } = klipyMock.address() as AddressInfo
-    process.env.KLIPY_API_BASE = `http://127.0.0.1:${port}`
+    klipyMockOrigin = `http://127.0.0.1:${port}`
+    process.env.KLIPY_API_BASE = klipyMockOrigin
 
     app = await makeApp()
     user = await registerUser(app)
@@ -104,6 +111,18 @@ describe('GET /gifs (прокси к Klipy)', () => {
     const res = await app.inject({ method: 'GET', url: '/gifs', headers: authHeader(user) })
     expect(res.statusCode).toBe(200)
     expect(klipyRequests.at(-1)).toContain('/gifs/trending')
+  })
+
+  it('проксирует только разрешённые превью Klipy и отдаёт браузерный кэш', async () => {
+    const blocked = await app.inject({ method: 'GET', url: '/gifs/media?url=https%3A%2F%2Fexample.com%2Fimage.webp' })
+    expect(blocked.statusCode).toBe(400)
+
+    const mediaUrl = encodeURIComponent(`${klipyMockOrigin}/media/cat.webp`)
+    const media = await app.inject({ method: 'GET', url: `/gifs/media?url=${mediaUrl}` })
+    expect(media.statusCode).toBe(200)
+    expect(media.headers['content-type']).toContain('image/webp')
+    expect(media.headers['cache-control']).toContain('max-age=86400')
+    expect(media.body).toBe('fake-webp')
   })
 
   it('kind=stickers идёт в каталог стикеров, прочие значения — в гифки', async () => {

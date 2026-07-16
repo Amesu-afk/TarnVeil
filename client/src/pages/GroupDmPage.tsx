@@ -228,8 +228,10 @@ export default function GroupDmPage() {
   }, [socket, groupId, token, user.id, markGroupDmRead, reloadGroupDms])
 
   useEffect(() => {
-    if (!loading) bottomRef.current?.scrollIntoView()
-  }, [loading])
+    if (loading) return
+    if (isMobile) scrollChatBottomOnKeyboard(listRef.current, 5000)
+    else bottomRef.current?.scrollIntoView()
+  }, [loading, isMobile])
 
   useLayoutEffect(() => {
     const element = listRef.current
