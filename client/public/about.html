@@ -27,6 +27,27 @@
     <meta name="twitter:title" content="О TarnVeil — общение, сообщества и звонки" />
     <meta name="twitter:description" content="Возможности бесплатного мессенджера TarnVeil для браузера, Windows и Android." />
     <meta name="twitter:image" content="https://tarnveil.ru/og-cover.png" />
+    <!-- Кириллические написания названия («Тарнвейл»/«Тарнвел») живут только здесь и в
+         meta description: поисковики их читают, а на самой странице текста нет. -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "AboutPage",
+        "@id": "https://tarnveil.ru/about.html",
+        "url": "https://tarnveil.ru/about.html",
+        "name": "О TarnVeil — мессенджер, сообщества и звонки",
+        "inLanguage": "ru-RU",
+        "isPartOf": { "@id": "https://tarnveil.ru/#website" },
+        "about": {
+          "@type": "SoftwareApplication",
+          "@id": "https://tarnveil.ru/#application",
+          "name": "TarnVeil",
+          "alternateName": ["Тарнвейл", "Тарнвел"],
+          "applicationCategory": "CommunicationApplication",
+          "operatingSystem": "Web, Windows, Android"
+        }
+      }
+    </script>
     <title>О TarnVeil — мессенджер, сообщества и звонки</title>
     <style>
       :root { color-scheme: dark; --bg: #181818; --card: #202020; --line: rgba(255,255,255,.1); --text: #eef2ff; --muted: #a8afc0; --accent: #a998ff; }
@@ -68,7 +89,7 @@
         <section class="hero">
           <p class="eyebrow">Общение без лишнего шума</p>
           <h1>Мессенджер, сообщества и звонки в одном месте</h1>
-          <p class="lead">TarnVeil (по-русски — «Тарнвейл», иногда пишут «Тарнвел») объединяет личные и групповые сообщения, тематические сообщества, обсуждения, голосовые комнаты и видеосвязь. Пользоваться сервисом можно прямо в браузере или через приложения для Windows и Android.</p>
+          <p class="lead">TarnVeil объединяет личные и групповые сообщения, тематические сообщества, обсуждения, голосовые комнаты и видеосвязь. Пользоваться сервисом можно прямо в браузере или через приложения для Windows и Android.</p>
           <div class="actions">
             <a class="button" href="/">Войти или зарегистрироваться</a>
             <a class="button secondary" href="/download/tarnveil-setup.exe">Скачать для Windows</a>
