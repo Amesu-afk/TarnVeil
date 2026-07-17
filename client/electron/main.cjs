@@ -1,6 +1,6 @@
 // Главный процесс Electron — создаёт окно приложения.
 // Это обычный Node-процесс (CommonJS), поэтому файл с расширением .cjs.
-const { app, BrowserWindow, session, shell, ipcMain, safeStorage, net } = require('electron')
+const { app, BrowserWindow, session, shell, ipcMain, safeStorage, net, desktopCapturer, screen } = require('electron')
 const path = require('path')
 const fs = require('fs')
 
@@ -56,6 +56,21 @@ app.whenReady().then(() => {
   session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
     // Разрешаем только микрофон/камеру (для голосовых и видеозвонков). Остальное запрещаем.
     callback(permission === 'media')
+  })
+
+  // Демонстрация экрана: в Electron getDisplayMedia() без этого хендлера отклоняется
+  // (браузерный пикер Chrome здесь недоступен — источник надо выдать самим).
+  // Отдаём основной экран; выбор конкретного окна можно добавить позже своим UI.
+  session.defaultSession.setDisplayMediaRequestHandler((_request, callback) => {
+    desktopCapturer
+      .getSources({ types: ['screen'] })
+      .then((sources) => {
+        if (sources.length === 0) return callback({})
+        const primary = screen.getPrimaryDisplay()
+        const match = sources.find((s) => Number(s.display_id) === primary.id) || sources[0]
+        callback({ video: match })
+      })
+      .catch(() => callback({}))
   })
 
   createWindow()

@@ -38,11 +38,27 @@ export async function dmRoutes(app: FastifyInstance) {
     const user = await requireActiveUser(request, reply)
     if (!user) return
 
-    // Берём недавние сообщения и сворачиваем по «другому» собеседнику (последнее на пару)
+    // Последнее сообщение КАЖДОЙ пары собеседников выбираем на уровне SQL (оконная
+    // функция), а не из «последних 200 сообщений всей лички» — иначе флуд в одном
+    // чате выталкивал остальные диалоги из списка. LIMIT 100 — защита размера ответа
+    // (диалогов свежее сотого в сайдбаре всё равно никто не листает).
+    const lastIds = await prisma.$queryRaw<{ id: string }[]>`
+      SELECT id FROM (
+        SELECT id, createdAt,
+               ROW_NUMBER() OVER (
+                 PARTITION BY CASE WHEN senderId = ${user.userId} THEN recipientId ELSE senderId END
+                 ORDER BY createdAt DESC, id DESC
+               ) AS rn
+        FROM DirectMessage
+        WHERE senderId = ${user.userId} OR recipientId = ${user.userId}
+      )
+      WHERE rn = 1
+      ORDER BY createdAt DESC
+      LIMIT 100
+    `
     const rows = await prisma.directMessage.findMany({
-      where: { OR: [{ senderId: user.userId }, { recipientId: user.userId }] },
+      where: { id: { in: lastIds.map((r) => r.id) } },
       orderBy: { createdAt: 'desc' },
-      take: 200,
       select: {
         id: true,
         content: true,

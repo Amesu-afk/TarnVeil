@@ -42,15 +42,14 @@ export async function readRoutes(app: FastifyInstance) {
       })
     )
 
-    // Личка: собеседники из переписок
-    const recent = await prisma.directMessage.findMany({
-      where: { OR: [{ senderId: user.userId }, { recipientId: user.userId }] },
-      select: { senderId: true, recipientId: true },
-      orderBy: { createdAt: 'desc' },
-      take: 500
+    // Личка: ВСЕ, кто когда-либо писал мне (на счётчик влияют только входящие).
+    // Раньше собеседники брались из последних 500 сообщений — старый непрочитанный
+    // диалог выпадал из счётчиков, если его вытесняла активная переписка.
+    const senders = await prisma.directMessage.groupBy({
+      by: ['senderId'],
+      where: { recipientId: user.userId }
     })
-    const partnerIds = new Set<string>()
-    for (const p of recent) partnerIds.add(p.senderId === user.userId ? p.recipientId : p.senderId)
+    const partnerIds = new Set<string>(senders.map((s) => s.senderId))
 
     const dms: Record<string, number> = {}
     await Promise.all(

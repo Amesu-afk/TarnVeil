@@ -224,6 +224,9 @@ model DirectMessage {
 
   @@unique([senderId, clientId])
   @@index([senderId, recipientId, createdAt])
+  // Ветка recipientId в OR-запросах (сайдбар, /unread): без этого индекса SQLite
+  // не может применить OR-оптимизацию и сканирует таблицу целиком.
+  @@index([recipientId, createdAt])
   @@index([replyToId])
   @@index([attachmentUrl])
 }
