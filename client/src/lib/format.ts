@@ -2,6 +2,7 @@ import { createElement, useState, useEffect, type ReactNode } from 'react'
 import { api } from './api'
 import { emojiRegex, isEmojiOnly } from './emoji'
 import EmojiImg from '../components/EmojiImg'
+import ChatImage from '../components/ui/ChatImage'
 
 // Предикат «сообщение целиком из эмодзи» переиспользуют страницы чатов,
 // чтобы рендерить такое сообщение без пузыря — рядом с isGifOnly.
@@ -53,11 +54,12 @@ export function formatDayLabel(iso: string): string {
   return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })
 }
 
-// Размер файла: Б / КБ / МБ.
+// Размер файла: Б / КБ / МБ / ГБ.
 export function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} Б`
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} КБ`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} МБ`
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} МБ`
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} ГБ`
 }
 
 // Относительное «когда»: только что / N мин назад / N ч назад / вчера / «5 июн».
@@ -228,11 +230,13 @@ export function renderContent(
     if (/^https?:\/\//.test(part)) {
       const gif = gifEmbedUrl(part)
       if (gif) {
+        // Не ссылка: клик раскрывает гифку в лайтбоксе внутри приложения,
+        // а не уводит в браузер/другое окно (важно для Electron и Android).
         return [
           createElement(
-            'a',
-            { key: 'gif-' + i, href: part, target: '_blank', rel: 'noreferrer noopener', className: 'msg-gif-wrap', onClick: (e: Event) => e.stopPropagation() },
-            createElement('img', { src: gif, alt: 'GIF', className: 'msg-gif', loading: 'lazy', referrerPolicy: 'no-referrer' })
+            'span',
+            { key: 'gif-' + i, className: 'msg-gif-wrap', onClick: (e: Event) => e.stopPropagation() },
+            createElement(ChatImage, { src: gif, alt: 'GIF', className: 'msg-gif', referrerPolicy: 'no-referrer' })
           )
         ]
       }

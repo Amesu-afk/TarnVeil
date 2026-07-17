@@ -374,6 +374,56 @@
   font-weight: 600;
 }
 
+/* Карточка «Сервер»: живые метрики машины (CPU/ОЗУ/диск/онлайн), опрос раз в 15 с */
+.adm-sys-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 14px 20px;
+}
+.adm-sys-item {
+  min-width: 0;
+}
+.adm-sys-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.adm-sys-label {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+.adm-sys-val {
+  color: var(--text-bright);
+  font-weight: 600;
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+.adm-sys-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--surface-inset);
+  overflow: hidden;
+  margin-top: 6px;
+}
+.adm-sys-fill {
+  height: 100%;
+  border-radius: 3px;
+  background: var(--online);
+  transition: width var(--t-base) var(--ease);
+}
+.adm-sys-fill.warn {
+  background: #e6a23c;
+}
+.adm-sys-fill.crit {
+  background: var(--danger);
+}
+.adm-sys-sub {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  margin-top: 4px;
+}
+
 /* Столбчатый график регистраций */
 .adm-dash-chart {
   display: flex;

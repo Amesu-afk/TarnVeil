@@ -1,9 +1,83 @@
 import type { FastifyInstance } from 'fastify'
+import os from 'node:os'
+import { promises as fsp } from 'node:fs'
+import { isAbsolute, join } from 'node:path'
 import { prisma } from '../lib/prisma'
 import { isAdmin } from '../lib/auth'
 import { logAdminAction } from '../lib/audit'
-import { disconnectUser } from '../lib/realtime'
+import { disconnectUser, getPresenceStats } from '../lib/realtime'
 import { requireActiveUser } from '../lib/requireActiveUser'
+import { UPLOAD_DIR } from './upload'
+
+// Дата «по Москве» (UTC+3, переходов на летнее время нет с 2014): пользователи в РФ,
+// а сервер живёт в UTC — без сдвига события 00:00–03:00 МСК падали бы в предыдущий день.
+const MSK_OFFSET_MS = 3 * 3600000
+function dayKeyMsk(d: Date | number): string {
+  return new Date(+d + MSK_OFFSET_MS).toISOString().slice(0, 10)
+}
+
+// Суммарные тики CPU по всем ядрам — процент загрузки считаем по дельте двух замеров.
+function cpuTimes(): { idle: number; total: number } {
+  let idle = 0
+  let total = 0
+  for (const cpu of os.cpus()) {
+    for (const [kind, ticks] of Object.entries(cpu.times)) {
+      total += ticks
+      if (kind === 'idle') idle += ticks
+    }
+  }
+  return { idle, total }
+}
+
+// «Доступная» память: os.freemem() на Linux — это MemFree без реклейма кэшей,
+// он сильно занижает; берём MemAvailable из /proc/meminfo, где он есть.
+async function memAvailableBytes(): Promise<number> {
+  try {
+    const txt = await fsp.readFile('/proc/meminfo', 'utf8')
+    const m = txt.match(/^MemAvailable:\s+(\d+) kB$/m)
+    if (m) return Number(m[1]) * 1024
+  } catch {
+    /* не Linux — ниже фоллбек */
+  }
+  return os.freemem()
+}
+
+// Размер файла SQLite: DATABASE_URL вида file:./dev.db разрешается от server/prisma
+// (так его понимает Prisma — относительно schema.prisma). Не файл — вернём null.
+async function dbSizeBytes(): Promise<number | null> {
+  const url = process.env.DATABASE_URL || 'file:./dev.db'
+  if (!url.startsWith('file:')) return null
+  let p = url.slice('file:'.length).split('?')[0]
+  if (!isAbsolute(p)) p = join(process.cwd(), 'prisma', p)
+  try {
+    return (await fsp.stat(p)).size
+  } catch {
+    return null
+  }
+}
+
+// Занято вложениями: uploads/ — плоская папка, скан дешёвый (админ-эндпоинт).
+async function uploadsUsage(): Promise<{ bytes: number; files: number } | null> {
+  try {
+    const names = await fsp.readdir(UPLOAD_DIR)
+    let bytes = 0
+    let files = 0
+    for (const name of names) {
+      try {
+        const st = await fsp.stat(join(UPLOAD_DIR, name))
+        if (st.isFile()) {
+          bytes += st.size
+          files++
+        }
+      } catch {
+        /* файл могли удалить между readdir и stat */
+      }
+    }
+    return { bytes, files }
+  } catch {
+    return null
+  }
+}
 
 // Роуты модерации — доступны только глобальному администратору (см. ADMIN_USERS в .env).
 export async function adminRoutes(app: FastifyInstance) {
@@ -148,17 +222,19 @@ export async function adminRoutes(app: FastifyInstance) {
       })
     ])
 
-    // Регистрации по дням за 14 дней (UTC-дата YYYY-MM-DD; 0 для «пустых» дней — ровный график).
+    // Регистрации по дням за 14 дней (0 для «пустых» дней — ровный график).
+    // Группируем по московскому дню (UTC+3, без переходов): сервер живёт в UTC,
+    // и регистрации 00:00–03:00 МСК иначе падали в предыдущий день графика.
     const DAYS = 14
     const signups: { date: string; count: number }[] = []
     const idx = new Map<string, number>()
     for (let i = DAYS - 1; i >= 0; i--) {
-      const key = new Date(now - i * DAY).toISOString().slice(0, 10)
+      const key = dayKeyMsk(now - i * DAY)
       idx.set(key, signups.length)
       signups.push({ date: key, count: 0 })
     }
     for (const u of recentUsers) {
-      const j = idx.get(u.createdAt.toISOString().slice(0, 10))
+      const j = idx.get(dayKeyMsk(u.createdAt))
       if (j !== undefined) signups[j].count++
     }
 
@@ -198,6 +274,54 @@ export async function adminRoutes(app: FastifyInstance) {
         displayName: u.displayName,
         messages: u._count.messages
       }))
+    })
+  })
+
+  // Живые показатели сервера для дашборда: CPU, память, диск, аптайм, онлайн.
+  // Клиент опрашивает раз в ~15 секунд — здесь только дешёвые системные вызовы
+  // и плоский скан uploads/; замер CPU занимает 250 мс (дельта двух снимков тиков).
+  app.get('/admin/system', async (request, reply) => {
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
+    if (!isAdmin(user)) return reply.code(403).send({ error: 'Только для администратора' })
+
+    const t0 = cpuTimes()
+    const [memAvailable, dbBytes, uploads, disk] = await Promise.all([
+      memAvailableBytes(),
+      dbSizeBytes(),
+      uploadsUsage(),
+      fsp
+        .statfs(process.cwd())
+        .then((s) => ({
+          total: s.bsize * s.blocks,
+          free: s.bsize * s.bavail,
+          used: s.bsize * (s.blocks - s.bfree)
+        }))
+        .catch(() => null),
+      new Promise((resolve) => setTimeout(resolve, 250))
+    ])
+    const t1 = cpuTimes()
+    const dTotal = t1.total - t0.total
+    const dIdle = t1.idle - t0.idle
+    const cpuPercent = dTotal > 0 ? Math.min(100, Math.max(0, (1 - dIdle / dTotal) * 100)) : 0
+    const [load1, load5, load15] = os.loadavg()
+    const memTotal = os.totalmem()
+    const mem = process.memoryUsage()
+
+    return reply.send({
+      cpu: {
+        percent: Math.round(cpuPercent * 10) / 10,
+        cores: os.cpus().length,
+        load1: Math.round(load1 * 100) / 100,
+        load5: Math.round(load5 * 100) / 100,
+        load15: Math.round(load15 * 100) / 100
+      },
+      memory: { total: memTotal, available: memAvailable, used: Math.max(0, memTotal - memAvailable) },
+      disk,
+      storage: { dbBytes, uploadsBytes: uploads?.bytes ?? null, uploadsFiles: uploads?.files ?? null },
+      process: { rss: mem.rss, heapUsed: mem.heapUsed, uptimeSec: Math.round(process.uptime()), node: process.version },
+      host: { uptimeSec: Math.round(os.uptime()), platform: process.platform, arch: process.arch, hostname: os.hostname() },
+      online: getPresenceStats()
     })
   })
 

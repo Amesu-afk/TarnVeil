@@ -3,7 +3,7 @@ import type { Prisma } from '@prisma/client'
 import { prisma } from './lib/prisma'
 import { verifyToken, isAdmin, type TokenPayload } from './lib/auth'
 import { canManageServer, isUserMuted, logAudit } from './lib/perms'
-import { setIO, setRealtimeVoiceHandlers, emitToServer } from './lib/realtime'
+import { setIO, setRealtimeVoiceHandlers, setPresenceStatsProvider, emitToServer } from './lib/realtime'
 import { sendPushToUser, pushEnabled } from './lib/push'
 import {
   grantCallAccess,
@@ -283,6 +283,27 @@ const spamTracker = new Map<string, number[]>()
 
 export function setupSocket(io: Server) {
   setIO(io) // дать REST-роутам возможность слать события через сокет (друзья/личка)
+
+  // Счётчики онлайна для админ-дашборда (/admin/system).
+  setPresenceStatsProvider(() => ({
+    foreground: foreground.size,
+    connected: online.size,
+    sockets: io.of('/').sockets.size
+  }))
+
+  // Долгоживущие сессии (десктоп неделями держит один сокет, app_state не меняется) не должны
+  // выпадать из «активны за сутки» дашборда: раз в 15 минут отмечаем lastSeenAt всем, у кого
+  // приложение сейчас открыто. Условие lt сохраняет монотонность (как в touchLastSeen).
+  const lastSeenHeartbeat = setInterval(() => {
+    const ids = [...foreground.keys()]
+    if (ids.length === 0) return
+    const at = new Date()
+    prisma.user.updateMany({
+      where: { id: { in: ids }, OR: [{ lastSeenAt: null }, { lastSeenAt: { lt: at } }] },
+      data: { lastSeenAt: at }
+    }).catch(() => {})
+  }, 15 * 60_000)
+  lastSeenHeartbeat.unref()
 
   const cancelPresenceOffline = (userId: string): boolean => {
     const pending = presenceOfflineTimers.get(userId)

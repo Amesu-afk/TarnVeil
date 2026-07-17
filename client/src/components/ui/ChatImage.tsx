@@ -1,7 +1,17 @@
-import { useEffect, useState, type MouseEvent } from 'react'
+import { useEffect, useState, type HTMLAttributeReferrerPolicy, type MouseEvent } from 'react'
 import { createPortal } from 'react-dom'
 
-export default function ChatImage({ src, alt = 'Изображение' }: { src: string; alt?: string }) {
+export default function ChatImage({
+  src,
+  alt = 'Изображение',
+  className,
+  referrerPolicy
+}: {
+  src: string
+  alt?: string
+  className?: string
+  referrerPolicy?: HTMLAttributeReferrerPolicy
+}) {
   const [open, setOpen] = useState(false)
 
   useEffect(() => {
@@ -20,7 +30,7 @@ export default function ChatImage({ src, alt = 'Изображение' }: { src
 
   return (
     <>
-      <img src={src} alt={alt} loading="lazy" onClick={openViewer} />
+      <img src={src} alt={alt} loading="lazy" className={className} referrerPolicy={referrerPolicy} onClick={openViewer} />
       {open
         ? createPortal(
             <div
@@ -37,6 +47,7 @@ export default function ChatImage({ src, alt = 'Изображение' }: { src
                 className="avatar-viewer-image chat-image-viewer-image"
                 src={src}
                 alt={alt}
+                referrerPolicy={referrerPolicy}
                 onMouseDown={(event) => event.stopPropagation()}
               />
             </div>,

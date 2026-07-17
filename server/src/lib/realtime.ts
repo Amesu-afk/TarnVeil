@@ -18,6 +18,24 @@ export function setRealtimeVoiceHandlers(handlers: {
   closeChannelVoice = handlers.closeChannel
 }
 
+// Счётчики «кто сейчас на связи» для админ-дашборда. Провайдера кладёт setupSocket:
+// foreground — людей с открытым приложением, connected — уникальных пользователей
+// с живым сокетом (включая фон), sockets — всего соединений (вкладки/устройства).
+export interface PresenceStats {
+  foreground: number
+  connected: number
+  sockets: number
+}
+let presenceStatsProvider: (() => PresenceStats) | null = null
+
+export function setPresenceStatsProvider(fn: () => PresenceStats) {
+  presenceStatsProvider = fn
+}
+
+export function getPresenceStats(): PresenceStats {
+  return presenceStatsProvider?.() ?? { foreground: 0, connected: 0, sockets: 0 }
+}
+
 // Отправить событие конкретному пользователю (во все его вкладки/устройства).
 // Работает за счёт персональной комнаты `user:<id>`, куда сокет входит при подключении.
 export function emitToUser(userId: string, event: string, payload: unknown) {

@@ -335,6 +335,8 @@ export const api = {
     request(`/admin/users/${userId}/unban`, { method: 'POST', body: JSON.stringify({}) }, token),
   adminAuditLog: (token: string) => request('/admin/audit', {}, token),
   adminStats: (token: string) => request('/admin/stats', {}, token),
+  // Живые показатели сервера (CPU/ОЗУ/диск/онлайн) — карточка «Сервер» дашборда
+  adminSystem: (token: string) => request('/admin/system', {}, token),
 
   // --- Объявления «что нового» ---
   listAnnouncements: (token: string) => request('/announcements', {}, token),

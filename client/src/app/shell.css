@@ -2373,6 +2373,7 @@ button:is(
   object-fit: contain;
   border-radius: var(--r-md);
   background: var(--surface-2);
+  cursor: zoom-in;
 }
 .gif-picker {
   position: absolute;

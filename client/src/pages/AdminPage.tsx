@@ -8,7 +8,7 @@ import Avatar from '../components/ui/Avatar'
 import { Icon } from '../components/ui/Icon'
 import { api } from '../lib/api'
 import { cx } from '../lib/ui'
-import { formatAgo, plural } from '../lib/format'
+import { formatAgo, formatSize, plural } from '../lib/format'
 import './admin.css'
 
 interface AdminUser {
@@ -63,6 +63,16 @@ interface AnnouncementItem {
   createdBy: string
 }
 
+interface AdminSystem {
+  cpu: { percent: number; cores: number; load1: number; load5: number; load15: number }
+  memory: { total: number; available: number; used: number }
+  disk: { total: number; free: number; used: number } | null
+  storage: { dbBytes: number | null; uploadsBytes: number | null; uploadsFiles: number | null }
+  process: { rss: number; heapUsed: number; uptimeSec: number; node: string }
+  host: { uptimeSec: number; platform: string; arch: string; hostname: string }
+  online: { foreground: number; connected: number; sockets: number }
+}
+
 interface AdminStats {
   totals: { users: number; servers: number; channels: number; messages: number; dms: number; discussions: number; posts: number; events: number }
   usersNew7: number
@@ -100,6 +110,47 @@ function banActive(u: AdminUser): boolean {
   return new Date(u.bannedUntil).getTime() > Date.now()
 }
 
+// Аптайм: «3 д 4 ч» / «5 ч 12 мин» / «8 мин».
+function formatUptime(sec: number): string {
+  const d = Math.floor(sec / 86400)
+  const h = Math.floor((sec % 86400) / 3600)
+  const m = Math.floor((sec % 3600) / 60)
+  if (d > 0) return `${d} д ${h} ч`
+  if (h > 0) return `${h} ч ${m} мин`
+  return `${m} мин`
+}
+
+// Метрика с полоской загрузки: зелёная до 70%, жёлтая до 90%, дальше красная.
+function SysGauge({ label, percent, value, sub }: { label: string; percent: number; value: string; sub?: string }) {
+  const pct = Math.min(100, Math.max(0, percent))
+  const level = pct >= 90 ? 'crit' : pct >= 70 ? 'warn' : 'ok'
+  return (
+    <div className="adm-sys-item">
+      <div className="adm-sys-row">
+        <span className="adm-sys-label">{label}</span>
+        <span className="adm-sys-val">{value}</span>
+      </div>
+      <div className="adm-sys-bar">
+        <div className={cx('adm-sys-fill', level)} style={{ width: `${pct}%` }} />
+      </div>
+      {sub && <div className="adm-sys-sub">{sub}</div>}
+    </div>
+  )
+}
+
+// Метрика без полоски — просто значение с подписью.
+function SysStat({ label, value, sub }: { label: string; value: string; sub?: string }) {
+  return (
+    <div className="adm-sys-item">
+      <div className="adm-sys-row">
+        <span className="adm-sys-label">{label}</span>
+        <span className="adm-sys-val">{value}</span>
+      </div>
+      {sub && <div className="adm-sys-sub">{sub}</div>}
+    </div>
+  )
+}
+
 type Tab = 'overview' | 'users' | 'reports' | 'audit' | 'announcements'
 
 // Админ-панель: единое «пространство» для модерации платформы (только для администратора).
@@ -108,6 +159,7 @@ export default function AdminPage() {
   const { lastSeenLabel } = useAppData()
   const [tab, setTab] = useState<Tab>('overview')
   const [stats, setStats] = useState<AdminStats | null>(null)
+  const [sys, setSys] = useState<AdminSystem | null>(null)
   const [users, setUsers] = useState<AdminUser[] | null>(null)
   const [reports, setReports] = useState<ReportItem[] | null>(null)
   const [audit, setAudit] = useState<AuditItem[] | null>(null)
@@ -145,6 +197,23 @@ export default function AdminPage() {
       }
     })()
   }, [token, user.isAdmin])
+
+  // Живые показатели сервера: опрашиваем каждые 15 с, пока открыт дашборд.
+  useEffect(() => {
+    if (!user.isAdmin || tab !== 'overview') return
+    let active = true
+    const load = () => {
+      api.adminSystem(token).then((s) => {
+        if (active) setSys(s)
+      }).catch(() => {})
+    }
+    load()
+    const timer = setInterval(load, 15000)
+    return () => {
+      active = false
+      clearInterval(timer)
+    }
+  }, [token, user.isAdmin, tab])
 
   // Не админ — на главную (на случай прямого захода по /#/admin)
   if (!user.isAdmin) return <Navigate to="/" replace />
@@ -338,6 +407,66 @@ export default function AdminPage() {
                     <div className="adm-metric-val">{nf.format(stats.reportsOpen)}</div>
                     <div className="adm-metric-sub">ждут разбора</div>
                   </div>
+                </div>
+
+                {/* Живое здоровье машины: CPU/память/диск/онлайн, обновляется раз в 15 с */}
+                <div className="adm-dash-card">
+                  <h3 className="adm-dash-h">Сервер</h3>
+                  {sys === null ? (
+                    <div className="adm-dash-empty">Загрузка…</div>
+                  ) : (
+                    <div className="adm-sys-grid">
+                      <SysGauge
+                        label="Процессор"
+                        percent={sys.cpu.percent}
+                        value={`${Math.round(sys.cpu.percent)}%`}
+                        sub={`load ${sys.cpu.load1} / ${sys.cpu.load5} / ${sys.cpu.load15} · ${sys.cpu.cores} ${plural(sys.cpu.cores, 'ядро', 'ядра', 'ядер')}`}
+                      />
+                      <SysGauge
+                        label="Память"
+                        percent={(sys.memory.used / Math.max(1, sys.memory.total)) * 100}
+                        value={`${formatSize(sys.memory.used)} из ${formatSize(sys.memory.total)}`}
+                        sub={`доступно ${formatSize(sys.memory.available)}`}
+                      />
+                      {sys.disk && (
+                        <SysGauge
+                          label="Диск"
+                          percent={(sys.disk.used / Math.max(1, sys.disk.total)) * 100}
+                          value={`${formatSize(sys.disk.used)} из ${formatSize(sys.disk.total)}`}
+                          sub={`свободно ${formatSize(sys.disk.free)}`}
+                        />
+                      )}
+                      <SysStat
+                        label="Онлайн сейчас"
+                        value={nf.format(sys.online.foreground)}
+                        sub={`${sys.online.connected} на связи · ${sys.online.sockets} ${plural(sys.online.sockets, 'соединение', 'соединения', 'соединений')}`}
+                      />
+                      <SysStat
+                        label="Аптайм приложения"
+                        value={formatUptime(sys.process.uptimeSec)}
+                        sub={`машина: ${formatUptime(sys.host.uptimeSec)}`}
+                      />
+                      <SysStat
+                        label="Процесс Node"
+                        value={formatSize(sys.process.rss)}
+                        sub={`heap ${formatSize(sys.process.heapUsed)} · ${sys.process.node}`}
+                      />
+                      <SysStat
+                        label="База данных"
+                        value={sys.storage.dbBytes !== null ? formatSize(sys.storage.dbBytes) : '—'}
+                        sub="SQLite"
+                      />
+                      <SysStat
+                        label="Вложения"
+                        value={sys.storage.uploadsBytes !== null ? formatSize(sys.storage.uploadsBytes) : '—'}
+                        sub={
+                          sys.storage.uploadsFiles !== null
+                            ? `${nf.format(sys.storage.uploadsFiles)} ${plural(sys.storage.uploadsFiles, 'файл', 'файла', 'файлов')}`
+                            : undefined
+                        }
+                      />
+                    </div>
+                  )}
                 </div>
 
                 <div className="adm-dash-card">
