@@ -44,7 +44,8 @@ APP=/opt/voxgrid
 sed -i 's/\r$//' "$APP"/deploy/*.sh
 
 cd "$APP/server"
-npm install --no-audit --no-fund
+# ci, не install: ставим ровно то, что в package-lock (воспроизводимо, без тихих апгрейдов)
+npm ci --no-audit --no-fund
 npm run build
 
 # Миграции: на SQLite ТОЛЬКО через stop → migrate → (restart ниже), иначе database is locked
@@ -64,7 +65,7 @@ else
 fi
 
 cd "$APP/client"
-ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm install --no-audit --no-fund
+ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --no-audit --no-fund
 npm run build
 
 pm2 restart voxgrid --update-env

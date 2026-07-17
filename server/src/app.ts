@@ -30,6 +30,21 @@ import multipart from '@fastify/multipart'
 import { join } from 'path'
 import { existsSync, mkdirSync } from 'fs'
 
+// Разрешённые веб-origin'ы (прод-домен). Локальные и «обёрточные» origin'ы проверяются
+// ниже по hostname — порт dev-сервера и схема (http/capacitor/ionic) могут отличаться.
+const ALLOWED_WEB_ORIGINS = new Set(['https://tarnveil.ru', 'https://www.tarnveil.ru'])
+
+export function originAllowed(origin: string | undefined): boolean {
+  if (!origin || origin === 'null') return true // same-origin/не-браузер или Electron file://
+  if (ALLOWED_WEB_ORIGINS.has(origin)) return true
+  try {
+    const { hostname } = new URL(origin)
+    return hostname === 'localhost' || hostname === '127.0.0.1'
+  } catch {
+    return false
+  }
+}
+
 // Собирает и возвращает настроенный Fastify-инстанс, ничего не слушая (без .listen()).
 // Вынесено из index.ts, чтобы тесты могли делать fastify.inject() напрямую — без реального
 // порта и без побочных эффектов вроде фоновой чистки вложений (см. index.ts).
@@ -37,7 +52,9 @@ export async function buildApp() {
   // Логи только warn+ (не пишем каждый запрос на диск — на медленном диске это лишняя нагрузка).
   // trustProxy: за обратным прокси (Caddy) реальный IP клиента приходит в X-Forwarded-For.
   // Без него rate-limit видел бы всех как 127.0.0.1 (один общий лимит на всех пользователей).
-  const fastify = Fastify({ logger: { level: 'warn' }, trustProxy: true })
+  // Ровно 1 доверенный хоп (Caddy): с true клиент мог бы прислать свой X-Forwarded-For и
+  // выдавать себя за произвольные IP, размазывая rate-limit по чужим ключам.
+  const fastify = Fastify({ logger: { level: 'warn' }, trustProxy: 1 })
 
   // Security-заголовки (X-Frame-Options против кликджекинга, nosniff, Referrer-Policy и пр.).
   // CSP и CORP отключаем намеренно: строгая CSP сломала бы LiveKit/blob/inline-стили, а CORP
@@ -59,8 +76,14 @@ export async function buildApp() {
 
   // CORS — dev-клиент на :5173 ходит к API на :3001, поэтому нужны не только GET/POST,
   // но и PATCH/DELETE/OPTIONS для настроек сообществ, удаления и прочих мутаций.
+  // Пускаем только свои origin'ы вместо origin:true (гигиена: авторизация у нас и так в
+  // заголовке, не в куках, но незачем разрешать чужим сайтам читать наши ответы).
+  // Обёртки шлют «нестандартные» Origin, их все надо пускать: Electron грузит клиент с
+  // file:// (Origin: "null"), Android WebView — https://localhost или capacitor://localhost,
+  // dev-клиент — http://localhost:5173. Запросы вовсе без Origin (curl, same-origin) CORS
+  // не ограничивает по определению.
   fastify.register(cors, {
-    origin: true,
+    origin: (origin, cb) => cb(null, originAllowed(origin)),
     methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization'],
   })
@@ -156,9 +179,12 @@ export async function buildApp() {
     fastify.log.info(`📦 отдаю веб-клиент из ${clientDist}`)
   }
 
-  // Socket.IO на том же HTTP-сервере + вся логика чата в реальном времени
+  // Socket.IO на том же HTTP-сервере + вся логика чата в реальном времени.
+  // Тот же allowlist origin'ов, что и у HTTP CORS выше (handshake — обычный HTTP-запрос).
   const io = new Server(fastify.server, {
-    cors: { origin: '*' }
+    cors: {
+      origin: (origin, cb) => cb(null, originAllowed(origin ?? undefined))
+    }
   })
   setupSocket(io)
 

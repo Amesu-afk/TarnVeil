@@ -279,10 +279,21 @@ async function areFriends(a: string, b: string): Promise<boolean> {
   return !!fr
 }
 
+const SPAM_WINDOW_MS = 5000
 const spamTracker = new Map<string, number[]>()
 
 export function setupSocket(io: Server) {
   setIO(io) // дать REST-роутам возможность слать события через сокет (друзья/личка)
+
+  // Подметаем анти-спам-счётчики: ключ «user:server» без свежих отметок больше не нужен,
+  // иначе Map растёт весь аптайм по числу уникальных пар пользователь×сервер.
+  const spamSweep = setInterval(() => {
+    const now = Date.now()
+    for (const [key, ticks] of spamTracker) {
+      if (ticks.length === 0 || now - ticks[ticks.length - 1] >= SPAM_WINDOW_MS) spamTracker.delete(key)
+    }
+  }, 60_000)
+  spamSweep.unref()
 
   // Счётчики онлайна для админ-дашборда (/admin/system).
   setPresenceStatsProvider(() => ({
@@ -717,7 +728,7 @@ export function setupSocket(io: Server) {
       const spamKey = `${user.userId}:${channel.serverId}`
       const spamNow = Date.now()
       const userTicks = spamTracker.get(spamKey) || []
-      const recentTicks = userTicks.filter(t => spamNow - t < 5000)
+      const recentTicks = userTicks.filter(t => spamNow - t < SPAM_WINDOW_MS)
       recentTicks.push(spamNow)
       spamTracker.set(spamKey, recentTicks)
 
