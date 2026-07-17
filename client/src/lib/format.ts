@@ -158,6 +158,17 @@ export function markSticker(url: string): string {
   return /#/.test(url) ? url : url + '#sticker'
 }
 
+// Сообщение целиком из одного стикера (метка #sticker)? Пузырю добавляется
+// класс sticker-only — стикеры рендерим компактнее гифок (как в Telegram).
+export function isStickerOnly(text: string): boolean {
+  if (!isGifOnly(text)) return false
+  try {
+    return new URL(text.trim()).hash === '#sticker'
+  } catch {
+    return false
+  }
+}
+
 // Однострочное превью последнего сообщения для списков диалогов и уведомлений:
 // голая гифка/стикер → короткая подпись вместо длинной ссылки, эмодзи → картинками
 // Apple-стиля (в списках раньше показывался системный глиф), остальное — текстом.
@@ -230,13 +241,29 @@ export function renderContent(
     if (/^https?:\/\//.test(part)) {
       const gif = gifEmbedUrl(part)
       if (gif) {
+        // Стикер против гифки различаем по метке #sticker (см. markSticker) — стикеры компактнее.
+        let sticker = false
+        try {
+          sticker = new URL(part).hash === '#sticker'
+        } catch {
+          /* URL уже прошёл gifEmbedUrl — сюда не попадём */
+        }
         // Не ссылка: клик раскрывает гифку в лайтбоксе внутри приложения,
         // а не уводит в браузер/другое окно (важно для Electron и Android).
         return [
           createElement(
             'span',
-            { key: 'gif-' + i, className: 'msg-gif-wrap', onClick: (e: Event) => e.stopPropagation() },
-            createElement(ChatImage, { src: gif, alt: 'GIF', className: 'msg-gif', referrerPolicy: 'no-referrer' })
+            {
+              key: 'gif-' + i,
+              className: sticker ? 'msg-gif-wrap msg-sticker-wrap' : 'msg-gif-wrap',
+              onClick: (e: Event) => e.stopPropagation()
+            },
+            createElement(ChatImage, {
+              src: gif,
+              alt: sticker ? 'Стикер' : 'GIF',
+              className: sticker ? 'msg-gif msg-sticker' : 'msg-gif',
+              referrerPolicy: 'no-referrer'
+            })
           )
         ]
       }

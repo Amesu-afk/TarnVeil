@@ -14,7 +14,7 @@ import { Icon } from '../components/ui/Icon'
 import Modal from '../components/ui/Modal'
 import { api, fileUrl } from '../lib/api'
 import { downscaleImage } from '../lib/image'
-import { formatDayLabel, formatSize, formatTime, isGifOnly, isEmojiOnly, renderContent } from '../lib/format'
+import { formatDayLabel, formatSize, formatTime, isGifOnly, isStickerOnly, isEmojiOnly, renderContent } from '../lib/format'
 import { cx } from '../lib/ui'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData, type Attachment, type DMReactionSummary, type GroupDm, type GroupDmMessage } from '../app/AppData'
@@ -631,6 +631,8 @@ export default function GroupDmPage() {
               'gdm-bubble',
               message.deletedAt && 'deleted',
               !message.deletedAt && !message.attachmentUrl && !message.replyTo && !!message.content && isGifOnly(message.content) && 'media-only',
+              // Стикер компактнее гифки — пузырь не растягивается на мобильную ширину
+              !message.deletedAt && !message.attachmentUrl && !message.replyTo && !!message.content && isStickerOnly(message.content) && 'sticker-only',
               !message.deletedAt && !message.attachmentUrl && !message.replyTo && !!message.content && isEmojiOnly(message.content) && 'emoji-only'
             )}
             onClick={(event) => openMessageMenu(event, message)}

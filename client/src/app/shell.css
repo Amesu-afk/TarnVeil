@@ -2375,6 +2375,12 @@ button:is(
   background: var(--surface-2);
   cursor: zoom-in;
 }
+/* Стикер — компактнее гифки (как в Telegram); различаем по метке #sticker в URL */
+.msg-gif.msg-sticker {
+  max-width: min(160px, 100%);
+  max-height: 160px;
+  background: transparent;
+}
 .gif-picker {
   position: absolute;
   bottom: calc(100% - 6px);

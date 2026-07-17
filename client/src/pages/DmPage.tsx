@@ -25,7 +25,7 @@ import { cx } from '../lib/ui'
 import { api, fileUrl } from '../lib/api'
 import { decryptList, getStatus, encryptFile, decryptFile } from '../lib/e2ee'
 import { downscaleImage } from '../lib/image'
-import { formatDayLabel, formatSize, formatTime, isGifOnly, isEmojiOnly, renderContent } from '../lib/format'
+import { formatDayLabel, formatSize, formatTime, isGifOnly, isStickerOnly, isEmojiOnly, renderContent } from '../lib/format'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData, type Attachment, type DMMessage, type DMReactionSummary, type PersonUser } from '../app/AppData'
 import { useVoiceCtx } from '../app/VoiceProvider'
@@ -1298,6 +1298,8 @@ export default function DmPage() {
               m.deletedAt && 'deleted',
               // Одна гифка/стикер без ответа и вложений — без пузыря (media-only)
               !m.deletedAt && !m.attachmentUrl && !m.replyTo && !!m.content && isGifOnly(m.content) && 'media-only',
+              // Стикер компактнее гифки — пузырь не растягивается на мобильную ширину
+              !m.deletedAt && !m.attachmentUrl && !m.replyTo && !!m.content && isStickerOnly(m.content) && 'sticker-only',
               // Сообщение из одних эмодзи — тоже без фиолетового пузыря, только крупные эмодзи
               !m.deletedAt && !m.attachmentUrl && !m.replyTo && !!m.content && isEmojiOnly(m.content) && 'emoji-only'
             )}

@@ -1168,6 +1168,18 @@ button.ms-empty-action:hover {
 .gdm-bubble.media-only .msg-gif-wrap {
   margin-top: 0;
 }
+/* Потолок гифок ниже, чем у фото: правила «.ms-bubble img» (320px) перебивали
+   .msg-gif (260px) специфичностью, из-за чего гифки на мобильном раздувались.
+   Стикеры ещё компактнее (см. .msg-sticker в shell.css). */
+.ms-bubble img.msg-gif,
+.gdm-bubble img.msg-gif {
+  max-height: 260px;
+}
+.ms-bubble img.msg-sticker,
+.gdm-bubble img.msg-sticker {
+  max-width: min(160px, 100%);
+  max-height: 160px;
+}
 .ms-bubble.media-only .ms-time,
 .gdm-bubble.media-only .gdm-time {
   position: absolute;
@@ -1436,14 +1448,16 @@ button.ms-empty-action:hover {
   .gdm-message {
     max-width: 84%;
   }
-  .ms-bubble.media-only,
-  .gdm-bubble.media-only {
-    width: min(320px, calc(100vw - 96px));
+  /* Гифка занимает фикс-ширину пузыря (но не шире потолка высоты 260px —
+     квадратная выйдет 260×260); стикер пузырь не растягивает, живёт в своих 160px */
+  .ms-bubble.media-only:not(.sticker-only),
+  .gdm-bubble.media-only:not(.sticker-only) {
+    width: min(260px, calc(100vw - 96px));
   }
-  .ms-bubble.media-only .msg-gif-wrap,
-  .gdm-bubble.media-only .msg-gif-wrap,
-  .ms-bubble.media-only .msg-gif,
-  .gdm-bubble.media-only .msg-gif {
+  .ms-bubble.media-only:not(.sticker-only) .msg-gif-wrap,
+  .gdm-bubble.media-only:not(.sticker-only) .msg-gif-wrap,
+  .ms-bubble.media-only:not(.sticker-only) .msg-gif,
+  .gdm-bubble.media-only:not(.sticker-only) .msg-gif {
     width: 100%;
     max-width: 100%;
   }
