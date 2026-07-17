@@ -531,9 +531,12 @@ export default function CommunityLayout() {
             </div>
           </div>
           <div className="cmm-body">
-            <Suspense fallback={<div className="center">Загрузка…</div>}>
-              <Outlet context={community} />
-            </Suspense>
+            {/* key={pathname} перезапускает fade при переходе между разделами сообщества */}
+            <div className="subpage-fade" key={location.pathname}>
+              <Suspense fallback={<div className="center route-loading">Загрузка…</div>}>
+                <Outlet context={community} />
+              </Suspense>
+            </div>
           </div>
         </div>
 
@@ -603,9 +606,11 @@ export default function CommunityLayout() {
         </nav>
       </aside>
       <div className="cmu-body">
-        <Suspense fallback={<div className="center">Загрузка…</div>}>
-          <Outlet context={community} />
-        </Suspense>
+        <div className="subpage-fade" key={location.pathname}>
+          <Suspense fallback={<div className="center route-loading">Загрузка…</div>}>
+            <Outlet context={community} />
+          </Suspense>
+        </div>
       </div>
     </div>
 

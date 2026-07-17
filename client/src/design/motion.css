@@ -1,0 +1,101 @@
+/* ============================================================
+   Единая система движения TarnVeil: плавные ОТКРЫТИЯ (модалки,
+   меню, пикеры, лайтбокс) и ПЕРЕХОДЫ (смена диалога, подстраницы
+   сообщества, загрузка lazy-маршрутов).
+
+   Правила:
+   • Анимируем только opacity/transform — это композитинг на GPU,
+     не вызывает layout и не дёргается даже в слабом Android WebView.
+   • Длительности/кривая — из tokens.css (--t-fast/--t-base/--t-slow,
+     --ease), чтобы всё приложение двигалось «в одном ритме».
+   • Крупные контейнеры (страницы, диалог) — чистый fade без
+     transform: transform создаёт containing block и ломает
+     position:fixed у вложенных элементов (см. комментарий у
+     .page-fade в shell.css). Мелкие поповеры — pop со scale.
+   ============================================================ */
+
+@keyframes tvPop {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes tvFade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes tvZoom {
+  from {
+    opacity: 0;
+    transform: scale(0.93);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* --- Открытия: модалки и поповеры, у которых не было своей анимации.
+   Оверлеи-затемнения уже плавные (cmIn в shell.css) — здесь двигаем
+   саму «коробку». --- */
+.ui-modal {
+  animation: tvPop var(--t-base) var(--ease);
+}
+.fr-menu {
+  transform-origin: top right;
+  animation: tvPop var(--t-fast) var(--ease);
+}
+.create-menu,
+.notif-menu {
+  transform-origin: top right;
+  animation: tvPop var(--t-base) var(--ease) !important; /* поверх старого cmIn-фейда */
+}
+.gif-picker {
+  transform-origin: bottom right;
+  animation: tvPop var(--t-base) var(--ease);
+}
+/* Картинка в лайтбоксе слегка «наезжает» — фон затемняется своим cmIn */
+.avatar-viewer-image {
+  animation: tvZoom var(--t-slow) var(--ease);
+}
+
+/* --- Переходы контента --- */
+/* Смена собеседника/группы: вешается на .ms-dlg вместе с key={userId} —
+   React пересоздаёт поддерево, анимация проигрывается заново. */
+.chat-enter {
+  animation: tvFade var(--t-slow) var(--ease);
+}
+/* Подстраницы сообщества (обзор/обсуждения/голос/участники): обёртка
+   вокруг Outlet с key={pathname} в CommunityLayout. */
+.subpage-fade {
+  height: 100%;
+  min-height: 0;
+  animation: tvFade var(--t-slow) var(--ease);
+}
+
+/* --- «Загрузка…» у lazy-маршрутов: первые ~180 мс невидима, чтобы при
+   быстрой загрузке чанка текст не мигал на долю секунды. --- */
+.route-loading {
+  opacity: 0;
+  animation: tvFade 0.2s var(--ease) 0.18s forwards;
+}
+
+/* --- Доступность: системная настройка «уменьшить движение» глушит
+   ВСЕ анимации и переходы приложения (включая старые точечные). --- */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -5,6 +5,7 @@ import { DesktopUpdateProvider } from './components/DesktopUpdatePrompt'
 import { initTheme } from './lib/theme'
 import './index.css'
 import './design/tokens.css'
+import './design/motion.css'
 import './app/shell.css'
 
 // Применяем сохранённую расцветку до первого рендера (без мигания дефолтного цвета)

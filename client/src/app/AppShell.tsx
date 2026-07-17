@@ -40,7 +40,7 @@ export default function AppShell() {
             <GuestBanner />
             <div className="app-main">
               <div className="page-fade" key={section}>
-                <Suspense fallback={<div className="center">Загрузка…</div>}>
+                <Suspense fallback={<div className="center route-loading">Загрузка…</div>}>
                   <Outlet />
                 </Suspense>
               </div>

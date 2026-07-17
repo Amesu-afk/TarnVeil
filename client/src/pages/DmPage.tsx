@@ -1455,7 +1455,7 @@ export default function DmPage() {
   return (
     <>
       <PageShell sidebar={sidebar} right={isMobile ? undefined : right} className="ms-dlg-shell" centerClassName="ms-center">
-        <div className="ms-dlg">
+        <div className="ms-dlg chat-enter" key={userId}>
         <div className="ms-dlg-head">
           {isMobile && (
             <button className="ms-back" onClick={() => nav('/messages')} aria-label="Назад">
@@ -1485,7 +1485,7 @@ export default function DmPage() {
               className={cx('ms-e2e', e2eStatus)}
               title={
                 e2eStatus === 'active'
-                  ? 'Сквозное шифрование активно — сервер не видит переписку'
+                  ? 'Сквозное шифрование активно — текст шифруется на устройстве. Ключ собеседника приходит с сервера без сверки отпечатков'
                   : e2eStatus === 'peer-not-ready'
                     ? 'Собеседник ещё не настроил шифрование — сообщения защищены только на сервере'
                     : 'Шифрование недоступно на этом устройстве — попробуйте перезайти'

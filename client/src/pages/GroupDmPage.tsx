@@ -769,7 +769,7 @@ export default function GroupDmPage() {
 
   return (
     <PageShell sidebar={isMobile ? undefined : <MessagesSidebar activeTab="groups" />} right={isMobile ? undefined : right} className="ms-dlg-shell" centerClassName="ms-center">
-      <div className="ms-dlg">
+      <div className="ms-dlg chat-enter" key={groupId}>
         <div className="ms-dlg-head">
           {isMobile && <button className="ms-back" onClick={() => nav('/messages')} aria-label="Назад"><Icon name="chevron-left" size={22} /></button>}
           {isMobile ? (
