@@ -417,14 +417,11 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       sock.emit('app_state', { foreground: !document.hidden })
       if (!document.hidden) setPresenceNow(Date.now())
     }
-    // socket.io не буферизует события за время разрыва: всё, что пришло, пока сокета не было
-    // (фоновая вкладка/заморозка, спящий ноут, редеплой, смена сети), в live-состояние не
-    // попадёт. После РЕАЛЬНОГО реконнекта перечитываем списки/счётчики, чтобы догнать пропущенное.
-    let wasDisconnected = false
+    // Socket.IO не буферизует события, пока соединение ещё не установлено или разорвано.
+    // Поэтому синхронизируем серверное состояние после КАЖДОГО connect, включая самый первый:
+    // иначе заявка, пришедшая между начальной HTTP-загрузкой и первым handshake, видна только после F5.
     const onConnect = () => {
       emitAppState()
-      if (!wasDisconnected) return
-      wasDisconnected = false
       loadConversations()
       loadGroupDms()
       loadFriends()
@@ -436,11 +433,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
         .then((d) => setUnreadDms(d.dms || {}))
         .catch(() => {})
     }
-    const onDisconnect = () => {
-      wasDisconnected = true
-    }
     sock.on('connect', onConnect)
-    sock.on('disconnect', onDisconnect)
     emitAppState()
     document.addEventListener('visibilitychange', emitAppState)
 
@@ -620,7 +613,6 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     return () => {
       document.removeEventListener('visibilitychange', emitAppState)
       sock.off('connect', onConnect)
-      sock.off('disconnect', onDisconnect)
       sock.off('presence', onPresence)
       sock.off('presence_last_seen', onPresenceLastSeen)
       sock.off('voice_state')
