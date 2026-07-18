@@ -40,12 +40,15 @@ systemctl restart tarnmedia'
 echo "== [4/4] Health, WSS route, TURN and stability =="
 sleep 3
 curl -fsS "$SITE/media-sfu/health" | grep -q '"status":"ok"' || fail "public TarnMedia health failed"
+echo "-- public health: ok"
 ssh -i "$SSH_KEY" "$HOST" 'set -e
-curl -fsS http://127.0.0.1:8089/ready | grep -q '"status":"ready"'
+curl -fsS http://127.0.0.1:8089/ready | grep -q status.:.ready
 curl -fsS http://127.0.0.1:8089/metrics | grep -q tarnmedia_ready
 systemctl is-active --quiet tarnmedia
 systemctl is-active --quiet coturn
-ss -H -lun | grep -q :3478'
+ss -H -lun | grep -q :3478
+echo "-- remote ready/metrics/TURN: ok"'
 sleep 5
 ssh -i "$SSH_KEY" "$HOST" 'systemctl is-active --quiet tarnmedia && systemctl is-active --quiet coturn'
+echo "-- services stable after 5s: ok"
 echo "== TarnMedia is live in dark-launch mode; enable only a canary room next. =="
