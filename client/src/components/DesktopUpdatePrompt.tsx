@@ -7,39 +7,31 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { appOrigin, IS_ELECTRON } from '../lib/api'
+import { appOrigin } from '../lib/api'
+import { IS_TAURI } from '../lib/platform'
+import { desktopApp, type DownloadProgress } from '../lib/desktopBridge'
 import Modal from './ui/Modal'
 import type { UpdateCheckResult } from './AndroidUpdatePrompt'
 
-// Проверка обновлений десктоп-приложения (Windows/Electron) — зеркало AndroidUpdatePrompt.
+// Проверка обновлений десктоп-приложения (Windows) — зеркало AndroidUpdatePrompt.
 // Разница в механике установки: Android качает APK нативным плагином, здесь установщик
-// скачивает и запускает главный процесс Electron (мост window.electronApp из preload.cjs),
+// скачивает и запускает оболочка (Electron или Tauri — общий мост desktopApp()),
 // после чего приложение закрывается само — NSIS-установщик обновляет файлы и ставит новую
 // версию поверх. Манифест — client/public/desktop-release.json (аналог android-release.json):
-// при выкладке нового exe на /download/ манифест обязан получить ту же версию.
+// при выкладке нового exe на /download/ манифест обязан получить ту же версию;
+// Tauri-сборка описана в нём отдельной секцией tauri (свой exe и SHA-256).
 
 interface DesktopRelease {
   version: string
   publishedAt?: string
   downloadUrl: string
+  sha256?: string
   notes: string[]
 }
 
 interface AvailableUpdate {
   installedVersion: string
   release: DesktopRelease
-}
-
-interface DownloadProgress {
-  percent: number
-  bytesDownloaded: number
-  totalBytes: number
-}
-
-interface ElectronAppBridge {
-  getVersion(): Promise<string>
-  downloadAndInstallUpdate(url: string): Promise<void>
-  onUpdateDownloadProgress(callback: (progress: DownloadProgress) => void): () => void
 }
 
 interface DesktopUpdateContextValue {
@@ -56,10 +48,6 @@ interface DesktopUpdateContextValue {
 
 const DISMISSED_VERSION_KEY = 'tarnveil.desktopUpdate.dismissedVersion'
 const DesktopUpdateContext = createContext<DesktopUpdateContextValue | null>(null)
-
-function electronApp(): ElectronAppBridge | null {
-  return (window as { electronApp?: ElectronAppBridge }).electronApp ?? null
-}
 
 // Манифест в dev берём с Vite-origin (страница dev-Electron открыта с 127.0.0.1:5173,
 // и public/ раздаётся оттуда же), в собранном приложении — с прод-домена: страница
@@ -79,30 +67,48 @@ function isNewerVersion(candidate: string, installed: string): boolean {
   return false
 }
 
-function parseRelease(value: unknown): DesktopRelease | null {
-  if (!value || typeof value !== 'object') return null
-  const candidate = value as Record<string, unknown>
-  if (typeof candidate.version !== 'string' || !/^\d+(\.\d+)*$/.test(candidate.version.trim())) return null
-  if (typeof candidate.downloadUrl !== 'string' || !candidate.downloadUrl.trim()) return null
-
-  // Скачивание разрешено только с нашего домена — тот же принцип, что и у Android-манифеста
-  // (плюс главный процесс проверяет хост ещё раз на своей стороне).
+// Скачивание разрешено только с нашего домена — тот же принцип, что и у Android-манифеста
+// (плюс оболочка проверяет хост ещё раз на своей стороне).
+function parseDownloadUrl(value: unknown): string | null {
+  if (typeof value !== 'string' || !value.trim()) return null
   let downloadUrl: URL
   try {
-    downloadUrl = new URL(candidate.downloadUrl, appOrigin())
+    downloadUrl = new URL(value, appOrigin())
   } catch {
     return null
   }
   if (downloadUrl.protocol !== 'https:' || downloadUrl.origin !== appOrigin()) return null
+  return downloadUrl.toString()
+}
 
-  return {
-    version: candidate.version.trim(),
-    publishedAt: typeof candidate.publishedAt === 'string' ? candidate.publishedAt : undefined,
-    downloadUrl: downloadUrl.toString(),
-    notes: Array.isArray(candidate.notes)
-      ? candidate.notes.filter((note): note is string => typeof note === 'string' && Boolean(note.trim()))
-      : [],
+// 'no-build' — манифест валидный, но сборки для НАШЕЙ оболочки в нём нет
+// (Tauri-секцию ещё не выложили): это не ошибка, просто обновления нет.
+function parseRelease(value: unknown): DesktopRelease | 'no-build' | null {
+  if (!value || typeof value !== 'object') return null
+  const candidate = value as Record<string, unknown>
+  if (typeof candidate.version !== 'string' || !/^\d+(\.\d+)*$/.test(candidate.version.trim())) return null
+
+  const version = candidate.version.trim()
+  const publishedAt = typeof candidate.publishedAt === 'string' ? candidate.publishedAt : undefined
+  const notes = Array.isArray(candidate.notes)
+    ? candidate.notes.filter((note): note is string => typeof note === 'string' && Boolean(note.trim()))
+    : []
+
+  if (IS_TAURI) {
+    // Tauri ставит свой exe — из секции tauri, и обязательно с SHA-256 (Rust сверит).
+    const tauri = candidate.tauri as Record<string, unknown> | undefined
+    if (!tauri) return 'no-build'
+    const downloadUrl = parseDownloadUrl(tauri.downloadUrl)
+    const sha256 = typeof tauri.sha256 === 'string' && /^[0-9a-f]{64}$/i.test(tauri.sha256.trim())
+      ? tauri.sha256.trim()
+      : null
+    if (!downloadUrl || !sha256) return null
+    return { version, publishedAt, downloadUrl, sha256, notes }
   }
+
+  const downloadUrl = parseDownloadUrl(candidate.downloadUrl)
+  if (!downloadUrl) return null
+  return { version, publishedAt, downloadUrl, notes }
 }
 
 // Сообщения об ошибке из ipcMain.handle долетают с техническим префиксом
@@ -119,7 +125,7 @@ export function useDesktopUpdate(): DesktopUpdateContextValue {
 }
 
 export function DesktopUpdateProvider({ children }: { children: ReactNode }) {
-  const supported = IS_ELECTRON && !!electronApp()
+  const supported = !!desktopApp()
   const [update, setUpdate] = useState<AvailableUpdate | null>(null)
   const [checking, setChecking] = useState(false)
   const [installing, setInstalling] = useState(false)
@@ -133,7 +139,7 @@ export function DesktopUpdateProvider({ children }: { children: ReactNode }) {
   }, [])
 
   async function checkForUpdates(manual = false): Promise<UpdateCheckResult> {
-    const bridge = electronApp()
+    const bridge = desktopApp()
     if (!supported || !bridge) return 'unsupported'
     setChecking(true)
     setError('')
@@ -152,6 +158,11 @@ export function DesktopUpdateProvider({ children }: { children: ReactNode }) {
       if (!mountedRef.current) return 'error'
 
       setInstalledVersion(version)
+      if (release === 'no-build') {
+        // Сборки для этой оболочки в манифесте ещё нет — обновления нет
+        setUpdate(null)
+        return 'current'
+      }
       if (!isNewerVersion(release.version, version)) {
         setUpdate(null)
         return 'current'
@@ -175,7 +186,7 @@ export function DesktopUpdateProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!supported) return
     // Версию показываем сразу (в настройках), даже если сервер обновлений недоступен
-    void electronApp()?.getVersion().then((version) => {
+    void desktopApp()?.getVersion().then((version) => {
       if (mountedRef.current) setInstalledVersion(version)
     }).catch(() => {})
     void checkForUpdates(false)
@@ -192,7 +203,7 @@ export function DesktopUpdateProvider({ children }: { children: ReactNode }) {
   }
 
   async function startUpdate() {
-    const bridge = electronApp()
+    const bridge = desktopApp()
     if (!update || installing || !bridge) return
     setInstalling(true)
     setProgress({ percent: 0, bytesDownloaded: 0, totalBytes: 0 })
@@ -201,7 +212,7 @@ export function DesktopUpdateProvider({ children }: { children: ReactNode }) {
       if (mountedRef.current) setProgress(next)
     })
     try {
-      await bridge.downloadAndInstallUpdate(update.release.downloadUrl)
+      await bridge.downloadAndInstallUpdate(update.release.downloadUrl, update.release.sha256)
       // Установщик запущен — приложение сейчас закроет главный процесс, состояние не трогаем
     } catch (reason) {
       if (mountedRef.current) {

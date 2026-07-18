@@ -14,7 +14,7 @@
     "build": "vite build",
     "icon:win": "node assets/make-ico.mjs",
     "dist:win": "vite build && npm run icon:win && electron-builder --win && node scripts/gen-desktop-hashes.cjs",
-    "dist:tauri": "tauri build",
+    "dist:tauri": "tauri build && node scripts/gen-desktop-hashes.cjs",
     "cap:sync": "vite build && cap sync android",
     "cap:open": "vite build && cap sync android && cap open android"
   },

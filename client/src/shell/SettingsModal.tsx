@@ -519,7 +519,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                       <span>
                         {desktopUpdate.supported
                           ? 'Можно вручную проверить обновление, даже если раньше вы отказались от установки.'
-                          : 'Обновления Tauri будут подключены на следующем этапе миграции.'}
+                          : 'Обновления в этой сборке недоступны.'}
                       </span>
                     </div>
                     <button

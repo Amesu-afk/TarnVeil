@@ -67,3 +67,10 @@ npm --prefix client run dist:tauri
 Сборка появляется в `client/src-tauri/target/release/bundle/nsis/`. На этом этапе
 Tauri использует отдельный идентификатор `ru.tarnveil.tauri`, поэтому Beta может быть
 установлена рядом с основной Electron-версией.
+
+Автообновление Tauri работает через тот же манифест `client/public/desktop-release.json`
+(секция `tauri`): Rust качает exe только с прод-домена, сверяет SHA-256 из манифеста и
+запускает установщик. Хэши в манифест пишет `scripts/gen-desktop-hashes.cjs` в конце
+`dist:tauri`/`dist:win`; свежий exe после релиза класть на сервер в
+`/opt/voxgrid/server/downloads/tarnveil-tauri-setup.exe`. Приватный ключ E2EE в Tauri
+шифруется DPAPI (`src-tauri/src/secure.rs`) — как safeStorage в Electron.

@@ -1,4 +1,6 @@
+import { invoke } from '@tauri-apps/api/core'
 import { api } from './api'
+import { IS_TAURI } from './platform'
 import { syncNativeNotificationSession } from './nativeNotifications'
 
 // Сквозное шифрование личных сообщений (E2EE) на стороне клиента.
@@ -163,15 +165,38 @@ async function getSharedKey(otherUserId: string): Promise<CryptoKey | null> {
   return shared
 }
 
-// Сериализовать и зашифровать ключ с помощью safeStorage (если доступно)
+// ОС-шифрование ключа «в покое»: Electron — safeStorage из preload (DPAPI),
+// Tauri — наши Rust-команды с тем же DPAPI (src-tauri/src/secure.rs).
+// Зашифрованный блоб в обоих случаях живёт в IndexedDB; в вебе моста нет —
+// откатываемся на хранение CryptoKey как есть (браузеру больше нечем шифровать).
+interface SecureStorageBridge {
+  isAvailable(): Promise<boolean>
+  encrypt(text: string): Promise<string>
+  decrypt(text: string): Promise<string>
+}
+
+function secureStorage(): SecureStorageBridge | null {
+  const electron = (window as { electronSafeStorage?: SecureStorageBridge }).electronSafeStorage
+  if (electron) return electron
+  if (IS_TAURI) {
+    return {
+      isAvailable: () => invoke<boolean>('secure_is_available'),
+      encrypt: (text) => invoke<string>('secure_encrypt', { plaintext: text }),
+      decrypt: (text) => invoke<string>('secure_decrypt', { ciphertext: text }),
+    }
+  }
+  return null
+}
+
+// Сериализовать и зашифровать ключ с помощью ОС-хранилища (если доступно)
 async function saveKeySecurely(uid: string, privKey: CryptoKey): Promise<void> {
-  const electronSafeStorage = (window as any).electronSafeStorage
-  if (electronSafeStorage) {
+  const storage = secureStorage()
+  if (storage) {
     try {
-      const isAvail = await electronSafeStorage.isAvailable()
+      const isAvail = await storage.isAvailable()
       if (isAvail) {
         const jwk = await subtle().exportKey('jwk', privKey)
-        const encrypted = await electronSafeStorage.encrypt(JSON.stringify(jwk))
+        const encrypted = await storage.encrypt(JSON.stringify(jwk))
         await idbSet('self_encrypted', { uid, encryptedPriv: encrypted })
         // Удаляем незашифрованную копию из соображений безопасности
         try {
@@ -190,14 +215,14 @@ async function saveKeySecurely(uid: string, privKey: CryptoKey): Promise<void> {
 
 // Загрузить и дешифровать ключ
 async function loadKeySecurely(uid: string): Promise<CryptoKey | null> {
-  const electronSafeStorage = (window as any).electronSafeStorage
-  if (electronSafeStorage) {
+  const storage = secureStorage()
+  if (storage) {
     try {
-      const isAvail = await electronSafeStorage.isAvailable()
+      const isAvail = await storage.isAvailable()
       if (isAvail) {
         const stored = await idbGet<{ uid: string; encryptedPriv: string }>('self_encrypted')
         if (stored && stored.uid === uid && stored.encryptedPriv) {
-          const decrypted = await electronSafeStorage.decrypt(stored.encryptedPriv)
+          const decrypted = await storage.decrypt(stored.encryptedPriv)
           const jwk = JSON.parse(decrypted)
           return await subtle().importKey('jwk', jwk, { name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey', 'deriveBits'])
         }
