@@ -31,15 +31,16 @@ import { join } from 'path'
 import { existsSync, mkdirSync } from 'fs'
 
 // Разрешённые веб-origin'ы (прод-домен). Локальные и «обёрточные» origin'ы проверяются
-// ниже по hostname — порт dev-сервера и схема (http/capacitor/ionic) могут отличаться.
+// ниже по hostname — порт dev-сервера и схема (http/capacitor/ionic/Tauri) могут отличаться.
 const ALLOWED_WEB_ORIGINS = new Set(['https://tarnveil.ru', 'https://www.tarnveil.ru'])
+const ALLOWED_LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', 'tauri.localhost'])
 
 export function originAllowed(origin: string | undefined): boolean {
   if (!origin || origin === 'null') return true // same-origin/не-браузер или Electron file://
   if (ALLOWED_WEB_ORIGINS.has(origin)) return true
   try {
     const { hostname } = new URL(origin)
-    return hostname === 'localhost' || hostname === '127.0.0.1'
+    return ALLOWED_LOCAL_HOSTNAMES.has(hostname)
   } catch {
     return false
   }
@@ -80,6 +81,7 @@ export async function buildApp() {
   // заголовке, не в куках, но незачем разрешать чужим сайтам читать наши ответы).
   // Обёртки шлют «нестандартные» Origin, их все надо пускать: Electron грузит клиент с
   // file:// (Origin: "null"), Android WebView — https://localhost или capacitor://localhost,
+  // Tauri WebView — http://tauri.localhost,
   // dev-клиент — http://localhost:5173. Запросы вовсе без Origin (curl, same-origin) CORS
   // не ограничивает по определению.
   fastify.register(cors, {
