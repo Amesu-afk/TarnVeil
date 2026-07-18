@@ -1,3 +1,4 @@
+mod external;
 mod secure;
 mod updater;
 
@@ -5,6 +6,7 @@ mod updater;
 pub fn run() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
+            external::open_external,
             secure::secure_is_available,
             secure::secure_encrypt,
             secure::secure_decrypt,

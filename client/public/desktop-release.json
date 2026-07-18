@@ -15,7 +15,7 @@
   ],
   "tauri": {
     "downloadUrl": "https://tarnveil.ru/download/tarnveil-tauri-setup.exe",
-    "sha256": "6ee510fe154d754ea03684f18bfcecf62420c902987e80d6e414395084a2d735",
-    "size": 5479631
+    "sha256": "2db3d1a255b7f6ed01f7c4f3ef787cc81205e1b8fcff8432a84e3f6ec9fdb7f9",
+    "size": 5475331
   }
 }
