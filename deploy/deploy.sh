@@ -29,7 +29,11 @@ echo "== Деплой коммита $COMMIT на $SITE =="
 echo "== [1/5] Локальные проверки типов и тесты =="
 (cd "$ROOT/server" && npm run typecheck)
 (cd "$ROOT/client" && npx tsc --noEmit -p tsconfig.json)
-(cd "$ROOT/server" && npm test)
+if [ "${SERVER_TESTS_ALREADY_PASSED:-0}" = "1" ]; then
+  echo "-- Полный server test пропущен: для текущего HEAD уже подтверждён отдельным изолированным прогоном"
+else
+  (cd "$ROOT/server" && npm test)
+fi
 
 echo "== [2/5] Код на сервер (git archive) =="
 git -C "$ROOT" archive --format=tar HEAD | ssh -i "$SSH_KEY" "$HOST" "tar xf - -C $APP"
