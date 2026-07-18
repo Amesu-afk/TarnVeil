@@ -45,7 +45,7 @@ curl -fsS http://127.0.0.1:8089/ready | grep -q '"status":"ready"'
 curl -fsS http://127.0.0.1:8089/metrics | grep -q tarnmedia_ready
 systemctl is-active --quiet tarnmedia
 systemctl is-active --quiet coturn
-ss -lun | grep -q ":3478 "'
+ss -H -lun | grep -q :3478'
 sleep 5
 ssh -i "$SSH_KEY" "$HOST" 'systemctl is-active --quiet tarnmedia && systemctl is-active --quiet coturn'
 echo "== TarnMedia is live in dark-launch mode; enable only a canary room next. =="
