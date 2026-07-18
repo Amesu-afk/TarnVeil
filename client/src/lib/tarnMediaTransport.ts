@@ -1,0 +1,904 @@
+export type TarnMediaVideoSource = 'camera' | 'screen'
+export type TarnMediaConnectionQuality = 'excellent' | 'good' | 'poor' | 'lost' | 'unknown'
+
+export interface TarnMediaSession {
+  backend: 'tarnmedia'
+  token: string
+  url: string
+  protocolVersion: number
+  iceServers?: RTCIceServer[]
+}
+
+export interface TarnMediaParticipant {
+  participantId: string
+  userId: string
+  username: string
+  displayName: string
+  avatarUrl?: string
+  micMuted: boolean
+  cameraOn: boolean
+  screenOn: boolean
+}
+
+export interface AttachableMediaTrack {
+  attach(): HTMLMediaElement
+  attach(element: HTMLMediaElement): HTMLMediaElement
+  detach(): HTMLMediaElement[]
+  detach(element: HTMLMediaElement): HTMLMediaElement
+}
+
+export interface TarnMediaVideo {
+  id: string
+  participantId: string
+  source: TarnMediaVideoSource
+  isLocal: boolean
+  track: AttachableMediaTrack
+}
+
+export interface TarnMediaStats {
+  ping: number | null
+  quality: TarnMediaConnectionQuality
+}
+
+export interface TarnMediaTransportOptions {
+  micId?: string
+  speakerId?: string
+  cameraId?: string
+  audioProcessing: {
+    echoCancellation: boolean
+    noiseSuppression: boolean
+    autoGainControl: boolean
+  }
+  webAudioMix: boolean
+  audioContainer: HTMLElement | null
+  getParticipantVolume: (username: string) => number
+  onConnected: () => void
+  onDisconnected: (error: Error) => void
+  onParticipants: (participants: TarnMediaParticipant[]) => void
+  onVideos: (videos: TarnMediaVideo[]) => void
+  onSpeaking: (usernames: Set<string>) => void
+  onStats: (stats: TarnMediaStats) => void
+  onMicError: (error: Error | null) => void
+  onError: (error: Error) => void
+}
+
+interface SignalEnvelope {
+  event: string
+  data?: unknown
+}
+
+interface ParticipantSnapshot {
+  participants?: TarnMediaParticipant[]
+}
+
+interface TrackAssignment {
+  mid: string
+  trackId: string
+  participantId: string
+  source: 'microphone' | TarnMediaVideoSource
+}
+
+interface TrackSnapshot {
+  tracks?: TrackAssignment[]
+}
+
+interface RemoteAudio {
+  participantId: string
+  mediaTrack: MediaStreamTrack
+  element: HTMLAudioElement | null
+  sourceNode: MediaStreamAudioSourceNode | null
+  analyser: AnalyserNode | null
+  gain: GainNode | null
+  silentGain: GainNode | null
+}
+
+const CONNECT_TIMEOUT_MS = 15_000
+const DISCONNECTED_GRACE_MS = 5_000
+
+function asError(value: unknown, fallback: string): Error {
+  return value instanceof Error ? value : new Error(fallback)
+}
+
+function mediaConstraints(
+  deviceId: string | undefined,
+  processing: TarnMediaTransportOptions['audioProcessing']
+): MediaTrackConstraints {
+  return {
+    echoCancellation: processing.echoCancellation,
+    noiseSuppression: processing.noiseSuppression,
+    autoGainControl: processing.autoGainControl,
+    ...(deviceId ? { deviceId: { exact: deviceId } } : {})
+  }
+}
+
+function cameraConstraints(deviceId?: string): MediaTrackConstraints {
+  return {
+    width: { ideal: 1280 },
+    height: { ideal: 720 },
+    frameRate: { ideal: 30, max: 30 },
+    ...(deviceId ? { deviceId: { exact: deviceId } } : {})
+  }
+}
+
+function sameSet(a: Set<string>, b: Set<string>): boolean {
+  if (a.size !== b.size) return false
+  for (const item of a) if (!b.has(item)) return false
+  return true
+}
+
+export class BrowserMediaTrack implements AttachableMediaTrack {
+  readonly mediaStreamTrack: MediaStreamTrack
+  private readonly elements = new Set<HTMLMediaElement>()
+
+  constructor(track: MediaStreamTrack) {
+    this.mediaStreamTrack = track
+  }
+
+  attach(): HTMLMediaElement
+  attach(element: HTMLMediaElement): HTMLMediaElement
+  attach(element?: HTMLMediaElement): HTMLMediaElement {
+    const target = element ?? document.createElement(this.mediaStreamTrack.kind === 'audio' ? 'audio' : 'video')
+    target.autoplay = true
+    if (target instanceof HTMLVideoElement) target.playsInline = true
+    target.srcObject = new MediaStream([this.mediaStreamTrack])
+    this.elements.add(target)
+    void target.play().catch(() => {})
+    return target
+  }
+
+  detach(): HTMLMediaElement[]
+  detach(element: HTMLMediaElement): HTMLMediaElement
+  detach(element?: HTMLMediaElement): HTMLMediaElement | HTMLMediaElement[] {
+    if (element) {
+      if (this.elements.delete(element)) element.srcObject = null
+      return element
+    }
+    const detached = [...this.elements]
+    for (const target of detached) target.srcObject = null
+    this.elements.clear()
+    return detached
+  }
+
+  dispose() {
+    this.detach()
+  }
+}
+
+export class TarnMediaTransport {
+  private readonly session: TarnMediaSession
+  private readonly options: TarnMediaTransportOptions
+  private pc: RTCPeerConnection | null = null
+  private ws: WebSocket | null = null
+  private messageChain = Promise.resolve()
+  private authenticated = false
+  private connected = false
+  private closedByClient = false
+  private disconnectedNotified = false
+  private selfParticipantId = ''
+  private participants = new Map<string, TarnMediaParticipant>()
+  private trackAssignments = new Map<string, TrackAssignment>()
+
+  private microphoneTrack: MediaStreamTrack | null = null
+  private cameraTrack: MediaStreamTrack | null = null
+  private screenTrack: MediaStreamTrack | null = null
+  private microphoneTransceiver: RTCRtpTransceiver | null = null
+  private cameraTransceiver: RTCRtpTransceiver | null = null
+  private screenTransceiver: RTCRtpTransceiver | null = null
+  private publishSlotsInitialized = false
+  private muted = false
+
+  private localVideoTracks = new Map<TarnMediaVideoSource, BrowserMediaTrack>()
+  private remoteVideoTracks = new Map<string, {
+    id: string
+    participantId: string
+    source: TarnMediaVideoSource
+    mediaTrack: MediaStreamTrack
+    track: BrowserMediaTrack
+  }>()
+  private remoteAudioTracks = new Map<string, RemoteAudio>()
+  private audioContext: AudioContext | null = null
+  private deafened = false
+
+  private connectResolve: (() => void) | null = null
+  private connectReject: ((error: Error) => void) | null = null
+  private connectTimer: ReturnType<typeof setTimeout> | null = null
+  private disconnectTimer: ReturnType<typeof setTimeout> | null = null
+  private statsTimer: ReturnType<typeof setInterval> | null = null
+  private speakingTimer: ReturnType<typeof setInterval> | null = null
+  private previousPackets: { received: number; lost: number } | null = null
+  private pingSamples: number[] = []
+  private lastSpeaking = new Set<string>()
+
+  constructor(session: TarnMediaSession, options: TarnMediaTransportOptions) {
+    this.session = session
+    this.options = options
+  }
+
+  get participantId(): string {
+    return this.selfParticipantId
+  }
+
+  async connect(): Promise<void> {
+    if (this.pc || this.ws) throw new Error('TarnMedia transport уже запущен')
+    if (!this.session.token || !this.session.url) throw new Error('Сервер не выдал параметры подключения TarnMedia')
+    if (this.session.protocolVersion !== 1) throw new Error(`Версия протокола TarnMedia ${this.session.protocolVersion} не поддерживается`)
+
+    try {
+      await this.replaceMicrophoneTrack(await this.captureMicrophone())
+    } catch (error) {
+      this.options.onMicError(asError(error, 'Не удалось получить доступ к микрофону'))
+    }
+
+    const pc = new RTCPeerConnection({ iceServers: this.session.iceServers ?? [] })
+    this.pc = pc
+    pc.onicecandidate = (event) => {
+      if (event.candidate) this.send('candidate', event.candidate.toJSON())
+    }
+    pc.ontrack = (event) => this.handleRemoteTrack(event)
+    pc.onconnectionstatechange = () => this.handleConnectionState()
+    pc.oniceconnectionstatechange = () => {
+      if (pc.iceConnectionState !== 'failed') return
+      const error = new Error('TarnMedia: ICE-соединение не установлено')
+      if (this.connected) this.notifyDisconnected(error)
+      else this.rejectConnect(error)
+    }
+
+    const connected = new Promise<void>((resolve, reject) => {
+      this.connectResolve = resolve
+      this.connectReject = reject
+      this.connectTimer = setTimeout(() => {
+        const error = new Error('TarnMedia не ответил вовремя')
+        this.rejectConnect(error)
+        this.close()
+      }, CONNECT_TIMEOUT_MS)
+    })
+
+    const ws = new WebSocket(this.session.url)
+    this.ws = ws
+    ws.onopen = () => this.send('authenticate', { token: this.session.token })
+    ws.onmessage = (event) => {
+      this.messageChain = this.messageChain
+        .then(() => this.handleSignalMessage(event.data))
+        .catch((error) => {
+          const normalized = asError(error, 'Ошибка сигналинга TarnMedia')
+          this.options.onError(normalized)
+          this.rejectConnect(normalized)
+          if (this.connected) this.notifyDisconnected(normalized)
+        })
+    }
+    ws.onerror = () => {
+      if (!this.connected) this.rejectConnect(new Error('Не удалось связаться с TarnMedia'))
+    }
+    ws.onclose = (event) => {
+      if (this.closedByClient) return
+      const detail = event.reason ? `: ${event.reason}` : ''
+      const error = new Error(`Соединение с TarnMedia закрыто${detail}`)
+      this.rejectConnect(error)
+      if (this.connected) this.notifyDisconnected(error)
+    }
+
+    return connected
+  }
+
+  close() {
+    if (this.closedByClient) return
+    this.closedByClient = true
+    this.clearTimers()
+    this.connectReject?.(new Error('Подключение TarnMedia отменено'))
+    this.connectResolve = null
+    this.connectReject = null
+
+    this.ws?.close(1000, 'client disconnect')
+    this.pc?.close()
+    this.ws = null
+    this.pc = null
+
+    this.stopLocalTrack('microphone')
+    this.stopLocalTrack('camera')
+    this.stopLocalTrack('screen')
+    for (const track of this.localVideoTracks.values()) track.dispose()
+    for (const entry of this.remoteVideoTracks.values()) entry.track.dispose()
+    for (const key of [...this.remoteAudioTracks.keys()]) this.removeRemoteAudio(key)
+    this.localVideoTracks.clear()
+    this.remoteVideoTracks.clear()
+    this.remoteAudioTracks.clear()
+    this.audioContext?.close().catch(() => {})
+    this.audioContext = null
+    this.options.onSpeaking(new Set())
+    this.options.onVideos([])
+  }
+
+  async setMuted(muted: boolean): Promise<void> {
+    this.muted = muted
+    if (this.microphoneTrack) this.microphoneTrack.enabled = !muted
+    this.sendMediaState()
+  }
+
+  async restartMicrophone(
+    micId: string | undefined,
+    audioProcessing: TarnMediaTransportOptions['audioProcessing']
+  ): Promise<void> {
+    this.options.micId = micId
+    this.options.audioProcessing = audioProcessing
+    try {
+      const track = await this.captureMicrophone()
+      await this.replaceMicrophoneTrack(track)
+      this.options.onMicError(null)
+    } catch (error) {
+      this.options.onMicError(asError(error, 'Не удалось переключить микрофон'))
+      throw error
+    }
+  }
+
+  async setCameraEnabled(enabled: boolean, cameraId?: string): Promise<void> {
+    this.options.cameraId = cameraId
+    if (!enabled) {
+      await this.cameraTransceiver?.sender.replaceTrack(null)
+      this.stopLocalTrack('camera')
+      this.localVideoTracks.get('camera')?.dispose()
+      this.localVideoTracks.delete('camera')
+      this.emitVideos()
+      this.sendMediaState()
+      return
+    }
+
+    const stream = await navigator.mediaDevices.getUserMedia({ video: cameraConstraints(cameraId), audio: false })
+    const track = stream.getVideoTracks()[0]
+    if (!track) throw new Error('Камера не выдала видеодорожку')
+    const previous = this.cameraTrack
+    this.cameraTrack = track
+    track.onended = () => { void this.setCameraEnabled(false) }
+    try {
+      await this.cameraTransceiver?.sender.replaceTrack(track)
+    } catch (error) {
+      this.cameraTrack = previous
+      track.stop()
+      throw error
+    }
+    previous?.stop()
+    this.localVideoTracks.get('camera')?.dispose()
+    this.localVideoTracks.set('camera', new BrowserMediaTrack(track))
+    this.emitVideos()
+    this.sendMediaState()
+  }
+
+  async setScreenEnabled(enabled: boolean): Promise<void> {
+    if (!enabled) {
+      await this.screenTransceiver?.sender.replaceTrack(null)
+      this.stopLocalTrack('screen')
+      this.localVideoTracks.get('screen')?.dispose()
+      this.localVideoTracks.delete('screen')
+      this.emitVideos()
+      this.sendMediaState()
+      return
+    }
+
+    const stream = await navigator.mediaDevices.getDisplayMedia({
+      video: { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30, max: 30 } },
+      audio: false
+    })
+    const track = stream.getVideoTracks()[0]
+    if (!track) throw new Error('Демонстрация экрана не выдала видеодорожку')
+    const previous = this.screenTrack
+    this.screenTrack = track
+    track.onended = () => { void this.setScreenEnabled(false) }
+    try {
+      await this.screenTransceiver?.sender.replaceTrack(track)
+    } catch (error) {
+      this.screenTrack = previous
+      track.stop()
+      throw error
+    }
+    previous?.stop()
+    this.localVideoTracks.get('screen')?.dispose()
+    this.localVideoTracks.set('screen', new BrowserMediaTrack(track))
+    this.emitVideos()
+    this.sendMediaState()
+  }
+
+  async switchDevices(micId?: string, speakerId?: string, cameraId?: string): Promise<void> {
+    const micChanged = micId !== this.options.micId
+    const cameraChanged = cameraId !== this.options.cameraId
+    this.options.speakerId = speakerId
+    if (micChanged) await this.restartMicrophone(micId, this.options.audioProcessing)
+    if (cameraChanged && this.cameraTrack) await this.setCameraEnabled(true, cameraId)
+    for (const entry of this.remoteAudioTracks.values()) this.applyOutputDevice(entry.element)
+  }
+
+  setDeafened(deafened: boolean) {
+    this.deafened = deafened
+    for (const entry of this.remoteAudioTracks.values()) this.applyRemoteAudioVolume(entry)
+  }
+
+  setParticipantVolume(username: string) {
+    for (const entry of this.remoteAudioTracks.values()) {
+      if (this.participants.get(entry.participantId)?.username === username) this.applyRemoteAudioVolume(entry)
+    }
+  }
+
+  async resumeAudio(): Promise<void> {
+    if (this.audioContext?.state === 'suspended') await this.audioContext.resume().catch(() => {})
+    await Promise.all([...this.remoteAudioTracks.values()].map((entry) => entry.element?.play().catch(() => {})))
+  }
+
+  private async captureMicrophone(): Promise<MediaStreamTrack> {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: mediaConstraints(this.options.micId, this.options.audioProcessing),
+      video: false
+    })
+    const track = stream.getAudioTracks()[0]
+    if (!track) throw new Error('Микрофон не выдал аудиодорожку')
+    return track
+  }
+
+  private async replaceMicrophoneTrack(track: MediaStreamTrack): Promise<void> {
+    const previous = this.microphoneTrack
+    this.microphoneTrack = track
+    track.enabled = !this.muted
+    track.onended = () => {
+      this.options.onMicError(new Error('Микрофон перестал передавать звук'))
+      this.sendMediaState()
+    }
+    try {
+      await this.microphoneTransceiver?.sender.replaceTrack(track)
+    } catch (error) {
+      this.microphoneTrack = previous
+      track.stop()
+      throw error
+    }
+    previous?.stop()
+    this.sendMediaState()
+  }
+
+  private stopLocalTrack(source: 'microphone' | TarnMediaVideoSource) {
+    if (source === 'microphone') {
+      this.microphoneTrack?.stop()
+      this.microphoneTrack = null
+    } else if (source === 'camera') {
+      this.cameraTrack?.stop()
+      this.cameraTrack = null
+    } else {
+      this.screenTrack?.stop()
+      this.screenTrack = null
+    }
+  }
+
+  private async handleSignalMessage(raw: unknown): Promise<void> {
+    if (typeof raw !== 'string') throw new Error('TarnMedia прислал неподдерживаемый бинарный сигнал')
+    const message = JSON.parse(raw) as SignalEnvelope
+    switch (message.event) {
+      case 'authenticated': {
+        const data = message.data as { participantId?: string; protocolVersion?: number }
+        if (!data?.participantId || data.protocolVersion !== 1) throw new Error('TarnMedia вернул несовместимый ответ авторизации')
+        this.selfParticipantId = data.participantId
+        this.authenticated = true
+        this.sendMediaState()
+        return
+      }
+      case 'participants': {
+        const snapshot = message.data as ParticipantSnapshot
+        const participants = Array.isArray(snapshot?.participants) ? snapshot.participants : []
+        this.participants = new Map(participants.map((participant) => [participant.participantId, participant]))
+        for (const [id, entry] of this.remoteVideoTracks) {
+          if (!this.participants.has(entry.participantId)) {
+            entry.track.dispose()
+            this.remoteVideoTracks.delete(id)
+          }
+        }
+        for (const [id, entry] of this.remoteAudioTracks) {
+          if (!this.participants.has(entry.participantId)) this.removeRemoteAudio(id)
+        }
+        for (const entry of this.remoteAudioTracks.values()) this.applyRemoteAudioVolume(entry)
+        this.options.onParticipants(participants)
+        this.emitVideos()
+        return
+      }
+      case 'tracks': {
+        const snapshot = message.data as TrackSnapshot
+        const tracks = Array.isArray(snapshot?.tracks) ? snapshot.tracks : []
+        this.trackAssignments = new Map(
+          tracks
+            .filter((track) => (
+              typeof track.mid === 'string'
+              && typeof track.trackId === 'string'
+              && typeof track.participantId === 'string'
+              && ['microphone', 'camera', 'screen'].includes(track.source)
+            ))
+            .map((track) => [track.mid, track])
+        )
+        this.reconcileAssignedTracks()
+        return
+      }
+      case 'offer':
+        await this.acceptOffer(message.data as RTCSessionDescriptionInit)
+        return
+      case 'candidate': {
+        const pc = this.pc
+        if (!pc) return
+        await pc.addIceCandidate(message.data as RTCIceCandidateInit)
+        return
+      }
+      case 'error': {
+        const detail = message.data as { message?: string }
+        throw new Error(detail?.message || 'TarnMedia отклонил сигнал')
+      }
+      default:
+        throw new Error(`TarnMedia прислал неизвестное событие ${message.event}`)
+    }
+  }
+
+  private async acceptOffer(offer: RTCSessionDescriptionInit) {
+    const pc = this.pc
+    if (!pc) throw new Error('PeerConnection TarnMedia не создан')
+    if (offer.type !== 'offer' || !offer.sdp) throw new Error('TarnMedia прислал некорректный WebRTC offer')
+    await pc.setRemoteDescription(offer)
+    this.reconcileAssignedTracks()
+    await this.initializePublishSlots()
+    const answer = await pc.createAnswer()
+    await pc.setLocalDescription(answer)
+    this.send('answer', pc.localDescription)
+  }
+
+  private async initializePublishSlots() {
+    if (this.publishSlotsInitialized) return
+    const pc = this.pc
+    if (!pc) return
+    const transceivers = pc.getTransceivers()
+    const audio = transceivers.find((item) => item.receiver.track.kind === 'audio')
+    const video = transceivers.filter((item) => item.receiver.track.kind === 'video').slice(0, 2)
+    if (!audio || video.length !== 2) throw new Error('TarnMedia не предоставил слоты микрофона, камеры и экрана')
+
+    this.microphoneTransceiver = audio
+    this.cameraTransceiver = video[0]
+    this.screenTransceiver = video[1]
+    // Pion may reuse these transceivers when it later forwards another
+    // participant's track. Keep the browser preference bidirectional: against
+    // the initial server recvonly offer the answer is still sendonly, while a
+    // later sendrecv offer can turn the same m-line into a real downlink.
+    for (const transceiver of [audio, video[0], video[1]]) transceiver.direction = 'sendrecv'
+    await audio.sender.replaceTrack(this.microphoneTrack)
+    await video[0].sender.replaceTrack(this.cameraTrack)
+    await video[1].sender.replaceTrack(this.screenTrack)
+    this.publishSlotsInitialized = true
+  }
+
+  private handleRemoteTrack(event: RTCTrackEvent) {
+    const mid = event.transceiver.mid
+    if (!mid) return
+    const assignment = this.trackAssignments.get(mid) ?? this.assignmentFromTrackId(mid, event.track.id)
+    if (assignment) this.addAssignedRemoteTrack(mid, event.track, assignment)
+  }
+
+  private assignmentFromTrackId(mid: string, trackId: string): TrackAssignment | null {
+    const parts = trackId.split(':')
+    if (parts.length < 3) return null
+    parts.pop() // SSRC
+    const source = parts.pop()
+    if (source !== 'microphone' && source !== 'camera' && source !== 'screen') return null
+    return { mid, trackId, participantId: parts.join(':'), source }
+  }
+
+  private reconcileAssignedTracks() {
+    for (const [mid, entry] of this.remoteAudioTracks) {
+      const assignment = this.trackAssignments.get(mid)
+      if (!assignment || assignment.participantId !== entry.participantId || assignment.source !== 'microphone') {
+        this.removeRemoteAudio(mid)
+      }
+    }
+    for (const [mid, entry] of this.remoteVideoTracks) {
+      const assignment = this.trackAssignments.get(mid)
+      if (!assignment || assignment.participantId !== entry.participantId || assignment.source !== entry.source) {
+        entry.track.dispose()
+        this.remoteVideoTracks.delete(mid)
+      }
+    }
+
+    for (const transceiver of this.pc?.getTransceivers() ?? []) {
+      const mid = transceiver.mid
+      if (!mid) continue
+      const assignment = this.trackAssignments.get(mid)
+      if (assignment) this.addAssignedRemoteTrack(mid, transceiver.receiver.track, assignment)
+    }
+    this.emitVideos()
+  }
+
+  private addAssignedRemoteTrack(mid: string, track: MediaStreamTrack, assignment: TrackAssignment) {
+    if (!assignment.participantId || assignment.participantId === this.selfParticipantId) return
+    if (assignment.source === 'microphone' && track.kind === 'audio') {
+      const existing = this.remoteAudioTracks.get(mid)
+      if (existing?.participantId === assignment.participantId && existing.mediaTrack === track) return
+      this.addRemoteAudio(mid, assignment.participantId, track)
+      return
+    }
+    if ((assignment.source !== 'camera' && assignment.source !== 'screen') || track.kind !== 'video') return
+
+    const existing = this.remoteVideoTracks.get(mid)
+    if (
+      existing?.participantId === assignment.participantId
+      && existing.source === assignment.source
+      && existing.mediaTrack === track
+    ) return
+    existing?.track.dispose()
+    const adapter = new BrowserMediaTrack(track)
+    this.remoteVideoTracks.set(mid, {
+      id: assignment.trackId,
+      participantId: assignment.participantId,
+      source: assignment.source,
+      mediaTrack: track,
+      track: adapter,
+    })
+    track.onended = () => {
+      const current = this.remoteVideoTracks.get(mid)
+      if (current?.mediaTrack !== track) return
+      current.track.dispose()
+      this.remoteVideoTracks.delete(mid)
+      this.emitVideos()
+    }
+    this.emitVideos()
+  }
+
+  private addRemoteAudio(key: string, participantId: string, track: MediaStreamTrack) {
+    this.removeRemoteAudio(key)
+    const stream = new MediaStream([track])
+    const entry: RemoteAudio = {
+      participantId,
+      mediaTrack: track,
+      element: null,
+      sourceNode: null,
+      analyser: null,
+      gain: null,
+      silentGain: null
+    }
+
+    const context = this.getAudioContext()
+    if (context) {
+      entry.sourceNode = context.createMediaStreamSource(stream)
+      entry.analyser = context.createAnalyser()
+      entry.analyser.fftSize = 256
+      entry.sourceNode.connect(entry.analyser)
+      if (this.options.webAudioMix) {
+        entry.gain = context.createGain()
+        entry.analyser.connect(entry.gain)
+        entry.gain.connect(context.destination)
+      } else {
+        // Keep the analyser graph alive without duplicating the audio that the
+        // HTMLMediaElement sends to the selected desktop output device.
+        entry.silentGain = context.createGain()
+        entry.silentGain.gain.value = 0
+        entry.analyser.connect(entry.silentGain)
+        entry.silentGain.connect(context.destination)
+      }
+    }
+
+    if (!this.options.webAudioMix) {
+      const element = document.createElement('audio')
+      element.autoplay = true
+      element.setAttribute('playsinline', '')
+      element.srcObject = stream
+      this.options.audioContainer?.appendChild(element)
+      entry.element = element
+      this.applyOutputDevice(element)
+      void element.play().catch(() => {})
+    }
+
+    this.remoteAudioTracks.set(key, entry)
+    this.applyRemoteAudioVolume(entry)
+    track.onended = () => {
+      if (this.remoteAudioTracks.get(key)?.mediaTrack === track) this.removeRemoteAudio(key)
+    }
+    this.ensureMediaTimers()
+  }
+
+  private removeRemoteAudio(key: string) {
+    const entry = this.remoteAudioTracks.get(key)
+    if (!entry) return
+    entry.element?.remove()
+    if (entry.element) entry.element.srcObject = null
+    entry.sourceNode?.disconnect()
+    entry.analyser?.disconnect()
+    entry.gain?.disconnect()
+    entry.silentGain?.disconnect()
+    this.remoteAudioTracks.delete(key)
+  }
+
+  private getAudioContext(): AudioContext | null {
+    if (this.audioContext) return this.audioContext
+    try {
+      this.audioContext = new AudioContext()
+      return this.audioContext
+    } catch {
+      return null
+    }
+  }
+
+  private applyRemoteAudioVolume(entry: RemoteAudio) {
+    const username = this.participants.get(entry.participantId)?.username ?? ''
+    const volume = this.deafened ? 0 : Math.max(0, this.options.getParticipantVolume(username))
+    if (entry.element) {
+      entry.element.muted = this.deafened || volume <= 0
+      entry.element.volume = Math.min(1, volume)
+    }
+    if (entry.gain) entry.gain.gain.value = volume
+  }
+
+  private applyOutputDevice(element: HTMLAudioElement | null) {
+    if (!element || !this.options.speakerId) return
+    const output = element as HTMLMediaElement & { setSinkId?: (deviceId: string) => Promise<void> }
+    output.setSinkId?.(this.options.speakerId).catch(() => {})
+  }
+
+  private emitVideos() {
+    const videos: TarnMediaVideo[] = []
+    for (const [source, track] of this.localVideoTracks) {
+      videos.push({ id: `local:${source}`, participantId: this.selfParticipantId, source, isLocal: true, track })
+    }
+    for (const entry of this.remoteVideoTracks.values()) {
+      const participant = this.participants.get(entry.participantId)
+      if (!participant || (entry.source === 'camera' && !participant.cameraOn) || (entry.source === 'screen' && !participant.screenOn)) {
+        continue
+      }
+      videos.push({ id: entry.id, participantId: entry.participantId, source: entry.source, isLocal: false, track: entry.track })
+    }
+    this.options.onVideos(videos)
+  }
+
+  private sendMediaState() {
+    this.send('state', {
+      micMuted: this.muted || !this.microphoneTrack || this.microphoneTrack.readyState !== 'live',
+      cameraOn: Boolean(this.cameraTrack && this.cameraTrack.readyState === 'live'),
+      screenOn: Boolean(this.screenTrack && this.screenTrack.readyState === 'live')
+    })
+  }
+
+  private send(event: string, data: unknown) {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return
+    if (event !== 'authenticate' && !this.authenticated) return
+    this.ws.send(JSON.stringify({ event, data }))
+  }
+
+  private handleConnectionState() {
+    const state = this.pc?.connectionState
+    if (state === 'connected') {
+      if (this.disconnectTimer) clearTimeout(this.disconnectTimer)
+      this.disconnectTimer = null
+      if (!this.connected) {
+        this.connected = true
+        this.resolveConnect()
+        this.options.onConnected()
+        this.ensureMediaTimers()
+      }
+      return
+    }
+    if (state === 'disconnected') {
+      this.options.onStats({ ping: null, quality: 'lost' })
+      if (!this.disconnectTimer) {
+        this.disconnectTimer = setTimeout(() => {
+          this.notifyDisconnected(new Error('Связь с TarnMedia потеряна'))
+        }, DISCONNECTED_GRACE_MS)
+      }
+      return
+    }
+    if (state === 'failed' || state === 'closed') {
+      this.notifyDisconnected(new Error(`TarnMedia WebRTC: ${state}`))
+    }
+  }
+
+  private ensureMediaTimers() {
+    if (!this.statsTimer) this.statsTimer = setInterval(() => { void this.collectStats() }, 2000)
+    if (!this.speakingTimer) this.speakingTimer = setInterval(() => this.collectSpeaking(), 200)
+  }
+
+  private async collectStats() {
+    const pc = this.pc
+    if (!pc || pc.connectionState !== 'connected') return
+    try {
+      const report = await pc.getStats()
+      let rtt: number | null = null
+      let received = 0
+      let lost = 0
+      report.forEach((stat) => {
+        const value = stat as RTCStats & {
+          type: string
+          nominated?: boolean
+          selected?: boolean
+          state?: string
+          currentRoundTripTime?: number
+          packetsReceived?: number
+          packetsLost?: number
+        }
+        if (
+          value.type === 'candidate-pair'
+          && (value.nominated || value.selected)
+          && value.state === 'succeeded'
+          && typeof value.currentRoundTripTime === 'number'
+        ) rtt = value.currentRoundTripTime * 1000
+        if (value.type === 'inbound-rtp') {
+          received += value.packetsReceived ?? 0
+          lost += Math.max(0, value.packetsLost ?? 0)
+        }
+      })
+
+      if (rtt !== null) {
+        this.pingSamples.push(rtt)
+        if (this.pingSamples.length > 4) this.pingSamples.shift()
+      }
+      const ping = this.pingSamples.length >= 2
+        ? Math.round(this.pingSamples.reduce((sum, sample) => sum + sample, 0) / this.pingSamples.length)
+        : null
+
+      let lossRate = 0
+      if (this.previousPackets) {
+        const receivedDelta = Math.max(0, received - this.previousPackets.received)
+        const lostDelta = Math.max(0, lost - this.previousPackets.lost)
+        const total = receivedDelta + lostDelta
+        if (total > 0) lossRate = lostDelta / total
+      }
+      this.previousPackets = { received, lost }
+      const quality: TarnMediaConnectionQuality = ping === null
+        ? 'unknown'
+        : ping < 100 && lossRate < 0.02
+          ? 'excellent'
+          : ping < 250 && lossRate < 0.05
+            ? 'good'
+            : 'poor'
+      this.options.onStats({ ping, quality })
+    } catch {
+      // Statistics are optional; a failed sample must not interrupt the call.
+    }
+  }
+
+  private collectSpeaking() {
+    const speaking = new Set<string>()
+    for (const entry of this.remoteAudioTracks.values()) {
+      const analyser = entry.analyser
+      const username = this.participants.get(entry.participantId)?.username
+      if (!analyser || !username) continue
+      const samples = new Uint8Array(analyser.fftSize)
+      analyser.getByteTimeDomainData(samples)
+      let sum = 0
+      for (const sample of samples) {
+        const normalized = (sample - 128) / 128
+        sum += normalized * normalized
+      }
+      if (Math.sqrt(sum / samples.length) > 0.035) speaking.add(username)
+    }
+    if (!sameSet(speaking, this.lastSpeaking)) {
+      this.lastSpeaking = speaking
+      this.options.onSpeaking(speaking)
+    }
+  }
+
+  private resolveConnect() {
+    if (this.connectTimer) clearTimeout(this.connectTimer)
+    this.connectTimer = null
+    this.connectResolve?.()
+    this.connectResolve = null
+    this.connectReject = null
+  }
+
+  private rejectConnect(error: Error) {
+    if (this.connectTimer) clearTimeout(this.connectTimer)
+    this.connectTimer = null
+    this.connectReject?.(error)
+    this.connectResolve = null
+    this.connectReject = null
+  }
+
+  private notifyDisconnected(error: Error) {
+    if (this.closedByClient || this.disconnectedNotified) return
+    this.disconnectedNotified = true
+    this.clearTimers()
+    this.options.onDisconnected(error)
+  }
+
+  private clearTimers() {
+    if (this.connectTimer) clearTimeout(this.connectTimer)
+    if (this.disconnectTimer) clearTimeout(this.disconnectTimer)
+    if (this.statsTimer) clearInterval(this.statsTimer)
+    if (this.speakingTimer) clearInterval(this.speakingTimer)
+    this.connectTimer = null
+    this.disconnectTimer = null
+    this.statsTimer = null
+    this.speakingTimer = null
+  }
+}

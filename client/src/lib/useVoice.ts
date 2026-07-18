@@ -10,6 +10,13 @@ import type {
 } from 'livekit-client'
 import { api } from './api'
 import { Capacitor } from '@capacitor/core'
+import {
+  TarnMediaTransport,
+  type AttachableMediaTrack,
+  type TarnMediaParticipant,
+  type TarnMediaSession,
+  type TarnMediaVideo,
+} from './tarnMediaTransport'
 
 // livekit-client — самая тяжёлая зависимость клиента (медиа/WebRTC-движок), а нужна только
 // тем, кто реально заходит в голос. Грузим её динамически при первом подключении, а не
@@ -33,8 +40,10 @@ export interface CallVideo {
   identity: string // username из metadata LiveKit
   source: 'camera' | 'screen'
   isLocal: boolean
-  track: Track
+  track: AttachableMediaTrack
 }
+
+export type VoiceConnectionQuality = 'excellent' | 'good' | 'poor' | 'lost' | 'unknown'
 
 // Участник звонка/комнаты — для списка в окне звонка. Имя/аватар берём из metadata токена
 // (см. /livekit/token), чтобы показать даже не-друзей в групповом звонке.
@@ -82,9 +91,18 @@ function participantUsername(participant: Participant): string {
   return metadata.username || participant.name || legacyIdentityName(participant.identity)
 }
 
-export function useVoice(
+interface LiveKitMediaSession {
+  backend: 'livekit'
+  token: string
+  url: string
+}
+
+type MediaSession = LiveKitMediaSession | TarnMediaSession
+
+function useLiveKitVoice(
   voiceChannelId: string | null,
   authToken: string,
+  mediaSession: LiveKitMediaSession | null,
   micId?: string,
   spkId?: string,
   audioProcessing?: AudioProcessing,
@@ -106,7 +124,7 @@ export function useVoice(
   const [videos, setVideos] = useState<CallVideo[]>([]) // активные видео-дорожки (камера/экран)
   const [participants, setParticipants] = useState<CallParticipant[]>([]) // все в комнате (для списка звонка)
   const [ping, setPing] = useState<number | null>(null) // RTT в мс (сглаженный)
-  const [quality, setQuality] = useState<ConnectionQuality | null>(null) // качество связи (наш участник)
+  const [quality, setQuality] = useState<VoiceConnectionQuality | null>(null) // качество связи (наш участник)
   // Индивидуальная громкость на каждого собеседника (1 = 100%). Ключ — username.
   const [volumes, setVolumes] = useState<Record<string, number>>(() => {
     try {
@@ -277,8 +295,9 @@ export function useVoice(
   }, [ec, ns, agc])
 
   useEffect(() => {
-    if (!voiceChannelId) return
+    if (!voiceChannelId || !mediaSession) return
     const channelId = voiceChannelId
+    const initialSession = mediaSession
     let cancelled = false
     setMuted(false)
     setMicError(false)
@@ -523,11 +542,13 @@ export function useVoice(
         }
       }, 2000)
 
-      async function connectRoom() {
+      async function connectRoom(refreshSession = false) {
         try {
-          const tokenData = await api.mediaSession(channelId, authToken)
+          const tokenData = refreshSession
+            ? await api.mediaSession(channelId, authToken) as MediaSession
+            : initialSession
           if (tokenData.backend !== 'livekit') {
-            throw new Error('TarnMedia выбран на сервере, но клиентский транспорт ещё не включён')
+            throw new Error('Медиа-сервер сменился во время переподключения')
           }
           const { token, url } = tokenData
           if (cancelled) return
@@ -578,7 +599,7 @@ export function useVoice(
           console.log('Попытка автоматического переподключения к LiveKit и обновления токена...')
           setTimeout(() => {
             if (!cancelled && voiceChannelId) {
-              connectRoom()
+              connectRoom(true)
             }
           }, 3000)
         }
@@ -614,7 +635,7 @@ export function useVoice(
     }
     // onConnectSuccess/onConnectError сознательно не в deps — см. комментарий у onConnectSuccessRef выше.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [voiceChannelId, authToken])
+  }, [voiceChannelId, authToken, mediaSession])
 
   async function toggleMute() {
     const room = roomRef.current
@@ -696,4 +717,442 @@ export function useVoice(
     setSpatialGains,
     isConnected
   }
+}
+
+function useTarnMediaVoice(
+  voiceChannelId: string | null,
+  authToken: string,
+  mediaSession: TarnMediaSession | null,
+  micId?: string,
+  spkId?: string,
+  audioProcessing?: AudioProcessing,
+  camId?: string,
+  onConnectSuccess?: () => void,
+  onConnectError?: (err: Error) => void
+) {
+  const ec = audioProcessing?.echoCancellation ?? true
+  const ns = audioProcessing?.noiseSuppression ?? true
+  const agc = audioProcessing?.autoGainControl ?? true
+  const [muted, setMuted] = useState(false)
+  const [micError, setMicError] = useState(false)
+  const [isConnected, setIsConnected] = useState(false)
+  const [speaking, setSpeaking] = useState<Set<string>>(new Set())
+  const [cameraOn, setCameraOn] = useState(false)
+  const [screenOn, setScreenOn] = useState(false)
+  const [deafened, setDeafened] = useState(false)
+  const [videos, setVideos] = useState<CallVideo[]>([])
+  const [participants, setParticipants] = useState<CallParticipant[]>([])
+  const [ping, setPing] = useState<number | null>(null)
+  const [quality, setQuality] = useState<VoiceConnectionQuality | null>(null)
+  const [volumes, setVolumes] = useState<Record<string, number>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('userVolumes') || '{}')
+    } catch {
+      return {}
+    }
+  })
+  const [mutedUsers, setMutedUsers] = useState<Set<string>>(() => {
+    try {
+      return new Set<string>(JSON.parse(localStorage.getItem('mutedUsers') || '[]'))
+    } catch {
+      return new Set<string>()
+    }
+  })
+
+  const transportRef = useRef<TarnMediaTransport | null>(null)
+  const audioContainerRef = useRef<HTMLDivElement>(null)
+  const participantsRef = useRef<Map<string, TarnMediaParticipant>>(new Map())
+  const volumesRef = useRef(volumes)
+  const mutedUsersRef = useRef(mutedUsers)
+  const spatialRef = useRef<Record<string, number>>({})
+  const mutedRef = useRef(false)
+  const deafenedRef = useRef(false)
+  const cameraOnRef = useRef(false)
+  const screenOnRef = useRef(false)
+  const micIdRef = useRef(micId)
+  const spkIdRef = useRef(spkId)
+  const camIdRef = useRef(camId)
+  const audioProcRef = useRef<AudioProcessing>({ echoCancellation: ec, noiseSuppression: ns, autoGainControl: agc })
+  const onConnectSuccessRef = useRef(onConnectSuccess)
+  const onConnectErrorRef = useRef(onConnectError)
+
+  useEffect(() => {
+    onConnectSuccessRef.current = onConnectSuccess
+    onConnectErrorRef.current = onConnectError
+  }, [onConnectSuccess, onConnectError])
+  useEffect(() => { mutedRef.current = muted }, [muted])
+  useEffect(() => { deafenedRef.current = deafened }, [deafened])
+  useEffect(() => { cameraOnRef.current = cameraOn }, [cameraOn])
+  useEffect(() => { screenOnRef.current = screenOn }, [screenOn])
+
+  function effectiveVolume(username: string): number {
+    if (mutedUsersRef.current.has(username)) return 0
+    return (volumesRef.current[username] ?? 1) * (spatialRef.current[username] ?? 1)
+  }
+
+  function setSpatialGains(gains: Record<string, number>) {
+    spatialRef.current = gains
+    for (const participant of participantsRef.current.values()) {
+      transportRef.current?.setParticipantVolume(participant.username)
+    }
+  }
+
+  function setUserVolume(username: string, volume: number) {
+    setVolumes((previous) => {
+      const next = { ...previous, [username]: volume }
+      volumesRef.current = next
+      try {
+        localStorage.setItem('userVolumes', JSON.stringify(next))
+      } catch {
+        // Private browsing can reject storage writes.
+      }
+      return next
+    })
+    transportRef.current?.setParticipantVolume(username)
+  }
+
+  function setUserMuted(username: string, userMuted: boolean) {
+    const next = new Set(mutedUsersRef.current)
+    if (userMuted) next.add(username)
+    else next.delete(username)
+    mutedUsersRef.current = next
+    setMutedUsers(next)
+    try {
+      localStorage.setItem('mutedUsers', JSON.stringify([...next]))
+    } catch {
+      // Private browsing can reject storage writes.
+    }
+    transportRef.current?.setParticipantVolume(username)
+  }
+
+  useEffect(() => {
+    const previousMic = micIdRef.current
+    const previousSpeaker = spkIdRef.current
+    const previousCamera = camIdRef.current
+    micIdRef.current = micId
+    spkIdRef.current = spkId
+    camIdRef.current = camId
+    const transport = transportRef.current
+    if (!transport || (previousMic === micId && previousSpeaker === spkId && previousCamera === camId)) return
+    transport.switchDevices(micId, spkId, camId).catch((error) => {
+      console.warn('Не удалось переключить устройство TarnMedia:', error)
+    })
+  }, [micId, spkId, camId])
+
+  useEffect(() => {
+    const next = { echoCancellation: ec, noiseSuppression: ns, autoGainControl: agc }
+    const previous = audioProcRef.current
+    audioProcRef.current = next
+    const transport = transportRef.current
+    if (!transport || (
+      previous.echoCancellation === next.echoCancellation
+      && previous.noiseSuppression === next.noiseSuppression
+      && previous.autoGainControl === next.autoGainControl
+    )) return
+    transport.restartMicrophone(micIdRef.current, next).catch(() => {})
+  }, [ec, ns, agc])
+
+  useEffect(() => {
+    if (!voiceChannelId || !mediaSession) return
+    const channelId = voiceChannelId
+    let cancelled = false
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null
+    let reconnectAttempts = 0
+    let everConnected = false
+    let successNotified = false
+    let wakeLock: WakeLockSentinel | null = null
+
+    setMuted(false)
+    setMicError(false)
+    setIsConnected(false)
+    setSpeaking(new Set())
+    setCameraOn(false)
+    setScreenOn(false)
+    setDeafened(false)
+    setVideos([])
+    setParticipants([])
+    setPing(null)
+    setQuality(null)
+    participantsRef.current = new Map()
+
+    async function acquireWakeLock() {
+      if (cancelled || !('wakeLock' in navigator)) return
+      try {
+        wakeLock = await navigator.wakeLock.request('screen')
+        wakeLock.addEventListener('release', () => { wakeLock = null })
+      } catch {
+        // Wake lock is optional.
+      }
+    }
+
+    function releaseWakeLock() {
+      wakeLock?.release().catch(() => {})
+      wakeLock = null
+    }
+
+    const resumeAudio = () => { void transportRef.current?.resumeAudio() }
+    const onVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') return
+      void acquireWakeLock()
+      void transportRef.current?.resumeAudio()
+    }
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    document.addEventListener('pointerdown', resumeAudio)
+    document.addEventListener('touchstart', resumeAudio)
+
+    function scheduleReconnect(lastError: Error) {
+      if (cancelled || reconnectTimer) return
+      reconnectAttempts += 1
+      if (reconnectAttempts > 5) {
+        onConnectErrorRef.current?.(new Error(`Не удалось восстановить звонок TarnMedia: ${lastError.message}`))
+        return
+      }
+      reconnectTimer = setTimeout(async () => {
+        reconnectTimer = null
+        if (cancelled) return
+        try {
+          const fresh = await api.mediaSession(channelId, authToken) as MediaSession
+          if (fresh.backend !== 'tarnmedia') throw new Error('Медиа-сервер сменился во время звонка')
+          await startTransport(fresh)
+        } catch (error) {
+          scheduleReconnect(error instanceof Error ? error : new Error('Не удалось обновить медиа-сессию'))
+        }
+      }, 3000)
+    }
+
+    async function startTransport(session: TarnMediaSession) {
+      if (cancelled) return
+      const previous = transportRef.current
+      previous?.close()
+
+      let transport: TarnMediaTransport
+      transport = new TarnMediaTransport(session, {
+        micId: micIdRef.current,
+        speakerId: spkIdRef.current,
+        cameraId: camIdRef.current,
+        audioProcessing: audioProcRef.current,
+        webAudioMix: WEB_AUDIO_MIX,
+        audioContainer: audioContainerRef.current,
+        getParticipantVolume: effectiveVolume,
+        onConnected: () => {
+          if (cancelled || transportRef.current !== transport) return
+          everConnected = true
+          reconnectAttempts = 0
+          setIsConnected(true)
+          setQuality('excellent')
+          setMicError(false)
+          if (!successNotified) {
+            successNotified = true
+            onConnectSuccessRef.current?.()
+          }
+          void acquireWakeLock()
+          void transport.resumeAudio()
+        },
+        onDisconnected: (error) => {
+          if (cancelled || transportRef.current !== transport) return
+          setIsConnected(false)
+          setPing(null)
+          setQuality('lost')
+          transport.close()
+          transportRef.current = null
+          scheduleReconnect(error)
+        },
+        onParticipants: (snapshot) => {
+          if (cancelled || transportRef.current !== transport) return
+          participantsRef.current = new Map(snapshot.map((participant) => [participant.participantId, participant]))
+          setParticipants(snapshot.map((participant) => ({
+            identity: participant.participantId,
+            username: participant.username,
+            name: participant.displayName || participant.username,
+            avatarUrl: participant.avatarUrl ?? null,
+            isLocal: participant.participantId === transport.participantId,
+            micMuted: participant.micMuted,
+          })))
+        },
+        onVideos: (snapshot: TarnMediaVideo[]) => {
+          if (cancelled || transportRef.current !== transport) return
+          setCameraOn(snapshot.some((video) => video.isLocal && video.source === 'camera'))
+          setScreenOn(snapshot.some((video) => video.isLocal && video.source === 'screen'))
+          setVideos(snapshot.map((video) => ({
+            id: video.id,
+            identity: participantsRef.current.get(video.participantId)?.username ?? video.participantId,
+            source: video.source,
+            isLocal: video.isLocal,
+            track: video.track,
+          })))
+        },
+        onSpeaking: (active) => { if (!cancelled) setSpeaking(active) },
+        onStats: (stats) => {
+          if (cancelled || transportRef.current !== transport) return
+          setPing(stats.ping)
+          setQuality(stats.quality)
+        },
+        onMicError: (error) => {
+          if (!cancelled) setMicError(Boolean(error))
+        },
+        onError: (error) => console.warn('Ошибка сигналинга TarnMedia:', error),
+      })
+      transportRef.current = transport
+      try {
+        await transport.connect()
+      } catch (error) {
+        if (cancelled || transportRef.current !== transport) return
+        transport.close()
+        transportRef.current = null
+        const normalized = error instanceof Error ? error : new Error('Неизвестная ошибка TarnMedia')
+        if (everConnected) scheduleReconnect(normalized)
+        else onConnectErrorRef.current?.(normalized)
+      }
+    }
+
+    void startTransport(mediaSession)
+
+    return () => {
+      cancelled = true
+      if (reconnectTimer) clearTimeout(reconnectTimer)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+      document.removeEventListener('pointerdown', resumeAudio)
+      document.removeEventListener('touchstart', resumeAudio)
+      releaseWakeLock()
+      transportRef.current?.close()
+      transportRef.current = null
+      participantsRef.current = new Map()
+      setSpeaking(new Set())
+      setVideos([])
+      setParticipants([])
+      setPing(null)
+      setQuality(null)
+      setCameraOn(false)
+      setScreenOn(false)
+      setDeafened(false)
+      setIsConnected(false)
+      if (audioContainerRef.current) audioContainerRef.current.innerHTML = ''
+    }
+  }, [voiceChannelId, authToken, mediaSession])
+
+  async function toggleMute() {
+    const transport = transportRef.current
+    if (!transport) return
+    const next = !mutedRef.current
+    try {
+      await transport.setMuted(next)
+      setMuted(next)
+      if (!next && deafenedRef.current) {
+        transport.setDeafened(false)
+        setDeafened(false)
+      }
+    } catch {
+      // Keep the previous UI state when the sender cannot be updated.
+    }
+  }
+
+  async function toggleDeafen() {
+    const transport = transportRef.current
+    if (!transport) return
+    const next = !deafenedRef.current
+    transport.setDeafened(next)
+    setDeafened(next)
+    await transport.setMuted(next)
+    setMuted(next)
+  }
+
+  async function toggleCamera() {
+    const transport = transportRef.current
+    if (!transport) return
+    try {
+      await transport.setCameraEnabled(!cameraOnRef.current, camIdRef.current)
+    } catch {
+      // Missing permission/device is reflected by keeping cameraOn false.
+    }
+  }
+
+  async function toggleScreen() {
+    const transport = transportRef.current
+    if (!transport) return
+    try {
+      await transport.setScreenEnabled(!screenOnRef.current)
+    } catch {
+      // The user may cancel the browser's screen picker.
+    }
+  }
+
+  return {
+    muted,
+    toggleMute,
+    micError,
+    audioContainerRef,
+    speaking,
+    cameraOn,
+    toggleCamera,
+    screenOn,
+    toggleScreen,
+    deafened,
+    toggleDeafen,
+    videos,
+    participants,
+    ping,
+    quality,
+    volumes,
+    setUserVolume,
+    mutedUsers,
+    setUserMuted,
+    setSpatialGains,
+    isConnected,
+  }
+}
+
+export function useVoice(
+  voiceChannelId: string | null,
+  authToken: string,
+  micId?: string,
+  spkId?: string,
+  audioProcessing?: AudioProcessing,
+  camId?: string,
+  onConnectSuccess?: () => void,
+  onConnectError?: (err: Error) => void
+) {
+  const sessionKey = voiceChannelId ? `${voiceChannelId}\u0000${authToken}` : ''
+  const [sessionState, setSessionState] = useState<{ key: string; session: MediaSession } | null>(null)
+  const onConnectErrorRef = useRef(onConnectError)
+  useEffect(() => { onConnectErrorRef.current = onConnectError }, [onConnectError])
+
+  useEffect(() => {
+    if (!voiceChannelId) return
+    let cancelled = false
+    api.mediaSession(voiceChannelId, authToken)
+      .then((session: MediaSession) => {
+        if (!cancelled) setSessionState({ key: sessionKey, session })
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          onConnectErrorRef.current?.(error instanceof Error ? error : new Error('Не удалось получить медиа-сессию'))
+        }
+      })
+    return () => { cancelled = true }
+  }, [voiceChannelId, authToken, sessionKey])
+
+  const session = sessionState?.key === sessionKey ? sessionState.session : null
+  const livekit = useLiveKitVoice(
+    session?.backend === 'livekit' ? voiceChannelId : null,
+    authToken,
+    session?.backend === 'livekit' ? session : null,
+    micId,
+    spkId,
+    audioProcessing,
+    camId,
+    onConnectSuccess,
+    onConnectError
+  )
+  const tarnmedia = useTarnMediaVoice(
+    session?.backend === 'tarnmedia' ? voiceChannelId : null,
+    authToken,
+    session?.backend === 'tarnmedia' ? session : null,
+    micId,
+    spkId,
+    audioProcessing,
+    camId,
+    onConnectSuccess,
+    onConnectError
+  )
+  return session?.backend === 'tarnmedia' ? tarnmedia : livekit
 }

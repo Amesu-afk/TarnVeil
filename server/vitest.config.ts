@@ -14,7 +14,7 @@ export default defineConfig({
     fileParallelism: false,
     env: {
       NODE_ENV: 'test',
-      DATABASE_URL: 'postgresql://postgres:postgres@127.0.0.1:5544/tarnveil_test',
+      DATABASE_URL: process.env.TEST_DATABASE_URL ?? 'postgresql://postgres:postgres@127.0.0.1:5544/tarnveil_test',
       JWT_SECRET: 'test-jwt-secret-not-for-production-use',
       DM_ENC_KEY: 'test-dm-enc-key-not-for-production-use',
       // Фиксированный логин глобального админа для тестов /admin/* — зарегистрируй

@@ -5,7 +5,7 @@ import { prisma } from '../lib/prisma'
 import { isAdmin } from '../lib/auth'
 import { canManageServer, canModerateServer, serverRole, canPunish, isUserMuted, isUserBanned, roleRank, logAudit } from '../lib/perms'
 import { closeVoiceChannel, emitToServer, emitToUser, ejectUserFromServer } from '../lib/realtime'
-import { deleteLivekitRoom, removeUserFromLivekitRooms } from '../lib/livekitAdmin'
+import { deleteMediaRoom, removeUserFromMediaRooms } from '../lib/mediaAdmin'
 import { requireActiveUser } from '../lib/requireActiveUser'
 import { acceptUploadUrl } from '../lib/attachment'
 
@@ -310,7 +310,7 @@ export async function dataRoutes(app: FastifyInstance) {
     await prisma.server.delete({ where: { id: serverId } })
     const channelIds = server.channels.map((channel) => channel.id)
     server.memberships.forEach((membership) => ejectUserFromServer(membership.userId, serverId, channelIds))
-    await Promise.all([...channelIds, `spatial:${serverId}`].map(deleteLivekitRoom))
+    await Promise.all([...channelIds, `spatial:${serverId}`].map(deleteMediaRoom))
     return reply.send({ ok: true })
   })
 
@@ -451,11 +451,11 @@ export async function dataRoutes(app: FastifyInstance) {
       // Выгнать из сокет-комнат сервера и каналов
       const target = await prisma.user.findUnique({ where: { id: userId }, select: { username: true } })
       ejectUserFromServer(userId, serverId, channelIds)
-      await removeUserFromLivekitRooms(userId, target?.username, serverId, channelIds)
+      await removeUserFromMediaRooms(userId, target?.username, serverId, channelIds)
 
       // Если последний участник удалил сообщество целиком, закрываем и сами LiveKit-комнаты.
       if (userId === server.ownerId && server.memberships.length === 1) {
-        await Promise.all([...channelIds, `spatial:${serverId}`].map(deleteLivekitRoom))
+        await Promise.all([...channelIds, `spatial:${serverId}`].map(deleteMediaRoom))
       }
     }
     return reply.send({ ok: true })
@@ -503,7 +503,7 @@ export async function dataRoutes(app: FastifyInstance) {
     await prisma.channel.delete({ where: { id: channelId } })
     if (channel.type === 'voice') {
       closeVoiceChannel(channelId)
-      await deleteLivekitRoom(channelId)
+      await deleteMediaRoom(channelId)
     }
     emitToServer(channel.serverId, 'server_structure_changed', { serverId: channel.serverId })
     return reply.send({ ok: true })
@@ -568,7 +568,7 @@ export async function dataRoutes(app: FastifyInstance) {
     const channels = await prisma.channel.findMany({ where: { serverId }, select: { id: true } })
     const channelIds = channels.map((channel) => channel.id)
     ejectUserFromServer(userId, serverId, channelIds)
-    await removeUserFromLivekitRooms(userId, target?.username, serverId, channelIds)
+    await removeUserFromMediaRooms(userId, target?.username, serverId, channelIds)
 
     emitToServer(serverId, 'member_punished', { serverId, userId, type: 'ban' })
     emitToUser(userId, 'server_kicked', { serverId })
@@ -630,7 +630,7 @@ export async function dataRoutes(app: FastifyInstance) {
     const channels = await prisma.channel.findMany({ where: { serverId }, select: { id: true } })
     const channelIds = channels.map((channel) => channel.id)
     ejectUserFromServer(userId, serverId, channelIds)
-    await removeUserFromLivekitRooms(userId, target?.username, serverId, channelIds)
+    await removeUserFromMediaRooms(userId, target?.username, serverId, channelIds)
 
     emitToUser(userId, 'server_kicked', { serverId })
     return reply.send({ ok: true })

@@ -1,10 +1,11 @@
 import type { FastifyInstance } from 'fastify'
 import { authorizeMediaRoom } from '../lib/mediaAccess'
 import {
-  configuredMediaBackend,
   createLiveKitSession,
   createTarnMediaSession,
+  mediaBackendForRoom,
 } from '../lib/mediaSessions'
+import { hasMediaPresence } from '../lib/mediaPresence'
 import { requireActiveUser } from '../lib/requireActiveUser'
 
 export async function mediaRoutes(app: FastifyInstance) {
@@ -18,9 +19,12 @@ export async function mediaRoutes(app: FastifyInstance) {
     if (!authorization.ok) {
       return reply.code(authorization.status).send({ error: authorization.error })
     }
+    if (!room.startsWith('dmcall:') && !hasMediaPresence(room, user.userId)) {
+      return reply.code(403).send({ error: 'Сначала войдите в голосовую комнату' })
+    }
 
     try {
-      const session = configuredMediaBackend() === 'tarnmedia'
+      const session = mediaBackendForRoom(room) === 'tarnmedia'
         ? createTarnMediaSession(room, user, authorization.profile)
         : await createLiveKitSession(room, user, authorization.profile)
       return reply.send(session)

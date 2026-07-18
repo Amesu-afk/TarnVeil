@@ -1,6 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
-import type { ConnectionQuality } from 'livekit-client'
-import { useVoice, type AudioProcessing, type CallParticipant, type CallVideo } from '../lib/useVoice'
+import {
+  useVoice,
+  type AudioProcessing,
+  type CallParticipant,
+  type CallVideo,
+  type VoiceConnectionQuality,
+} from '../lib/useVoice'
 import { useSpatial, type SpatialApi } from '../lib/useSpatial'
 import { startRingtone, stopRingtone } from '../lib/sounds'
 import { setNativeCallAudioActive } from '../lib/nativeCallAudio'
@@ -8,7 +13,7 @@ import { useAppCtx } from './AppContext'
 import { useAppData, type PersonUser } from './AppData'
 
 // Глобальное голосовое состояние новой оболочки: голосовые каналы (V1) + звонки друзьям (V2).
-// Держит хук useVoice (LiveKit) и сокет-сигналинг звонков. Живёт в AppShell — голос/звонок
+// Держит хук useVoice (LiveKit или TarnMedia) и сокет-сигналинг звонков. Живёт в AppShell — голос/звонок
 // не прерываются при переходах между страницами.
 
 interface IncomingCall {
@@ -16,6 +21,7 @@ interface IncomingCall {
   room: string
 }
 type CallStatus = 'outgoing' | 'active' | null
+type MediaJoinAck = { ok: true } | { ok: false; error: string }
 
 interface VoiceCtxValue {
   // голос-каналы
@@ -40,7 +46,7 @@ interface VoiceCtxValue {
   toggleScreen: () => void
   videos: CallVideo[]
   ping: number | null
-  quality: ConnectionQuality | null
+  quality: VoiceConnectionQuality | null
   // громкость по собеседнику + локальный мьют («заглушить для меня»)
   volumes: Record<string, number>
   setUserVolume: (username: string, volume: number) => void
@@ -151,6 +157,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
 
   const leave = useCallback(() => {
     socket?.emit('voice_leave')
+    socket?.emit('spatial_leave')
     setVoiceChannelId(null)
     setVoiceLabel('')
   }, [socket])
@@ -165,12 +172,6 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     }
     endCallLocal()
   }, [socket, callPeer, callStatus, voiceChannelId, endCallLocal])
-
-  const onConnectSuccess = useCallback(() => {
-    if (voiceChannelId && !voiceChannelId.startsWith('spatial:') && !voiceChannelId.startsWith('dmcall:')) {
-      socket?.emit('voice_join', voiceChannelId)
-    }
-  }, [socket, voiceChannelId])
 
   const onConnectError = useCallback((err: Error) => {
     alert(err.message)
@@ -190,7 +191,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     spkId || undefined,
     audioProcessing,
     camId || undefined,
-    onConnectSuccess,
+    undefined,
     onConnectError
   )
   const participants = v.participants
@@ -199,17 +200,39 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
 
   // --- голосовые каналы ---
   function joinChannel(channelId: string, label: string) {
-    // Не отправляем voice_join сразу, а ждём успешного подключения LiveKit (onConnectSuccess)
-    setVoiceChannelId(channelId)
-    setVoiceLabel(label)
+    if (!socket?.connected) {
+      alert('Нет связи с сервером')
+      return
+    }
+    socket.timeout(5000).emit('voice_join', channelId, (error: Error | null, result?: MediaJoinAck) => {
+      if (error || !result?.ok) {
+        alert(result && !result.ok ? result.error : 'Сервер не подтвердил вход в голосовую комнату')
+        return
+      }
+      setVoiceChannelId(channelId)
+      setVoiceLabel(label)
+    })
   }
 
-  // Войти в пространственную комнату (roomId = "spatial:<serverId>"). Звук — та же LiveKit-комната;
+  // Войти в пространственную комнату (roomId = "spatial:<serverId>"). Звук — та же медиа-комната;
   // позиции и громкость по расстоянию подхватит useSpatial (по смене voiceChannelId на spatial:*).
   function joinSpatial(roomId: string, label: string) {
-    socket?.emit('voice_leave') // покинуть обычный голосовой канал, если был
-    setVoiceChannelId(roomId)
-    setVoiceLabel(label)
+    if (!socket?.connected) {
+      alert('Нет связи с сервером')
+      return
+    }
+    socket.timeout(5000).emit(
+      'spatial_join',
+      { room: roomId, x: 0.5, y: 0.5 },
+      (error: Error | null, result?: MediaJoinAck) => {
+        if (error || !result?.ok) {
+          alert(result && !result.ok ? result.error : 'Сервер не подтвердил вход в комнату')
+          return
+        }
+        setVoiceChannelId(roomId)
+        setVoiceLabel(label)
+      }
+    )
   }
 
   // --- звонки: сигналинг (приём) ---
@@ -317,7 +340,9 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   // --- звонки: действия ---
   const startCall = useCallback(
     (peer: PersonUser) => {
-      if (voiceChannelId && !callPeer) socket?.emit('voice_leave') // выйти из голосового канала, если был
+      if (voiceChannelId && !callPeer) {
+        socket?.emit(voiceChannelId.startsWith('spatial:') ? 'spatial_leave' : 'voice_leave')
+      }
       socket?.emit('call_invite', { toUserId: peer.id })
       setCallPeer(peer)
       setCallStatus('outgoing')
