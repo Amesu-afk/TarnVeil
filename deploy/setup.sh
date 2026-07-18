@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Развёртывание Voxgrid на сервере. Предполагает: код в /opt/rudiscord, Node установлен.
+# Первичное развёртывание TarnVeil на сервере. Предполагает: код в /opt/voxgrid, Node установлен.
+# Пути и имя pm2-процесса исторически остались voxgrid (см. deploy.sh) — менять только вместе с миграцией VPS.
 set -e
 export DEBIAN_FRONTEND=noninteractive
-APP=/opt/rudiscord
+APP=/opt/voxgrid
 DOMAIN=tarnveil.ru
 
 echo "== [1/6] Зависимости сервера =="
@@ -30,8 +31,8 @@ npm run build
 echo "== [5/6] Запуск под pm2 (24/7) =="
 npm install -g pm2 >/dev/null 2>&1
 cd "$APP/server"
-pm2 delete rudiscord >/dev/null 2>&1 || true
-pm2 start npm --name rudiscord -- run serve
+pm2 delete voxgrid >/dev/null 2>&1 || true
+pm2 start npm --name voxgrid -- run serve
 pm2 save >/dev/null 2>&1
 pm2 startup systemd -u root --hp /root >/dev/null 2>&1 || true
 

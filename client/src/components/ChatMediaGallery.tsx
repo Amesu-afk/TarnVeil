@@ -18,6 +18,7 @@ export interface ChatMediaItem {
   attachmentType?: string | null
   attachmentSize?: number | null
   fileKey?: string | null
+  delivery?: 'sending' | 'sent' | 'error' | 'read'
   sender: PersonUser
 }
 
@@ -49,6 +50,9 @@ function attachmentKind(item: ChatMediaItem): AttachmentKind {
 }
 
 export function hasChatMedia(item: ChatMediaItem): boolean {
+  // Оптимистичные сообщения живут под временным id (pending:…) — в галерею их не пускаем,
+  // иначе после подтверждения сервером тот же элемент осядет вторым под настоящим id.
+  if (item.delivery === 'sending' || item.delivery === 'error') return false
   return !item.deletedAt && (!!item.attachmentUrl || linksOf(item.content).length > 0)
 }
 

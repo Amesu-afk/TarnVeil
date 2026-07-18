@@ -51,6 +51,7 @@ Thumbs.db
 
 # Временные папки и IDE
 tmp/
+output/
 .claude/
 .agents/
 .codex/
