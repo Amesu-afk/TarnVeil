@@ -3,5 +3,5 @@
   "identifier": "main-window",
   "description": "Minimal capability set for the TarnVeil main window",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "updater:default", "process:allow-restart"]
 }

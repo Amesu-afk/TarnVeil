@@ -38,20 +38,22 @@ if (portable) {
   updated.push('portable')
 } else missing.push('portable (electron)')
 
+// Compatibility bridge for Tauri 1.7.6 and older. Starting with 1.7.7 the
+// application uses tauri-updater.json and the Ed25519 signature instead.
 const tauri = describe(
   join(root, 'src-tauri', 'target', 'release', 'bundle', 'nsis', `TarnVeil Tauri Beta_${version}_x64-setup.exe`),
   'https://tarnveil.ru/download/tarnveil-tauri-setup.exe'
 )
 if (tauri) {
   manifest.tauri = tauri
-  updated.push('tauri')
-} else missing.push('tauri')
+  updated.push('tauri compatibility bridge')
+} else missing.push('tauri compatibility bridge')
 
 if (manifest.version !== version) {
-  console.warn(`ВНИМАНИЕ: в манифесте версия ${manifest.version}, а собрана ${version} — обнови version/notes руками!`)
+  throw new Error(`desktop-release.json has ${manifest.version}, but Electron package has ${version}`)
 }
 if (missing.length > 0) {
-  console.warn(`-- не найдены (хэши в манифесте оставлены прежними): ${missing.join(', ')}`)
+  throw new Error(`Release artifacts are missing: ${missing.join(', ')}`)
 }
 
 writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n')

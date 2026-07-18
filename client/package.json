@@ -1,6 +1,6 @@
 {
   "name": "tarnveil-client",
-  "version": "1.7.6",
+  "version": "1.7.7",
   "description": "TarnVeil — мессенджер: сообщества, голосовые комнаты и личные сообщения",
   "author": "TarnVeil",
   "private": true,
@@ -14,7 +14,9 @@
     "build": "vite build",
     "icon:win": "node assets/make-ico.mjs",
     "dist:win": "vite build && npm run icon:win && electron-builder --win && node scripts/gen-desktop-hashes.cjs",
-    "dist:tauri": "tauri build && node scripts/gen-desktop-hashes.cjs",
+    "dist:tauri": "tauri build && node scripts/gen-tauri-update.cjs",
+    "release:tauri": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/release-tauri.ps1",
+    "release:desktop": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/release-desktop.ps1",
     "cap:sync": "vite build && cap sync android",
     "cap:open": "vite build && cap sync android && cap open android"
   },
@@ -55,6 +57,8 @@
     "@capacitor/core": "^8.4.0",
     "@capacitor/push-notifications": "^8.1.1",
     "@tauri-apps/api": "^2.11.1",
+    "@tauri-apps/plugin-process": "^2.3.1",
+    "@tauri-apps/plugin-updater": "^2.10.0",
     "livekit-client": "^2.19.2",
     "qrcode": "^1.5.4",
     "react": "^19.2.7",

@@ -1,0 +1,11 @@
+{
+  "version": "1.7.7",
+  "notes": "Подписанные обновления Tauri теперь проверяются штатным механизмом Ed25519.\nПодготовлена основа для постепенного перехода звонков на TarnMedia.",
+  "pub_date": "2026-07-18T14:00:00Z",
+  "platforms": {
+    "windows-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSbE42b1dKeHljb0lQZkE1UEFvQm4rbDVRd2RlaEFhSWh1NHN4V0hXT1BCSjU2bFQvNHJ5Y09JUVp3a2lGeTFlek56a25seEgrNXlCVVg4dU45UGt6Zlp1bjkyclpwUkF3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzg0NDA0ODg3CWZpbGU6VGFyblZlaWwgVGF1cmkgQmV0YV8xLjcuN194NjQtc2V0dXAuZXhlCndGZE5pLzhuTEU0ZTBKTk5KS3d2WDFuc3ErWjFpU2tGMUVZV3Yxd2ZrR0QzNUdLU00wQ0xUc0FzKzZldVFDOTNiN3NxTW1lWjJyM1d5QlYxbXRMM0RnPT0K",
+      "url": "https://tarnveil.ru/download/tarnveil-tauri-setup.exe"
+    }
+  }
+}

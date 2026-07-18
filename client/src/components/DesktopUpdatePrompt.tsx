@@ -8,18 +8,12 @@ import {
   type ReactNode,
 } from 'react'
 import { appOrigin } from '../lib/api'
-import { IS_TAURI } from '../lib/platform'
 import { desktopApp, type DownloadProgress } from '../lib/desktopBridge'
 import Modal from './ui/Modal'
 import type { UpdateCheckResult } from './AndroidUpdatePrompt'
 
-// Проверка обновлений десктоп-приложения (Windows) — зеркало AndroidUpdatePrompt.
-// Разница в механике установки: Android качает APK нативным плагином, здесь установщик
-// скачивает и запускает оболочка (Electron или Tauri — общий мост desktopApp()),
-// после чего приложение закрывается само — NSIS-установщик обновляет файлы и ставит новую
-// версию поверх. Манифест — client/public/desktop-release.json (аналог android-release.json):
-// при выкладке нового exe на /download/ манифест обязан получить ту же версию;
-// Tauri-сборка описана в нём отдельной секцией tauri (свой exe и SHA-256).
+// Electron продолжает использовать desktop-release.json. Tauri проверяет
+// tauri-updater.json и подпись Ed25519 через официальный updater-плагин.
 
 interface DesktopRelease {
   version: string
@@ -81,9 +75,7 @@ function parseDownloadUrl(value: unknown): string | null {
   return downloadUrl.toString()
 }
 
-// 'no-build' — манифест валидный, но сборки для НАШЕЙ оболочки в нём нет
-// (Tauri-секцию ещё не выложили): это не ошибка, просто обновления нет.
-function parseRelease(value: unknown): DesktopRelease | 'no-build' | null {
+function parseRelease(value: unknown): DesktopRelease | null {
   if (!value || typeof value !== 'object') return null
   const candidate = value as Record<string, unknown>
   if (typeof candidate.version !== 'string' || !/^\d+(\.\d+)*$/.test(candidate.version.trim())) return null
@@ -93,18 +85,6 @@ function parseRelease(value: unknown): DesktopRelease | 'no-build' | null {
   const notes = Array.isArray(candidate.notes)
     ? candidate.notes.filter((note): note is string => typeof note === 'string' && Boolean(note.trim()))
     : []
-
-  if (IS_TAURI) {
-    // Tauri ставит свой exe — из секции tauri, и обязательно с SHA-256 (Rust сверит).
-    const tauri = candidate.tauri as Record<string, unknown> | undefined
-    if (!tauri) return 'no-build'
-    const downloadUrl = parseDownloadUrl(tauri.downloadUrl)
-    const sha256 = typeof tauri.sha256 === 'string' && /^[0-9a-f]{64}$/i.test(tauri.sha256.trim())
-      ? tauri.sha256.trim()
-      : null
-    if (!downloadUrl || !sha256) return null
-    return { version, publishedAt, downloadUrl, sha256, notes }
-  }
 
   const downloadUrl = parseDownloadUrl(candidate.downloadUrl)
   if (!downloadUrl) return null
@@ -144,6 +124,27 @@ export function DesktopUpdateProvider({ children }: { children: ReactNode }) {
     setChecking(true)
     setError('')
     try {
+      if (bridge.checkForUpdate) {
+        const nativeUpdate = await bridge.checkForUpdate()
+        const version = nativeUpdate?.installedVersion ?? await bridge.getVersion()
+        if (!mountedRef.current) return 'error'
+        setInstalledVersion(version)
+        if (!nativeUpdate) {
+          setUpdate(null)
+          return 'current'
+        }
+
+        const release: DesktopRelease = {
+          version: nativeUpdate.version,
+          downloadUrl: '',
+          notes: nativeUpdate.notes,
+        }
+        const dismissed = localStorage.getItem(DISMISSED_VERSION_KEY)
+        if (!manual && dismissed === release.version) return 'available'
+        setUpdate({ installedVersion: version, release })
+        return 'available'
+      }
+
       const [version, response] = await Promise.all([
         bridge.getVersion(),
         fetch(`${manifestOrigin()}/desktop-release.json?t=${Date.now()}`, {
@@ -158,11 +159,6 @@ export function DesktopUpdateProvider({ children }: { children: ReactNode }) {
       if (!mountedRef.current) return 'error'
 
       setInstalledVersion(version)
-      if (release === 'no-build') {
-        // Сборки для этой оболочки в манифесте ещё нет — обновления нет
-        setUpdate(null)
-        return 'current'
-      }
       if (!isNewerVersion(release.version, version)) {
         setUpdate(null)
         return 'current'

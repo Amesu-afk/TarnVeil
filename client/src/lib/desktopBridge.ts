@@ -1,11 +1,7 @@
-import { invoke } from '@tauri-apps/api/core'
-import { listen } from '@tauri-apps/api/event'
 import { getVersion } from '@tauri-apps/api/app'
+import { check, type Update } from '@tauri-apps/plugin-updater'
+import { relaunch } from '@tauri-apps/plugin-process'
 import { IS_TAURI } from './platform'
-
-// Мост «страница ↔ оболочка» для обновлений приложения: Electron отдаёт его из
-// preload.cjs (window.electronApp), Tauri — те же операции через invoke/события.
-// DesktopUpdatePrompt работает с этим интерфейсом и не знает, какая оболочка под ним.
 
 export interface DownloadProgress {
   percent: number
@@ -13,29 +9,72 @@ export interface DownloadProgress {
   totalBytes: number
 }
 
+export interface NativeDesktopUpdate {
+  installedVersion: string
+  version: string
+  notes: string[]
+}
+
 export interface DesktopAppBridge {
   getVersion(): Promise<string>
-  // sha256 обязателен для Tauri (Rust сверяет с манифестом), Electron его игнорирует
+  checkForUpdate?(): Promise<NativeDesktopUpdate | null>
+  // Electron receives the URL from desktop-release.json. Tauri ignores it and
+  // installs the update object already verified by the official updater plugin.
   downloadAndInstallUpdate(url: string, sha256?: string): Promise<void>
-  // Возвращает функцию отписки — модалка снимает слушатель при размонтировании
   onUpdateDownloadProgress(callback: (progress: DownloadProgress) => void): () => void
+}
+
+let pendingTauriUpdate: Update | null = null
+const tauriProgressListeners = new Set<(progress: DownloadProgress) => void>()
+
+function emitTauriProgress(progress: DownloadProgress) {
+  for (const listener of tauriProgressListeners) listener(progress)
 }
 
 const tauriBridge: DesktopAppBridge = {
   getVersion: () => getVersion(),
-  downloadAndInstallUpdate: (url, sha256) =>
-    invoke('download_and_install_update', { url, sha256: sha256 ?? '' }),
-  onUpdateDownloadProgress: (callback) => {
-    // listen() асинхронный: если отписались раньше, чем он успел подключиться,
-    // снимаем слушатель сразу после подключения
-    let active = true
-    const unlistenPromise = listen<DownloadProgress>('update-download-progress', (event) => {
-      if (active) callback(event.payload)
-    })
-    return () => {
-      active = false
-      void unlistenPromise.then((unlisten) => unlisten())
+  checkForUpdate: async () => {
+    if (pendingTauriUpdate) {
+      await pendingTauriUpdate.close().catch(() => {})
+      pendingTauriUpdate = null
     }
+
+    const update = await check({ timeout: 15_000 })
+    if (!update) return null
+    pendingTauriUpdate = update
+    return {
+      installedVersion: update.currentVersion,
+      version: update.version,
+      notes: update.body?.split('\n').map((note) => note.trim()).filter(Boolean) ?? [],
+    }
+  },
+  downloadAndInstallUpdate: async () => {
+    const update = pendingTauriUpdate
+    if (!update) throw new Error('Сначала проверьте наличие обновления')
+
+    let bytesDownloaded = 0
+    let totalBytes = 0
+    await update.downloadAndInstall((event) => {
+      if (event.event === 'Started') {
+        bytesDownloaded = 0
+        totalBytes = event.data.contentLength ?? 0
+      } else if (event.event === 'Progress') {
+        bytesDownloaded += event.data.chunkLength
+      } else {
+        bytesDownloaded = totalBytes || bytesDownloaded
+      }
+      const percent = event.event === 'Finished'
+        ? 100
+        : totalBytes > 0
+          ? Math.min(100, Math.round((bytesDownloaded / totalBytes) * 100))
+          : 0
+      emitTauriProgress({ percent, bytesDownloaded, totalBytes })
+    })
+    await relaunch()
+  },
+  onUpdateDownloadProgress: (callback) => {
+    tauriProgressListeners.add(callback)
+    return () => tauriProgressListeners.delete(callback)
   },
 }
 

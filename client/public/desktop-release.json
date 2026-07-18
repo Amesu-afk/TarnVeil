@@ -1,21 +1,21 @@
 {
-  "version": "1.7.6",
-  "publishedAt": "2026-07-17",
+  "version": "1.7.7",
+  "publishedAt": "2026-07-18",
   "downloadUrl": "https://tarnveil.ru/download/tarnveil-setup.exe",
-  "sha256": "61f0177297fe94be865163ed420b52cba3aca1ee267609f54b65d253987b38e1",
-  "size": 102982482,
+  "sha256": "0fa1333d0ad1f57c7da6f1cd4ebe6ae2a5e193df15cc3d11bc50df0d938c89f3",
+  "size": 102903087,
   "portable": {
     "downloadUrl": "https://tarnveil.ru/download/tarnveil-portable.exe",
-    "sha256": "44d0fcfa6cca741a2ac1e298b89b701188a168664c627233164f6f91249a2d2c",
-    "size": 102676987
+    "sha256": "759630f937b520c666f0cdf5493cbc2aef7ce66ec45f2e192fc5261b206488cb",
+    "size": 102597310
   },
   "notes": [
-    "Приложение стало плавнее: мягкие анимации открытия меню, окон и переходов между чатами и разделами.",
-    "Настройка системы «уменьшить движение» теперь отключает анимации приложения."
+    "Tauri теперь использует подписанные обновления с обязательной проверкой Ed25519.",
+    "Подготовлена основа для постепенного перехода звонков на TarnMedia."
   ],
   "tauri": {
     "downloadUrl": "https://tarnveil.ru/download/tarnveil-tauri-setup.exe",
-    "sha256": "2db3d1a255b7f6ed01f7c4f3ef787cc81205e1b8fcff8432a84e3f6ec9fdb7f9",
-    "size": 5475331
+    "sha256": "e073a0f8bed525040ae6b46e3796b70ef575dd2f981df9586fe4522b202cb96b",
+    "size": 5830504
   }
 }
