@@ -4,7 +4,7 @@ import { PrismaClient } from '@prisma/client'
 // Через него идут все запросы к базе данных.
 export const prisma = new PrismaClient()
 
-// Настройка SQLite под конкурентный доступ:
+// Настройка SQLite под конкурентный доступ (только для file:-URL, PostgreSQL в PRAGMA не нуждается):
 // - WAL: читатели не блокируют писателя и наоборот (по умолчанию SQLite лочит всю БД);
 //   режим хранится в файле БД и переживает перезапуск.
 // - busy_timeout: при занятой блокировке ждать до 5с, а не падать сразу с SQLITE_BUSY
@@ -18,4 +18,6 @@ async function configureSqlite() {
   await prisma.$queryRawUnsafe('PRAGMA busy_timeout = 5000;')
   await prisma.$queryRawUnsafe('PRAGMA synchronous = NORMAL;')
 }
-configureSqlite().catch((e) => console.error('SQLite PRAGMA не применились:', e))
+if ((process.env.DATABASE_URL || '').startsWith('file:')) {
+  configureSqlite().catch((e) => console.error('SQLite PRAGMA не применились:', e))
+}

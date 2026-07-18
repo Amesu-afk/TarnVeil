@@ -42,10 +42,19 @@ async function memAvailableBytes(): Promise<number> {
   return os.freemem()
 }
 
-// Размер файла SQLite: DATABASE_URL вида file:./dev.db разрешается от server/prisma
-// (так его понимает Prisma — относительно schema.prisma). Не файл — вернём null.
+// Размер БД: PostgreSQL — pg_database_size текущей базы; SQLite — размер файла
+// (file:./dev.db разрешается от server/prisma, так его понимает Prisma —
+// относительно schema.prisma). Иное — вернём null.
 async function dbSizeBytes(): Promise<number | null> {
   const url = process.env.DATABASE_URL || 'file:./dev.db'
+  if (url.startsWith('postgres')) {
+    try {
+      const rows = await prisma.$queryRaw<{ size: bigint }[]>`SELECT pg_database_size(current_database()) AS size`
+      return rows.length ? Number(rows[0].size) : null
+    } catch {
+      return null
+    }
+  }
   if (!url.startsWith('file:')) return null
   let p = url.slice('file:'.length).split('?')[0]
   if (!isAbsolute(p)) p = join(process.cwd(), 'prisma', p)

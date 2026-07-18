@@ -42,18 +42,20 @@ export async function dmRoutes(app: FastifyInstance) {
     // функция), а не из «последних 200 сообщений всей лички» — иначе флуд в одном
     // чате выталкивал остальные диалоги из списка. LIMIT 100 — защита размера ответа
     // (диалогов свежее сотого в сайдбаре всё равно никто не листает).
+    // Идентификаторы в кавычках и алиас derived-таблицы — обязательны для PostgreSQL
+    // (незакавыченные имена он приводит к нижнему регистру); SQLite такой синтаксис тоже понимает.
     const lastIds = await prisma.$queryRaw<{ id: string }[]>`
       SELECT id FROM (
-        SELECT id, createdAt,
+        SELECT id, "createdAt",
                ROW_NUMBER() OVER (
-                 PARTITION BY CASE WHEN senderId = ${user.userId} THEN recipientId ELSE senderId END
-                 ORDER BY createdAt DESC, id DESC
+                 PARTITION BY CASE WHEN "senderId" = ${user.userId} THEN "recipientId" ELSE "senderId" END
+                 ORDER BY "createdAt" DESC, id DESC
                ) AS rn
-        FROM DirectMessage
-        WHERE senderId = ${user.userId} OR recipientId = ${user.userId}
-      )
+        FROM "DirectMessage"
+        WHERE "senderId" = ${user.userId} OR "recipientId" = ${user.userId}
+      ) AS t
       WHERE rn = 1
-      ORDER BY createdAt DESC
+      ORDER BY "createdAt" DESC
       LIMIT 100
     `
     const rows = await prisma.directMessage.findMany({

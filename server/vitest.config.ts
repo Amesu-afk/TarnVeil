@@ -1,21 +1,20 @@
 import { defineConfig } from 'vitest/config'
 
-// Тесты гоняются на отдельной SQLite-базе (prisma/test.db), не на дев-базе — путь
-// относительно server/prisma/schema.prisma (Prisma resolve'ит "file:" оттуда, не от cwd).
+// Тесты гоняются на отдельной базе tarnveil_test локального PostgreSQL (порт 5433,
+// см. scripts/setupTestDb.ts — он же накатывает миграции перед прогоном), не на дев-базе.
 // Секреты — фиктивные тестовые значения; dmCrypto.ts/auth.ts падают в FATAL только при
 // NODE_ENV=production, так что 'test' их не задевает.
 export default defineConfig({
   test: {
     environment: 'node',
     testTimeout: 15000,
-    // Файлы тестов — последовательно, не параллельно. Каждый тестовый файл в vitest получает
-    // свой изолированный модульный контекст → свой собственный PrismaClient (см. lib/prisma.ts),
-    // и несколько таких клиентов, пишущих в один SQLite-файл ОДНОВРЕМЕННО, ловят ту же гонку
-    // "database is locked", что уже задокументирована для прода (см. deploy-vps).
+    // Файлы тестов — последовательно, не параллельно: база одна на все файлы, тесты
+    // используют фиксированные логины (test-admin и др.) и чистят их за собой — параллельный
+    // прогон файлов ловил бы гонки на этих общих записях.
     fileParallelism: false,
     env: {
       NODE_ENV: 'test',
-      DATABASE_URL: 'file:./test.db',
+      DATABASE_URL: 'postgresql://postgres:postgres@127.0.0.1:5544/tarnveil_test',
       JWT_SECRET: 'test-jwt-secret-not-for-production-use',
       DM_ENC_KEY: 'test-dm-enc-key-not-for-production-use',
       // Фиксированный логин глобального админа для тестов /admin/* — зарегистрируй
