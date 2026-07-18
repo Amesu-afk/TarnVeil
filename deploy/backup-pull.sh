@@ -15,7 +15,7 @@ KEEP_DAYS=30
 mkdir -p "$DEST"
 
 # Самые свежие бэкапы на сервере (БД + архив uploads/downloads)
-LATEST_DB=$(ssh -i "$SSH_KEY" "$HOST" "ls -t $REMOTE_DIR/dev.db.* 2>/dev/null | head -1")
+LATEST_DB=$(ssh -i "$SSH_KEY" "$HOST" "ls -t $REMOTE_DIR/db.dump.* 2>/dev/null | head -1")
 LATEST_FILES=$(ssh -i "$SSH_KEY" "$HOST" "ls -t $REMOTE_DIR/files.*.tar.gz 2>/dev/null | head -1")
 [ -n "$LATEST_DB" ] || { echo "!! на сервере нет бэкапов БД — проверь cron backup.sh"; exit 1; }
 
@@ -30,7 +30,7 @@ for f in $LATEST_DB $LATEST_FILES; do
   fi
 done
 
-# Локальные копии старше KEEP_DAYS дней — чистим
-find "$DEST" -maxdepth 1 \( -name 'dev.db.*' -o -name 'files.*.tar.gz' \) -mtime +$KEEP_DAYS -delete
+# Локальные копии старше KEEP_DAYS дней — чистим (dev.db.* — SQLite-эпоха до 2026-07-18)
+find "$DEST" -maxdepth 1 \( -name 'db.dump.*' -o -name 'dev.db.*' -o -name 'files.*.tar.gz' \) -mtime +$KEEP_DAYS -delete
 
 echo "[$(date -Iseconds)] pull ok: $(basename "$LATEST_DB") + $(basename "${LATEST_FILES:-—}")" >> "$DEST/pull.log"

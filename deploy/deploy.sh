@@ -48,7 +48,8 @@ cd "$APP/server"
 npm ci --no-audit --no-fund
 npm run build
 
-# Миграции: на SQLite ТОЛЬКО через stop → migrate → (restart ниже), иначе database is locked
+# Миграции: PostgreSQL умеет DDL на живую, но stop → бэкап → migrate оставлен намеренно —
+# схема меняется без запросов приложения поверх, а бэкап гарантированно свежий
 STATUS=$(npx prisma migrate status 2>&1 || true)
 if echo "$STATUS" | grep -q "Database schema is up to date"; then
   echo "-- Миграции: схема актуальна, пропускаю"
