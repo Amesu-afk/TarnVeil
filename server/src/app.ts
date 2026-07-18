@@ -6,6 +6,7 @@ import { Server } from 'socket.io'
 import { authRoutes } from './routes/auth'
 import { dataRoutes } from './routes/data'
 import { livekitRoutes } from './routes/livekit'
+import { mediaRoutes } from './routes/media'
 import { uploadRoutes, UPLOAD_DIR } from './routes/upload'
 import { adminRoutes } from './routes/admin'
 import { friendsRoutes } from './routes/friends'
@@ -102,6 +103,7 @@ export async function buildApp() {
   fastify.register(authRoutes) // /auth/register, /auth/login, /auth/me
   fastify.register(dataRoutes) // /servers, /servers/:id/channels, /invites
   fastify.register(livekitRoutes) // /livekit/token
+  fastify.register(mediaRoutes) // /media/session (LiveKit or TarnMedia)
   fastify.register(uploadRoutes) // /upload
   fastify.register(adminRoutes) // /admin/users (только администратор)
   fastify.register(friendsRoutes) // /friends, /friends/requests

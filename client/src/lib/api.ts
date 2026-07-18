@@ -274,6 +274,9 @@ export const api = {
   livekitToken: (room: string, token: string) =>
     request(`/livekit/token?room=${encodeURIComponent(room)}`, {}, token),
 
+  mediaSession: (room: string, token: string) =>
+    request(`/media/session?room=${encodeURIComponent(room)}`, {}, token),
+
   deleteServer: (serverId: string, token: string) =>
     request(`/servers/${serverId}`, { method: 'DELETE' }, token),
 

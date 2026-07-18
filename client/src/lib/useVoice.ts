@@ -525,7 +525,10 @@ export function useVoice(
 
       async function connectRoom() {
         try {
-          const tokenData = await api.livekitToken(channelId, authToken)
+          const tokenData = await api.mediaSession(channelId, authToken)
+          if (tokenData.backend !== 'livekit') {
+            throw new Error('TarnMedia выбран на сервере, но клиентский транспорт ещё не включён')
+          }
           const { token, url } = tokenData
           if (cancelled) return
           if (!token || !url) throw new Error('Сервер не выдал параметры подключения LiveKit')
