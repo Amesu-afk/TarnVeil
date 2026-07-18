@@ -1,4 +1,7 @@
 import { Capacitor } from '@capacitor/core'
+import { IS_DESKTOP } from './platform'
+
+export { IS_DESKTOP, IS_ELECTRON, IS_TAURI } from './platform'
 
 export interface Category {
   id: string
@@ -44,15 +47,10 @@ export interface Server {
 //  - разработка                 → локальный сервер 127.0.0.1:3001
 //  - нативная сборка (Android)  → абсолютный прод-адрес: страница внутри Capacitor
 //                                 грузится с https://localhost, и origin указал бы не туда
-//  - упакованный Electron       → тоже абсолютный прод-адрес: страница открыта с file://,
-//                                 и origin был бы «file://» — запросы не ушли бы никуда
+//  - desktop-оболочка           → абсолютный прод-адрес: Electron использует file://,
+//                                 а Tauri — собственный локальный протокол
 //  - веб (сервер сам отдаёт билд) → тот же origin, откуда открыта страница
 const PROD_API = 'https://tarnveil.ru'
-// Electron узнаём по мосту из preload (он появляется до выполнения кода страницы);
-// протокол file: — подстраховка на случай, если preload не отработал.
-export const IS_ELECTRON =
-  typeof window !== 'undefined' &&
-  (!!(window as any).electronSafeStorage || window.location.protocol === 'file:')
 const DEV_HOST =
   typeof window !== 'undefined' && window.location.hostname
     ? window.location.hostname
@@ -60,17 +58,17 @@ const DEV_HOST =
 const DEV_API = `http://${DEV_HOST}:3001`
 const BASE = import.meta.env.DEV
   ? DEV_API
-  : Capacitor.isNativePlatform() || IS_ELECTRON
+  : Capacitor.isNativePlatform() || IS_DESKTOP
     ? PROD_API
     : window.location.origin
 let activeBase = BASE
 
 // Домен для ссылок, которые будут открывать ДРУГИЕ люди (инвайт, QR) — в отличие от BASE
 // (адрес API), это адрес САМОГО клиента. На нативной Android-сборке страница открыта с
-// https://localhost (WebView), в Electron — с file://; ссылка оттуда никуда бы не вела —
+// https://localhost (WebView), а desktop-оболочка — с локального origin; ссылка оттуда никуда бы не вела —
 // нужен настоящий прод-домен.
 export function appOrigin(): string {
-  return Capacitor.isNativePlatform() || IS_ELECTRON ? PROD_API : window.location.origin
+  return Capacitor.isNativePlatform() || IS_DESKTOP ? PROD_API : window.location.origin
 }
 
 function unique<T>(items: T[]): T[] {

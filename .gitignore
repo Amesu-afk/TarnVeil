@@ -6,6 +6,8 @@ dist/
 dist-electron/
 out/
 build/
+client/src-tauri/target/
+client/src-tauri/gen/schemas/
 *.tsbuildinfo
 
 # готовые exe десктопной сборки (electron-builder; release-tmp — запасная папка вывода,

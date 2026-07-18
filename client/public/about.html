@@ -74,6 +74,8 @@
       .platforms { margin-top: 64px; padding: 30px; border: 1px solid var(--line); border-radius: 16px; background: rgba(107,78,214,.1); }
       .platforms h2 { margin: 0 0 10px; }
       .platforms p { margin: 0; color: var(--muted); }
+      .checksum { max-width: 760px; margin: 18px 0 0; color: var(--muted); font-size: 13px; }
+      .checksum code { word-break: break-all; background: rgba(255,255,255,.06); border-radius: 6px; padding: 1px 6px; }
       footer { padding: 28px 0 40px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
       footer a { margin-right: 18px; }
       @media (max-width: 700px) { main { padding-top: 38px; } .features { grid-template-columns: 1fr; margin-top: 42px; } .feature { padding: 22px; } }
@@ -95,6 +97,11 @@
             <a class="button secondary" href="/download/tarnveil-setup.exe">Скачать для Windows</a>
             <a class="button secondary" href="/download/tarnveil.apk">Скачать для Android</a>
           </div>
+          <p class="checksum" id="win-checksum" hidden>
+            SHA-256 установщика для Windows: <code id="win-sha"></code><br />
+            Чтобы убедиться, что файл не подменён, выполните в PowerShell в папке загрузок:
+            <code>Get-FileHash tarnveil-setup.exe</code> — результат должен совпасть с суммой выше.
+          </p>
         </section>
         <section class="features" aria-label="Возможности TarnVeil">
           <article class="feature"><h2>Личные и групповые сообщения</h2><p>Общайтесь один на один или в группах, отправляйте изображения, файлы и голосовые сообщения, используйте ответы, реакции и закрепления.</p></article>
@@ -109,5 +116,17 @@
       </main>
       <footer><a href="/">Веб-версия</a><a href="/privacy.html">Политика конфиденциальности</a><span>© 2026 TarnVeil</span></footer>
     </div>
+    <script>
+      // Хэш установщика показываем из манифеста обновлений — единый источник правды,
+      // на странице не может оказаться устаревшее значение.
+      fetch('/desktop-release.json', { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((m) => {
+          if (!m || !m.sha256) return
+          document.getElementById('win-sha').textContent = m.sha256
+          document.getElementById('win-checksum').hidden = false
+        })
+        .catch(() => {})
+    </script>
   </body>
 </html>

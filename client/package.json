@@ -1,6 +1,8 @@
 {
   "name": "tarnveil-client",
   "version": "1.7.6",
+  "description": "TarnVeil — мессенджер: сообщества, голосовые комнаты и личные сообщения",
+  "author": "TarnVeil",
   "private": true,
   "type": "module",
   "main": "electron/main.cjs",
@@ -8,9 +10,11 @@
     "dev": "concurrently -k -n vite,electron -c cyan,magenta npm:dev:renderer npm:dev:electron",
     "dev:renderer": "vite",
     "dev:electron": "wait-on tcp:127.0.0.1:5173 && electron .",
+    "dev:tauri": "tauri dev",
     "build": "vite build",
     "icon:win": "node assets/make-ico.mjs",
-    "dist:win": "vite build && npm run icon:win && electron-builder --win",
+    "dist:win": "vite build && npm run icon:win && electron-builder --win && node scripts/gen-desktop-hashes.cjs",
+    "dist:tauri": "tauri build",
     "cap:sync": "vite build && cap sync android",
     "cap:open": "vite build && cap sync android && cap open android"
   },
@@ -50,6 +54,7 @@
     "@capacitor/cli": "^8.4.0",
     "@capacitor/core": "^8.4.0",
     "@capacitor/push-notifications": "^8.1.1",
+    "@tauri-apps/api": "^2.11.1",
     "livekit-client": "^2.19.2",
     "qrcode": "^1.5.4",
     "react": "^19.2.7",
@@ -59,6 +64,7 @@
   },
   "devDependencies": {
     "@capacitor/assets": "^3.0.5",
+    "@tauri-apps/cli": "^2.11.4",
     "@types/node": "^25.9.2",
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19.2.17",

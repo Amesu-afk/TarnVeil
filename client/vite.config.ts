@@ -8,6 +8,10 @@ export default defineConfig({
   server: {
     host: '127.0.0.1',
     port: 5173,
-    strictPort: true
+    strictPort: true,
+    watch: {
+      // Rust rebuilds independently; Vite should not watch Cargo output/source files.
+      ignored: ['**/src-tauri/**']
+    }
   }
 })

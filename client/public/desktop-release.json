@@ -2,6 +2,13 @@
   "version": "1.7.6",
   "publishedAt": "2026-07-17",
   "downloadUrl": "https://tarnveil.ru/download/tarnveil-setup.exe",
+  "sha256": "61f0177297fe94be865163ed420b52cba3aca1ee267609f54b65d253987b38e1",
+  "size": 102982482,
+  "portable": {
+    "downloadUrl": "https://tarnveil.ru/download/tarnveil-portable.exe",
+    "sha256": "44d0fcfa6cca741a2ac1e298b89b701188a168664c627233164f6f91249a2d2c",
+    "size": 102676987
+  },
   "notes": [
     "Приложение стало плавнее: мягкие анимации открытия меню, окон и переходов между чатами и разделами.",
     "Настройка системы «уменьшить движение» теперь отключает анимации приложения."

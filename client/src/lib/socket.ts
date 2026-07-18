@@ -1,9 +1,9 @@
 import { io, type Socket } from 'socket.io-client'
 import { Capacitor } from '@capacitor/core'
-import { api, IS_ELECTRON } from './api'
+import { api, IS_DESKTOP } from './api'
 
 // Адрес сокет-сервера — та же логика, что и для HTTP в api.ts:
-//  dev → локальный; Android (Capacitor) и Electron → абсолютный прод; веб → origin страницы.
+//  dev → локальный; Android и desktop-оболочки → абсолютный прод; веб → origin страницы.
 const PROD_API = 'https://tarnveil.ru'
 const DEV_HOST =
   typeof window !== 'undefined' && window.location.hostname
@@ -11,7 +11,7 @@ const DEV_HOST =
     : 'localhost'
 const SERVER_URL = import.meta.env.DEV
   ? `http://${DEV_HOST}:3001`
-  : Capacitor.isNativePlatform() || IS_ELECTRON
+  : Capacitor.isNativePlatform() || IS_DESKTOP
     ? PROD_API
     : window.location.origin
 

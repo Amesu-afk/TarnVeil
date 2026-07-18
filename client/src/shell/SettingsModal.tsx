@@ -5,7 +5,7 @@ import Avatar from '../components/ui/Avatar'
 import ExpandableAvatar from '../components/ui/ExpandableAvatar'
 import AvatarCropModal from '../components/AvatarCropModal'
 import { Icon } from '../components/ui/Icon'
-import { api, appOrigin, setMediaToken, IS_ELECTRON } from '../lib/api'
+import { api, appOrigin, setMediaToken, IS_DESKTOP } from '../lib/api'
 import { rewrapForNewPassword } from '../lib/e2ee'
 import GuestLogoutConfirm from '../components/GuestLogoutConfirm'
 import { useDesktopUpdate } from '../components/DesktopUpdatePrompt'
@@ -510,18 +510,22 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
 
           {tab === 'updates' && (
             <div className="settings-panel">
-              {IS_ELECTRON ? (
+              {IS_DESKTOP ? (
                 <>
                   <label className="settings-label">Версия TarnVeil для Windows</label>
                   <div className="settings-update-card">
                     <div>
                       <strong>{desktopUpdate.installedVersion ? `Установлена версия ${desktopUpdate.installedVersion}` : 'Проверка версии приложения'}</strong>
-                      <span>Можно вручную проверить обновление, даже если раньше вы отказались от установки.</span>
+                      <span>
+                        {desktopUpdate.supported
+                          ? 'Можно вручную проверить обновление, даже если раньше вы отказались от установки.'
+                          : 'Обновления Tauri будут подключены на следующем этапе миграции.'}
+                      </span>
                     </div>
                     <button
                       type="button"
                       className="primary small"
-                      disabled={desktopUpdate.checking || desktopUpdate.installing}
+                      disabled={desktopUpdate.checking || desktopUpdate.installing || !desktopUpdate.supported}
                       onClick={() => void checkDesktopUpdate()}
                     >
                       {desktopUpdate.checking ? 'Проверяем…' : 'Проверить обновления'}
