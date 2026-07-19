@@ -8,6 +8,8 @@ import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
 import android.media.AudioDeviceCallback;
 import android.media.AudioDeviceInfo;
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.os.Build;
 import android.os.Handler;
@@ -31,6 +33,11 @@ public class CallAudioPlugin extends Plugin implements SensorEventListener {
     private int previousAudioMode = AudioManager.MODE_NORMAL;
     private int previousVolumeStream = AudioManager.USE_DEFAULT_STREAM_TYPE;
     private boolean previousSpeakerphone;
+    private AudioFocusRequest callAudioFocusRequest;
+    private boolean audioFocusHeld;
+    private final AudioManager.OnAudioFocusChangeListener audioFocusChangeListener = focusChange -> {
+        // The browser owns pause/resume. Voice focus keeps the Android route stable.
+    };
 
     private final AudioDeviceCallback audioDeviceCallback = new AudioDeviceCallback() {
         @Override
@@ -71,6 +78,7 @@ public class CallAudioPlugin extends Plugin implements SensorEventListener {
                 // клавиши Android меняют громкость мультимедиа, а не собеседника.
                 audioManager.setMode(AudioManager.MODE_IN_COMMUNICATION);
                 activity.setVolumeControlStream(AudioManager.STREAM_VOICE_CALL);
+                requestCallAudioFocus();
 
                 audioManager.registerAudioDeviceCallback(
                     audioDeviceCallback,
@@ -124,8 +132,10 @@ public class CallAudioPlugin extends Plugin implements SensorEventListener {
             AudioDeviceInfo external = findExternalCommunicationDevice();
             if (external != null) {
                 // Не выдёргиваем звук из подключённых наушников/Bluetooth.
-                audioManager.setCommunicationDevice(external);
-                return;
+                // A2DP may be listed but cannot become a bidirectional call
+                // device on some Android builds. Fall through instead of
+                // leaving a stale loudspeaker route.
+                if (audioManager.setCommunicationDevice(external)) return;
             }
 
             int preferredType = nearEar
@@ -201,8 +211,42 @@ public class CallAudioPlugin extends Plugin implements SensorEventListener {
         } else {
             audioManager.setSpeakerphoneOn(previousSpeakerphone);
         }
+        abandonCallAudioFocus();
         audioManager.setMode(previousAudioMode);
         activity.setVolumeControlStream(previousVolumeStream);
+    }
+
+    private void requestCallAudioFocus() {
+        if (audioManager == null || audioFocusHeld) return;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            AudioAttributes attributes = new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build();
+            callAudioFocusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(attributes)
+                .setOnAudioFocusChangeListener(audioFocusChangeListener)
+                .build();
+            audioFocusHeld = audioManager.requestAudioFocus(callAudioFocusRequest)
+                == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+            return;
+        }
+        audioFocusHeld = audioManager.requestAudioFocus(
+            audioFocusChangeListener,
+            AudioManager.STREAM_VOICE_CALL,
+            AudioManager.AUDIOFOCUS_GAIN
+        ) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+    }
+
+    private void abandonCallAudioFocus() {
+        if (audioManager == null || !audioFocusHeld) return;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && callAudioFocusRequest != null) {
+            audioManager.abandonAudioFocusRequest(callAudioFocusRequest);
+        } else {
+            audioManager.abandonAudioFocus(audioFocusChangeListener);
+        }
+        callAudioFocusRequest = null;
+        audioFocusHeld = false;
     }
 
     @Override

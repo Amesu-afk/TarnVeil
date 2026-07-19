@@ -52,6 +52,9 @@ export interface TarnMediaTransportOptions {
   // Усиление входа (%, 100 = без изменений) и режим передачи микрофона.
   micGain?: number
   webAudioMix: boolean
+  // Android WebView requires direct media tracks for reliable playback and
+  // hardware echo cancellation. Do not create a parallel Web Audio graph there.
+  nativeCallAudio?: boolean
   audioContainer: HTMLElement | null
   getParticipantVolume: (username: string) => number
   onConnected: () => void
@@ -108,12 +111,13 @@ function asError(value: unknown, fallback: string): Error {
 
 function mediaConstraints(
   deviceId: string | undefined,
-  processing: TarnMediaTransportOptions['audioProcessing']
+  processing: TarnMediaTransportOptions['audioProcessing'],
+  forceVoiceProcessing = false,
 ): MediaTrackConstraints {
   return {
-    echoCancellation: processing.echoCancellation,
-    noiseSuppression: processing.noiseSuppression,
-    autoGainControl: processing.autoGainControl,
+    echoCancellation: forceVoiceProcessing || processing.echoCancellation,
+    noiseSuppression: forceVoiceProcessing || processing.noiseSuppression,
+    autoGainControl: forceVoiceProcessing || processing.autoGainControl,
     ...(deviceId ? { deviceId: { exact: deviceId } } : {})
   }
 }
@@ -342,6 +346,10 @@ export class TarnMediaTransport {
   // вживую; если нет и усиление отклонилось от 100% — пересобираем захват, чтобы граф появился.
   setMicGain(percent: number): void {
     this.micGain = Math.max(0, Math.min(300, percent))
+    // Passing an input track through Web Audio disables the Android WebRTC
+    // echo canceller on a number of devices. During a native call the direct
+    // capture path is more important than a software gain adjustment.
+    if (this.options.nativeCallAudio) return
     if (this.micGainNode) {
       this.micGainNode.gain.value = this.micGain / 100
     } else if (this.microphoneTrack && this.needsMicGraph()) {
@@ -352,7 +360,9 @@ export class TarnMediaTransport {
   // Режим передачи: открытый микрофон, активация голосом (VAD, threshold — нормализованный
   // 0..1 RMS-порог) или рация. VAD требует анализатора — при необходимости поднимаем граф.
   setTransmitPolicy(mode: TarnMediaTransmitMode, threshold: number): void {
-    this.transmitMode = mode
+    // Voice activation needs an AudioContext analyser. Keep direct capture on
+    // Android instead, otherwise echo cancellation no longer sees the output.
+    this.transmitMode = this.options.nativeCallAudio && mode === 'vad' ? 'open' : mode
     this.vadThreshold = Math.max(0, Math.min(1, threshold))
     if (this.microphoneTrack && this.needsMicGraph() && !this.micAnalyser) {
       void this.restartMicrophone(this.options.micId, this.options.audioProcessing)
@@ -369,7 +379,7 @@ export class TarnMediaTransport {
   }
 
   private needsMicGraph(): boolean {
-    return this.micGain !== 100 || this.transmitMode === 'vad'
+    return !this.options.nativeCallAudio && (this.micGain !== 100 || this.transmitMode === 'vad')
   }
 
   private recomputeGate(): void {
@@ -495,7 +505,7 @@ export class TarnMediaTransport {
 
   private async captureMicrophone(): Promise<MediaStreamTrack> {
     const stream = await navigator.mediaDevices.getUserMedia({
-      audio: mediaConstraints(this.options.micId, this.options.audioProcessing),
+      audio: mediaConstraints(this.options.micId, this.options.audioProcessing, this.options.nativeCallAudio),
       video: false
     })
     const raw = stream.getAudioTracks()[0]
@@ -759,7 +769,10 @@ export class TarnMediaTransport {
       silentGain: null
     }
 
-    const context = this.getAudioContext()
+    // On Android a muted Web Audio branch may still be rendered by WebView,
+    // giving a second delayed copy of the remote track and acoustic feedback.
+    // The native <audio> element below is the only output path in that case.
+    const context = this.options.nativeCallAudio ? null : this.getAudioContext()
     if (context) {
       entry.sourceNode = context.createMediaStreamSource(stream)
       entry.analyser = context.createAnalyser()

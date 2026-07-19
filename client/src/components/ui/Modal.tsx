@@ -1,4 +1,5 @@
 import { useEffect, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { Icon } from './Icon'
 
 // Универсальная модалка: оверлей с затемнением, крестик, закрытие по Esc и клику вне.
@@ -9,6 +10,7 @@ export default function Modal({
   width,
   className,
   overlayClassName,
+  portal = false,
 }: {
   title?: string
   onClose: () => void
@@ -16,6 +18,8 @@ export default function Modal({
   width?: number
   className?: string
   overlayClassName?: string
+  /** Render outside a parent stacking context, e.g. above the call screen. */
+  portal?: boolean
 }) {
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -25,7 +29,7 @@ export default function Modal({
     return () => document.removeEventListener('keydown', onKey)
   }, [onClose])
 
-  return (
+  const content = (
     <div className={`ui-modal-overlay${overlayClassName ? ` ${overlayClassName}` : ''}`} onMouseDown={onClose}>
       <div className={`ui-modal${className ? ` ${className}` : ''}`} style={width ? { width } : undefined} onMouseDown={(e) => e.stopPropagation()}>
         <button className="ui-modal-x" onClick={onClose} aria-label="Закрыть">
@@ -36,4 +40,6 @@ export default function Modal({
       </div>
     </div>
   )
+
+  return portal ? createPortal(content, document.body) : content
 }

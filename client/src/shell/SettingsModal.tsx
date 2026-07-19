@@ -388,7 +388,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
 
   return (
     <>
-      <Modal title="Настройки" onClose={onClose} width={720} className="settings-modal">
+      <Modal title="Настройки" onClose={onClose} width={720} className="settings-modal" portal>
       <div className="settings-layout">
         <nav className="settings-nav">
           {TABS.map((t) => (
