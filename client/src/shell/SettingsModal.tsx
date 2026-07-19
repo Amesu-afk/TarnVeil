@@ -37,6 +37,20 @@ const TABS: { id: SettingsTab; label: string; sub: string }[] = [
   { id: 'account', label: 'Аккаунт', sub: 'Пароль, сессия и удаление' },
 ]
 
+// Человеко-понятная подпись клавиши по KeyboardEvent.code для кнопки рации.
+function formatKeyLabel(code: string): string {
+  if (!code) return '—'
+  if (code === 'Space') return 'Пробел'
+  if (code.startsWith('Key')) return code.slice(3)
+  if (code.startsWith('Digit')) return code.slice(5)
+  if (code.startsWith('Arrow')) return { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→' }[code] ?? code
+  const named: Record<string, string> = {
+    ControlLeft: 'Ctrl', ControlRight: 'Ctrl', ShiftLeft: 'Shift', ShiftRight: 'Shift',
+    AltLeft: 'Alt', AltRight: 'Alt', Backquote: '`', Enter: 'Enter', Tab: 'Tab',
+  }
+  return named[code] ?? code
+}
+
 // Настройки аккаунта, разбитые на вкладки (навигация слева, как в Discord):
 // профиль, голос и звук, уведомления, приватность, аккаунт.
 // Открывается из меню аккаунта (десктоп — TopNav, мобилка — шапка «Главной»);
@@ -60,6 +74,15 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
 
   const [mics, setMics] = useState<MediaDeviceInfo[]>([])
   const [spks, setSpks] = useState<MediaDeviceInfo[]>([])
+
+  // Тонкая настройка микрофона + живой тест уровня
+  const [micTestOn, setMicTestOn] = useState(false)
+  const [capturingPtt, setCapturingPtt] = useState(false)
+  const meterRef = useRef<HTMLDivElement>(null)
+  const gainNodeRef = useRef<GainNode | null>(null)
+  const voiceRef = useRef(voice)
+  voiceRef.current = voice
+  const tuning = voice.voiceTuning
 
   const [pwCur, setPwCur] = useState('')
   const [pwNew, setPwNew] = useState('')
@@ -179,6 +202,82 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
   function toggleProc(key: keyof typeof ap) {
     voice.setAudioProcessing({ ...ap, [key]: !ap[key] })
   }
+
+  // Живой тест микрофона: свой поток + анализатор, отражает выбранное устройство,
+  // обработку и усиление. Уровень пишем прямо в ширину полоски (без ре-рендеров).
+  useEffect(() => {
+    if (tab !== 'voice' || !micTestOn) return
+    let alive = true
+    let raf = 0
+    let ctx: AudioContext | null = null
+    let stream: MediaStream | null = null
+    ;(async () => {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: ap.echoCancellation,
+            noiseSuppression: ap.noiseSuppression,
+            autoGainControl: ap.autoGainControl,
+            ...(voice.micId ? { deviceId: { exact: voice.micId } } : {}),
+          },
+          video: false,
+        })
+        if (!alive) { stream.getTracks().forEach((t) => t.stop()); return }
+        ctx = new AudioContext()
+        const src = ctx.createMediaStreamSource(stream)
+        const gain = ctx.createGain()
+        gain.gain.value = voiceRef.current.voiceTuning.micGain / 100
+        gainNodeRef.current = gain
+        const analyser = ctx.createAnalyser()
+        analyser.fftSize = 512
+        src.connect(gain)
+        gain.connect(analyser)
+        const buf = new Uint8Array(analyser.fftSize)
+        const tick = () => {
+          analyser.getByteTimeDomainData(buf)
+          let sum = 0
+          for (const s of buf) { const n = (s - 128) / 128; sum += n * n }
+          const level = Math.min(1, Math.sqrt(sum / buf.length) * 3) // визуальный масштаб
+          if (meterRef.current) meterRef.current.style.width = `${Math.round(level * 100)}%`
+          raf = requestAnimationFrame(tick)
+        }
+        tick()
+      } catch {
+        /* нет доступа к микрофону — тест недоступен */
+      }
+    })()
+    return () => {
+      alive = false
+      cancelAnimationFrame(raf)
+      gainNodeRef.current = null
+      stream?.getTracks().forEach((t) => t.stop())
+      ctx?.close().catch(() => {})
+      if (meterRef.current) meterRef.current.style.width = '0%'
+    }
+  }, [tab, micTestOn, voice.micId, ap.echoCancellation, ap.noiseSuppression, ap.autoGainControl])
+
+  // Усиление применяем к живому тесту без пересоздания потока.
+  useEffect(() => {
+    if (gainNodeRef.current) gainNodeRef.current.gain.value = tuning.micGain / 100
+  }, [tuning.micGain])
+
+  // Захват клавиши рации: следующее нажатие становится клавишей.
+  useEffect(() => {
+    if (!capturingPtt) return
+    const onKey = (e: KeyboardEvent) => {
+      e.preventDefault()
+      const v = voiceRef.current
+      v.setVoiceTuning({ ...v.voiceTuning, pttKey: e.code })
+      setCapturingPtt(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [capturingPtt])
+
+  // Тест уровня живёт только на вкладке звука.
+  useEffect(() => {
+    if (tab !== 'voice') setMicTestOn(false)
+  }, [tab])
 
   async function toggleNotifPref(key: 'notifyDm' | 'notifyMention' | 'notifyCall' | 'dndEnabled') {
     try {
@@ -430,6 +529,87 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                 </label>
               </div>
               <div className="settings-hint">Применится при следующем включении микрофона</div>
+
+              <label className="settings-label">Режим микрофона</label>
+              <div className="settings-seg">
+                <button
+                  type="button"
+                  className={cx('settings-seg-btn', tuning.inputMode === 'voice' && 'active')}
+                  onClick={() => voice.setVoiceTuning({ ...tuning, inputMode: 'voice' })}
+                >
+                  Активация голосом
+                </button>
+                <button
+                  type="button"
+                  className={cx('settings-seg-btn', tuning.inputMode === 'ptt' && 'active')}
+                  onClick={() => voice.setVoiceTuning({ ...tuning, inputMode: 'ptt' })}
+                >
+                  Рация
+                </button>
+              </div>
+
+              {tuning.inputMode === 'voice' && (
+                <>
+                  <label className="settings-label">
+                    Порог активации: {tuning.vadThreshold === 0 ? 'выкл (передавать всегда)' : `${tuning.vadThreshold}%`}
+                  </label>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={1}
+                    className="settings-range"
+                    value={tuning.vadThreshold}
+                    onChange={(e) => voice.setVoiceTuning({ ...tuning, vadThreshold: Number(e.target.value) })}
+                  />
+                  <div className="settings-hint">Микрофон открывается, когда громкость выше порога. 0 — передавать всегда.</div>
+                </>
+              )}
+
+              {tuning.inputMode === 'ptt' && (
+                <>
+                  <label className="settings-label">Клавиша рации</label>
+                  <div className="settings-row">
+                    <button
+                      type="button"
+                      className={cx('ghost-btn', capturingPtt && 'active')}
+                      onClick={() => setCapturingPtt(true)}
+                    >
+                      {capturingPtt ? 'Нажмите клавишу…' : formatKeyLabel(tuning.pttKey)}
+                    </button>
+                  </div>
+                  <div className="settings-hint">Пока клавиша зажата — вас слышно. Работает на десктопе и в браузере.</div>
+                </>
+              )}
+
+              <label className="settings-label">Громкость микрофона: {tuning.micGain}%</label>
+              <input
+                type="range"
+                min={0}
+                max={200}
+                step={5}
+                className="settings-range"
+                value={tuning.micGain}
+                onChange={(e) => voice.setVoiceTuning({ ...tuning, micGain: Number(e.target.value) })}
+              />
+
+              <label className="settings-label">Тест микрофона</label>
+              <div className="settings-row">
+                <button type="button" className="ghost-btn" onClick={() => setMicTestOn((v) => !v)}>
+                  {micTestOn ? 'Остановить' : 'Проверить'}
+                </button>
+                <div className="mic-meter" aria-hidden>
+                  <div className="mic-meter-fill" ref={meterRef} />
+                  {tuning.inputMode === 'voice' && tuning.vadThreshold > 0 && (
+                    <div className="mic-meter-threshold" style={{ left: `${Math.min(100, tuning.vadThreshold * 0.75)}%` }} />
+                  )}
+                </div>
+              </div>
+              <div className="settings-hint">
+                Скажите что-нибудь — увидите уровень.
+                {tuning.inputMode === 'voice' && tuning.vadThreshold > 0 ? ' Метка — порог активации.' : ''}
+                {' '}Тонкая настройка работает на новом голосовом движке (TarnMedia).
+              </div>
             </div>
           )}
 

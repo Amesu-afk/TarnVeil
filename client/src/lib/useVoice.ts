@@ -15,6 +15,7 @@ import {
   type AttachableMediaTrack,
   type TarnMediaParticipant,
   type TarnMediaSession,
+  type TarnMediaTransmitMode,
   type TarnMediaVideo,
 } from './tarnMediaTransport'
 
@@ -64,6 +65,24 @@ export interface AudioProcessing {
   echoCancellation: boolean // эходав: подавление эха собственного динамика
   noiseSuppression: boolean // шумодав: подавление фонового шума
   autoGainControl: boolean // автоусиление громкости микрофона
+}
+
+// Режим передачи микрофона: активация голосом или рация (push-to-talk).
+export type VoiceInputMode = 'voice' | 'ptt'
+
+// Тонкая настройка микрофона (сверх эхо-/шумоподавления). Применяется на TarnMedia.
+export interface VoiceTuning {
+  inputMode: VoiceInputMode // 'voice' — активация голосом; 'ptt' — рация
+  vadThreshold: number // 0..100 (%), 0 = открытый микрофон (без порога)
+  micGain: number // 0..200 (%), 100 = без изменений
+  pttKey: string // KeyboardEvent.code клавиши рации, напр. 'Space'
+}
+
+export const DEFAULT_VOICE_TUNING: VoiceTuning = {
+  inputMode: 'voice',
+  vadThreshold: 0,
+  micGain: 100,
+  pttKey: 'Space',
 }
 
 interface VoiceParticipantMetadata {
@@ -719,6 +738,13 @@ function useLiveKitVoice(
   }
 }
 
+// Порог активации голосом из UI (0..100%) в нормализованный RMS. Речь обычно
+// даёт RMS ~0.05..0.2, поэтому 100% ≈ 0.25 (почти «кричать»), а мелкие проценты
+// отсекают тихий фон между фразами.
+function vadThresholdToRms(percent: number): number {
+  return (Math.max(0, Math.min(100, percent)) / 100) * 0.25
+}
+
 function useTarnMediaVoice(
   voiceChannelId: string | null,
   authToken: string,
@@ -728,11 +754,18 @@ function useTarnMediaVoice(
   audioProcessing?: AudioProcessing,
   camId?: string,
   onConnectSuccess?: () => void,
-  onConnectError?: (err: Error) => void
+  onConnectError?: (err: Error) => void,
+  voiceTuning?: VoiceTuning
 ) {
   const ec = audioProcessing?.echoCancellation ?? true
   const ns = audioProcessing?.noiseSuppression ?? true
   const agc = audioProcessing?.autoGainControl ?? true
+  const inputMode = voiceTuning?.inputMode ?? 'voice'
+  const vadThreshold = voiceTuning?.vadThreshold ?? 0
+  const micGain = voiceTuning?.micGain ?? 100
+  const pttKey = voiceTuning?.pttKey ?? 'Space'
+  // Итоговый режим гейта транспорта: рация / активация голосом / открытый микрофон.
+  const transmitMode: TarnMediaTransmitMode = inputMode === 'ptt' ? 'ptt' : vadThreshold > 0 ? 'vad' : 'open'
   const [muted, setMuted] = useState(false)
   const [micError, setMicError] = useState(false)
   const [isConnected, setIsConnected] = useState(false)
@@ -773,6 +806,12 @@ function useTarnMediaVoice(
   const spkIdRef = useRef(spkId)
   const camIdRef = useRef(camId)
   const audioProcRef = useRef<AudioProcessing>({ echoCancellation: ec, noiseSuppression: ns, autoGainControl: agc })
+  // Настройки микрофона держим в рефах: нужны при создании транспорта (в эффекте, не
+  // зависящем от них) и для клавиши рации, не пересоздавая при этом коннект.
+  const micGainRef = useRef(micGain)
+  const transmitModeRef = useRef<TarnMediaTransmitMode>(transmitMode)
+  const vadRmsRef = useRef(vadThresholdToRms(vadThreshold))
+  const pttKeyRef = useRef(pttKey)
   const onConnectSuccessRef = useRef(onConnectSuccess)
   const onConnectErrorRef = useRef(onConnectError)
 
@@ -851,6 +890,46 @@ function useTarnMediaVoice(
     )) return
     transport.restartMicrophone(micIdRef.current, next).catch(() => {})
   }, [ec, ns, agc])
+
+  // Усиление входа и режим передачи (VAD/PTT/открытый) применяем к живому транспорту
+  // без пересоздания коннекта.
+  useEffect(() => {
+    micGainRef.current = micGain
+    transmitModeRef.current = transmitMode
+    vadRmsRef.current = vadThresholdToRms(vadThreshold)
+    const transport = transportRef.current
+    if (!transport) return
+    transport.setMicGain(micGain)
+    transport.setTransmitPolicy(transmitMode, vadRmsRef.current)
+  }, [micGain, transmitMode, vadThreshold])
+
+  // Рация: пока зажата клавиша — микрофон открыт, иначе молчит. Клавиша сохраняется
+  // в ref, listener не пересоздаётся при её смене. Потеря фокуса окна = отпустить.
+  useEffect(() => {
+    pttKeyRef.current = pttKey
+  }, [pttKey])
+  useEffect(() => {
+    if (transmitMode !== 'ptt') return
+    const isPttKey = (e: KeyboardEvent) => e.code === pttKeyRef.current
+    const down = (e: KeyboardEvent) => {
+      if (e.repeat || !isPttKey(e)) return
+      transportRef.current?.setPttHeld(true)
+    }
+    const up = (e: KeyboardEvent) => {
+      if (!isPttKey(e)) return
+      transportRef.current?.setPttHeld(false)
+    }
+    const release = () => transportRef.current?.setPttHeld(false)
+    window.addEventListener('keydown', down)
+    window.addEventListener('keyup', up)
+    window.addEventListener('blur', release)
+    return () => {
+      window.removeEventListener('keydown', down)
+      window.removeEventListener('keyup', up)
+      window.removeEventListener('blur', release)
+      release()
+    }
+  }, [transmitMode])
 
   useEffect(() => {
     if (!voiceChannelId || !mediaSession) return
@@ -931,6 +1010,7 @@ function useTarnMediaVoice(
         speakerId: spkIdRef.current,
         cameraId: camIdRef.current,
         audioProcessing: audioProcRef.current,
+        micGain: micGainRef.current,
         webAudioMix: WEB_AUDIO_MIX,
         audioContainer: audioContainerRef.current,
         getParticipantVolume: effectiveVolume,
@@ -947,6 +1027,8 @@ function useTarnMediaVoice(
           }
           void acquireWakeLock()
           void transport.resumeAudio()
+          // Применяем режим передачи после старта (важно для VAD — поднимет граф с анализатором).
+          transport.setTransmitPolicy(transmitModeRef.current, vadRmsRef.current)
         },
         onDisconnected: (error) => {
           if (cancelled || transportRef.current !== transport) return
@@ -1109,7 +1191,8 @@ export function useVoice(
   audioProcessing?: AudioProcessing,
   camId?: string,
   onConnectSuccess?: () => void,
-  onConnectError?: (err: Error) => void
+  onConnectError?: (err: Error) => void,
+  voiceTuning?: VoiceTuning
 ) {
   const sessionKey = voiceChannelId ? `${voiceChannelId}\u0000${authToken}` : ''
   const [sessionState, setSessionState] = useState<{ key: string; session: MediaSession } | null>(null)
@@ -1152,7 +1235,8 @@ export function useVoice(
     audioProcessing,
     camId,
     onConnectSuccess,
-    onConnectError
+    onConnectError,
+    voiceTuning
   )
   return session?.backend === 'tarnmedia' ? tarnmedia : livekit
 }

@@ -49,6 +49,8 @@ export interface TarnMediaTransportOptions {
     noiseSuppression: boolean
     autoGainControl: boolean
   }
+  // Усиление входа (%, 100 = без изменений) и режим передачи микрофона.
+  micGain?: number
   webAudioMix: boolean
   audioContainer: HTMLElement | null
   getParticipantVolume: (username: string) => number
@@ -59,8 +61,13 @@ export interface TarnMediaTransportOptions {
   onSpeaking: (usernames: Set<string>) => void
   onStats: (stats: TarnMediaStats) => void
   onMicError: (error: Error | null) => void
+  // Уровень собственного микрофона (0..1, после усиления) — для индикатора и активации голосом.
+  onLocalLevel?: (level: number) => void
   onError: (error: Error) => void
 }
+
+// Режим передачи микрофона: открытый, активация по голосу (VAD) или рация (PTT).
+export type TarnMediaTransmitMode = 'open' | 'vad' | 'ptt'
 
 interface SignalEnvelope {
   event: string
@@ -187,6 +194,22 @@ export class TarnMediaTransport {
   private publishSlotsInitialized = false
   private muted = false
 
+  // Обработка микрофона: усиление входа + активация голосом/рация.
+  // Граф source→gain→analyser→destination поднимаем только когда он нужен
+  // (усиление ≠ 100% или режим VAD): иначе публикуем сырую дорожку, чтобы не
+  // терять браузерные эхо-/шумоподавление на пути через Web Audio.
+  private micGain = 100
+  private transmitMode: TarnMediaTransmitMode = 'open'
+  private vadThreshold = 0.06 // нормализованный RMS-порог активации голосом
+  private pttHeld = false
+  private gateOpen = true // открыт ли передающий гейт (VAD/PTT), поверх ручного mute
+  private vadHangoverUntil = 0
+  private micRawTrack: MediaStreamTrack | null = null
+  private micSourceNode: MediaStreamAudioSourceNode | null = null
+  private micGainNode: GainNode | null = null
+  private micAnalyser: AnalyserNode | null = null
+  private micDestination: MediaStreamAudioDestinationNode | null = null
+
   private localVideoTracks = new Map<TarnMediaVideoSource, BrowserMediaTrack>()
   private remoteVideoTracks = new Map<string, {
     id: string
@@ -212,6 +235,7 @@ export class TarnMediaTransport {
   constructor(session: TarnMediaSession, options: TarnMediaTransportOptions) {
     this.session = session
     this.options = options
+    this.micGain = options.micGain ?? 100
   }
 
   get participantId(): string {
@@ -310,8 +334,56 @@ export class TarnMediaTransport {
 
   async setMuted(muted: boolean): Promise<void> {
     this.muted = muted
-    if (this.microphoneTrack) this.microphoneTrack.enabled = !muted
+    this.applyMicEnabled()
     this.sendMediaState()
+  }
+
+  // Усиление входа (%, 100 = без изменений). Если граф уже поднят — крутим GainNode
+  // вживую; если нет и усиление отклонилось от 100% — пересобираем захват, чтобы граф появился.
+  setMicGain(percent: number): void {
+    this.micGain = Math.max(0, Math.min(300, percent))
+    if (this.micGainNode) {
+      this.micGainNode.gain.value = this.micGain / 100
+    } else if (this.microphoneTrack && this.needsMicGraph()) {
+      void this.restartMicrophone(this.options.micId, this.options.audioProcessing)
+    }
+  }
+
+  // Режим передачи: открытый микрофон, активация голосом (VAD, threshold — нормализованный
+  // 0..1 RMS-порог) или рация. VAD требует анализатора — при необходимости поднимаем граф.
+  setTransmitPolicy(mode: TarnMediaTransmitMode, threshold: number): void {
+    this.transmitMode = mode
+    this.vadThreshold = Math.max(0, Math.min(1, threshold))
+    if (this.microphoneTrack && this.needsMicGraph() && !this.micAnalyser) {
+      void this.restartMicrophone(this.options.micId, this.options.audioProcessing)
+    } else {
+      this.recomputeGate()
+    }
+  }
+
+  // Клавиша рации нажата/отпущена (управляется из React).
+  setPttHeld(held: boolean): void {
+    if (this.pttHeld === held) return
+    this.pttHeld = held
+    this.recomputeGate()
+  }
+
+  private needsMicGraph(): boolean {
+    return this.micGain !== 100 || this.transmitMode === 'vad'
+  }
+
+  private recomputeGate(): void {
+    let open: boolean
+    if (this.transmitMode === 'ptt') open = this.pttHeld
+    else if (this.transmitMode === 'vad') open = performance.now() < this.vadHangoverUntil
+    else open = true
+    this.gateOpen = open
+    this.applyMicEnabled()
+  }
+
+  // Дорожка реально передаёт, только когда пользователь не в mute И гейт открыт.
+  private applyMicEnabled(): void {
+    if (this.microphoneTrack) this.microphoneTrack.enabled = !this.muted && this.gateOpen
   }
 
   async restartMicrophone(
@@ -426,15 +498,51 @@ export class TarnMediaTransport {
       audio: mediaConstraints(this.options.micId, this.options.audioProcessing),
       video: false
     })
-    const track = stream.getAudioTracks()[0]
-    if (!track) throw new Error('Микрофон не выдал аудиодорожку')
-    return track
+    const raw = stream.getAudioTracks()[0]
+    if (!raw) throw new Error('Микрофон не выдал аудиодорожку')
+
+    // Прошлый граф больше не нужен — гасим (заодно останавливает старую сырую дорожку).
+    this.teardownMicGraph()
+
+    // Без усиления и VAD публикуем сырую дорожку: так сохраняются браузерные
+    // эхо-/шумоподавление, которые ослабевают при прогоне через Web Audio.
+    const ctx = this.needsMicGraph() ? this.getAudioContext() : null
+    if (!ctx) return raw
+
+    this.micRawTrack = raw
+    const source = ctx.createMediaStreamSource(new MediaStream([raw]))
+    const gainNode = ctx.createGain()
+    gainNode.gain.value = this.micGain / 100
+    const analyser = ctx.createAnalyser()
+    analyser.fftSize = 512
+    const dest = ctx.createMediaStreamDestination()
+    source.connect(gainNode)
+    gainNode.connect(analyser)
+    analyser.connect(dest)
+    this.micSourceNode = source
+    this.micGainNode = gainNode
+    this.micAnalyser = analyser
+    this.micDestination = dest
+    return dest.stream.getAudioTracks()[0]
+  }
+
+  private teardownMicGraph(): void {
+    this.micSourceNode?.disconnect()
+    this.micGainNode?.disconnect()
+    this.micAnalyser?.disconnect()
+    this.micDestination?.disconnect()
+    this.micSourceNode = null
+    this.micGainNode = null
+    this.micAnalyser = null
+    this.micDestination = null
+    this.micRawTrack?.stop()
+    this.micRawTrack = null
   }
 
   private async replaceMicrophoneTrack(track: MediaStreamTrack): Promise<void> {
     const previous = this.microphoneTrack
     this.microphoneTrack = track
-    track.enabled = !this.muted
+    this.applyMicEnabled()
     track.onended = () => {
       this.options.onMicError(new Error('Микрофон перестал передавать звук'))
       this.sendMediaState()
@@ -454,6 +562,7 @@ export class TarnMediaTransport {
     if (source === 'microphone') {
       this.microphoneTrack?.stop()
       this.microphoneTrack = null
+      this.teardownMicGraph()
     } else if (source === 'camera') {
       this.cameraTrack?.stop()
       this.cameraTrack = null
@@ -785,7 +894,7 @@ export class TarnMediaTransport {
 
   private ensureMediaTimers() {
     if (!this.statsTimer) this.statsTimer = setInterval(() => { void this.collectStats() }, 2000)
-    if (!this.speakingTimer) this.speakingTimer = setInterval(() => this.collectSpeaking(), 200)
+    if (!this.speakingTimer) this.speakingTimer = setInterval(() => this.collectSpeaking(), 100)
   }
 
   private async collectStats() {
@@ -847,7 +956,28 @@ export class TarnMediaTransport {
     }
   }
 
+  // Уровень собственного микрофона (после усиления) — питает индикатор и активацию голосом.
+  private collectLocalLevel() {
+    const analyser = this.micAnalyser
+    if (!analyser) return
+    const samples = new Uint8Array(analyser.fftSize)
+    analyser.getByteTimeDomainData(samples)
+    let sum = 0
+    for (const sample of samples) {
+      const normalized = (sample - 128) / 128
+      sum += normalized * normalized
+    }
+    const level = Math.sqrt(sum / samples.length)
+    this.options.onLocalLevel?.(level)
+    if (this.transmitMode === 'vad') {
+      // Порог с «хвостом» (hangover), чтобы гейт не дрожал в паузах между словами.
+      if (level >= this.vadThreshold) this.vadHangoverUntil = performance.now() + 320
+      this.recomputeGate()
+    }
+  }
+
   private collectSpeaking() {
+    this.collectLocalLevel()
     const speaking = new Set<string>()
     for (const entry of this.remoteAudioTracks.values()) {
       const analyser = entry.analyser

@@ -1,10 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 import {
   useVoice,
+  DEFAULT_VOICE_TUNING,
   type AudioProcessing,
   type CallParticipant,
   type CallVideo,
   type VoiceConnectionQuality,
+  type VoiceTuning,
 } from '../lib/useVoice'
 import { useSpatial, type SpatialApi } from '../lib/useSpatial'
 import { startRingtone, stopRingtone } from '../lib/sounds'
@@ -62,6 +64,9 @@ interface VoiceCtxValue {
   // обработка микрофона (шумо-/эхоподавление, автоусиление) — применяется к следующему включению микрофона
   audioProcessing: AudioProcessing
   setAudioProcessing: (p: AudioProcessing) => void
+  // тонкая настройка микрофона: активация голосом/рация, порог, усиление входа (TarnMedia)
+  voiceTuning: VoiceTuning
+  setVoiceTuning: (t: VoiceTuning) => void
   // звонки
   callPeer: PersonUser | null
   callStatus: CallStatus
@@ -98,6 +103,20 @@ function readAudioProcessing(): AudioProcessing {
   }
 }
 
+function readVoiceTuning(): VoiceTuning {
+  try {
+    const s = JSON.parse(localStorage.getItem('voiceTuning') || '{}')
+    return {
+      inputMode: s.inputMode === 'ptt' ? 'ptt' : 'voice',
+      vadThreshold: typeof s.vadThreshold === 'number' ? Math.max(0, Math.min(100, s.vadThreshold)) : DEFAULT_VOICE_TUNING.vadThreshold,
+      micGain: typeof s.micGain === 'number' ? Math.max(0, Math.min(200, s.micGain)) : DEFAULT_VOICE_TUNING.micGain,
+      pttKey: typeof s.pttKey === 'string' && s.pttKey ? s.pttKey : DEFAULT_VOICE_TUNING.pttKey,
+    }
+  } catch {
+    return { ...DEFAULT_VOICE_TUNING }
+  }
+}
+
 export function VoiceProvider({ children }: { children: ReactNode }) {
   const { token, user } = useAppCtx()
   const { socket, servers } = useAppData()
@@ -131,6 +150,15 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     setAudioProcessingState(p)
     try {
       localStorage.setItem('audioProcessing', JSON.stringify(p))
+    } catch {
+      /* приватный режим — игнор */
+    }
+  }
+  const [voiceTuning, setVoiceTuningState] = useState<VoiceTuning>(readVoiceTuning)
+  const setVoiceTuning = (t: VoiceTuning) => {
+    setVoiceTuningState(t)
+    try {
+      localStorage.setItem('voiceTuning', JSON.stringify(t))
     } catch {
       /* приватный режим — игнор */
     }
@@ -192,7 +220,8 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     audioProcessing,
     camId || undefined,
     undefined,
-    onConnectError
+    onConnectError,
+    voiceTuning
   )
   const participants = v.participants
   // Пространственная аудио-комната: позиции участников + громкость по расстоянию.
@@ -410,6 +439,8 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     setCamId,
     audioProcessing,
     setAudioProcessing,
+    voiceTuning,
+    setVoiceTuning,
     callPeer,
     callStatus,
     incomingCall,

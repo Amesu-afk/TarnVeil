@@ -594,6 +594,61 @@ button.link:hover {
 .settings-select:focus {
   border-color: var(--accent);
 }
+/* Сегментированный переключатель (активация голосом / рация) */
+.settings-seg {
+  display: flex;
+  gap: 6px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 4px;
+}
+.settings-seg-btn {
+  flex: 1;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.settings-seg-btn.active {
+  background: var(--accent);
+  color: #fff;
+}
+/* Слайдеры (порог активации, усиление) */
+.settings-range {
+  width: 100%;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+/* Индикатор уровня микрофона */
+.mic-meter {
+  position: relative;
+  flex: 1;
+  height: 12px;
+  border-radius: 6px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+.mic-meter-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, var(--success, #3ba55d), #e5c07b 70%, #e06c75);
+  transition: width 0.06s linear;
+}
+.mic-meter-threshold {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 2px;
+  background: var(--text-bright);
+  opacity: 0.8;
+}
 /* Группа тумблеров — единая карточка со строками-разделителями (современный вид) */
 .settings-toggles {
   display: flex;
