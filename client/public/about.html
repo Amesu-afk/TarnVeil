@@ -94,13 +94,13 @@
           <p class="lead">TarnVeil объединяет личные и групповые сообщения, тематические сообщества, обсуждения, голосовые комнаты и видеосвязь. Пользоваться сервисом можно прямо в браузере или через приложения для Windows и Android.</p>
           <div class="actions">
             <a class="button" href="/">Войти или зарегистрироваться</a>
-            <a class="button secondary" href="/download/tarnveil-setup.exe">Скачать для Windows</a>
+            <a class="button secondary" href="/download/tarnveil-tauri-setup.exe">Скачать для Windows</a>
             <a class="button secondary" href="/download/tarnveil.apk">Скачать для Android</a>
           </div>
           <p class="checksum" id="win-checksum" hidden>
             SHA-256 установщика для Windows: <code id="win-sha"></code><br />
             Чтобы убедиться, что файл не подменён, выполните в PowerShell в папке загрузок:
-            <code>Get-FileHash tarnveil-setup.exe</code> — результат должен совпасть с суммой выше.
+            <code>Get-FileHash tarnveil-tauri-setup.exe</code> — результат должен совпасть с суммой выше.
           </p>
         </section>
         <section class="features" aria-label="Возможности TarnVeil">
@@ -122,8 +122,9 @@
       fetch('/desktop-release.json', { cache: 'no-store' })
         .then((r) => (r.ok ? r.json() : null))
         .then((m) => {
-          if (!m || !m.sha256) return
-          document.getElementById('win-sha').textContent = m.sha256
+          const release = m && m.tauri ? m.tauri : m
+          if (!release || !release.sha256) return
+          document.getElementById('win-sha').textContent = release.sha256
           document.getElementById('win-checksum').hidden = false
         })
         .catch(() => {})

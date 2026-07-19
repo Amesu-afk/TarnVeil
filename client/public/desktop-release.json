@@ -1,21 +1,22 @@
 {
-  "version": "1.7.7",
-  "publishedAt": "2026-07-18",
+  "version": "1.7.8",
+  "publishedAt": "2026-07-19",
   "downloadUrl": "https://tarnveil.ru/download/tarnveil-setup.exe",
-  "sha256": "0fa1333d0ad1f57c7da6f1cd4ebe6ae2a5e193df15cc3d11bc50df0d938c89f3",
-  "size": 102903087,
+  "sha256": "f59ea8a5b2221d4d65e5c760290baa9fd3b763810557fb40521bf9dcd7ad318c",
+  "size": 102910581,
   "portable": {
     "downloadUrl": "https://tarnveil.ru/download/tarnveil-portable.exe",
-    "sha256": "759630f937b520c666f0cdf5493cbc2aef7ce66ec45f2e192fc5261b206488cb",
-    "size": 102597310
+    "sha256": "20fc332014a7ff6f4adb453264b669edbfa6eb235c737ea066cff03741e5893c",
+    "size": 102604810
   },
   "notes": [
-    "Tauri теперь использует подписанные обновления с обязательной проверкой Ed25519.",
-    "Подготовлена основа для постепенного перехода звонков на TarnMedia."
+    "TarnMedia: приложение готово к постепенному переходу звонков на собственный WebRTC-сервер.",
+    "В голосовых настройках появились активация голосом, рация с настраиваемой клавишей, усиление и тест микрофона.",
+    "Исправлена синхронизация событий, пришедших в момент первого подключения."
   ],
   "tauri": {
     "downloadUrl": "https://tarnveil.ru/download/tarnveil-tauri-setup.exe",
-    "sha256": "e073a0f8bed525040ae6b46e3796b70ef575dd2f981df9586fe4522b202cb96b",
-    "size": 5830504
+    "sha256": "e3aeb5367cd5c274c90fac31ea810feb714d460510a93c04c89eaf9782aa0369",
+    "size": 5836944
   }
 }

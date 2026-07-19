@@ -170,7 +170,7 @@ export default function Login({ onAuth }: Props) {
 
         {/* Внутри десктопного приложения кнопка «для Windows» не нужна — оно уже установлено */}
         {!isNative && !IS_DESKTOP && (
-          <a className="download-app windows" href={fileUrl('/download/tarnveil-setup.exe')} download>
+          <a className="download-app windows" href={fileUrl('/download/tarnveil-tauri-setup.exe')} download>
             <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
               <path d="M3 5.5 10.5 4.4v7.1H3V5.5Zm0 13 7.5 1.1v-7H3v5.9ZM11.5 4.25 21 3v8.5h-9.5v-7.25Zm0 15.5L21 21v-8.5h-9.5v7.25Z" />
             </svg>

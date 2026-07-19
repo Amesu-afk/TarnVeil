@@ -22,13 +22,15 @@ The corresponding public key is intentionally stored in `src-tauri/tauri.conf.js
 
 ## Build
 
-For the 1.7.7 compatibility bridge, build both shells in the required order:
+Tauri is the primary Windows download. While legacy Electron clients still need
+updates, build both shells in the required order:
 
 ```powershell
 npm run release:desktop
 ```
 
-For later Tauri-only releases, after the compatibility bridge is removed:
+For Tauri-only releases, after Electron support and the compatibility bridge have
+been retired:
 
 ```powershell
 npm run release:tauri
@@ -44,12 +46,13 @@ Publish these files together:
   as `/download/tarnveil-tauri-setup.exe`;
 - `public/tauri-updater.json` as `/tauri-updater.json`.
 
-## 1.7.7 compatibility bridge
+## Legacy compatibility bridge
 
-Tauri 1.7.6 predates the official updater integration. For the 1.7.7 release,
-Electron and Tauri therefore share the legacy `desktop-release.json` version and
-are published together. That lets Tauri 1.7.6 install 1.7.7 through its old
-SHA-256 path once. Tauri 1.7.7 and newer use only the signed updater manifest.
+Tauri 1.7.6 predates the official updater integration. While those clients remain
+in use, Electron and Tauri share the legacy `desktop-release.json` version and
+are published together. That lets old Tauri clients install a current release
+through its old SHA-256 path. Tauri 1.7.7 and newer use only the signed updater
+manifest.
 
-After the 1.7.7 adoption window, the legacy `tauri` section and its compatibility
-hash generation can be removed.
+After the adoption window, the legacy `tauri` section, Electron artifacts and their
+compatibility hash generation can be removed.
