@@ -1011,7 +1011,10 @@ function useTarnMediaVoice(
         cameraId: camIdRef.current,
         audioProcessing: audioProcRef.current,
         micGain: micGainRef.current,
-        webAudioMix: WEB_AUDIO_MIX,
+        // Android WebView does not reliably render a remote TarnMedia track
+        // connected only to an AudioContext destination. Keep its native
+        // HTMLAudioElement playback path; it is also resumed on each tap.
+        webAudioMix: false,
         audioContainer: audioContainerRef.current,
         getParticipantVolume: effectiveVolume,
         onConnected: () => {
