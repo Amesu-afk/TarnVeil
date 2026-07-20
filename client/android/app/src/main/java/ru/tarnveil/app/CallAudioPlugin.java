@@ -135,7 +135,7 @@ public class CallAudioPlugin extends Plugin implements SensorEventListener {
                 // A2DP may be listed but cannot become a bidirectional call
                 // device on some Android builds. Fall through instead of
                 // leaving a stale loudspeaker route.
-                if (audioManager.setCommunicationDevice(external)) return;
+                if (applyCommunicationDevice(external)) return;
             }
 
             int preferredType = nearEar
@@ -145,17 +145,26 @@ public class CallAudioPlugin extends Plugin implements SensorEventListener {
             if (preferred == null && nearEar) {
                 preferred = findCommunicationDevice(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER);
             }
-            if (preferred != null) audioManager.setCommunicationDevice(preferred);
+            if (preferred != null) applyCommunicationDevice(preferred);
             return;
         }
 
         // До Android 12 setCommunicationDevice отсутствует: false отдаёт системе
         // разговорный динамик/гарнитуру, true — нижний громкий динамик.
-        if (hasExternalOutput()) {
-            audioManager.setSpeakerphoneOn(false);
-        } else {
-            audioManager.setSpeakerphoneOn(!nearEar);
+        boolean speakerphone = !hasExternalOutput() && !nearEar;
+        if (audioManager.isSpeakerphoneOn() != speakerphone) {
+            audioManager.setSpeakerphoneOn(speakerphone);
         }
+    }
+
+    // Смена маршрута пересоздаёт аудиотракт и сбрасывает аппаратный эходав, поэтому
+    // повторно назначать уже активное устройство нельзя: колбэк устройств и датчик
+    // приближения дёргают маршрутизацию по многу раз за звонок.
+    private boolean applyCommunicationDevice(AudioDeviceInfo target) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false;
+        AudioDeviceInfo current = audioManager.getCommunicationDevice();
+        if (current != null && current.getId() == target.getId()) return true;
+        return audioManager.setCommunicationDevice(target);
     }
 
     private AudioDeviceInfo findCommunicationDevice(int type) {

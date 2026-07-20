@@ -55,6 +55,9 @@ export interface TarnMediaTransportOptions {
   // Android WebView requires direct media tracks for reliable playback and
   // hardware echo cancellation. Do not create a parallel Web Audio graph there.
   nativeCallAudio?: boolean
+  // Дожидается применения системного аудиорежима перед захватом микрофона:
+  // аппаратный эходав Android цепляется к дорожке в момент её создания.
+  awaitCallAudioRoute?: () => Promise<void>
   audioContainer: HTMLElement | null
   getParticipantVolume: (username: string) => number
   onConnected: () => void
@@ -504,6 +507,10 @@ export class TarnMediaTransport {
   }
 
   private async captureMicrophone(): Promise<MediaStreamTrack> {
+    // Порядок важен: сначала система встаёт в разговорный режим, потом создаём
+    // дорожку. Иначе Android отдаёт микрофон без аппаратного эходава и динамик
+    // возвращается в него эхом.
+    await this.options.awaitCallAudioRoute?.().catch(() => {})
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: mediaConstraints(this.options.micId, this.options.audioProcessing, this.options.nativeCallAudio),
       video: false

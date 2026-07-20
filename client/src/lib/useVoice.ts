@@ -10,6 +10,7 @@ import type {
 } from 'livekit-client'
 import { api } from './api'
 import { Capacitor } from '@capacitor/core'
+import { whenNativeCallAudioReady } from './nativeCallAudio'
 import {
   TarnMediaTransport,
   type AttachableMediaTrack,
@@ -1017,6 +1018,7 @@ function useTarnMediaVoice(
         // HTMLAudioElement playback path; it is also resumed on each tap.
         webAudioMix: false,
         nativeCallAudio: ANDROID_NATIVE_CALL_AUDIO,
+        awaitCallAudioRoute: whenNativeCallAudioReady,
         audioContainer: audioContainerRef.current,
         getParticipantVolume: effectiveVolume,
         onConnected: () => {
