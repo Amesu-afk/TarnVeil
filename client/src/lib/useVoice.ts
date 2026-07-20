@@ -35,7 +35,12 @@ function loadLivekit() {
 // gain-узлом per-user. На десктопе/вебе оставляем как было (там работают el.volume и
 // выбор устройства вывода через setSinkId, который Web Audio ломает).
 const WEB_AUDIO_MIX = Capacitor.isNativePlatform()
-const ANDROID_NATIVE_CALL_AUDIO = Capacitor.getPlatform() === 'android'
+// Вторую копию удалённого трека Android даёт одинаково и в WebView, и в мобильном
+// Chrome: приглушённая ветка Web Audio всё равно рендерится и звучит задержанным
+// дублем поверх <audio>. Дефект платформенный, а не оболочки, поэтому проверяем
+// Android вообще — Capacitor.getPlatform() в браузере телефона вернёт 'web'.
+const ANDROID_AUDIO_PATH = Capacitor.getPlatform() === 'android'
+  || (typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent))
 
 // Видео-дорожка участника (камера или демонстрация экрана) для отрисовки в окне звонка
 export interface CallVideo {
@@ -1017,7 +1022,7 @@ function useTarnMediaVoice(
         // connected only to an AudioContext destination. Keep its native
         // HTMLAudioElement playback path; it is also resumed on each tap.
         webAudioMix: false,
-        nativeCallAudio: ANDROID_NATIVE_CALL_AUDIO,
+        androidAudioPath: ANDROID_AUDIO_PATH,
         awaitCallAudioRoute: whenNativeCallAudioReady,
         audioContainer: audioContainerRef.current,
         getParticipantVolume: effectiveVolume,

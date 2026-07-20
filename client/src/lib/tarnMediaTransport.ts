@@ -52,9 +52,10 @@ export interface TarnMediaTransportOptions {
   // Усиление входа (%, 100 = без изменений) и режим передачи микрофона.
   micGain?: number
   webAudioMix: boolean
-  // Android WebView requires direct media tracks for reliable playback and
-  // hardware echo cancellation. Do not create a parallel Web Audio graph there.
-  nativeCallAudio?: boolean
+  // Android (и WebView, и мобильный браузер) требует прямых media-дорожек: любая
+  // параллельная ветка Web Audio там доигрывается вторым, задержанным голосом и
+  // ломает эходав. Единственный путь вывода на этой платформе — <audio>.
+  androidAudioPath?: boolean
   // Дожидается применения системного аудиорежима перед захватом микрофона:
   // аппаратный эходав Android цепляется к дорожке в момент её создания.
   awaitCallAudioRoute?: () => Promise<void>
@@ -352,7 +353,7 @@ export class TarnMediaTransport {
     // Passing an input track through Web Audio disables the Android WebRTC
     // echo canceller on a number of devices. During a native call the direct
     // capture path is more important than a software gain adjustment.
-    if (this.options.nativeCallAudio) return
+    if (this.options.androidAudioPath) return
     if (this.micGainNode) {
       this.micGainNode.gain.value = this.micGain / 100
     } else if (this.microphoneTrack && this.needsMicGraph()) {
@@ -365,7 +366,7 @@ export class TarnMediaTransport {
   setTransmitPolicy(mode: TarnMediaTransmitMode, threshold: number): void {
     // Voice activation needs an AudioContext analyser. Keep direct capture on
     // Android instead, otherwise echo cancellation no longer sees the output.
-    this.transmitMode = this.options.nativeCallAudio && mode === 'vad' ? 'open' : mode
+    this.transmitMode = this.options.androidAudioPath && mode === 'vad' ? 'open' : mode
     this.vadThreshold = Math.max(0, Math.min(1, threshold))
     if (this.microphoneTrack && this.needsMicGraph() && !this.micAnalyser) {
       void this.restartMicrophone(this.options.micId, this.options.audioProcessing)
@@ -382,7 +383,7 @@ export class TarnMediaTransport {
   }
 
   private needsMicGraph(): boolean {
-    return !this.options.nativeCallAudio && (this.micGain !== 100 || this.transmitMode === 'vad')
+    return !this.options.androidAudioPath && (this.micGain !== 100 || this.transmitMode === 'vad')
   }
 
   private recomputeGate(): void {
@@ -512,7 +513,7 @@ export class TarnMediaTransport {
     // возвращается в него эхом.
     await this.options.awaitCallAudioRoute?.().catch(() => {})
     const stream = await navigator.mediaDevices.getUserMedia({
-      audio: mediaConstraints(this.options.micId, this.options.audioProcessing, this.options.nativeCallAudio),
+      audio: mediaConstraints(this.options.micId, this.options.audioProcessing, this.options.androidAudioPath),
       video: false
     })
     const raw = stream.getAudioTracks()[0]
@@ -776,10 +777,10 @@ export class TarnMediaTransport {
       silentGain: null
     }
 
-    // On Android a muted Web Audio branch may still be rendered by WebView,
-    // giving a second delayed copy of the remote track and acoustic feedback.
-    // The native <audio> element below is the only output path in that case.
-    const context = this.options.nativeCallAudio ? null : this.getAudioContext()
+    // На Android приглушённая ветка Web Audio всё равно рендерится — и в WebView,
+    // и в мобильном Chrome, — давая вторую задержанную копию речи и заводку.
+    // Там <audio> ниже остаётся единственным путём вывода.
+    const context = this.options.androidAudioPath ? null : this.getAudioContext()
     if (context) {
       entry.sourceNode = context.createMediaStreamSource(stream)
       entry.analyser = context.createAnalyser()
