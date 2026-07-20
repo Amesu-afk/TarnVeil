@@ -70,6 +70,30 @@
 .cs-pill.warn {
   color: var(--idle);
 }
+/* Сторож акустической заводки: звук приглушён, объясняем почему и что делать. */
+.cs-feedback-warn {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  max-width: min(520px, calc(100% - 32px));
+  padding: 10px 14px;
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  border: 1px solid var(--idle);
+  color: var(--text-bright);
+  font-size: var(--fs-sm);
+  line-height: 1.35;
+  box-shadow: var(--shadow-md, 0 6px 20px rgb(0 0 0 / 35%));
+}
+.cs-feedback-warn svg {
+  flex: none;
+  color: var(--idle);
+}
 .cs-pill .cs-dot {
   width: 8px;
   height: 8px;

@@ -68,6 +68,8 @@ export interface TarnMediaTransportOptions {
   onSpeaking: (usernames: Set<string>) => void
   onStats: (stats: TarnMediaStats) => void
   onMicError: (error: Error | null) => void
+  // Сработал/отпустил сторож заводки — UI показывает предупреждение.
+  onFeedbackGuard?: (active: boolean) => void
   // Уровень собственного микрофона (0..1, после усиления) — для индикатора и активации голосом.
   onLocalLevel?: (level: number) => void
   onError: (error: Error) => void
@@ -109,8 +111,33 @@ interface RemoteAudio {
 const CONNECT_TIMEOUT_MS = 15_000
 const DISCONNECTED_GRACE_MS = 5_000
 
+// Сторож акустической заводки. Когда динамик одного устройства попадает в микрофон
+// другого, контур замыкается через сеть и каждый круг громче предыдущего — вплоть
+// до воя, опасного для слуха. Отличаем заводку от громкой речи по форме сигнала:
+// речь всё время скачет и делает паузы, заводка залипает у потолка ровной полкой.
+// По одному лишь уровню громкий ровный звук неотличим от заводки, поэтому порог
+// стоит там, где живой сигнал не бывает: разгон уходит в насыщение под потолок и
+// стоит там колом, а речь и музыка держатся ниже из-за своей динамики и AGC.
+// Осознанный размен: заводку ниже 0.85 сторож пропустит, зато не приглушит
+// человека, который просто громко говорит, — ложное срабатывание здесь хуже.
+// Пороги выверены прогоном на смоделированных уровнях (речь с паузами, крик без
+// пауз, ровная музыка, разгон в потолок) — см. коммит.
+const FEEDBACK_SAMPLE_MS = 500
+const FEEDBACK_WINDOW = 10 // 5 с наблюдения
+const FEEDBACK_LEVEL = 0.85 // ниже этого уровня о заводке речи не идёт
+const FEEDBACK_STEADINESS = 0.03 // СКО внутри окна: речь так ровно не держится
+const FEEDBACK_RELEASE_LEVEL = 0.2 // тишина, по которой возвращаем громкость
+// Приглушение не косметика: тише динамик → меньше попадает в чужой микрофон →
+// усиление контура падает ниже единицы и вой физически не может нарастать.
+const FEEDBACK_DUCK_GAIN = 0.12
+
 function asError(value: unknown, fallback: string): Error {
   return value instanceof Error ? value : new Error(fallback)
+}
+
+function standardDeviation(values: number[]): number {
+  const mean = values.reduce((sum, value) => sum + value, 0) / values.length
+  return Math.sqrt(values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / values.length)
 }
 
 function mediaConstraints(
@@ -239,6 +266,12 @@ export class TarnMediaTransport {
   private previousPackets: { received: number; lost: number } | null = null
   private pingSamples: number[] = []
   private lastSpeaking = new Set<string>()
+
+  private feedbackTimer: ReturnType<typeof setInterval> | null = null
+  private feedbackSamples: number[] = []
+  private feedbackDucked = false
+  // Запас для устройств без inbound audioLevel: уровень считаем из прироста энергии.
+  private previousAudioEnergy: { energy: number; duration: number } | null = null
 
   constructor(session: TarnMediaSession, options: TarnMediaTransportOptions) {
     this.session = session
@@ -843,7 +876,8 @@ export class TarnMediaTransport {
 
   private applyRemoteAudioVolume(entry: RemoteAudio) {
     const username = this.participants.get(entry.participantId)?.username ?? ''
-    const volume = this.deafened ? 0 : Math.max(0, this.options.getParticipantVolume(username))
+    const duck = this.feedbackDucked ? FEEDBACK_DUCK_GAIN : 1
+    const volume = this.deafened ? 0 : Math.max(0, this.options.getParticipantVolume(username)) * duck
     if (entry.element) {
       entry.element.muted = this.deafened || volume <= 0
       entry.element.volume = Math.min(1, volume)
@@ -916,6 +950,9 @@ export class TarnMediaTransport {
   private ensureMediaTimers() {
     if (!this.statsTimer) this.statsTimer = setInterval(() => { void this.collectStats() }, 2000)
     if (!this.speakingTimer) this.speakingTimer = setInterval(() => this.collectSpeaking(), 100)
+    if (!this.feedbackTimer) {
+      this.feedbackTimer = setInterval(() => { void this.sampleFeedback() }, FEEDBACK_SAMPLE_MS)
+    }
   }
 
   private async collectStats() {
@@ -975,6 +1012,76 @@ export class TarnMediaTransport {
     } catch {
       // Statistics are optional; a failed sample must not interrupt the call.
     }
+  }
+
+  // Уровень входящего звука берём из getStats, а не из Web Audio: на Android
+  // анализатора нет — там параллельная ветка Web Audio запрещена (см. addRemoteAudio).
+  private async readInboundLevel(): Promise<number | null> {
+    const pc = this.pc
+    if (!pc || pc.connectionState !== 'connected') return null
+    const report = await pc.getStats()
+    let level: number | null = null
+    let energy = 0
+    let duration = 0
+    report.forEach((stat) => {
+      const value = stat as RTCStats & {
+        type: string
+        kind?: string
+        audioLevel?: number
+        totalAudioEnergy?: number
+        totalSamplesDuration?: number
+      }
+      if (value.type !== 'inbound-rtp' || value.kind !== 'audio') return
+      // Берём самого громкого: заводка идёт по одному участнику, усреднение её размоет.
+      if (typeof value.audioLevel === 'number') level = Math.max(level ?? 0, value.audioLevel)
+      energy += value.totalAudioEnergy ?? 0
+      duration += value.totalSamplesDuration ?? 0
+    })
+    if (level !== null) {
+      this.previousAudioEnergy = { energy, duration }
+      return level
+    }
+    // audioLevel не отдан — восстанавливаем RMS из прироста энергии за интервал.
+    const previous = this.previousAudioEnergy
+    this.previousAudioEnergy = { energy, duration }
+    if (!previous) return null
+    const energyDelta = energy - previous.energy
+    const durationDelta = duration - previous.duration
+    if (energyDelta <= 0 || durationDelta <= 0) return 0
+    return Math.min(1, Math.sqrt(energyDelta / durationDelta))
+  }
+
+  private async sampleFeedback() {
+    let level: number | null = null
+    try {
+      level = await this.readInboundLevel()
+    } catch {
+      return // Статистика необязательна: сбой замера не должен трогать звонок.
+    }
+    if (level === null) return
+
+    this.feedbackSamples.push(level)
+    if (this.feedbackSamples.length > FEEDBACK_WINDOW) this.feedbackSamples.shift()
+    if (this.feedbackSamples.length < FEEDBACK_WINDOW) return
+
+    if (!this.feedbackDucked) {
+      // Залипло у потолка и почти не колеблется — это контур, а не голос. Разброс
+      // меряем через СКО: размах пик-к-пику ловит одиночный выброс, а не форму.
+      const floor = Math.min(...this.feedbackSamples)
+      if (floor >= FEEDBACK_LEVEL && standardDeviation(this.feedbackSamples) <= FEEDBACK_STEADINESS) {
+        this.setFeedbackDucked(true)
+      }
+      return
+    }
+    if (Math.max(...this.feedbackSamples) <= FEEDBACK_RELEASE_LEVEL) this.setFeedbackDucked(false)
+  }
+
+  private setFeedbackDucked(active: boolean) {
+    if (this.feedbackDucked === active) return
+    this.feedbackDucked = active
+    this.feedbackSamples = [] // Новое решение принимаем по свежему окну, не по хвосту старого.
+    for (const entry of this.remoteAudioTracks.values()) this.applyRemoteAudioVolume(entry)
+    this.options.onFeedbackGuard?.(active)
   }
 
   // Уровень собственного микрофона (после усиления) — питает индикатор и активацию голосом.
@@ -1047,9 +1154,11 @@ export class TarnMediaTransport {
     if (this.disconnectTimer) clearTimeout(this.disconnectTimer)
     if (this.statsTimer) clearInterval(this.statsTimer)
     if (this.speakingTimer) clearInterval(this.speakingTimer)
+    if (this.feedbackTimer) clearInterval(this.feedbackTimer)
     this.connectTimer = null
     this.disconnectTimer = null
     this.statsTimer = null
     this.speakingTimer = null
+    this.feedbackTimer = null
   }
 }

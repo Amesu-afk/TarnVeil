@@ -741,7 +741,9 @@ function useLiveKitVoice(
     mutedUsers,
     setUserMuted,
     setSpatialGains,
-    isConnected
+    isConnected,
+    // Сторож заводки живёт только в TarnMedia; LiveKit — легаси-бэкенд, прод на своём SFU.
+    feedbackGuard: false,
   }
 }
 
@@ -775,6 +777,8 @@ function useTarnMediaVoice(
   const transmitMode: TarnMediaTransmitMode = inputMode === 'ptt' ? 'ptt' : vadThreshold > 0 ? 'vad' : 'open'
   const [muted, setMuted] = useState(false)
   const [micError, setMicError] = useState(false)
+  // Сторож заводки приглушил входящий звук — показываем это пользователю.
+  const [feedbackGuard, setFeedbackGuard] = useState(false)
   const [isConnected, setIsConnected] = useState(false)
   const [speaking, setSpeaking] = useState<Set<string>>(new Set())
   const [cameraOn, setCameraOn] = useState(false)
@@ -1024,6 +1028,10 @@ function useTarnMediaVoice(
         webAudioMix: false,
         androidAudioPath: ANDROID_AUDIO_PATH,
         awaitCallAudioRoute: whenNativeCallAudioReady,
+        onFeedbackGuard: (active) => {
+          if (cancelled || transportRef.current !== transport) return
+          setFeedbackGuard(active)
+        },
         audioContainer: audioContainerRef.current,
         getParticipantVolume: effectiveVolume,
         onConnected: () => {
@@ -1192,6 +1200,7 @@ function useTarnMediaVoice(
     setUserMuted,
     setSpatialGains,
     isConnected,
+    feedbackGuard,
   }
 }
 

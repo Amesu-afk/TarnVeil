@@ -343,6 +343,16 @@ export default function CallScreen() {
         </div>
       )}
 
+      {v.feedbackGuard && (
+        <div className="cs-feedback-warn" role="status">
+          <Icon name="mic-off" size={16} />
+          <span>
+            Похоже на акустическую заводку — звук приглушён. Наденьте наушники
+            или отключите микрофон на одном из устройств.
+          </span>
+        </div>
+      )}
+
       {/* меню участника (правый клик) — в stage, т.к. он общий для мобильной и десктопной вёрстки */}
       {audioMenu && <UserAudioMenu menu={audioMenu} onClose={() => setAudioMenu(null)} />}
     </div>

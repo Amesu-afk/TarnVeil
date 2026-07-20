@@ -39,6 +39,8 @@ interface VoiceCtxValue {
   deafened: boolean
   toggleDeafen: () => void
   micError: boolean
+  // Обнаружена акустическая заводка, входящий звук временно приглушён.
+  feedbackGuard: boolean
   participants: CallParticipant[]
   speaking: Set<string>
   // видео / демонстрация экрана / качество
@@ -418,6 +420,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     deafened: v.deafened,
     toggleDeafen: v.toggleDeafen,
     micError: v.micError,
+    feedbackGuard: v.feedbackGuard,
     participants,
     speaking: v.speaking,
     cameraOn: v.cameraOn,
