@@ -20,11 +20,8 @@ import { decryptDM, encryptDM } from './lib/dmCrypto'
 import { banActive } from './lib/ban'
 import { resolveRoleMentionTargets } from './lib/roleMentions'
 import { sanitizeAttachment, type Attachment } from './lib/attachment'
-import {
-  groupDmMessageInclude,
-  groupDmMessageOutput,
-  summarizeGroupDmReactions
-} from './lib/groupDmMessage'
+import { groupDmMessageInclude, groupDmMessageOutput } from './lib/groupDmMessage'
+import { summarizeReactions } from './lib/reactions'
 
 // Роль глобального администратора всегда берётся из БД в socket middleware, а не
 // из JWT. Это не позволяет старому или поддельному claim влиять на доступ.
@@ -63,20 +60,6 @@ type DmReactionAck = (
 ) => void
 
 const DM_REACTION_EMOJIS = new Set(['👍', '❤️', '😂', '😮', '😢', '🔥'])
-
-function summarizeDmReactions(rows: { emoji: string; userId: string }[], viewerId: string) {
-  const grouped = new Map<string, { emoji: string; count: number; mine: boolean }>()
-  for (const row of rows) {
-    const current = grouped.get(row.emoji)
-    if (current) {
-      current.count += 1
-      if (row.userId === viewerId) current.mine = true
-    } else {
-      grouped.set(row.emoji, { emoji: row.emoji, count: 1, mine: row.userId === viewerId })
-    }
-  }
-  return Array.from(grouped.values())
-}
 
 const dmMessageInclude = {
   sender: { select: { id: true, username: true, displayName: true, avatarUrl: true, lastSeenAt: true } },
@@ -1147,11 +1130,11 @@ export function setupSocket(io: Server) {
             select: { emoji: true, userId: true },
             orderBy: { createdAt: 'asc' }
           })
-          const forSender = summarizeDmReactions(rows, message.senderId)
-          const forRecipient = summarizeDmReactions(rows, message.recipientId)
+          const forSender = summarizeReactions(rows, message.senderId)
+          const forRecipient = summarizeReactions(rows, message.recipientId)
           io.to(`user:${message.senderId}`).emit('dm_reactions_updated', { messageId, reactions: forSender })
           io.to(`user:${message.recipientId}`).emit('dm_reactions_updated', { messageId, reactions: forRecipient })
-          ack?.({ ok: true, messageId, reactions: summarizeDmReactions(rows, user.userId) })
+          ack?.({ ok: true, messageId, reactions: summarizeReactions(rows, user.userId) })
         } catch (error) {
           console.error('socket "dm_reaction_toggle":', error)
           fail('Не удалось изменить реакцию')
@@ -1344,10 +1327,10 @@ export function setupSocket(io: Server) {
           for (const member of message.group.members) {
             io.to(`user:${member.userId}`).emit('group_dm_reactions_updated', {
               messageId,
-              reactions: summarizeGroupDmReactions(rows, member.userId)
+              reactions: summarizeReactions(rows, member.userId)
             })
           }
-          ack?.({ ok: true, messageId, reactions: summarizeGroupDmReactions(rows, user.userId) })
+          ack?.({ ok: true, messageId, reactions: summarizeReactions(rows, user.userId) })
         } catch (error) {
           console.error('socket "group_dm_reaction_toggle":', error)
           fail('Не удалось изменить реакцию')

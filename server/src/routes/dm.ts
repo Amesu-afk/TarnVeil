@@ -3,6 +3,7 @@ import { prisma } from '../lib/prisma'
 import { decryptDM } from '../lib/dmCrypto'
 import { purgeDmConversation } from '../lib/dmCleanup'
 import { requireActiveUser } from '../lib/requireActiveUser'
+import { summarizeReactions } from '../lib/reactions'
 
 const replyPreviewSelect = {
   id: true,
@@ -15,22 +16,6 @@ const replyPreviewSelect = {
   deletedAt: true,
   sender: { select: { id: true, username: true, displayName: true, avatarUrl: true } }
 } as const
-
-type DmReactionRow = { emoji: string; userId: string }
-
-function summarizeDmReactions(rows: DmReactionRow[], viewerId: string) {
-  const grouped = new Map<string, { emoji: string; count: number; mine: boolean }>()
-  for (const row of rows) {
-    const current = grouped.get(row.emoji)
-    if (current) {
-      current.count += 1
-      if (row.userId === viewerId) current.mine = true
-    } else {
-      grouped.set(row.emoji, { emoji: row.emoji, count: 1, mine: row.userId === viewerId })
-    }
-  }
-  return Array.from(grouped.values())
-}
 
 export async function dmRoutes(app: FastifyInstance) {
   // Список диалогов: с кем уже переписывался + последнее сообщение (для экрана «Друзья»)
@@ -175,7 +160,7 @@ export async function dmRoutes(app: FastifyInstance) {
       messages: page.map((m) => ({
         ...m,
         content: m.deletedAt ? '' : decryptDM(m.content),
-        reactions: summarizeDmReactions(m.reactions, user.userId),
+        reactions: summarizeReactions(m.reactions, user.userId),
         replyTo: m.replyTo
           ? { ...m.replyTo, content: m.replyTo.deletedAt ? '' : decryptDM(m.replyTo.content) }
           : null
@@ -278,7 +263,7 @@ export async function dmRoutes(app: FastifyInstance) {
       messages: messages.map((m) => ({
         ...m,
         content: m.deletedAt ? '' : decryptDM(m.content),
-        reactions: summarizeDmReactions(m.reactions, user.userId),
+        reactions: summarizeReactions(m.reactions, user.userId),
         replyTo: m.replyTo
           ? { ...m.replyTo, content: m.replyTo.deletedAt ? '' : decryptDM(m.replyTo.content) }
           : null

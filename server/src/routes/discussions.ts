@@ -4,6 +4,7 @@ import { isAdmin } from '../lib/auth'
 import { canModerateServer } from '../lib/perms'
 import { isUserMuted } from '../lib/perms'
 import { emitToServer, emitToUser } from '../lib/realtime'
+import { summarizeReactions } from '../lib/reactions'
 import { sanitizeAttachment } from '../lib/attachment'
 import { requireActiveUser } from '../lib/requireActiveUser'
 
@@ -11,18 +12,6 @@ import { requireActiveUser } from '../lib/requireActiveUser'
 const POST_ATTACH = { attachmentUrl: true, attachmentName: true, attachmentType: true, attachmentSize: true }
 
 const USER_SELECT = { id: true, username: true, displayName: true, avatarUrl: true }
-
-// Свести реакции поста к [{ emoji, count, mine }]
-function aggregateReactions(reactions: { emoji: string; userId: string }[], meId: string) {
-  const map = new Map<string, { emoji: string; count: number; mine: boolean }>()
-  for (const r of reactions) {
-    const e = map.get(r.emoji) || { emoji: r.emoji, count: 0, mine: false }
-    e.count++
-    if (r.userId === meId) e.mine = true
-    map.set(r.emoji, e)
-  }
-  return [...map.values()]
-}
 
 // Доступ к форуму сервера: членство в сервере или роль администратора + проверка онбординга.
 // На уровне модуля (не внутри discussionsRoutes) — переиспользуется из search.ts для той же
@@ -168,7 +157,7 @@ export async function discussionsRoutes(app: FastifyInstance) {
           attachmentType: p.attachmentType,
           attachmentSize: p.attachmentSize,
           author: p.author,
-          reactions: aggregateReactions(p.reactions, user.userId)
+          reactions: summarizeReactions(p.reactions, user.userId)
         }))
       }
     })
