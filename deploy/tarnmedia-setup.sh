@@ -29,18 +29,12 @@ set_env() {
   fi
 }
 
-ensure_env() {
-  local file=$1 name=$2 value=$3
-  if ! grep -q "^${name}=" "$file"; then
-    printf '%s=%s\n' "$name" "$value" >> "$file"
-  fi
-}
-
 secret_value() {
   local name=$1 current
   current=$(read_env "$MEDIA_ENV" "$name")
   [ -n "$current" ] || current=$(read_env "$SERVER_ENV" "$name")
   [ -n "$current" ] || current=$(openssl rand -hex 32)
+  [ "${#current}" -ge 32 ] || fail "$name must contain at least 32 characters"
   printf '%s' "$current"
 }
 
@@ -55,6 +49,7 @@ set_env "$MEDIA_ENV" TARNMEDIA_ADDR 127.0.0.1:8088
 set_env "$MEDIA_ENV" TARNMEDIA_CONTROL_ADDR 127.0.0.1:8089
 set_env "$MEDIA_ENV" TARNMEDIA_JWT_SECRET "$JWT_SECRET"
 set_env "$MEDIA_ENV" TARNMEDIA_CONTROL_SECRET "$CONTROL_SECRET"
+set_env "$MEDIA_ENV" TARNMEDIA_AUTH_URL http://127.0.0.1:3001/internal/tarnmedia/validate
 set_env "$MEDIA_ENV" TARNMEDIA_ALLOWED_ORIGINS "https://$DOMAIN,https://www.$DOMAIN,https://localhost,http://tauri.localhost,http://127.0.0.1:5173,http://localhost:5173"
 set_env "$MEDIA_ENV" TARNMEDIA_PUBLIC_IP "$PUBLIC_IP"
 set_env "$MEDIA_ENV" TARNMEDIA_UDP_MIN 50000
@@ -69,15 +64,14 @@ set_env "$SERVER_ENV" TARNMEDIA_CONTROL_URL http://127.0.0.1:8089
 set_env "$SERVER_ENV" TARNMEDIA_CONTROL_SECRET "$CONTROL_SECRET"
 set_env "$SERVER_ENV" TARNMEDIA_TURN_URLS "turn:$DOMAIN:3478?transport=udp,turn:$DOMAIN:3478?transport=tcp"
 set_env "$SERVER_ENV" TARNMEDIA_TURN_SECRET "$TURN_SECRET"
-ensure_env "$SERVER_ENV" MEDIA_BACKEND livekit
-ensure_env "$SERVER_ENV" TARNMEDIA_ROLLOUT_PERCENT 0
-ensure_env "$SERVER_ENV" TARNMEDIA_ROLLOUT_ROOMS ""
 chmod 600 "$SERVER_ENV"
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -y -qq coturn >/dev/null
 
+# TURN peers are callers and their remote candidates, not this VPS. Do not set
+# coturn allowed-peer-ip to PUBLIC_IP: that would block relaying to real users.
 cat > /etc/turnserver.conf <<EOF
 listening-port=3478
 fingerprint
@@ -88,7 +82,6 @@ server-name=$DOMAIN
 external-ip=$PUBLIC_IP
 min-port=51000
 max-port=51999
-allowed-peer-ip=$PUBLIC_IP
 stale-nonce=600
 total-quota=1200
 no-cli
@@ -107,27 +100,27 @@ if [ -f /etc/default/coturn ]; then
   fi
 fi
 
-if ! grep -q 'BEGIN tarnmedia' /etc/caddy/Caddyfile; then
-  cp /etc/caddy/Caddyfile /etc/caddy/Caddyfile.before-tarnmedia
-  sed -i '/^[[:space:]]*handle[[:space:]]*{$/i\
-\t# BEGIN tarnmedia\
-\thandle_path /media-sfu/* {\
-\t\treverse_proxy 127.0.0.1:8088\
-\t}\
-\t# END tarnmedia' /etc/caddy/Caddyfile
-fi
+command -v caddy >/dev/null 2>&1 || fail "Caddy is not installed"
+grep -q 'BEGIN tarnmedia' /etc/caddy/Caddyfile || fail "Caddy has no TarnMedia route; run deploy/setup.sh or add the managed handle_path /media-sfu/* block first"
 caddy validate --config /etc/caddy/Caddyfile
 
-ufw allow 3478/tcp >/dev/null
-ufw allow 3478/udp >/dev/null
-ufw allow 50000:50100/udp >/dev/null
-ufw allow 51000:51999/udp >/dev/null
+if command -v ufw >/dev/null 2>&1; then
+  ufw allow 3478/tcp >/dev/null
+  ufw allow 3478/udp >/dev/null
+  ufw allow 50000:50100/udp >/dev/null
+  ufw allow 51000:51999/udp >/dev/null
+fi
 
 systemctl daemon-reload
-systemctl enable --now coturn >/dev/null
-systemctl enable --now tarnmedia >/dev/null
+systemctl enable coturn >/dev/null
+systemctl restart coturn
+systemctl enable tarnmedia >/dev/null
+systemctl restart tarnmedia
 systemctl reload caddy
 
+AUTH_STATUS=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:3001/internal/tarnmedia/validate \
+  -H "Authorization: Bearer $CONTROL_SECRET" -H 'Content-Type: application/json' -d '{}')
+[ "$AUTH_STATUS" = 400 ] || fail "TarnMedia session validation endpoint is not ready (HTTP $AUTH_STATUS)"
 curl -fsS http://127.0.0.1:8088/health >/dev/null
 curl -fsS http://127.0.0.1:8089/ready >/dev/null
-echo "TarnMedia setup complete; rollout remains unchanged (default: 0%)."
+echo "TarnMedia setup complete."

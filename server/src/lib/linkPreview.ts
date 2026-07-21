@@ -36,12 +36,66 @@ function isPrivateIpv4(address: string): boolean {
   )
 }
 
-function isPrivateAddress(address: string): boolean {
+function ipv4FromHextets(high: number, low: number): string {
+  return `${high >>> 8}.${high & 0xff}.${low >>> 8}.${low & 0xff}`
+}
+
+// node:net умеет распознать IPv6, но не раскрывает его 128-битное представление.
+// Оно нужно, чтобы не пропустить IPv4-адрес, спрятанный в ::/96, ::ffff:0:0/96
+// или NAT64-префиксе. Любая ошибка разбора остаётся fail-closed в isPrivateAddress.
+function parseIpv6Hextets(address: string): number[] | null {
+  let normalized = address
+  if (normalized.includes('.')) {
+    const lastColon = normalized.lastIndexOf(':')
+    const ipv4 = lastColon === -1 ? '' : normalized.slice(lastColon + 1)
+    if (isIP(ipv4) !== 4) return null
+    const octets = ipv4.split('.').map(Number)
+    normalized = `${normalized.slice(0, lastColon)}:${((octets[0] << 8) | octets[1]).toString(16)}:${((octets[2] << 8) | octets[3]).toString(16)}`
+  }
+
+  const halves = normalized.split('::')
+  if (halves.length > 2) return null
+  const left = halves[0] ? halves[0].split(':') : []
+  const right = halves.length === 2 && halves[1] ? halves[1].split(':') : []
+  if (left.some((part) => !/^[0-9a-f]{1,4}$/i.test(part)) || right.some((part) => !/^[0-9a-f]{1,4}$/i.test(part))) return null
+
+  const explicitCount = left.length + right.length
+  if ((halves.length === 1 && explicitCount !== 8) || (halves.length === 2 && explicitCount >= 8)) return null
+  const fill = halves.length === 2 ? 8 - explicitCount : 0
+  const values = [...left, ...Array(fill).fill('0'), ...right].map((part) => Number.parseInt(part, 16))
+  return values.length === 8 ? values : null
+}
+
+function embeddedIpv4FromIpv6(address: string): string | null {
+  const groups = parseIpv6Hextets(address)
+  if (!groups) return null
+  const startsWithZeroes = (count: number) => groups.slice(0, count).every((group) => group === 0)
+
+  // IPv4-compatible ::/96 and IPv4-mapped ::ffff:0:0/96.
+  if (startsWithZeroes(6) || (startsWithZeroes(5) && groups[5] === 0xffff)) {
+    return ipv4FromHextets(groups[6], groups[7])
+  }
+  // Deprecated IPv4-translated ::ffff:0:0/96 form, still accepted by some stacks.
+  if (startsWithZeroes(4) && groups[4] === 0xffff && groups[5] === 0) {
+    return ipv4FromHextets(groups[6], groups[7])
+  }
+  // RFC 6052 well-known and local-use NAT64 prefixes. A private embedded IPv4
+  // target must remain private even when DNS/networking presents it as IPv6.
+  const nat64 =
+    groups[0] === 0x64 &&
+    groups[1] === 0xff9b &&
+    (groups[2] === 0 || groups[2] === 1) &&
+    groups.slice(3, 6).every((group) => group === 0)
+  return nat64 ? ipv4FromHextets(groups[6], groups[7]) : null
+}
+
+export function isPrivateAddress(address: string): boolean {
   const normalized = address.toLowerCase().split('%')[0]
   const family = isIP(normalized)
   if (family === 4) return isPrivateIpv4(normalized)
   if (family !== 6) return true
-  if (normalized.startsWith('::ffff:')) return true
+  const embeddedIpv4 = embeddedIpv4FromIpv6(normalized)
+  if (embeddedIpv4) return isPrivateIpv4(embeddedIpv4)
   return (
     normalized === '::' ||
     normalized === '::1' ||

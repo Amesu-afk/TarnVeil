@@ -4,7 +4,7 @@
 
 **Мессенджер для своих** — личные сообщения со сквозным шифрованием, голосовые и видеозвонки, сообщества. Всё в одном лёгком приложении.
 
-[![Скачать для Windows](https://img.shields.io/badge/Скачать-для%20Windows-0078d4?style=for-the-badge&logo=windows&logoColor=white)](https://tarnveil.ru/download/tarnveil-setup.exe)
+[![Скачать для Windows](https://img.shields.io/badge/Скачать-для%20Windows-0078d4?style=for-the-badge&logo=windows&logoColor=white)](https://tarnveil.ru/download/tarnveil-tauri-setup.exe)
 &nbsp;
 [![Скачать для Android](https://img.shields.io/badge/Скачать-для%20Android-7c5cff?style=for-the-badge&logo=android&logoColor=white)](https://amesu-afk.github.io/TarnVeil/)
 &nbsp;
@@ -29,7 +29,7 @@
 
 ## 📥 Установка
 
-**🪟 Windows** — скачай [установщик](https://tarnveil.ru/download/tarnveil-setup.exe) и запусти его. Если появится SmartScreen — «Подробнее» → «Выполнить в любом случае» (обычное для приложений без подписи издателя).
+**🪟 Windows** — скачай [установщик TarnMedia/Tauri](https://tarnveil.ru/download/tarnveil-tauri-setup.exe) и запусти его. Если появится SmartScreen — «Подробнее» → «Выполнить в любом случае» (обычное для приложений без подписи издателя).
 
 **🤖 Android** — нажми **[Скачать для Android](https://amesu-afk.github.io/TarnVeil/)**:
 1. Открой скачанный `.apk` файл.

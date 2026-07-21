@@ -19,7 +19,7 @@ interface DesktopRelease {
   version: string
   publishedAt?: string
   downloadUrl: string
-  sha256?: string
+  sha256: string
   notes: string[]
 }
 
@@ -88,7 +88,12 @@ function parseRelease(value: unknown): DesktopRelease | null {
 
   const downloadUrl = parseDownloadUrl(candidate.downloadUrl)
   if (!downloadUrl) return null
-  return { version, publishedAt, downloadUrl, notes }
+  const sha256 = typeof candidate.sha256 === 'string' ? candidate.sha256.trim().toLowerCase() : ''
+  // A legacy Electron installer is executable code. Refuse an unsigned-by-hash
+  // release manifest instead of starting a download that the main process
+  // cannot verify before launching.
+  if (!/^[a-f0-9]{64}$/.test(sha256)) return null
+  return { version, publishedAt, downloadUrl, sha256, notes }
 }
 
 // Сообщения об ошибке из ipcMain.handle долетают с техническим префиксом
@@ -137,6 +142,7 @@ export function DesktopUpdateProvider({ children }: { children: ReactNode }) {
         const release: DesktopRelease = {
           version: nativeUpdate.version,
           downloadUrl: '',
+          sha256: '',
           notes: nativeUpdate.notes,
         }
         const dismissed = localStorage.getItem(DISMISSED_VERSION_KEY)

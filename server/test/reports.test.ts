@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { FastifyInstance } from 'fastify'
-import { authHeader, closeApp, makeApp, prisma, registerUser, type TestUser } from './helpers'
+import { authHeader, closeApp, makeApp, prisma, promoteToGlobalAdmin, registerUser, type TestUser } from './helpers'
 
 interface ReportItem {
   id: string
@@ -18,13 +18,11 @@ describe('снапшот содержимого жалобы', () => {
 
   beforeAll(async () => {
     app = await makeApp()
-    // test.db не сбрасывается между запусками (см. scripts/setupTestDb.ts — только миграции),
-    // а имя админа ниже ФИКСИРОВАННОЕ (должно совпасть с ADMIN_USERS) — без этой чистки
-    // повторный локальный прогон валился бы на "имя уже занято".
+    // База не сбрасывается между запусками, а имя ниже фиксированное — удаляем
+    // возможный остаток, чтобы повторный локальный прогон не упал на занятое имя.
     await prisma.user.deleteMany({ where: { username: 'test-admin' } })
-    // 'test-admin' — фиксированный логин из ADMIN_USERS в vitest.config.ts, isAdmin() для
-    // него вернёт true по-настоящему, тем же путём, что и в проде (через .env).
     admin = await registerUser(app, { username: 'test-admin' })
+    await promoteToGlobalAdmin(admin)
     author = await registerUser(app)
     reporter = await registerUser(app)
 

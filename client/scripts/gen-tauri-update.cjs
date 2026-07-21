@@ -6,9 +6,6 @@ const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 const release = JSON.parse(readFileSync(join(root, 'tauri-release.json'), 'utf8'))
 const nsisDir = join(root, 'src-tauri', 'target', 'release', 'bundle', 'nsis')
 
-if (release.version !== version) {
-  throw new Error(`tauri-release.json has ${release.version}, but package.json has ${version}`)
-}
 if (!Array.isArray(release.notes) || release.notes.some((note) => typeof note !== 'string')) {
   throw new Error('tauri-release.json notes must be an array of strings')
 }

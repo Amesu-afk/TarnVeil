@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { Capacitor } from '@capacitor/core'
 import Modal from '../components/ui/Modal'
 import Avatar from '../components/ui/Avatar'
 import ExpandableAvatar from '../components/ui/ExpandableAvatar'
 import AvatarCropModal from '../components/AvatarCropModal'
 import { Icon } from '../components/ui/Icon'
 import { api, appOrigin, setMediaToken, IS_DESKTOP } from '../lib/api'
-import { rewrapForNewPassword } from '../lib/e2ee'
+import { prepareRewrapForNewPassword } from '../lib/e2ee'
 import GuestLogoutConfirm from '../components/GuestLogoutConfirm'
 import { useDesktopUpdate } from '../components/DesktopUpdatePrompt'
 import { cx } from '../lib/ui'
@@ -62,6 +63,8 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
   const androidUpdate = useAndroidUpdate()
   const desktopUpdate = useDesktopUpdate()
   const nav = useNavigate()
+  const nativeAndroid = Capacitor.getPlatform() === 'android'
+  const voiceCallActive = !!voice.voiceChannelId || voice.callStatus !== null
 
   const [tab, setTab] = useState<SettingsTab>(initialTab ?? 'profile')
 
@@ -114,6 +117,9 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
   // открытии настроек — теперь только когда реально смотришь настройки звука.
   useEffect(() => {
     if (tab !== 'voice') return
+    // A second Android capture can compete with the active call's AudioRecord
+    // and break routing/AEC. Keep the existing device list while in a call.
+    if (nativeAndroid && voiceCallActive) return
     let alive = true
     ;(async () => {
       try {
@@ -132,7 +138,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
     return () => {
       alive = false
     }
-  }, [tab])
+  }, [tab, nativeAndroid, voiceCallActive])
 
   // Заблокированные подгружаются сами при заходе на вкладку приватности
   useEffect(() => {
@@ -206,7 +212,10 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
   // Живой тест микрофона: свой поток + анализатор, отражает выбранное устройство,
   // обработку и усиление. Уровень пишем прямо в ширину полоски (без ре-рендеров).
   useEffect(() => {
-    if (tab !== 'voice' || !micTestOn) return
+    if (tab !== 'voice' || !micTestOn || (nativeAndroid && voiceCallActive)) {
+      if (nativeAndroid && voiceCallActive) setMicTestOn(false)
+      return
+    }
     let alive = true
     let raf = 0
     let ctx: AudioContext | null = null
@@ -254,7 +263,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
       ctx?.close().catch(() => {})
       if (meterRef.current) meterRef.current.style.width = '0%'
     }
-  }, [tab, micTestOn, voice.micId, ap.echoCancellation, ap.noiseSuppression, ap.autoGainControl])
+  }, [tab, micTestOn, voice.micId, ap.echoCancellation, ap.noiseSuppression, ap.autoGainControl, nativeAndroid, voiceCallActive])
 
   // Усиление применяем к живому тесту без пересоздания потока.
   useEffect(() => {
@@ -263,7 +272,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
 
   // Захват клавиши рации: следующее нажатие становится клавишей.
   useEffect(() => {
-    if (!capturingPtt) return
+    if (!capturingPtt || nativeAndroid) return
     const onKey = (e: KeyboardEvent) => {
       e.preventDefault()
       const v = voiceRef.current
@@ -272,7 +281,14 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [capturingPtt])
+  }, [capturingPtt, nativeAndroid])
+
+  // Android WebView has no dependable global keyboard PTT, and TarnMedia keeps
+  // its direct Android capture path open to preserve hardware echo cancellation.
+  useEffect(() => {
+    if (!nativeAndroid || tuning.inputMode !== 'ptt') return
+    voice.setVoiceTuning({ ...tuning, inputMode: 'voice' })
+  }, [nativeAndroid, tuning, voice])
 
   // Тест уровня живёт только на вкладке звука.
   useEffect(() => {
@@ -296,17 +312,19 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
     }
     setPwMsg('')
     try {
-      const res = await api.changePassword(pwCur, pwNew, token)
+      // Готовим новый зашифрованный backup до запроса, но записываем его сервером
+      // в той же БД-операции, что и новый passwordHash. Иначе сбой между двумя
+      // запросами мог навсегда оставить backup зашифрованным старым паролем.
+      const encPrivKey = await prepareRewrapForNewPassword(pwNew)
+      const res = await api.changePassword(pwCur, pwNew, token, encPrivKey)
       // Сервер увеличил sessionVersion (отзыв старых токенов на других устройствах) и
       // выдал новый — сохраняем его, иначе эта же сессия вылетит на следующем запросе.
       if (res?.token) onTokenUpdate(res.token)
       // Медиа-токен тоже привязан к sessionVersion — без свежего картинки /uploads/ дадут 401
       if (res?.mediaToken) setMediaToken(res.mediaToken)
-      // Перешифровать приватный ключ E2EE под новый пароль, иначе после следующего входа
-      // его нельзя будет расшифровать и старая переписка станет недоступна на новых устройствах.
-      // Свежий токен передаём явно: модуль e2ee ещё держит отозванный (sessionVersion вырос).
-      await rewrapForNewPassword(pwNew, res.token)
-      setPwMsg('Пароль изменён ✓')
+      setPwMsg(res?.mediaRevocationPending
+        ? 'Пароль изменён. TarnMedia временно не подтвердил завершение старых звонков — новые подключения уже заблокированы.'
+        : 'Пароль изменён ✓')
       setPwCur('')
       setPwNew('')
     } catch (e2) {
@@ -327,16 +345,17 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
     setClaimMsg('')
     setClaimBusy(true)
     try {
-      const res = await api.claimAccount(claimU.trim(), claimPw, token)
+      const encPrivKey = await prepareRewrapForNewPassword(claimPw)
+      const res = await api.claimAccount(claimU.trim(), claimPw, token, encPrivKey)
       if (res?.token) onTokenUpdate(res.token)
       if (res?.mediaToken) setMediaToken(res.mediaToken)
-      // Свежий токен обязателен: старый отозван sessionVersion++ (см. комментарий в submitPw)
-      await rewrapForNewPassword(claimPw, res.token)
       // isGuest в ответе уже false — форма закрепления сменится обычной сменой пароля
       onUserUpdate(res.user)
       setClaimU('')
       setClaimPw('')
-      setMsg('Аккаунт закреплён ✓ Теперь можно входить с любого устройства.')
+      setMsg(res?.mediaRevocationPending
+        ? 'Аккаунт закреплён. TarnMedia временно не подтвердил завершение старых звонков.'
+        : 'Аккаунт закреплён ✓ Теперь можно входить с любого устройства.')
     } catch (e2) {
       setClaimMsg(e2 instanceof Error ? e2.message : 'Не удалось закрепить аккаунт')
     } finally {
@@ -388,7 +407,14 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
 
   return (
     <>
-      <Modal title="Настройки" onClose={onClose} width={720} className="settings-modal" portal>
+      <Modal
+        title="Настройки"
+        onClose={onClose}
+        width={720}
+        className="settings-modal"
+        overlayClassName="settings-overlay"
+        portal
+      >
       <div className="settings-layout">
         <nav className="settings-nav">
           {TABS.map((t) => (
@@ -537,18 +563,26 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                   className={cx('settings-seg-btn', tuning.inputMode === 'voice' && 'active')}
                   onClick={() => voice.setVoiceTuning({ ...tuning, inputMode: 'voice' })}
                 >
-                  Активация голосом
+                  {nativeAndroid ? 'Открытый микрофон' : 'Активация голосом'}
                 </button>
-                <button
-                  type="button"
-                  className={cx('settings-seg-btn', tuning.inputMode === 'ptt' && 'active')}
-                  onClick={() => voice.setVoiceTuning({ ...tuning, inputMode: 'ptt' })}
-                >
-                  Рация
-                </button>
+                {!nativeAndroid && (
+                  <button
+                    type="button"
+                    className={cx('settings-seg-btn', tuning.inputMode === 'ptt' && 'active')}
+                    onClick={() => voice.setVoiceTuning({ ...tuning, inputMode: 'ptt' })}
+                  >
+                    Рация
+                  </button>
+                )}
               </div>
 
-              {tuning.inputMode === 'voice' && (
+              {nativeAndroid && (
+                <div className="settings-hint">
+                  На Android используется прямой микрофон с аппаратным эхоподавлением. Рация, VAD и программное усиление здесь отключены, чтобы не потерять звук в звонке.
+                </div>
+              )}
+
+              {!nativeAndroid && tuning.inputMode === 'voice' && (
                 <>
                   <label className="settings-label">
                     Порог активации: {tuning.vadThreshold === 0 ? 'выкл (передавать всегда)' : `${tuning.vadThreshold}%`}
@@ -566,7 +600,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                 </>
               )}
 
-              {tuning.inputMode === 'ptt' && (
+              {!nativeAndroid && tuning.inputMode === 'ptt' && (
                 <>
                   <label className="settings-label">Клавиша рации</label>
                   <div className="settings-row">
@@ -582,20 +616,29 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                 </>
               )}
 
-              <label className="settings-label">Громкость микрофона: {tuning.micGain}%</label>
-              <input
-                type="range"
-                min={0}
-                max={200}
-                step={5}
-                className="settings-range"
-                value={tuning.micGain}
-                onChange={(e) => voice.setVoiceTuning({ ...tuning, micGain: Number(e.target.value) })}
-              />
+              {!nativeAndroid && (
+                <>
+                  <label className="settings-label">Громкость микрофона: {tuning.micGain}%</label>
+                  <input
+                    type="range"
+                    min={0}
+                    max={200}
+                    step={5}
+                    className="settings-range"
+                    value={tuning.micGain}
+                    onChange={(e) => voice.setVoiceTuning({ ...tuning, micGain: Number(e.target.value) })}
+                  />
+                </>
+              )}
 
               <label className="settings-label">Тест микрофона</label>
               <div className="settings-row">
-                <button type="button" className="ghost-btn" onClick={() => setMicTestOn((v) => !v)}>
+                <button
+                  type="button"
+                  className="ghost-btn"
+                  onClick={() => setMicTestOn((v) => !v)}
+                  disabled={nativeAndroid && voiceCallActive}
+                >
                   {micTestOn ? 'Остановить' : 'Проверить'}
                 </button>
                 <div className="mic-meter" aria-hidden>
@@ -609,6 +652,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                 Скажите что-нибудь — увидите уровень.
                 {tuning.inputMode === 'voice' && tuning.vadThreshold > 0 ? ' Метка — порог активации.' : ''}
                 {' '}Тонкая настройка работает на новом голосовом движке (TarnMedia).
+                {nativeAndroid && voiceCallActive ? ' Во время активного звонка тест отключён, чтобы не захватывать микрофон второй раз.' : ''}
               </div>
             </div>
           )}

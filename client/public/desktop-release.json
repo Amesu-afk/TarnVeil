@@ -1,13 +1,13 @@
 {
-  "version": "1.7.8",
-  "publishedAt": "2026-07-19",
+  "version": "1.8.0",
+  "publishedAt": "2026-07-21",
   "downloadUrl": "https://tarnveil.ru/download/tarnveil-setup.exe",
-  "sha256": "f59ea8a5b2221d4d65e5c760290baa9fd3b763810557fb40521bf9dcd7ad318c",
-  "size": 102910581,
+  "sha256": "6502b65dd7defad25d58adccffa5071c05eb7a6981ce0b3d5e0f30e6a0a90834",
+  "size": 102801466,
   "portable": {
     "downloadUrl": "https://tarnveil.ru/download/tarnveil-portable.exe",
-    "sha256": "20fc332014a7ff6f4adb453264b669edbfa6eb235c737ea066cff03741e5893c",
-    "size": 102604810
+    "sha256": "8725f4f90ad2276855a44b6c39fba230c27b5f3e0135f8f94b75708d508d7558",
+    "size": 102495774
   },
   "notes": [
     "TarnMedia: приложение готово к постепенному переходу звонков на собственный WebRTC-сервер.",
@@ -16,7 +16,7 @@
   ],
   "tauri": {
     "downloadUrl": "https://tarnveil.ru/download/tarnveil-tauri-setup.exe",
-    "sha256": "e3aeb5367cd5c274c90fac31ea810feb714d460510a93c04c89eaf9782aa0369",
-    "size": 5836944
+    "sha256": "485e09e0dadc1021922641a9253a796edaaf96ed34a4748f7bd48b6fc8eada80",
+    "size": 5718991
   }
 }

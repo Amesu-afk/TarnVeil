@@ -4,10 +4,10 @@
 #   bash deploy/deploy.sh            — задеплоить текущий HEAD
 #   bash deploy/deploy.sh --dirty-ok — разрешить незакоммиченные изменения (деплоится всё равно HEAD!)
 #
-# Что делает: локальный тайпчек + серверные тесты → git archive на сервер → npm install + build сервера →
+# Что делает: локальный тайпчек + серверные/Go-тесты → git archive на сервер → npm install + build сервера →
 # миграции (только если есть неприменённые: stop pm2 → бэкап → migrate deploy) →
-# build клиента → pm2 restart → смоук-тест (health, статика, 401 на закрытом роуте,
-# отсутствие рестарт-лупа).
+# build клиента → pm2 restart + обновление TarnMedia → смоук-тест (health, SFU, статика,
+# 401 на закрытом роуте, отсутствие рестарт-лупа).
 set -euo pipefail
 
 SSH_KEY=~/.ssh/rudiscord_deploy
@@ -26,20 +26,29 @@ fi
 COMMIT=$(git -C "$ROOT" rev-parse --short HEAD)
 echo "== Деплой коммита $COMMIT на $SITE =="
 
-echo "== [1/5] Локальные проверки типов и тесты =="
+echo "== [1/6] Локальные проверки типов и тесты =="
 (cd "$ROOT/server" && npm run typecheck)
 (cd "$ROOT/client" && npx tsc --noEmit -p tsconfig.json)
+(cd "$ROOT/tarnmedia" && go test ./...)
 if [ "${SERVER_TESTS_ALREADY_PASSED:-0}" = "1" ]; then
   echo "-- Полный server test пропущен: для текущего HEAD уже подтверждён отдельным изолированным прогоном"
 else
   (cd "$ROOT/server" && npm test)
 fi
 
-echo "== [2/5] Код на сервер (git archive) =="
+echo "== [2/6] Сборка Linux-бинарника TarnMedia =="
+BUILD_DIR=$(mktemp -d "${TMPDIR:-/tmp}/tarnveil-deploy.XXXXXX")
+MEDIA_BINARY=$(mktemp "${TMPDIR:-/tmp}/tarnmedia-linux-amd64.XXXXXX")
+trap 'rm -rf "$BUILD_DIR"; rm -f "$MEDIA_BINARY"' EXIT
+git -C "$ROOT" archive --format=tar HEAD | tar -xf - -C "$BUILD_DIR"
+(cd "$BUILD_DIR/tarnmedia" && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o "$MEDIA_BINARY" ./cmd/tarnmedia)
+
+echo "== [3/6] Код и TarnMedia на сервер =="
 git -C "$ROOT" archive --format=tar HEAD | ssh -i "$SSH_KEY" "$HOST" "tar xf - -C $APP"
 git -C "$ROOT" rev-parse HEAD | ssh -i "$SSH_KEY" "$HOST" "cat > $APP/DEPLOYED_COMMIT"
+scp -i "$SSH_KEY" "$MEDIA_BINARY" "$HOST:/tmp/tarnmedia.new"
 
-echo "== [3/5] Сборка и миграции на сервере =="
+echo "== [4/6] Сборка, миграции и рестарт на сервере =="
 ssh -i "$SSH_KEY" "$HOST" bash -s <<'REMOTE'
 set -euo pipefail
 APP=/opt/voxgrid
@@ -69,19 +78,41 @@ else
   exit 1
 fi
 
+# The immutable role migration has a deliberately explicit one-time bridge for
+# older installs. Do it before PM2 starts the new code, then remove the mutable
+# username list so it can never become an authorization source again.
+LEGACY_ADMIN_USERS=$(sed -n 's/^ADMIN_USERS=//p' .env | tail -1 | sed 's/^"//; s/"$//')
+if [ -n "$LEGACY_ADMIN_USERS" ]; then
+  echo "-- Перенос legacy ADMIN_USERS в User.isGlobalAdmin"
+  npm run admin:bootstrap -- --from-legacy-admin-users --apply
+  sed -i '/^ADMIN_USERS=/d' .env
+fi
+
 cd "$APP/client"
 ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --no-audit --no-fund
 npm run build
 
 pm2 restart voxgrid --update-env
+
+id tarnmedia >/dev/null 2>&1 || { echo "tarnmedia user is missing; run deploy/setup.sh first" >&2; exit 1; }
+test -f /etc/systemd/system/tarnmedia.service || { echo "tarnmedia.service is missing; run deploy/setup.sh first" >&2; exit 1; }
+install -o root -g tarnmedia -m 0750 /tmp/tarnmedia.new /usr/local/bin/tarnmedia
+rm -f /tmp/tarnmedia.new
+systemctl daemon-reload
+systemctl restart tarnmedia
+systemctl is-active --quiet tarnmedia
 REMOTE
 
-echo "== [4/5] Смоук-тест =="
+echo "== [5/6] Смоук-тест =="
 sleep 4
 
 HEALTH=$(curl -fsS "$SITE/health" || true)
 echo "$HEALTH" | grep -q '"status":"ok"' || fail "/health не ok: $HEALTH"
 echo "-- /health: ok"
+
+SFU_HEALTH=$(curl -fsS "$SITE/media-sfu/health" || true)
+echo "$SFU_HEALTH" | grep -q '"service":"tarnmedia"' || fail "/media-sfu/health не ok: $SFU_HEALTH"
+echo "-- TarnMedia: public /media-sfu/health ok"
 
 ASSET=$(curl -fsS "$SITE/" | grep -o '/assets/index-[^"]*\.js' | head -1)
 [ -n "$ASSET" ] || fail "в index.html не найден основной бандл (клиент не собрался?)"
@@ -93,12 +124,14 @@ MECODE=$(curl -s -o /dev/null -w '%{http_code}' "$SITE/auth/me")
 [ "$MECODE" = 401 ] || fail "/auth/me без токена должен отдавать 401, получили $MECODE"
 echo "-- API: /auth/me без токена -> 401 (роуты живы)"
 
-echo "== [5/5] Стабильность процесса (нет рестарт-лупа) =="
+echo "== [6/6] Стабильность процессов (нет рестарт-лупа) =="
 R1=$(ssh -i "$SSH_KEY" "$HOST" "pm2 jlist" | grep -o '"restart_time":[0-9]*' | head -1)
 sleep 5
 R2=$(ssh -i "$SSH_KEY" "$HOST" "pm2 jlist" | grep -o '"restart_time":[0-9]*' | head -1)
 [ "$R1" = "$R2" ] || fail "restart-счётчик растёт ($R1 -> $R2) — процесс падает и перезапускается"
 echo "-- pm2: $R1, стабилен"
+ssh -i "$SSH_KEY" "$HOST" "systemctl is-active --quiet tarnmedia" || fail "tarnmedia не active после деплоя"
+echo "-- tarnmedia: active"
 echo "-- последние строки error-лога (глазами, должно быть пусто):"
 ssh -i "$SSH_KEY" "$HOST" "pm2 logs voxgrid --err --lines 5 --nostream" | tail -6
 

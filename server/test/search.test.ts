@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { FastifyInstance } from 'fastify'
-import { authHeader, closeApp, makeApp, prisma, registerUser, type TestUser } from './helpers'
+import { authHeader, closeApp, makeApp, prisma, promoteToGlobalAdmin, registerUser, type TestUser } from './helpers'
 
 interface SearchResult {
   kind: 'post' | 'discussion'
@@ -26,6 +26,7 @@ describe('поиск по постам форума и обсуждениям', 
     // test.db не сбрасывается между прогонами — фиксированный логин админа чистим заранее.
     await prisma.user.deleteMany({ where: { username: 'test-admin' } })
     admin = await registerUser(app, { username: 'test-admin' })
+    await promoteToGlobalAdmin(admin)
     owner = await registerUser(app)
     member = await registerUser(app)
     outsider = await registerUser(app)

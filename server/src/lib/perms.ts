@@ -1,8 +1,8 @@
 import { prisma } from './prisma'
 import { isAdmin } from './auth'
 
-// Пользователь из подписанного токена (см. lib/auth)
-type TokenUser = { userId: string; username: string }
+// Проверенный пользователь с глобальной ролью, полученной из БД.
+type TokenUser = { userId: string; isGlobalAdmin: boolean }
 
 // Эффективная роль пользователя ВНУТРИ сообщества:
 //   'owner'     — владелец (Server.ownerId),
@@ -10,7 +10,7 @@ type TokenUser = { userId: string; username: string }
 //   'moderator' — модератор,
 //   'member'    — обычный участник,
 //   null        — не участник этого сообщества.
-// Глобальный админ сервиса (ADMIN_USERS) — отдельная ось и здесь НЕ учитывается:
+// Глобальный админ сервиса (User.isGlobalAdmin) — отдельная ось и здесь НЕ учитывается:
 // его права добавляются через isAdmin() в canManage/canModerate ниже.
 export async function serverRole(
   userId: string,

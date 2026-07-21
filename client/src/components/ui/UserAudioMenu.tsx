@@ -9,7 +9,7 @@ import './useraudio.css'
 // Открывается правым кликом по участнику (или кнопкой ⋯ в пространственной комнате),
 // позиционируется фиксированно по координатам клика с прижатием к краям окна.
 export interface UserAudioMenuState {
-  username: string // ключ громкости/мьюта (username участника LiveKit)
+  username: string // ключ громкости/мьюта (username участника)
   name: string // отображаемое имя
   x: number
   y: number

@@ -7,6 +7,7 @@ def keystoreProperties = new Properties()
 if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
 }
+def releaseSigningFields = ['storeFile', 'storePassword', 'keyAlias', 'keyPassword']
 
 // Единый источник версии для APK и опубликованного манифеста обновлений.
 def androidReleaseFile = file("../../public/android-release.json")
@@ -74,6 +75,27 @@ dependencies {
 }
 
 apply from: 'capacitor.build.gradle'
+
+// A release APK without the production key cannot update the installed app and
+// must never be published by accident. Debug builds remain usable on a fresh
+// contributor machine; only assembleRelease/bundleRelease require the secret.
+def verifyReleaseSigning = tasks.register('verifyReleaseSigning') {
+    doLast {
+        if (!keystorePropertiesFile.exists()) {
+            throw new GradleException("Release signing requires android/keystore.properties")
+        }
+        def missing = releaseSigningFields.findAll { !keystoreProperties[it]?.toString()?.trim() }
+        if (!missing.isEmpty()) {
+            throw new GradleException("Release signing properties are missing: ${missing.join(', ')}")
+        }
+        if (!rootProject.file(keystoreProperties['storeFile']).isFile()) {
+            throw new GradleException("Release keystore was not found: ${keystoreProperties['storeFile']}")
+        }
+    }
+}
+tasks.matching { it.name == 'assembleRelease' || it.name == 'bundleRelease' }.configureEach {
+    dependsOn(verifyReleaseSigning)
+}
 
 try {
     def servicesJSON = file('google-services.json')

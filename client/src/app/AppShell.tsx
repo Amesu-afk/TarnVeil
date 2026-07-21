@@ -16,7 +16,7 @@ import './mobile.css'
 
 // Оболочка нового интерфейса. На десктопе — верхний навбар (TopNav);
 // на узких экранах (телефон/Capacitor) — нижний таб-бар (MobileNav).
-// AppDataProvider держит сокет/presence и общие данные; VoiceProvider — голос (LiveKit),
+// AppDataProvider держит сокет/presence и общие данные; VoiceProvider — голос (TarnMedia),
 // чтобы он не прерывался при переходах. Оба общие для оболочки, но НЕ для /legacy.
 // UserProfileProvider — ВНУТРИ VoiceProvider: из карточки профиля можно позвонить
 // (voice.startCall), поэтому ему нужен голосовой контекст.

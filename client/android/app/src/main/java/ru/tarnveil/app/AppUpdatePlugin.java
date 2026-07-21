@@ -21,6 +21,8 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.security.MessageDigest;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -34,6 +36,7 @@ public class AppUpdatePlugin extends Plugin {
     @PluginMethod
     public void downloadAndInstall(PluginCall call) {
         String rawUrl = call.getString("url", "");
+        String expectedSha256 = call.getString("sha256", "").trim().toLowerCase(Locale.ROOT);
         URL url;
         try {
             url = new URL(rawUrl);
@@ -41,8 +44,12 @@ public class AppUpdatePlugin extends Plugin {
             call.reject("Некорректная ссылка на обновление");
             return;
         }
-        if (!"https".equalsIgnoreCase(url.getProtocol()) || !"tarnveil.ru".equalsIgnoreCase(url.getHost())) {
+        if (!isTrustedUpdateUrl(url)) {
             call.reject("Обновление разрешено загружать только с tarnveil.ru");
+            return;
+        }
+        if (!expectedSha256.matches("[0-9a-f]{64}")) {
+            call.reject("В манифесте обновления отсутствует корректный SHA-256");
             return;
         }
         if (!busy.compareAndSet(false, true)) {
@@ -50,10 +57,18 @@ public class AppUpdatePlugin extends Plugin {
             return;
         }
 
-        executor.execute(() -> download(call, url));
+        executor.execute(() -> download(call, url, expectedSha256));
     }
 
-    private void download(PluginCall call, URL url) {
+    private static boolean isTrustedUpdateUrl(URL url) {
+        int port = url.getPort();
+        return "https".equalsIgnoreCase(url.getProtocol())
+            && "tarnveil.ru".equalsIgnoreCase(url.getHost())
+            && (port == -1 || port == 443)
+            && (url.getUserInfo() == null || url.getUserInfo().isEmpty());
+    }
+
+    private void download(PluginCall call, URL url, String expectedSha256) {
         HttpURLConnection connection = null;
         File partial = null;
         try {
@@ -65,20 +80,36 @@ public class AppUpdatePlugin extends Plugin {
             if (partial.exists() && !partial.delete()) throw new IOException("Не удалось очистить временный файл");
             if (downloadedApk.exists() && !downloadedApk.delete()) throw new IOException("Не удалось заменить старое обновление");
 
-            connection = (HttpURLConnection) url.openConnection();
-            connection.setConnectTimeout(20_000);
-            connection.setReadTimeout(45_000);
-            connection.setInstanceFollowRedirects(true);
-            connection.setRequestProperty("Accept", "application/vnd.android.package-archive");
-            connection.connect();
-            if (connection.getResponseCode() < 200 || connection.getResponseCode() >= 300) {
-                throw new IOException("Сервер вернул ошибку " + connection.getResponseCode());
+            URL currentUrl = url;
+            for (int redirects = 0; ; redirects++) {
+                connection = (HttpURLConnection) currentUrl.openConnection();
+                connection.setConnectTimeout(20_000);
+                connection.setReadTimeout(45_000);
+                connection.setInstanceFollowRedirects(false);
+                connection.setRequestProperty("Accept", "application/vnd.android.package-archive");
+                connection.connect();
+                int status = connection.getResponseCode();
+                if (status >= 300 && status < 400) {
+                    String location = connection.getHeaderField("Location");
+                    connection.disconnect();
+                    connection = null;
+                    if (location == null || redirects >= 3) throw new IOException("Недопустимое перенаправление обновления");
+                    URL redirected = new URL(currentUrl, location);
+                    if (!isTrustedUpdateUrl(redirected)) throw new IOException("Перенаправление обновления ведёт за пределы tarnveil.ru");
+                    currentUrl = redirected;
+                    continue;
+                }
+                if (status < 200 || status >= 300) {
+                    throw new IOException("Сервер вернул ошибку " + status);
+                }
+                break;
             }
 
             long total = connection.getContentLengthLong();
             long downloaded = 0;
             int lastPercent = -1;
             byte[] buffer = new byte[64 * 1024];
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
             try (
                 BufferedInputStream input = new BufferedInputStream(connection.getInputStream());
                 FileOutputStream output = new FileOutputStream(partial)
@@ -86,6 +117,7 @@ public class AppUpdatePlugin extends Plugin {
                 int count;
                 while ((count = input.read(buffer)) != -1) {
                     output.write(buffer, 0, count);
+                    digest.update(buffer, 0, count);
                     downloaded += count;
                     int percent = total > 0 ? (int) Math.min(99, downloaded * 100 / total) : 0;
                     if (percent != lastPercent) {
@@ -96,6 +128,9 @@ public class AppUpdatePlugin extends Plugin {
                 output.getFD().sync();
             }
             if (downloaded <= 0) throw new IOException("Сервер вернул пустой файл");
+            if (!MessageDigest.isEqual(digest.digest(), hexToBytes(expectedSha256))) {
+                throw new IOException("Контрольная сумма APK не совпала — обновление отменено");
+            }
             if (!partial.renameTo(downloadedApk)) throw new IOException("Не удалось подготовить APK к установке");
 
             emitProgress(100, downloaded, total > 0 ? total : downloaded);
@@ -106,6 +141,15 @@ public class AppUpdatePlugin extends Plugin {
         } finally {
             if (connection != null) connection.disconnect();
         }
+    }
+
+    private static byte[] hexToBytes(String hex) {
+        byte[] result = new byte[hex.length() / 2];
+        for (int i = 0; i < result.length; i++) {
+            int offset = i * 2;
+            result[i] = (byte) Integer.parseInt(hex.substring(offset, offset + 2), 16);
+        }
+        return result;
     }
 
     private void emitProgress(int percent, long downloaded, long total) {

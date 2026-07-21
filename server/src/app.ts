@@ -5,7 +5,6 @@ import rateLimit from '@fastify/rate-limit'
 import { Server } from 'socket.io'
 import { authRoutes } from './routes/auth'
 import { dataRoutes } from './routes/data'
-import { livekitRoutes } from './routes/livekit'
 import { mediaRoutes } from './routes/media'
 import { uploadRoutes, UPLOAD_DIR } from './routes/upload'
 import { adminRoutes } from './routes/admin'
@@ -59,7 +58,7 @@ export async function buildApp() {
   const fastify = Fastify({ logger: { level: 'warn' }, trustProxy: 1 })
 
   // Security-заголовки (X-Frame-Options против кликджекинга, nosniff, Referrer-Policy и пр.).
-  // CSP и CORP отключаем намеренно: строгая CSP сломала бы LiveKit/blob/inline-стили, а CORP
+  // CSP и CORP отключаем намеренно: строгая CSP сломала бы WebRTC/blob/inline-стили, а CORP
   // (=same-origin) — загрузку картинок/файлов из Electron-рендерера (у него другой origin).
   // Это безопасный, не ломающий приложение набор заголовков; строгую CSP можно добавить позже.
   fastify.register(helmet, {
@@ -102,8 +101,7 @@ export async function buildApp() {
   fastify.get('/health', async () => ({ status: 'ok', service: 'tarnveil-server' }))
   fastify.register(authRoutes) // /auth/register, /auth/login, /auth/me
   fastify.register(dataRoutes) // /servers, /servers/:id/channels, /invites
-  fastify.register(livekitRoutes) // /livekit/token
-  fastify.register(mediaRoutes) // /media/session (LiveKit or TarnMedia)
+  fastify.register(mediaRoutes) // /media/session (TarnMedia)
   fastify.register(uploadRoutes) // /upload
   fastify.register(adminRoutes) // /admin/users (только администратор)
   fastify.register(friendsRoutes) // /friends, /friends/requests

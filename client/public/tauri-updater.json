@@ -1,10 +1,10 @@
 {
-  "version": "1.7.8",
-  "notes": "TarnMedia: приложение готово к постепенному переходу звонков на собственный WebRTC-сервер.\nВ голосовых настройках появились активация голосом, рация с настраиваемой клавишей, усиление и тест микрофона.\nИсправлена синхронизация событий, пришедших в момент первого подключения.",
-  "pub_date": "2026-07-19T12:00:00Z",
+  "version": "1.8.0",
+  "notes": "Все звонки идут через собственный сервер TarnMedia — прежний медиа-бэкенд полностью убран.\nБлокировка и смена пароля немедленно завершают активные звонки на всех устройствах.\nНастройки открываются поверх экрана звонка и больше не захватывают микрофон повторно.\nРация и активация голосом теперь работают во время звонка.",
+  "pub_date": "2026-07-21T12:00:00Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSbE42b1dKeHljb0FncURnQXJ5L0VBR1hIK3FScXNFZWZidUk5d2t4SENXeUxYYUdzN1hScmorOFRtTDkwRi9sUmQwUVY1am9DRFF3SGtDV2NwNVhrNnIwOXR1YlREdXdjPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzg0NDY1NjEzCWZpbGU6VGFyblZlaWwgVGF1cmkgQmV0YV8xLjcuOF94NjQtc2V0dXAuZXhlCnVWTFpWd3ZkcE52YTI3eUQzWVc1Y3RoN0Zmcmo4cG1UWUJjU3d4Y0lPRXhCQys4K2hDd054UisrMnNKNXpEemRKbHFPUW41Tm5OMmlQNHdWWFdFTEJRPT0K",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSbE42b1dKeHljb0cyU0JDQVdkZlRtY1Aybi9rc3UrdUhhQmpoRWZwUGprWVJ5cE5jRzlXN2VDcVpCY2hiUVdZM1EvWE44cTYvazAyK0RCUEFWVXZDWU5JVDJkbjFQRUFrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzg0NjQzNTQzCWZpbGU6VGFyblZlaWwgVGF1cmkgQmV0YV8xLjguMF94NjQtc2V0dXAuZXhlCnVlNk5XWDBmN0pUVUtwYUNkaGhvQ3g1M3MzR1JvQzBSOUdQWFdlVmI5WUVoYS9ocGtQMm5GZVpRL1lBMmRnaEx5T1NDdGdvVHhNREh5Mml3dXBPdEJBPT0K",
       "url": "https://tarnveil.ru/download/tarnveil-tauri-setup.exe"
     }
   }

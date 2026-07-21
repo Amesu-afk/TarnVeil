@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { FastifyInstance } from 'fastify'
-import { authHeader, closeApp, makeApp, prisma, registerUser, type TestUser } from './helpers'
+import { authHeader, closeApp, makeApp, prisma, promoteToGlobalAdmin, registerUser, type TestUser } from './helpers'
 
 interface SystemBody {
   cpu: { percent: number; cores: number; load1: number; load5: number; load15: number }
@@ -19,10 +19,10 @@ describe('показатели сервера для дашборда (/admin/sy
 
   beforeAll(async () => {
     app = await makeApp()
-    // 'test-admin' — фиксированный логин из ADMIN_USERS в vitest.config.ts (как в reports.test.ts);
-    // test.db между запусками не сбрасывается, поэтому сначала чистим возможный дубль.
+    // Фиксированное имя упрощает очистку общей тестовой БД между прогонами.
     await prisma.user.deleteMany({ where: { username: 'test-admin' } })
     admin = await registerUser(app, { username: 'test-admin' })
+    await promoteToGlobalAdmin(admin)
     user = await registerUser(app)
   })
 

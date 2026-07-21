@@ -231,8 +231,21 @@ export async function groupDmRoutes(app: FastifyInstance) {
     const existing = new Set(group.members.map(m => m.userId))
     const toAdd = Array.from(new Set(memberIds)).filter(id => typeof id === 'string' && !existing.has(id))
     if (group.members.length + toAdd.length > 10) return reply.code(400).send({ error: 'Максимум 10 участников в группе' })
-    
+
     if (toAdd.length > 0) {
+      // Та же проверка, что и при создании группы (см. POST /group-dms) — добавить можно
+      // только друзей. Заодно отсеивает несуществующие id: у них не найдётся ни одной дружбы.
+      const friendships = await prisma.friendship.count({
+        where: {
+          status: 'accepted',
+          OR: toAdd.flatMap((friendId) => [
+            { requesterId: user.userId, addresseeId: friendId },
+            { requesterId: friendId, addresseeId: user.userId }
+          ])
+        }
+      })
+      if (friendships !== toAdd.length) return reply.code(403).send({ error: 'В группу можно добавить только друзей' })
+
       await prisma.groupDmMember.createMany({
         data: toAdd.map(id => ({ groupId, userId: id }))
       })

@@ -11,7 +11,7 @@ import {
 import type { Socket } from 'socket.io-client'
 import { api } from '../lib/api'
 import { connectSocket, disconnectSocket } from '../lib/socket'
-import { configure as e2eeConfigure, encryptDmContent, decryptDmContent, decryptList } from '../lib/e2ee'
+import { activate as e2eeActivate, configure as e2eeConfigure, encryptDmContent, decryptDmContent, decryptList } from '../lib/e2ee'
 import { formatLastSeen } from '../lib/format'
 import { playNotification } from '../lib/sounds'
 import { useAppCtx } from './AppContext'
@@ -225,6 +225,10 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   // Привязываем модуль E2EE к текущей сессии до того, как дочерние страницы начнут
   // расшифровывать (на перезагрузке приватный ключ поднимется с устройства из IndexedDB).
   e2eeConfigure(token, meId)
+
+  useEffect(() => {
+    e2eeActivate(token, meId)
+  }, [token, meId])
 
   const [onlineUsers, setOnlineUsers] = useState<PersonUser[]>([])
   const [lastSeenById, setLastSeenById] = useState<Record<string, string>>({})

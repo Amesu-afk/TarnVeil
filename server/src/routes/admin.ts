@@ -7,6 +7,7 @@ import { isAdmin } from '../lib/auth'
 import { logAdminAction } from '../lib/audit'
 import { disconnectUser, getPresenceStats } from '../lib/realtime'
 import { requireActiveUser } from '../lib/requireActiveUser'
+import { revokeTarnMediaUser } from '../lib/tarnmediaAdmin'
 import { UPLOAD_DIR } from './upload'
 
 // Дата «по Москве» (UTC+3, переходов на летнее время нет с 2014): пользователи в РФ,
@@ -88,7 +89,7 @@ async function uploadsUsage(): Promise<{ bytes: number; files: number } | null> 
   }
 }
 
-// Роуты модерации — доступны только глобальному администратору (см. ADMIN_USERS в .env).
+// Роуты модерации — доступны только глобальному администратору из БД.
 export async function adminRoutes(app: FastifyInstance) {
   // Список всех пользователей со статистикой и статусом бана — основа админ-панели.
   app.get('/admin/users', async (request, reply) => {
@@ -104,6 +105,7 @@ export async function adminRoutes(app: FastifyInstance) {
         displayName: true,
         avatarUrl: true,
         isGuest: true,
+        isGlobalAdmin: true,
         createdAt: true,
         lastSeenAt: true,
         bannedAt: true,
@@ -112,8 +114,13 @@ export async function adminRoutes(app: FastifyInstance) {
         _count: { select: { messages: true, ownedServers: true, memberships: true } }
       }
     })
-    // Флаг админа считаем на сервере (по логину) — клиенту, чтобы прятать опасные действия.
-    return reply.send({ users: users.map((u) => ({ ...u, isAdmin: isAdmin({ username: u.username }) })) })
+    // Флаг админа считается на сервере по БД — клиенту, чтобы прятать опасные действия.
+    return reply.send({
+      users: users.map(({ isGlobalAdmin, ...publicUser }) => ({
+        ...publicUser,
+        isAdmin: isAdmin({ isGlobalAdmin })
+      }))
+    })
   })
 
   // Забанить пользователя (обратимо). days: число дней или null/0 = бессрочно. Кикаем его сокеты.
@@ -126,20 +133,29 @@ export async function adminRoutes(app: FastifyInstance) {
     const body = (request.body ?? {}) as { reason?: string; days?: number | null }
     if (userId === user.userId) return reply.code(400).send({ error: 'Нельзя забанить самого себя' })
 
-    const target = await prisma.user.findUnique({ where: { id: userId }, select: { username: true } })
+    const target = await prisma.user.findUnique({ where: { id: userId }, select: { username: true, isGlobalAdmin: true } })
     if (!target) return reply.code(404).send({ error: 'Пользователь не найден' })
-    if (isAdmin({ username: target.username }))
+    if (isAdmin(target))
       return reply.code(400).send({ error: 'Нельзя забанить другого администратора' })
 
     const days = typeof body.days === 'number' && body.days > 0 ? body.days : null
     const reason = (body.reason ?? '').trim().slice(0, 500) || null
     const bannedUntil = days ? new Date(Date.now() + days * 86400000) : null
 
-    await prisma.user.update({
+    const updated = await prisma.user.update({
       where: { id: userId },
       data: { bannedAt: new Date(), bannedUntil, bannedReason: reason, sessionVersion: { increment: 1 } }
     })
-    disconnectUser(userId) // мгновенно выкидываем из реального времени
+    disconnectUser(userId) // revoke Socket.IO even if the SFU control plane is unavailable
+    // sessionVersion stops fresh SFU joins via the API validation endpoint;
+    // this call removes an already connected peer in every room immediately.
+    let mediaRevocationError: unknown
+    try {
+      await revokeTarnMediaUser(userId, updated.sessionVersion)
+    } catch (error) {
+      mediaRevocationError = error
+      request.log.error({ error, userId }, 'failed to revoke TarnMedia sessions after ban')
+    }
     await logAdminAction(
       user,
       'ban',
@@ -148,6 +164,9 @@ export async function adminRoutes(app: FastifyInstance) {
       `${days ? days + ' дн.' : 'бессрочно'}${reason ? ' · ' + reason : ''}`,
       target.username
     )
+    if (mediaRevocationError) {
+      return reply.code(503).send({ error: 'Бан применён, но активные звонки пока не удалось завершить. Проверьте TarnMedia и повторите действие.', code: 'media_revocation_pending' })
+    }
     return reply.send({ ok: true, bannedUntil })
   })
 
@@ -158,7 +177,7 @@ export async function adminRoutes(app: FastifyInstance) {
     if (!isAdmin(user)) return reply.code(403).send({ error: 'Только для администратора' })
 
     const { userId } = request.params as { userId: string }
-    const target = await prisma.user.findUnique({ where: { id: userId }, select: { username: true } })
+    const target = await prisma.user.findUnique({ where: { id: userId }, select: { username: true, isGlobalAdmin: true } })
     if (!target) return reply.code(404).send({ error: 'Пользователь не найден' })
 
     await prisma.user.update({
@@ -353,14 +372,21 @@ export async function adminRoutes(app: FastifyInstance) {
     const { userId } = request.params as { userId: string }
     if (userId === user.userId) return reply.code(400).send({ error: 'Нельзя удалить самого себя' })
 
-    const target = await prisma.user.findUnique({ where: { id: userId }, select: { username: true } })
+    const target = await prisma.user.findUnique({ where: { id: userId }, select: { username: true, isGlobalAdmin: true } })
     if (!target) return reply.code(404).send({ error: 'Пользователь не найден' })
-    if (isAdmin({ username: target.username }))
+    if (isAdmin(target))
       return reply.code(400).send({ error: 'Нельзя удалить другого администратора' })
 
     // Порядок важен (FK): сначала его серверы (каскадом уйдут их каналы→сообщения,
     // участники, приглашения), затем его сообщения в чужих серверах (у Message.author
     // каскада нет), потом сам пользователь (его Membership уйдут каскадом).
+    try {
+      await revokeTarnMediaUser(userId)
+    } catch (error) {
+      request.log.error({ error, userId }, 'failed to revoke TarnMedia sessions before admin account deletion')
+      return reply.code(503).send({ error: 'Не удалось безопасно завершить активные звонки пользователя. Повторите попытку позже.' })
+    }
+    disconnectUser(userId)
     await prisma.$transaction([
       prisma.server.deleteMany({ where: { ownerId: userId } }),
       prisma.message.deleteMany({ where: { authorId: userId } }),

@@ -26,6 +26,12 @@ import {
   summarizeGroupDmReactions
 } from './lib/groupDmMessage'
 
+// Роль глобального администратора всегда берётся из БД в socket middleware, а не
+// из JWT. Это не позволяет старому или поддельному claim влиять на доступ.
+interface SocketUser extends TokenPayload {
+  isGlobalAdmin: boolean
+}
+
 interface SendMessagePayload {
   channelId: string
   content: string
@@ -177,7 +183,7 @@ const activeCalls = new Map<string, CallState>()
 
 // Пространственные аудио-комнаты: room("spatial:<serverId>") -> Map<socketId, участник+координаты>.
 // Координаты нормированы [0..1] (не зависят от размера холста). Звук участников клиент глушит
-// по расстоянию сам (LiveKit setVolume) — сервер лишь синхронизирует позиции.
+// по расстоянию сам (через локальное управление громкостью) — сервер лишь синхронизирует позиции.
 interface SpatialMember {
   userId: string
   username: string
@@ -263,7 +269,7 @@ function broadcastVoiceState(io: Server) {
   }
 }
 
-// Имя LiveKit-комнаты для звонка пары (детерминированно — обе стороны вычисляют одинаково)
+// Имя TarnMedia-комнаты для звонка пары (детерминированно — обе стороны вычисляют одинаково)
 function dmRoom(a: string, b: string): string {
   return 'dmcall:' + [a, b].sort().join('_')
 }
@@ -565,10 +571,9 @@ export function setupSocket(io: Server) {
     const token = socket.handshake.auth?.token as string | undefined
     const user = token ? verifyToken(token) : null
     if (!user) return next(new Error('unauthorized'))
-    socket.data.user = user
     const db = await prisma.user.findUnique({
       where: { id: user.userId },
-      select: { displayName: true, avatarUrl: true, statusText: true, bannedAt: true, bannedUntil: true, sessionVersion: true }
+      select: { displayName: true, avatarUrl: true, statusText: true, isGlobalAdmin: true, bannedAt: true, bannedUntil: true, sessionVersion: true }
     })
     if (!db) return next(new Error('unauthorized'))
     // Бан проверяем раньше sessionVersion — бан тоже увеличивает версию (admin.ts),
@@ -577,6 +582,7 @@ export function setupSocket(io: Server) {
     if (banActive(db)) return next(new Error('banned'))
     // Токен отозван (бан уже отловлен выше; тут — смена пароля после выпуска токена)
     if ((user.sessionVersion ?? 0) !== db.sessionVersion) return next(new Error('unauthorized'))
+    socket.data.user = { ...user, isGlobalAdmin: db.isGlobalAdmin } satisfies SocketUser
     socket.data.displayName = db?.displayName || user.username
     socket.data.avatarUrl = db?.avatarUrl ?? null
     socket.data.statusText = db?.statusText ?? null
@@ -592,7 +598,7 @@ export function setupSocket(io: Server) {
   })
 
   io.on('connection', (socket) => {
-    const user = socket.data.user as TokenPayload
+    const user = socket.data.user as SocketUser
     const displayName = (socket.data.displayName as string) || user.username
 
     // Безопасная регистрация обработчиков:
@@ -1362,7 +1368,7 @@ export function setupSocket(io: Server) {
       io.to(`user:${toUserId}`).emit('dm_typing', { fromUserId: user.userId, name: displayName })
     })
 
-    // --- Звонки 1-на-1 (голос). Сигналинг-реле; медиа — в LiveKit-комнате dmcall:* ---
+    // --- Звонки 1-на-1 (голос). Сигналинг-реле; медиа — в TarnMedia-комнате dmcall:* ---
     on('call_invite', async (p?: { toUserId?: string; room?: string }) => {
       const toUserId = p?.toUserId
       const existingRoom = p?.room
@@ -1493,7 +1499,7 @@ export function setupSocket(io: Server) {
         return
       }
 
-      // Ответ мог прийти одновременно с локальной ошибкой LiveKit. В этом случае
+      // Ответ мог прийти одновременно с локальной ошибкой медиа-подключения. В этом случае
       // cancel превращается в обычный выход инициатора из уже принятого звонка.
       const participantLeft = removeCallSocket(call, socket.id, user.userId, user.username)
       if (!participantLeft) return

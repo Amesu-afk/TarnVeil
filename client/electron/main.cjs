@@ -1,6 +1,8 @@
 // Главный процесс Electron — создаёт окно приложения.
 // Это обычный Node-процесс (CommonJS), поэтому файл с расширением .cjs.
-const { app, BrowserWindow, session, shell, ipcMain, safeStorage, net, desktopCapturer, screen } = require('electron')
+const { app, BrowserWindow, session, shell, ipcMain, safeStorage, desktopCapturer, screen } = require('electron')
+const crypto = require('crypto')
+const https = require('https')
 const path = require('path')
 const fs = require('fs')
 
@@ -8,6 +10,92 @@ const fs = require('fs')
 // что и на клиенте) — рендерер передаёт URL, и без этой проверки скомпрометированная
 // страница могла бы попросить главный процесс скачать и запустить произвольный exe.
 const UPDATE_HOST = 'tarnveil.ru'
+
+function requireTrustedUpdateUrl(value) {
+  let target
+  try {
+    target = value instanceof URL ? value : new URL(String(value))
+  } catch {
+    throw new Error('Invalid update URL')
+  }
+  if (target.protocol !== 'https:' || target.hostname.toLowerCase() !== UPDATE_HOST || (target.port && target.port !== '443')) {
+    throw new Error(`Updates are allowed only from ${UPDATE_HOST}`)
+  }
+  return target
+}
+
+function requireSha256(value) {
+  const hash = typeof value === 'string' ? value.trim().toLowerCase() : ''
+  if (!/^[a-f0-9]{64}$/.test(hash)) throw new Error('A valid SHA-256 is required for an update')
+  return hash
+}
+
+function downloadUpdate(target, installerPath, event, redirectsLeft = 3) {
+  return new Promise((resolve, reject) => {
+    const request = https.get(target, (response) => {
+      const status = response.statusCode ?? 0
+      if (status >= 300 && status < 400 && response.headers.location) {
+        response.resume()
+        if (redirectsLeft <= 0) {
+          reject(new Error('Too many update download redirects'))
+          return
+        }
+        let redirected
+        try {
+          redirected = requireTrustedUpdateUrl(new URL(response.headers.location, target))
+        } catch (error) {
+          reject(error)
+          return
+        }
+        downloadUpdate(redirected, installerPath, event, redirectsLeft - 1).then(resolve, reject)
+        return
+      }
+      if (status !== 200) {
+        response.resume()
+        reject(new Error(`Update server returned ${status}`))
+        return
+      }
+
+      const rawLength = response.headers['content-length']
+      const totalBytes = Number(Array.isArray(rawLength) ? rawLength[0] : rawLength ?? 0) || 0
+      let bytesDownloaded = 0
+      const hash = crypto.createHash('sha256')
+      const out = fs.createWriteStream(installerPath, { flags: 'wx' })
+      let settled = false
+      const fail = (error) => {
+        if (settled) return
+        settled = true
+        out.destroy()
+        reject(error)
+      }
+
+      out.on('error', fail)
+      response.on('error', fail)
+      response.on('data', (chunk) => {
+        bytesDownloaded += chunk.length
+        hash.update(chunk)
+        if (!event.sender.isDestroyed()) {
+          event.sender.send('update-download-progress', {
+            percent: totalBytes ? Math.min(100, Math.round((bytesDownloaded / totalBytes) * 100)) : 0,
+            bytesDownloaded,
+            totalBytes
+          })
+        }
+      })
+      out.on('finish', () => {
+        out.close((error) => {
+          if (error) return fail(error)
+          if (settled) return
+          settled = true
+          resolve({ sha256: hash.digest('hex'), bytesDownloaded })
+        })
+      })
+      response.pipe(out)
+    })
+    request.setTimeout(60_000, () => request.destroy(new Error('Update download timed out')))
+    request.on('error', reject)
+  })
+}
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -120,47 +208,20 @@ ipcMain.handle('app-get-version', () => app.getVersion())
 // Скачать установщик во временную папку и запустить. Качает главный процесс: у страницы
 // (file://) нет ни прав писать на диск, ни возможности запустить exe. Прогресс шлём
 // рендереру событиями update-download-progress — модалка рисует полосу загрузки.
-ipcMain.handle('update-download-install', async (event, url) => {
-  let target
+ipcMain.handle('update-download-install', async (event, url, expectedSha256) => {
+  const target = requireTrustedUpdateUrl(url)
+  const sha256 = requireSha256(expectedSha256)
+  const downloadDir = await fs.promises.mkdtemp(path.join(app.getPath('temp'), 'tarnveil-update-'))
+  const installerPath = path.join(downloadDir, 'tarnveil-setup.exe')
   try {
-    target = new URL(String(url))
-  } catch {
-    throw new Error('Некорректный адрес обновления')
+    const downloaded = await downloadUpdate(target, installerPath, event)
+    if (!crypto.timingSafeEqual(Buffer.from(downloaded.sha256, 'hex'), Buffer.from(sha256, 'hex'))) {
+      throw new Error('Контрольная сумма установщика не совпала — обновление отменено')
+    }
+  } catch (error) {
+    await fs.promises.rm(downloadDir, { recursive: true, force: true }).catch(() => {})
+    throw error
   }
-  if (target.protocol !== 'https:' || target.hostname !== UPDATE_HOST) {
-    throw new Error(`Обновления разрешены только с ${UPDATE_HOST}`)
-  }
-
-  const installerPath = path.join(app.getPath('temp'), 'tarnveil-setup.exe')
-  await new Promise((resolve, reject) => {
-    const request = net.request(target.toString())
-    request.on('response', (response) => {
-      if (response.statusCode !== 200) {
-        reject(new Error(`Сервер обновлений вернул ${response.statusCode}`))
-        return
-      }
-      const rawLength = response.headers['content-length']
-      const totalBytes = Number(Array.isArray(rawLength) ? rawLength[0] : rawLength ?? 0) || 0
-      let bytesDownloaded = 0
-      const out = fs.createWriteStream(installerPath)
-      out.on('error', reject)
-      response.on('data', (chunk) => {
-        bytesDownloaded += chunk.length
-        out.write(chunk)
-        if (!event.sender.isDestroyed()) {
-          event.sender.send('update-download-progress', {
-            percent: totalBytes ? Math.round((bytesDownloaded / totalBytes) * 100) : 0,
-            bytesDownloaded,
-            totalBytes
-          })
-        }
-      })
-      response.on('end', () => out.end(resolve))
-      response.on('error', reject)
-    })
-    request.on('error', reject)
-    request.end()
-  })
 
   const openError = await shell.openPath(installerPath)
   if (openError) throw new Error(openError)

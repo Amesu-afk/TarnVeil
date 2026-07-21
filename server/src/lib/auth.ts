@@ -13,16 +13,11 @@ if (!process.env.JWT_SECRET) {
 }
 const JWT_SECRET = process.env.JWT_SECRET ?? 'dev-secret-please-change-me'
 
-// Логины администраторов берём из .env (ADMIN_USERS, через запятую). Роль вычисляется
-// от логина из подписанного токена — подделать с клиента нельзя.
-const ADMIN_USERS = (process.env.ADMIN_USERS ?? '')
-  .split(',')
-  .map((s) => s.trim().toLowerCase())
-  .filter(Boolean)
-
-// Является ли пользователь глобальным админом (по логину)
-export function isAdmin(user: { username: string } | null | undefined): boolean {
-  return !!user && ADMIN_USERS.includes(user.username.toLowerCase())
+// Глобальная роль хранится в БД и привязана к неизменяемому User.id. В JWT её
+// намеренно нет: request/socket сначала получает актуальное значение из БД.
+// Выдача роли выполняется только обслуживающим скриптом admin:bootstrap.
+export function isAdmin(user: { isGlobalAdmin: boolean } | null | undefined): boolean {
+  return !!user?.isGlobalAdmin
 }
 
 // Превращаем пароль в безопасный хэш (в базе храним только хэш, не сам пароль)

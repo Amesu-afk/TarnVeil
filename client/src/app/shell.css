@@ -1797,6 +1797,13 @@ button:is(
   height: min(620px, 86vh);
   overflow-y: hidden;
 }
+/* Настройки рендерятся порталом в document.body. Держим их выше полноэкранного
+   интерфейса звонка и входящего вызова, иначе окно остаётся открытым, но
+   оказывается под .incall-overlay (z-index: 120). Не поднимаем все модалки:
+   это нужно только для настроек, которые доступны во время звонка. */
+.ui-modal-overlay.settings-overlay {
+  z-index: 220;
+}
 .settings-layout {
   display: flex;
   gap: var(--sp-5);

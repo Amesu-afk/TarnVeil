@@ -1,8 +1,11 @@
 // Пересчёт SHA-256 свежесобранных Windows-сборок и запись в public/desktop-release.json.
 // Запускается автоматически в конце `npm run dist:win` и `npm run dist:tauri` — манифест
 // обязан совпадать с exe, которые уйдут на /download/ (по нему и сайт показывает хэш,
-// и Tauri-апдейтер сверяет скачанное). Отсутствующие артефакты пропускаются с предупреждением:
-// скрипт общий для обеих сборок, а собирают их по отдельности.
+// и Tauri-апдейтер сверяет скачанное). Манифест один на все Windows-сборки, поэтому
+// пишется он только когда ВСЕ артефакты текущей версии уже собраны: иначе
+// desktop-release.json объявил бы новую версию со старыми хэшами. Собирая Electron и Tauri
+// по отдельности, ожидайте падения на первой из двух сборок — артефакты при этом уже
+// готовы, и вторая сборка допишет манифест целиком.
 const { createHash } = require('node:crypto')
 const { readFileSync, writeFileSync, statSync, existsSync } = require('node:fs')
 const { join } = require('node:path')
@@ -49,12 +52,14 @@ if (tauri) {
   updated.push('tauri compatibility bridge')
 } else missing.push('tauri compatibility bridge')
 
-if (manifest.version !== version) {
-  throw new Error(`desktop-release.json has ${manifest.version}, but Electron package has ${version}`)
-}
 if (missing.length > 0) {
   throw new Error(`Release artifacts are missing: ${missing.join(', ')}`)
 }
 
+// desktop-release.json is the *published output* of this build, not a second
+// source of version truth. It commonly contains the previous release before a
+// new installer exists, so validate artifacts first and then update it here.
+manifest.version = version
+manifest.publishedAt = process.env.RELEASE_PUBLISHED_AT || new Date().toISOString().slice(0, 10)
 writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n')
 console.log(`desktop-release.json: sha256 обновлены для ${version}: ${updated.join(', ') || 'ничего'}`)

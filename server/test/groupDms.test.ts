@@ -93,3 +93,55 @@ describe('group DM message features', () => {
     expect(response.statusCode).toBe(403)
   })
 })
+
+describe('group DM membership', () => {
+  let app: FastifyInstance
+  let owner: TestUser
+  let friend: TestUser
+  let stranger: TestUser
+  let groupId: string
+
+  beforeAll(async () => {
+    app = await makeApp()
+    owner = await registerUser(app)
+    friend = await registerUser(app)
+    stranger = await registerUser(app)
+
+    await prisma.friendship.create({
+      data: { requesterId: owner.id, addresseeId: friend.id, status: 'accepted' }
+    })
+
+    const group = await prisma.groupDm.create({
+      data: { name: 'Membership group', ownerId: owner.id, members: { create: [{ userId: owner.id }] } }
+    })
+    groupId = group.id
+  })
+
+  afterAll(async () => {
+    await closeApp(app)
+  })
+
+  it('rejects adding someone who is not a friend of the owner', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: `/group-dms/${groupId}/members`,
+      headers: authHeader(owner),
+      payload: { memberIds: [stranger.id] }
+    })
+    expect(response.statusCode).toBe(403)
+    const members = await prisma.groupDmMember.findMany({ where: { groupId } })
+    expect(members.some((m) => m.userId === stranger.id)).toBe(false)
+  })
+
+  it('allows adding a friend of the owner', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: `/group-dms/${groupId}/members`,
+      headers: authHeader(owner),
+      payload: { memberIds: [friend.id] }
+    })
+    expect(response.statusCode).toBe(200)
+    const members = await prisma.groupDmMember.findMany({ where: { groupId } })
+    expect(members.some((m) => m.userId === friend.id)).toBe(true)
+  })
+})

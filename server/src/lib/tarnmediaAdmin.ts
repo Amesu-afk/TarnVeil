@@ -1,6 +1,7 @@
 type TarnMediaControlCommand =
   | { action: 'closeRoom'; room: string; revokedBeforeMs: number }
   | { action: 'evictUser'; room: string; userId: string; revokedBeforeMs: number }
+  | { action: 'revokeUser'; userId: string; revokedBeforeMs: number; sessionVersion?: number }
 
 function controlConfiguration(): { url: string; secret: string } | null {
   const secret = process.env.TARNMEDIA_CONTROL_SECRET?.trim() ?? ''
@@ -21,9 +22,12 @@ function controlConfiguration(): { url: string; secret: string } | null {
   }
 }
 
-async function sendControl(command: TarnMediaControlCommand): Promise<void> {
+async function sendControl(command: TarnMediaControlCommand, required = false): Promise<boolean> {
   const config = controlConfiguration()
-  if (!config) return
+  if (!config) {
+    if (required) throw new Error('TarnMedia control is not configured')
+    return false
+  }
   try {
     const response = await fetch(`${config.url}/v1/control`, {
       method: 'POST',
@@ -35,8 +39,12 @@ async function sendControl(command: TarnMediaControlCommand): Promise<void> {
       signal: AbortSignal.timeout(3000),
     })
     if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    return true
   } catch (error) {
-    console.warn(`TarnMedia: control command ${command.action} failed for ${command.room}:`, error)
+    const target = 'room' in command ? command.room : command.userId
+    console.warn(`TarnMedia: control command ${command.action} failed for ${target}:`, error)
+    if (required) throw error
+    return false
   }
 }
 
@@ -54,4 +62,19 @@ export async function removeUserFromTarnMediaRooms(
   channelIds: string[]
 ): Promise<void> {
   await Promise.all([...channelIds, `spatial:${serverId}`].map((room) => removeUserFromTarnMediaRoom(room, userId)))
+}
+
+/**
+ * Revokes all current and still-valid TarnMedia credentials for a user. Unlike
+ * room eviction this is used for global bans and password changes, where we
+ * cannot know every DM/call room that user may currently occupy.
+ */
+export async function revokeTarnMediaUser(userId: string, activeSessionVersion?: number): Promise<void> {
+  const command: TarnMediaControlCommand = {
+    action: 'revokeUser',
+    userId,
+    revokedBeforeMs: Date.now(),
+    ...(activeSessionVersion === undefined ? {} : { sessionVersion: activeSessionVersion })
+  }
+  await sendControl(command, true)
 }

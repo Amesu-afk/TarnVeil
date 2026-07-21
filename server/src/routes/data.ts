@@ -453,7 +453,7 @@ export async function dataRoutes(app: FastifyInstance) {
       ejectUserFromServer(userId, serverId, channelIds)
       await removeUserFromMediaRooms(userId, target?.username, serverId, channelIds)
 
-      // Если последний участник удалил сообщество целиком, закрываем и сами LiveKit-комнаты.
+      // Если последний участник удалил сообщество целиком, закрываем и сами TarnMedia-комнаты.
       if (userId === server.ownerId && server.memberships.length === 1) {
         await Promise.all([...channelIds, `spatial:${serverId}`].map(deleteMediaRoom))
       }

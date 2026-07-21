@@ -21,6 +21,7 @@ interface AndroidRelease {
   versionName: string
   publishedAt?: string
   downloadUrl: string
+  sha256: string
   notes: string[]
 }
 
@@ -37,7 +38,7 @@ interface DownloadProgress {
 }
 
 interface NativeAppUpdatePlugin {
-  downloadAndInstall(options: { url: string }): Promise<void>
+  downloadAndInstall(options: { url: string; sha256: string }): Promise<void>
   addListener(
     eventName: 'downloadProgress',
     listener: (progress: DownloadProgress) => void,
@@ -76,12 +77,15 @@ function parseRelease(value: unknown): AndroidRelease | null {
     return null
   }
   if (downloadUrl.protocol !== 'https:' || downloadUrl.origin !== appOrigin()) return null
+  const sha256 = typeof candidate.sha256 === 'string' ? candidate.sha256.trim().toLowerCase() : ''
+  if (!/^[a-f0-9]{64}$/.test(sha256)) return null
 
   return {
     versionCode: Number(candidate.versionCode),
     versionName: candidate.versionName.trim(),
     publishedAt: typeof candidate.publishedAt === 'string' ? candidate.publishedAt : undefined,
     downloadUrl: downloadUrl.toString(),
+    sha256,
     notes: Array.isArray(candidate.notes)
       ? candidate.notes.filter((note): note is string => typeof note === 'string' && Boolean(note.trim()))
       : [],
@@ -173,7 +177,7 @@ export function AndroidUpdateProvider({ children }: { children: ReactNode }) {
       listener = await AppUpdate.addListener('downloadProgress', (next) => {
         if (mountedRef.current) setProgress(next)
       })
-      await AppUpdate.downloadAndInstall({ url: update.release.downloadUrl })
+      await AppUpdate.downloadAndInstall({ url: update.release.downloadUrl, sha256: update.release.sha256 })
       if (mountedRef.current) setInstalling(false)
     } catch (reason) {
       if (mountedRef.current) {

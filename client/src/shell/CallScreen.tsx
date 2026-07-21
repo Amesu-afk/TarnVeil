@@ -20,7 +20,7 @@ function fmtDur(sec: number): string {
   return `${m}:${String(s).padStart(2, '0')}`
 }
 
-// Качество связи (ConnectionQuality LiveKit) → подпись + цветовой класс
+// Качество связи TarnMedia → подпись + цветовой класс
 function qualityInfo(q: string | null): { label: string; cls: string } {
   if (q === 'excellent') return { label: 'Отличное', cls: 'good' }
   if (q === 'good') return { label: 'Хорошее', cls: 'good' }
@@ -74,7 +74,7 @@ function useDevices(active: boolean) {
   return devs
 }
 
-// Видео-плитка: подключает дорожку LiveKit (камера/экран) и подгоняет рамку под РЕАЛЬНЫЕ
+// Видео-плитка: подключает медиа-дорожку TarnMedia (камера/экран) и подгоняет рамку под РЕАЛЬНЫЕ
 // пропорции видео — портрет с телефона / ландшафт с компьютера. Рамка = наибольший
 // прямоугольник этих пропорций, влезающий в доступную область (меряем ResizeObserver'ом);
 // видео заполняет её object-fit:cover (пропорции совпадают → ни обрезки, ни чёрных полей).

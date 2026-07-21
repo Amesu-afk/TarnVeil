@@ -129,14 +129,10 @@ public class CallAudioPlugin extends Plugin implements SensorEventListener {
         if (!callActive || audioManager == null) return;
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            AudioDeviceInfo external = findExternalCommunicationDevice();
-            if (external != null) {
-                // Не выдёргиваем звук из подключённых наушников/Bluetooth.
-                // A2DP may be listed but cannot become a bidirectional call
-                // device on some Android builds. Fall through instead of
-                // leaving a stale loudspeaker route.
-                if (applyCommunicationDevice(external)) return;
-            }
+            // Try every bidirectional headset in a deterministic order. Some
+            // phones list A2DP before SCO even though A2DP cannot carry a call
+            // microphone; choosing the first item used to fall back to speaker.
+            if (applyExternalCommunicationDevice()) return;
 
             int preferredType = nearEar
                 ? AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
@@ -151,7 +147,10 @@ public class CallAudioPlugin extends Plugin implements SensorEventListener {
 
         // До Android 12 setCommunicationDevice отсутствует: false отдаёт системе
         // разговорный динамик/гарнитуру, true — нижний громкий динамик.
-        boolean speakerphone = !hasExternalOutput() && !nearEar;
+        // A2DP is output-only on many devices and cannot safely stand in for
+        // a voice-call headset. Treat only a communication-capable route as
+        // external here, otherwise the phone can end up silent off-speaker.
+        boolean speakerphone = !hasExternalCommunicationOutput() && !nearEar;
         if (audioManager.isSpeakerphoneOn() != speakerphone) {
             audioManager.setSpeakerphoneOn(speakerphone);
         }
@@ -176,36 +175,46 @@ public class CallAudioPlugin extends Plugin implements SensorEventListener {
         return null;
     }
 
-    private AudioDeviceInfo findExternalCommunicationDevice() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null;
+    private boolean applyExternalCommunicationDevice() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false;
         AudioDeviceInfo current = audioManager.getCommunicationDevice();
-        if (current != null && isExternalDevice(current.getType())) return current;
-        for (AudioDeviceInfo device : audioManager.getAvailableCommunicationDevices()) {
-            if (isExternalDevice(device.getType())) return device;
-        }
-        return null;
-    }
+        if (current != null && isExternalCommunicationDevice(current.getType())) return true;
 
-    private boolean hasExternalOutput() {
-        for (AudioDeviceInfo device : audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
-            if (isExternalDevice(device.getType())) return true;
+        int[] priority = {
+            AudioDeviceInfo.TYPE_BLE_HEADSET,
+            AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+            AudioDeviceInfo.TYPE_USB_HEADSET,
+            AudioDeviceInfo.TYPE_WIRED_HEADSET,
+            AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+            AudioDeviceInfo.TYPE_USB_DEVICE,
+            AudioDeviceInfo.TYPE_USB_ACCESSORY,
+            AudioDeviceInfo.TYPE_HEARING_AID,
+        };
+        List<AudioDeviceInfo> devices = audioManager.getAvailableCommunicationDevices();
+        for (int type : priority) {
+            for (AudioDeviceInfo device : devices) {
+                if (device.getType() == type && applyCommunicationDevice(device)) return true;
+            }
         }
         return false;
     }
 
-    private boolean isExternalDevice(int type) {
+    private boolean hasExternalCommunicationOutput() {
+        for (AudioDeviceInfo device : audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
+            if (isExternalCommunicationDevice(device.getType())) return true;
+        }
+        return false;
+    }
+
+    private boolean isExternalCommunicationDevice(int type) {
         return type == AudioDeviceInfo.TYPE_WIRED_HEADSET
             || type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES
             || type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
-            || type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
             || type == AudioDeviceInfo.TYPE_USB_DEVICE
             || type == AudioDeviceInfo.TYPE_USB_ACCESSORY
             || type == AudioDeviceInfo.TYPE_USB_HEADSET
             || type == AudioDeviceInfo.TYPE_HEARING_AID
-            || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && (
-                type == AudioDeviceInfo.TYPE_BLE_HEADSET
-                    || type == AudioDeviceInfo.TYPE_BLE_SPEAKER
-            ));
+            || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && type == AudioDeviceInfo.TYPE_BLE_HEADSET);
     }
 
     private void stopCallAudio(Activity activity) {

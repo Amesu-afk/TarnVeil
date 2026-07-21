@@ -399,7 +399,10 @@ export class TarnMediaTransport {
   setTransmitPolicy(mode: TarnMediaTransmitMode, threshold: number): void {
     // Voice activation needs an AudioContext analyser. Keep direct capture on
     // Android instead, otherwise echo cancellation no longer sees the output.
-    this.transmitMode = this.options.androidAudioPath && mode === 'vad' ? 'open' : mode
+    // Native Android calls keep a direct microphone path so the platform AEC
+    // continues to work. Neither keyboard PTT nor Web Audio VAD is reliable
+    // there, therefore never leave the microphone gated on a phone.
+    this.transmitMode = this.options.androidAudioPath ? 'open' : mode
     this.vadThreshold = Math.max(0, Math.min(1, threshold))
     if (this.microphoneTrack && this.needsMicGraph() && !this.micAnalyser) {
       void this.restartMicrophone(this.options.micId, this.options.audioProcessing)

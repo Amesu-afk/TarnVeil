@@ -20,8 +20,8 @@ const REF_LIMIT = 20
 //  - вложение поста форума → та же проверка, что у самого обсуждения
 //  - аватарки/баннеры и ещё не прикреплённые файлы (только что загруженные,
 //    сироты до фоновой уборки) → любой вошедший
-export async function canViewUpload(user: { id: string; username: string }, filename: string): Promise<boolean> {
-  if (isAdmin({ username: user.username })) return true
+export async function canViewUpload(user: { id: string; isGlobalAdmin: boolean }, filename: string): Promise<boolean> {
+  if (isAdmin(user)) return true
   const url = `/uploads/${filename}`
   let referenced = false
 
@@ -108,7 +108,7 @@ export async function uploadsGuard(request: FastifyRequest, reply: FastifyReply)
 
   const user = await prisma.user.findUnique({
     where: { id: payload.userId },
-    select: { id: true, username: true, sessionVersion: true, bannedAt: true, bannedUntil: true, bannedReason: true }
+    select: { id: true, isGlobalAdmin: true, sessionVersion: true, bannedAt: true, bannedUntil: true, bannedReason: true }
   })
   if (!user || user.sessionVersion !== payload.sessionVersion) {
     reply.code(401).send({ error: 'Не авторизован' })

@@ -49,3 +49,9 @@ export async function registerUser(
 export function authHeader(user: TestUser): { authorization: string } {
   return { authorization: `Bearer ${user.token}` }
 }
+
+// Токен не несёт глобальную роль: requireActiveUser всегда читает её из БД.
+// Поэтому тот же JWT можно использовать сразу после служебного повышения.
+export async function promoteToGlobalAdmin(user: TestUser): Promise<void> {
+  await prisma.user.update({ where: { id: user.id }, data: { isGlobalAdmin: true } })
+}

@@ -15,7 +15,7 @@ import { useAppCtx } from './AppContext'
 import { useAppData, type PersonUser } from './AppData'
 
 // Глобальное голосовое состояние новой оболочки: голосовые каналы (V1) + звонки друзьям (V2).
-// Держит хук useVoice (LiveKit или TarnMedia) и сокет-сигналинг звонков. Живёт в AppShell — голос/звонок
+// Держит хук useVoice (TarnMedia) и сокет-сигналинг звонков. Живёт в AppShell — голос/звонок
 // не прерываются при переходах между страницами.
 
 interface IncomingCall {

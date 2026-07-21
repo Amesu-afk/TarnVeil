@@ -3,7 +3,7 @@ import type { Socket } from 'socket.io-client'
 
 // Пространственная аудио-комната: синхронизация позиций участников по сокету и расчёт громкости
 // по расстоянию. Координаты нормированы [0..1] (не зависят от размера холста). Громкость
-// применяется через setSpatialGains из useVoice (LiveKit setVolume per-participant).
+// применяется через setSpatialGains из useVoice (громкость TarnMedia по участникам).
 
 export interface SpatialPeer {
   userId: string

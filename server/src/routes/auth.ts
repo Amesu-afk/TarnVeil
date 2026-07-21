@@ -14,11 +14,13 @@ import { acceptUploadUrl } from '../lib/attachment'
 import { banActive, banMessage } from '../lib/ban'
 import { requireActiveUser } from '../lib/requireActiveUser'
 import { disconnectUserStaleSockets } from '../lib/realtime'
+import { revokeTarnMediaUser } from '../lib/tarnmediaAdmin'
 
 interface AuthBody {
   username?: string
   password?: string
   displayName?: string
+  encPrivKey?: string
 }
 
 // Общий select для "текущий пользователь" — используется во всех эндпоинтах, которые
@@ -32,16 +34,23 @@ const ME_SELECT = {
   displayName: true,
   avatarUrl: true,
   isGuest: true,
+  isGlobalAdmin: true,
   notifyDm: true,
   notifyMention: true,
   notifyCall: true,
   dndEnabled: true
 } as const
 
-// Имя занято — проверяем БЕЗ учёта регистра. Иначе «Amesu1» и «amesu1» были бы
-// разными записями (в SQLite уникальность регистрозависима), и кто-то мог бы
-// зарегистрировать админский логин в другом регистре и получить права —
-// isAdmin() сравнивает имя в нижнем регистре. Регистраций мало и они под rate-limit,
+function publicUser<T extends { isGlobalAdmin: boolean }>(user: T) {
+  const { isGlobalAdmin: _isGlobalAdmin, ...safeUser } = user
+  return { ...safeUser, isAdmin: isAdmin(user) }
+}
+
+function validEncryptedPrivateKey(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0 && value.length <= 4000 && /^[A-Za-z0-9+/=]+$/.test(value)
+}
+
+// Имя занято — проверяем БЕЗ учёта регистра. Регистраций мало и они под rate-limit,
 // поэтому скан всех имён тут допустим (при росте — отдельная нормализованная колонка).
 // excludeId — для закрепления гостя: своё текущее имя не считается занятым.
 async function usernameTaken(username: string, excludeId?: string): Promise<boolean> {
@@ -91,7 +100,7 @@ export async function authRoutes(app: FastifyInstance) {
         displayName: user.displayName,
         avatarUrl: user.avatarUrl,
         isGuest: user.isGuest,
-        isAdmin: isAdmin({ username: user.username })
+        isAdmin: isAdmin(user)
       }
     })
   })
@@ -127,7 +136,7 @@ export async function authRoutes(app: FastifyInstance) {
         displayName: user.displayName,
         avatarUrl: user.avatarUrl,
         isGuest: true,
-        isAdmin: false
+        isAdmin: isAdmin(user)
       }
     })
   })
@@ -140,20 +149,22 @@ export async function authRoutes(app: FastifyInstance) {
     const active = await requireActiveUser(request, reply)
     if (!active) return
 
-    const { username, password } = (request.body ?? {}) as AuthBody
+    const { username, password, encPrivKey } = (request.body ?? {}) as AuthBody
     if (!username || !password) return reply.code(400).send({ error: 'Укажи имя и пароль' })
     const uErr = usernameError(username)
     if (uErr) return reply.code(400).send({ error: uErr })
     const pErr = passwordError(password)
     if (pErr) return reply.code(400).send({ error: pErr })
+    if (encPrivKey !== undefined && !validEncryptedPrivateKey(encPrivKey)) {
+      return reply.code(400).send({ error: 'Некорректный зашифрованный ключ' })
+    }
     const cleanUsername = username.trim()
 
     const user = await prisma.user.findUnique({ where: { id: active.userId } })
     if (!user) return reply.code(404).send({ error: 'Пользователь не найден' })
     if (!user.isGuest) return reply.code(400).send({ error: 'Аккаунт уже закреплён' })
 
-    // Регистронезависимо, как в /auth/register — иначе гость мог бы занять админский
-    // логин в другом регистре и получить права (isAdmin сравнивает в нижнем регистре).
+    // Регистронезависимо, как в /auth/register.
     if (await usernameTaken(cleanUsername, user.id)) {
       return reply.code(409).send({ error: 'Это имя уже занято' })
     }
@@ -166,17 +177,29 @@ export async function authRoutes(app: FastifyInstance) {
         username: cleanUsername,
         passwordHash: await hashPassword(password),
         isGuest: false,
-        sessionVersion: { increment: 1 }
+        sessionVersion: { increment: 1 },
+        ...(encPrivKey ? { encPrivKey } : {})
       },
       select: { ...ME_SELECT, sessionVersion: true }
     })
     disconnectUserStaleSockets(updated.id, updated.sessionVersion)
+    // TarnMedia holds media connections outside Socket.IO. A new sessionVersion
+    // blocks new joins at the SFU, while this control call removes peers that
+    // were already connected with the old guest session.
+    let mediaRevocationPending = false
+    try {
+      await revokeTarnMediaUser(updated.id, updated.sessionVersion)
+    } catch (error) {
+      mediaRevocationPending = true
+      request.log.error({ error, userId: updated.id }, 'failed to revoke TarnMedia sessions after account claim')
+    }
     const token = signToken({ userId: updated.id, username: updated.username, sessionVersion: updated.sessionVersion })
     const { sessionVersion: _sv, ...me } = updated
     return reply.send({
       token,
       mediaToken: issueMediaToken(updated.id, updated.sessionVersion),
-      user: { ...me, isAdmin: isAdmin(me) }
+      user: publicUser(me),
+      mediaRevocationPending
     })
   })
 
@@ -202,7 +225,7 @@ export async function authRoutes(app: FastifyInstance) {
         displayName: user.displayName,
         avatarUrl: user.avatarUrl,
         isGuest: user.isGuest,
-        isAdmin: isAdmin({ username: user.username })
+        isAdmin: isAdmin(user)
       }
     })
   })
@@ -217,7 +240,7 @@ export async function authRoutes(app: FastifyInstance) {
     })
     if (!u) return reply.code(401).send({ error: 'Не авторизован' })
     return reply.send({
-      user: { ...u, isAdmin: isAdmin(u) },
+      user: publicUser(u),
       mediaToken: issueMediaToken(user.userId, user.sessionVersion)
     })
   })
@@ -235,13 +258,17 @@ export async function authRoutes(app: FastifyInstance) {
     const active = await requireActiveUser(request, reply)
     if (!active) return
 
-    const { currentPassword, newPassword } = (request.body ?? {}) as {
+    const { currentPassword, newPassword, encPrivKey } = (request.body ?? {}) as {
       currentPassword?: string
       newPassword?: string
+      encPrivKey?: string
     }
     if (!currentPassword || !newPassword) return reply.code(400).send({ error: 'Укажи текущий и новый пароль' })
     const npErr = passwordError(newPassword)
     if (npErr) return reply.code(400).send({ error: npErr })
+    if (encPrivKey !== undefined && !validEncryptedPrivateKey(encPrivKey)) {
+      return reply.code(400).send({ error: 'Некорректный зашифрованный ключ' })
+    }
 
     const user = await prisma.user.findUnique({ where: { id: active.userId } })
     if (!user) return reply.code(404).send({ error: 'Пользователь не найден' })
@@ -253,17 +280,31 @@ export async function authRoutes(app: FastifyInstance) {
     // устройству сразу выдаём свежий токен, чтобы оно не разлогинило само себя.
     const updated = await prisma.user.update({
       where: { id: user.id },
-      data: { passwordHash: await hashPassword(newPassword), sessionVersion: { increment: 1 } }
+      data: {
+        passwordHash: await hashPassword(newPassword),
+        sessionVersion: { increment: 1 },
+        ...(encPrivKey ? { encPrivKey } : {})
+      }
     })
+    disconnectUserStaleSockets(updated.id, updated.sessionVersion)
+    // First persist the new version: the SFU validation endpoint then rejects
+    // every old credential. The control command immediately closes peers that
+    // were already in a call (and must not be silently ignored).
+    let mediaRevocationPending = false
+    try {
+      await revokeTarnMediaUser(updated.id, updated.sessionVersion)
+    } catch (error) {
+      mediaRevocationPending = true
+      request.log.error({ error, userId: updated.id }, 'failed to revoke TarnMedia sessions after password change')
+    }
     // Уже открытые сокеты аутентифицированы отозванным токеном — иначе они пережили бы смену
     // пароля до конца соединения. Рвём только их (не свежие): это устройство переподключится
     // с новым токеном само (клиент пересоздаёт сокет при смене токена), остальные получат
     // разрыв и уйдут на экран входа при следующей проверке сессии.
-    disconnectUserStaleSockets(updated.id, updated.sessionVersion)
     const token = signToken({ userId: updated.id, username: updated.username, sessionVersion: updated.sessionVersion })
     // Свежий медиа-токен: старый привязан к прежнему sessionVersion и картинки /uploads/
     // перестали бы открываться до следующего /auth/me
-    return reply.send({ ok: true, token, mediaToken: issueMediaToken(updated.id, updated.sessionVersion) })
+    return reply.send({ ok: true, token, mediaToken: issueMediaToken(updated.id, updated.sessionVersion), mediaRevocationPending })
   })
 
   // Сменить ник для отображения (логин не меняется)
@@ -277,7 +318,7 @@ export async function authRoutes(app: FastifyInstance) {
       data: { displayName: dn },
       select: ME_SELECT
     })
-    return reply.send({ user: { ...u, isAdmin: isAdmin(u) } })
+    return reply.send({ user: publicUser(u) })
   })
 
   // Установить/убрать аватарку — принимает url уже загруженного файла из /uploads (пусто = убрать).
@@ -298,7 +339,7 @@ export async function authRoutes(app: FastifyInstance) {
       data: { avatarUrl },
       select: ME_SELECT
     })
-    return reply.send({ user: { ...u, isAdmin: isAdmin(u) } })
+    return reply.send({ user: publicUser(u) })
   })
 
   // Настройки push-уведомлений по категориям + общий "не беспокоить" (частичное обновление —
@@ -318,7 +359,7 @@ export async function authRoutes(app: FastifyInstance) {
     if (typeof notifyCall === 'boolean') data.notifyCall = notifyCall
     if (typeof dndEnabled === 'boolean') data.dndEnabled = dndEnabled
     const u = await prisma.user.update({ where: { id: user.userId }, data, select: ME_SELECT })
-    return reply.send({ user: { ...u, isAdmin: isAdmin(u) } })
+    return reply.send({ user: publicUser(u) })
   })
 
   // Удалить СВОЙ аккаунт со всеми данными (право пользователя на удаление — требование
@@ -336,6 +377,23 @@ export async function authRoutes(app: FastifyInstance) {
     if (!user) return reply.code(404).send({ error: 'Пользователь не найден' })
     if (!(await verifyPassword(password, user.passwordHash))) {
       return reply.code(400).send({ error: 'Неверный пароль' })
+    }
+    // Глобальную роль нельзя случайно снять удалением собственной учётной записи.
+    // Сначала её должен отозвать оператор через обслуживающий скрипт по User.id.
+    if (active.isGlobalAdmin) {
+      return reply.code(403).send({ error: 'Глобальный администратор не может удалить свой аккаунт' })
+    }
+
+    // A deleted account must not retain an already established SFU connection,
+    // so peers are evicted while the row still exists. Best-effort, like the ban
+    // path: an unreachable control plane means either the SFU is down — and then
+    // there is no peer left to evict — or it is briefly unreachable, and neither
+    // justifies refusing a deletion the user is entitled to. A later reconnect is
+    // blocked by the DB-backed SFU validation once the row is gone.
+    try {
+      await revokeTarnMediaUser(user.id)
+    } catch (error) {
+      request.log.error({ error, userId: user.id }, 'failed to revoke TarnMedia sessions before account deletion')
     }
 
     await prisma.$transaction([

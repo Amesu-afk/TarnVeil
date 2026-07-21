@@ -9,7 +9,7 @@
 | Клиент (десктоп) | Electron; параллельная Tauri 2 Beta + React + Vite + TypeScript |
 | Клиент (Android) | Capacitor (тот же React-код) |
 | Сервер | Node.js + Fastify + Socket.IO + TypeScript |
-| Реальное время | Socket.IO (WebSocket) + LiveKit (голос/видео) |
+| Реальное время | Socket.IO (WebSocket) + TarnMedia (свой WebRTC SFU для голоса/видео) |
 | База данных | SQLite + Prisma |
 | Уведомления | Firebase Cloud Messaging |
 | E2EE | AES-256-GCM для личных сообщений |

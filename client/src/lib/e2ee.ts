@@ -259,7 +259,8 @@ async function ensureLoaded(): Promise<void> {
 
 // --- публичный API ---
 
-// Привязать модуль к текущей сессии. Зовём при монтировании данных приложения и при входе.
+// Привязать модуль к текущей сессии. Эта часть не делает I/O, поэтому её можно
+// безопасно вызвать до рендеринга дочерних страниц, которым нужен актуальный токен.
 export function configure(t: string, uid: string): void {
   token = t
   if (uid !== meId) {
@@ -269,6 +270,12 @@ export function configure(t: string, uid: string): void {
     sharedCache.clear()
     loadPromise = null
   }
+}
+
+// Побочные эффекты (Android Keystore и IndexedDB) запускаем только из effect/логина,
+// а не на каждом React-render из-за presence, непрочитанных сообщений или статуса.
+export function activate(t: string, uid: string): void {
+  configure(t, uid)
   void syncNativeNotificationSession({ userId: uid, authToken: t }).catch(() => {})
   // Migrate the cached WebCrypto key to the Android Keystore-backed store even
   // when this account has no existing conversations to decrypt on startup.
@@ -278,7 +285,7 @@ export function configure(t: string, uid: string): void {
 // Вызывается из Login сразу после входа — единственное место, где доступен пароль.
 // Создаёт пару ключей (если её ещё нет) или расшифровывает приватный ключ паролём.
 export async function bootstrapWithPassword(t: string, uid: string, password: string): Promise<void> {
-  configure(t, uid)
+  activate(t, uid)
   try {
     const mine = await api.keysMe(token)
     if (mine.pubKey && mine.encPrivKey) {
@@ -302,13 +309,28 @@ export async function bootstrapWithPassword(t: string, uid: string, password: st
 // freshToken ОБЯЗАТЕЛЕН, если смена пароля подняла sessionVersion: токен в этом модуле
 // ещё старый (configure придёт только со следующим рендером), и запрос с ним получил бы
 // 401 → глобальный разлогин прямо посреди смены пароля.
+export async function prepareRewrapForNewPassword(newPassword: string): Promise<string | null> {
+  await ensureLoaded()
+  if (!myPriv) {
+    const mine = await api.keysMe(token)
+    if (mine.pubKey || mine.encPrivKey) {
+      throw new Error('Не удалось открыть ключ шифрования на этом устройстве. Смените пароль с устройства, где уже доступна личная переписка.')
+    }
+    return null
+  }
+  return wrapPriv(myPriv, newPassword)
+}
+
+// Совместимость для старых потоков: новый путь передаёт результат
+// prepareRewrapForNewPassword вместе со сменой пароля одной транзакцией на API.
 export async function rewrapForNewPassword(newPassword: string, freshToken?: string): Promise<void> {
   if (freshToken) token = freshToken
-  await ensureLoaded()
-  if (!myPriv) return
-  const encPriv = await wrapPriv(myPriv, newPassword)
+  const encPriv = await prepareRewrapForNewPassword(newPassword)
+  if (!encPriv) return
   await api.keysRewrap(encPriv, token)
-  await saveKeySecurely(meId, myPriv)
+  const privateKey = myPriv
+  if (!privateKey) throw new Error('Локальный ключ шифрования недоступен')
+  await saveKeySecurely(meId, privateKey)
 }
 
 export function isEncrypted(stored: string): boolean {

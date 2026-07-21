@@ -8,6 +8,7 @@ import { banActive, banMessage } from './ban'
 export interface ActiveUser {
   userId: string
   username: string
+  isGlobalAdmin: boolean
   sessionVersion: number
   bannedAt: Date | null
   bannedUntil: Date | null
@@ -31,6 +32,7 @@ export async function requireActiveUser(request: FastifyRequest, reply: FastifyR
     select: {
       id: true,
       username: true,
+      isGlobalAdmin: true,
       sessionVersion: true,
       bannedAt: true,
       bannedUntil: true,
@@ -60,6 +62,7 @@ export async function requireActiveUser(request: FastifyRequest, reply: FastifyR
   const active: ActiveUser = {
     userId: user.id,
     username: user.username,
+    isGlobalAdmin: user.isGlobalAdmin,
     sessionVersion: user.sessionVersion,
     bannedAt: user.bannedAt,
     bannedUntil: user.bannedUntil,
