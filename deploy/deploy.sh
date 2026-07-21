@@ -28,7 +28,8 @@ echo "== Деплой коммита $COMMIT на $SITE =="
 
 echo "== [1/6] Локальные проверки типов и тесты =="
 (cd "$ROOT/server" && npm run typecheck)
-(cd "$ROOT/client" && npx tsc --noEmit -p tsconfig.json)
+(cd "$ROOT/client" && npm run typecheck)
+(cd "$ROOT/client" && npm test)
 (cd "$ROOT/tarnmedia" && go test ./...)
 if [ "${SERVER_TESTS_ALREADY_PASSED:-0}" = "1" ]; then
   echo "-- Полный server test пропущен: для текущего HEAD уже подтверждён отдельным изолированным прогоном"

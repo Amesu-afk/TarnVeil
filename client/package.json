@@ -12,6 +12,9 @@
     "dev:electron": "wait-on tcp:127.0.0.1:5173 && electron .",
     "dev:tauri": "tauri dev",
     "build": "vite build",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
     "icon:win": "node assets/make-ico.mjs",
     "dist:win": "vite build && npm run icon:win && electron-builder --win && node scripts/gen-desktop-hashes.cjs",
     "dist:tauri": "tauri build && node scripts/gen-tauri-update.cjs",
@@ -80,6 +83,7 @@
     "electron-builder": "^26.15.3",
     "typescript": "^6.0.3",
     "vite": "^8.0.16",
+    "vitest": "^4.1.10",
     "wait-on": "^9.0.10"
   }
 }

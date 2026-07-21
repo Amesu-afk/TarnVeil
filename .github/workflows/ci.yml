@@ -52,7 +52,9 @@ jobs:
           cache-dependency-path: client/package-lock.json
       - run: npm ci --no-audit --no-fund
         working-directory: client
-      - run: npx tsc --noEmit -p tsconfig.json
+      - run: npm run typecheck
+        working-directory: client
+      - run: npm test
         working-directory: client
       - run: npm run build
         working-directory: client
