@@ -26,6 +26,14 @@ import { api, fileUrl } from '../lib/api'
 import { decryptList, getStatus, encryptFile, decryptFile } from '../lib/e2ee'
 import { downscaleImage } from '../lib/image'
 import { formatDayLabel, formatSize, formatTime, isGifOnly, isStickerOnly, isEmojiOnly, renderContent } from '../lib/format'
+import {
+  applyMessageUpdate,
+  applyReactionUpdate,
+  mergeDelivered,
+  replyPreviewText,
+  withDeliveryFromRead,
+  type ReplySource,
+} from '../lib/dmMessages'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData, type Attachment, type DMMessage, type DMReactionSummary, type PersonUser } from '../app/AppData'
 import { useVoiceCtx } from '../app/VoiceProvider'
@@ -124,74 +132,6 @@ function DmAttachmentView({
 }
 
 const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🔥'] as const
-
-function mergeDelivered(list: DMMessage[], delivered: DMMessage): DMMessage[] {
-  let replaced = false
-  const next: DMMessage[] = []
-  for (const item of list) {
-    const sameMessage = item.id === delivered.id || (!!delivered.clientId && item.clientId === delivered.clientId)
-    if (sameMessage) {
-      // не «откатываем» уже прочитанное (две галочки) до простой доставки, если эхо пришло позже
-      if (!replaced) next.push({ ...delivered, delivery: item.delivery === 'read' ? 'read' : 'sent' })
-      replaced = true
-    } else {
-      next.push(item)
-    }
-  }
-  if (!replaced) next.push({ ...delivered, delivery: 'sent' })
-  return next
-}
-
-// При загрузке истории проставляем статус своим сообщениям: «прочитано» (две галочки) тем,
-// что отправлены не позже отметки прочтения собеседника (peerReadAt), остальным — «доставлено».
-function withDeliveryFromRead(list: DMMessage[], meId: string, peerReadAt: string | null): DMMessage[] {
-  const readMs = peerReadAt ? new Date(peerReadAt).getTime() : 0
-  return list.map((m) => ({
-    ...m,
-    delivery: (m.senderId === meId && readMs && new Date(m.createdAt).getTime() <= readMs
-      ? 'read'
-      : 'sent') as DMMessage['delivery'],
-  }))
-}
-
-type ReplySource = DMMessage | NonNullable<DMMessage['replyTo']>
-
-function replyPreviewText(message: ReplySource): string {
-  if (message.deletedAt) return 'Сообщение удалено'
-  return message.content || (message.attachmentName ? `📎 ${message.attachmentName}` : 'Вложение')
-}
-
-function applyMessageUpdate(list: DMMessage[], updated: DMMessage): DMMessage[] {
-  return list.map((message) => {
-    if (message.id === updated.id)
-      return {
-        ...updated,
-        reactions: updated.reactions ?? message.reactions,
-        delivery: message.delivery === 'read' ? 'read' : 'sent',
-      }
-    if (message.replyTo?.id === updated.id) {
-      return {
-        ...message,
-        replyTo: {
-          id: updated.id,
-          content: updated.content,
-          senderId: updated.senderId,
-          attachmentUrl: updated.attachmentUrl,
-          attachmentName: updated.attachmentName,
-          attachmentType: updated.attachmentType,
-          editedAt: updated.editedAt,
-          deletedAt: updated.deletedAt,
-          sender: updated.sender,
-        },
-      }
-    }
-    return message
-  })
-}
-
-function applyReactionUpdate(list: DMMessage[], messageId: string, reactions: DMReactionSummary[]): DMMessage[] {
-  return list.map((message) => (message.id === messageId ? { ...message, reactions } : message))
-}
 
 export default function DmPage() {
   const { userId = '' } = useParams()
