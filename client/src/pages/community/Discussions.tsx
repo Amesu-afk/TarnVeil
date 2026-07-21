@@ -5,7 +5,7 @@ import Modal from '../../components/ui/Modal'
 import { Icon } from '../../components/ui/Icon'
 import { cx } from '../../lib/ui'
 import { api } from '../../lib/api'
-import { formatAgo } from '../../lib/format'
+import { formatAgo, plural } from '../../lib/format'
 import { useAppCtx } from '../../app/AppContext'
 import { useAppData, type Community } from '../../app/AppData'
 import CmSection from './CmSection'
@@ -21,14 +21,6 @@ interface DiscussionItem {
   author: { id: string; username: string; displayName?: string | null; avatarUrl?: string | null }
   posts: number
   preview: string
-}
-
-function plural(n: number, one: string, few: string, many: string): string {
-  const a = n % 10
-  const b = n % 100
-  if (a === 1 && b !== 11) return one
-  if (a >= 2 && a <= 4 && (b < 10 || b >= 20)) return few
-  return many
 }
 
 export default function Discussions() {

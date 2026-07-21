@@ -12,16 +12,9 @@ import { useAppData, type Community } from '../app/AppData'
 import { useIsMobile } from '../lib/useIsMobile'
 import MobileCommunities from './mobile/MobileCommunities'
 import './communities.css'
+import { plural } from '../lib/format'
 
 type Tab = 'all' | 'managed'
-
-function plural(n: number, one: string, few: string, many: string): string {
-  const a = n % 10
-  const b = n % 100
-  if (a === 1 && b !== 11) return one
-  if (a >= 2 && a <= 4 && (b < 10 || b >= 20)) return few
-  return many
-}
 
 function DesktopCommunities() {
   const nav = useNavigate()

@@ -7,7 +7,7 @@ import InviteModal from '../../components/ui/InviteModal'
 import { Icon } from '../../components/ui/Icon'
 import { api } from '../../lib/api'
 import { fileUrl } from '../../lib/api'
-import { formatAgo } from '../../lib/format'
+import { formatAgo, plural } from '../../lib/format'
 import { useAppCtx } from '../../app/AppContext'
 import { useAppData, type Community } from '../../app/AppData'
 import { useIsMobile } from '../../lib/useIsMobile'
@@ -19,14 +19,6 @@ interface DiscussionLite {
   pinned: boolean
   posts: number
   updatedAt: string
-}
-
-function plural(n: number, one: string, few: string, many: string): string {
-  const a = n % 10
-  const b = n % 100
-  if (a === 1 && b !== 11) return one
-  if (a >= 2 && a <= 4 && (b < 10 || b >= 20)) return few
-  return many
 }
 
 export default function Overview() {

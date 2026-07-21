@@ -10,7 +10,7 @@
 | Клиент (Android) | Capacitor (тот же React-код) |
 | Сервер | Node.js + Fastify + Socket.IO + TypeScript |
 | Реальное время | Socket.IO (WebSocket) + TarnMedia (свой WebRTC SFU для голоса/видео) |
-| База данных | SQLite + Prisma |
+| База данных | PostgreSQL 16 + Prisma |
 | Уведомления | Firebase Cloud Messaging |
 | E2EE | AES-256-GCM для личных сообщений |
 

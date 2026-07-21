@@ -11,7 +11,7 @@ import { NotificationsList, useNotifCount } from '../../shell/Notifications'
 import SettingsModal from '../../shell/SettingsModal'
 import { api, fileUrl } from '../../lib/api'
 import { cx } from '../../lib/ui'
-import { formatAgo, formatEventWhen, formatTime, renderPreview } from '../../lib/format'
+import { formatAgo, formatEventWhen, formatTime, renderPreview, plural } from '../../lib/format'
 import { attachmentPreview } from '../../lib/messagePreview'
 import { useAppCtx } from '../../app/AppContext'
 import { useAppData, type Conversation, type PersonUser } from '../../app/AppData'
@@ -60,14 +60,6 @@ function convoTime(iso: string): string {
   if (d.toDateString() === y.toDateString()) return 'Вчера'
   return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })
 }
-function plural(n: number, one: string, few: string, many: string): string {
-  const a = n % 10
-  const b = n % 100
-  if (a === 1 && b !== 11) return one
-  if (a >= 2 && a <= 4 && (b < 10 || b >= 20)) return few
-  return many
-}
-
 // Мобильный экран «Главная» — отдельная композиция под узкую раскладку (одна колонка).
 // Данные и хуки общие с десктопом, отличается только подача.
 export default function MobileHome() {

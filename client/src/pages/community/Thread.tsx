@@ -11,7 +11,7 @@ import { replaceMentionsWithIds } from '../../lib/mentions'
 import { downscaleImage } from '../../lib/image'
 import { EMOJIS } from '../../lib/emoji'
 import EmojiImg from '../../components/EmojiImg'
-import { formatAgo, formatSize, renderContent, displayOf } from '../../lib/format'
+import { formatAgo, formatSize, renderContent, displayOf, plural } from '../../lib/format'
 import { useIsMobile, useMobileActionsHost } from '../../lib/useIsMobile'
 import { useAppCtx } from '../../app/AppContext'
 import { useAppData, type Community } from '../../app/AppData'
@@ -58,14 +58,6 @@ interface ThreadDisc {
   updatedAt: string
   author: PersonRef
   posts: ThreadPost[]
-}
-
-function plural(n: number, one: string, few: string, many: string): string {
-  const a = n % 10
-  const b = n % 100
-  if (a === 1 && b !== 11) return one
-  if (a >= 2 && a <= 4 && (b < 10 || b >= 20)) return few
-  return many
 }
 
 export default function Thread() {

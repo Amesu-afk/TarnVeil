@@ -7,7 +7,7 @@ import EmojiImg from '../components/EmojiImg'
 import { Icon } from '../components/ui/Icon'
 import { cx } from '../lib/ui'
 import { api } from '../lib/api'
-import { formatEventWhen, formatTime, renderPreview } from '../lib/format'
+import { formatEventWhen, formatTime, renderPreview, plural } from '../lib/format'
 import { attachmentPreview } from '../lib/messagePreview'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData, type Conversation } from '../app/AppData'
@@ -55,14 +55,6 @@ function convoTime(iso: string): string {
   if (d.toDateString() === y.toDateString()) return 'Вчера'
   return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })
 }
-function plural(n: number, one: string, few: string, many: string): string {
-  const a = n % 10
-  const b = n % 100
-  if (a === 1 && b !== 11) return one
-  if (a >= 2 && a <= 4 && (b < 10 || b >= 20)) return few
-  return many
-}
-
 function communityActivity(iso?: string): string {
   if (!iso) return 'Пока нет постов'
   const d = new Date(iso)

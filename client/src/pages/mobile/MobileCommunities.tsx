@@ -11,16 +11,9 @@ import { useAppCtx } from '../../app/AppContext'
 import { useAppData, type Community } from '../../app/AppData'
 import './mobile-ui.css'
 import './communities.mobile.css'
+import { plural } from '../../lib/format'
 
 type Tab = 'all' | 'favorites' | 'managed'
-
-function plural(n: number, one: string, few: string, many: string): string {
-  const a = n % 10
-  const b = n % 100
-  if (a === 1 && b !== 11) return one
-  if (a >= 2 && a <= 4 && (b < 10 || b >= 20)) return few
-  return many
-}
 
 // Мобильный экран «Сообщества» (список). Данные и действия общие с десктопом.
 export default function MobileCommunities() {
