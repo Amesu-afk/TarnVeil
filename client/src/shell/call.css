@@ -118,40 +118,6 @@
 }
 
 /* Аватар с пульсирующими кольцами */
-.cs-avatar-wrap {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--sp-3);
-}
-.cs-avatar-ring {
-  position: relative;
-  display: grid;
-  place-items: center;
-  margin-bottom: var(--sp-2);
-}
-.cs-rings {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 210px;
-  height: 210px;
-  transform: translate(-50%, -50%);
-  pointer-events: none;
-  z-index: 0;
-}
-.cs-rings::before,
-.cs-rings::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  border: 1.5px solid var(--brand);
-  animation: csPulse 2.6s ease-out infinite;
-}
-.cs-rings::after {
-  animation-delay: 1.3s;
-}
 @keyframes csPulse {
   0% {
     transform: scale(0.7);
@@ -161,19 +127,6 @@
     transform: scale(1.25);
     opacity: 0;
   }
-}
-.cs-big-avatar {
-  position: relative;
-  z-index: 1;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
-}
-.cs-peer-name {
-  font-size: var(--fs-2xl);
-  font-weight: 800;
-}
-.cs-peer-sub {
-  font-size: var(--fs-md);
-  color: var(--text-muted);
 }
 
 /* Единая сетка участников звонка — равные блоки по центру (включая себя).
@@ -365,73 +318,8 @@
 }
 
 /* Видео на сцене (камера/экран собеседника) */
-.cs-main-video-wrap {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.cs-main-video {
-  max-width: 100%;
-  max-height: 100%;
-  border-radius: var(--r-lg);
-  background: #000;
-  object-fit: contain;
-}
-.cs-video-name {
-  position: absolute;
-  left: var(--sp-3);
-  bottom: var(--sp-3);
-  padding: 4px 10px;
-  border-radius: var(--r-pill);
-  background: rgba(0, 0, 0, 0.55);
-  font-size: var(--fs-sm);
-  font-weight: 600;
-}
 
 /* Своя плитка */
-.cs-self {
-  position: absolute;
-  width: 132px;
-  height: 96px;
-  border-radius: var(--r-md);
-  overflow: hidden;
-  background: var(--surface-2);
-  border: 1px solid var(--line-strong);
-  display: grid;
-  place-items: center;
-}
-.cs-desktop .cs-self {
-  right: var(--sp-5);
-  bottom: var(--sp-5);
-}
-.cs-mobile .cs-self {
-  right: var(--sp-4);
-  top: calc(var(--sp-4) + 40px);
-  width: 104px;
-  height: 138px;
-}
-.cs-self-video {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  transform: scaleX(-1); /* зеркалим свою камеру */
-}
-.cs-self-ph {
-  color: var(--text-faint, var(--text-muted));
-  opacity: 0.6;
-}
-.cs-self-label {
-  position: absolute;
-  left: 8px;
-  bottom: 6px;
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  color: var(--text-bright);
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
-}
 
 /* ---- Кнопки управления (общие) ---- */
 .cs-ctl-wrap {

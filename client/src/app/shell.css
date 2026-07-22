@@ -85,21 +85,6 @@
   flex: none;
 }
 
-.nav-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  margin-left: 2px;
-  border-radius: var(--r-pill);
-  background: var(--brand);
-  color: #fff;
-  font-size: 11px;
-  font-weight: 700;
-}
-
 /* ===== Кнопка и меню «Создать» ===== */
 .topnav-create {
   position: relative;
@@ -604,17 +589,6 @@ button:is(
   color: #fff;
   background: #1e9150;
 }
-.icon-btn.has-dot::after {
-  content: '';
-  position: absolute;
-  top: 9px;
-  right: 10px;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--brand);
-  box-shadow: 0 0 0 2px var(--bg-topnav);
-}
 /* Счётчик-бейдж непрочитанного на колокольчике (точка + число).
    Кнопка-родитель (.icon-btn / .m-iconbtn) — position:relative. */
 .notif-badge {
@@ -1093,10 +1067,6 @@ button:is(
 .page-stub p {
   color: var(--text-muted);
   font-size: var(--fs-md);
-}
-.page-stub-hint {
-  margin-top: var(--sp-4);
-  font-size: var(--fs-sm);
 }
 .page-stub a {
   color: var(--brand);
@@ -2476,9 +2446,6 @@ button:is(
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
 }
-.gif-picker-stickers .gif-picker-grid {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
 .gif-picker-item {
   position: relative;
   display: block;
@@ -2494,19 +2461,12 @@ button:is(
   overflow: hidden;
   background: var(--surface-2);
 }
-.gif-picker-stickers .gif-picker-item-pick {
-  aspect-ratio: 1;
-}
 .gif-picker-item img {
   display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
   background: var(--surface-2);
-}
-.gif-picker-stickers .gif-picker-item img {
-  object-fit: contain;
-  padding: 6px;
 }
 .gif-picker-item img.load-error {
   object-fit: contain;

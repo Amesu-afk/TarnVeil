@@ -1564,35 +1564,6 @@ button.ms-empty-action:hover {
 .ms-comp-emoji:hover {
   color: var(--text-bright);
 }
-.ms-emoji {
-  position: absolute;
-  bottom: calc(100% - 6px);
-  right: var(--sp-5);
-  z-index: 20;
-  width: 286px;
-  max-height: 210px;
-  overflow-y: auto;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px;
-  padding: var(--sp-2);
-  background: var(--surface-pop);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-md);
-  box-shadow: var(--sh-lg);
-}
-.ms-emoji-btn {
-  width: 34px;
-  height: 34px;
-  display: grid;
-  place-items: center;
-  border-radius: var(--r-sm);
-  font-size: 20px;
-  transition: background 0.14s;
-}
-.ms-emoji-btn:hover {
-  background: var(--surface-2);
-}
 .ms-attach {
   display: flex;
   align-items: center;
@@ -1945,30 +1916,6 @@ button.ms-empty-action:hover {
   display: flex;
   flex-direction: column;
   gap: var(--sp-2);
-}
-.ms-info-file {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  font-size: var(--fs-sm);
-  color: var(--text-muted);
-}
-.ms-info-file > svg {
-  flex: none;
-}
-.ms-info-file a {
-  color: var(--text);
-  text-decoration: none;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ms-info-file a:hover {
-  color: var(--brand);
-}
-.ms-info-empty {
-  font-size: var(--fs-sm);
-  color: var(--text-muted);
 }
 
 /* Общая галерея материалов личных и групповых чатов */

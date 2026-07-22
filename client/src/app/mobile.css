@@ -111,17 +111,6 @@
 .m-iconbtn.download {
   text-decoration: none;
 }
-.m-iconbtn.has-dot::after {
-  content: '';
-  position: absolute;
-  top: 8px;
-  right: 9px;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--brand);
-  box-shadow: 0 0 0 2px var(--bg-app);
-}
 /* Бейдж-счётчик на колокольчике в мобильной шапке — ring под её фон */
 .m-iconbtn .notif-badge {
   box-shadow: 0 0 0 2px var(--bg-app);

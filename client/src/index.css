@@ -79,7 +79,6 @@ textarea,
 summary,
 [role='button'],
 .member,
-.friend-row,
 .cm-arrow {
   transition:
     background-color var(--t-base) var(--ease),
