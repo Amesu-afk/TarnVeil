@@ -76,8 +76,10 @@ export async function canViewUpload(user: { id: string; isGlobalAdmin: boolean }
   }
 
   // Аватарки и баннеры — «публичный» слой профилей, виден любому вошедшему.
-  // Проверяем после вложений: файл, прикреплённый к личке, не станет доступнее
-  // от того, что кто-то (легитимно, со своей подписью) поставил его же аватаркой.
+  // Эта ветка открывает доступ безусловно, поэтому порядок проверок сам по себе
+  // ничего не защищает: опора на подпись загрузки. Поставить аватаркой чужой файл
+  // нельзя (acceptUploadUrl требует HMAC, привязанный к загрузившему), так что
+  // чужое вложение из лички в роли аватарки сюда не доходит.
   const [userAvatar, serverArt, groupAvatar] = await Promise.all([
     prisma.user.findFirst({ where: { avatarUrl: url }, select: { id: true } }),
     prisma.server.findFirst({ where: { OR: [{ avatarUrl: url }, { bannerUrl: url }] }, select: { id: true } }),
