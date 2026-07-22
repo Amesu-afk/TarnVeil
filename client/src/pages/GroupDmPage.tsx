@@ -16,56 +16,20 @@ import { api, fileUrl } from '../lib/api'
 import { downscaleImage } from '../lib/image'
 import { formatDayLabel, formatSize, formatTime, isGifOnly, isStickerOnly, isEmojiOnly, renderContent } from '../lib/format'
 import { cx } from '../lib/ui'
+import {
+  applyGroupMessageUpdate,
+  applyGroupReactionUpdate,
+  mergeGroupMessage,
+  replyPreviewText,
+} from '../lib/groupDmMessages'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData, type Attachment, type DMReactionSummary, type GroupDm, type GroupDmMessage } from '../app/AppData'
 import { useIsMobile } from '../lib/useIsMobile'
 import MessagesSidebar from './MessagesSidebar'
 import './messages.css'
 
-function mergeGroupMessage(list: GroupDmMessage[], delivered: GroupDmMessage) {
-  const found = list.some(
-    (message) => message.id === delivered.id || (!!delivered.clientId && message.clientId === delivered.clientId)
-  )
-  if (!found) return [...list, { ...delivered, delivery: 'sent' as const }]
-  return list.map((message) =>
-    message.id === delivered.id || (!!delivered.clientId && message.clientId === delivered.clientId)
-      ? { ...delivered, delivery: 'sent' as const }
-      : message
-  )
-}
-
 const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🔥'] as const
 const MAX_GROUP_ATTACHMENTS = 10
-
-function applyGroupMessageUpdate(list: GroupDmMessage[], updated: GroupDmMessage) {
-  return list.map((message) => {
-    if (message.id === updated.id) return { ...updated, delivery: 'sent' as const }
-    if (message.replyTo?.id !== updated.id) return message
-    return {
-      ...message,
-      replyTo: {
-        ...message.replyTo,
-        content: updated.content,
-        attachmentUrl: updated.attachmentUrl,
-        attachmentName: updated.attachmentName,
-        attachmentType: updated.attachmentType,
-        editedAt: updated.editedAt,
-        deletedAt: updated.deletedAt,
-      },
-    }
-  })
-}
-
-function applyGroupReactionUpdate(list: GroupDmMessage[], messageId: string, reactions: DMReactionSummary[]) {
-  return list.map((message) => message.id === messageId ? { ...message, reactions } : message)
-}
-
-function replyPreviewText(message: NonNullable<GroupDmMessage['replyTo']> | GroupDmMessage) {
-  if (message.deletedAt) return 'Сообщение удалено'
-  if (message.content) return message.content
-  if ((message.attachmentType || '').startsWith('audio')) return 'Голосовое сообщение'
-  return message.attachmentName || 'Вложение'
-}
 
 export default function GroupDmPage() {
   const { groupId = '' } = useParams()
