@@ -1,0 +1,161 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import type { FastifyInstance } from 'fastify'
+import type { AddressInfo } from 'node:net'
+import { io as ioClient, type Socket } from 'socket.io-client'
+import { authHeader, closeApp, makeApp, prisma, registerUser, type TestUser } from './helpers'
+
+// Сквозной путь доступа к звонку: сокет-приглашение выдаёт грант, по гранту
+// выдаётся медиа-токен, отбой грант снимает. Проверяется вся цепочка целиком —
+// именно она отделяет участника звонка от постороннего, знающего имя комнаты.
+
+const previous: Record<string, string | undefined> = {}
+function setEnv(name: string, value: string) {
+  previous[name] = process.env[name]
+  process.env[name] = value
+}
+
+describe('доступ к звонку от приглашения до отбоя', () => {
+  let app: FastifyInstance
+  let url: string
+  let caller: TestUser
+  let friend: TestUser
+  let stranger: TestUser
+  const open: Socket[] = []
+
+  const connect = (user: TestUser): Promise<Socket> =>
+    new Promise((resolve, reject) => {
+      const socket = ioClient(url, {
+        auth: { token: user.token },
+        transports: ['websocket'],
+        reconnection: false,
+        timeout: 5000,
+      })
+      open.push(socket)
+      socket.on('connect', () => resolve(socket))
+      socket.on('connect_error', reject)
+    })
+
+  // Ждём конкретное событие или сдаёмся по таймауту — «не пришло» тоже результат.
+  const waitFor = (socket: Socket, event: string, ms = 2500): Promise<unknown | null> =>
+    new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(null), ms)
+      socket.once(event, (payload: unknown) => {
+        clearTimeout(timer)
+        resolve(payload ?? {})
+      })
+    })
+
+  const mediaSession = (user: TestUser, room: string) =>
+    app.inject({ method: 'GET', url: `/media/session?room=${encodeURIComponent(room)}`, headers: authHeader(user) })
+
+  beforeAll(async () => {
+    setEnv('TARNMEDIA_CONTROL_SECRET', 'test-control-secret-not-for-production-use-32+')
+    setEnv('TARNMEDIA_JWT_SECRET', 'test-tarnmedia-jwt-secret-long-enough-for-hs256')
+    setEnv('TARNMEDIA_PUBLIC_URL', 'ws://127.0.0.1:8088/v1/ws')
+
+    app = await makeApp()
+    await app.listen({ port: 0, host: '127.0.0.1' })
+    url = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`
+
+    caller = await registerUser(app)
+    friend = await registerUser(app)
+    stranger = await registerUser(app)
+    await prisma.friendship.create({
+      data: { requesterId: caller.id, addresseeId: friend.id, status: 'accepted' },
+    })
+  })
+
+  afterAll(async () => {
+    for (const socket of open) socket.close()
+    for (const [name, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[name]
+      else process.env[name] = value
+    }
+    await closeApp(app)
+  })
+
+  it('до приглашения комната звонка закрыта для обоих', async () => {
+    const room = `dmcall:${[caller.id, friend.id].sort().join('_')}`
+    expect((await mediaSession(caller, room)).statusCode).toBe(403)
+    expect((await mediaSession(friend, room)).statusCode).toBe(403)
+  })
+
+  it('приглашение открывает комнату обоим участникам и звонит вызываемому', async () => {
+    const callerSocket = await connect(caller)
+    const friendSocket = await connect(friend)
+
+    const incoming = waitFor(friendSocket, 'incoming_call')
+    callerSocket.emit('call_invite', { toUserId: friend.id })
+    expect(await incoming).not.toBeNull()
+
+    const room = `dmcall:${[caller.id, friend.id].sort().join('_')}`
+    expect((await mediaSession(caller, room)).statusCode).toBe(200)
+    expect((await mediaSession(friend, room)).statusCode).toBe(200)
+
+    // Выданный токен привязан к своей комнате и живёт недолго.
+    const session = (await mediaSession(caller, room)).json() as { token: string; backend: string }
+    expect(session.backend).toBe('tarnmedia')
+    expect(session.token.split('.')).toHaveLength(3)
+
+    // Посторонний в комнату не попадает, хотя её имя вычислимо из публичных id.
+    expect((await mediaSession(stranger, room)).statusCode).toBe(403)
+
+    const ended = waitFor(friendSocket, 'call_ended')
+    callerSocket.emit('call_end', { room })
+    await ended
+
+    // Отбой снимает грант — по тому же имени комнаты токен больше не выдаётся.
+    expect((await mediaSession(caller, room)).statusCode).toBe(403)
+    expect((await mediaSession(friend, room)).statusCode).toBe(403)
+
+    callerSocket.close()
+    friendSocket.close()
+  })
+
+  // Звонок — это ещё и доступ к медиа-комнате, поэтому «позвонить» кому попало
+  // нельзя: иначе любой открывал бы себе комнату с любым пользователем.
+  it('позвонить не-другу невозможно: ни звонка, ни доступа к комнате', async () => {
+    const callerSocket = await connect(caller)
+    const strangerSocket = await connect(stranger)
+
+    const incoming = waitFor(strangerSocket, 'incoming_call', 1500)
+    callerSocket.emit('call_invite', { toUserId: stranger.id })
+    expect(await incoming).toBeNull()
+
+    const room = `dmcall:${[caller.id, stranger.id].sort().join('_')}`
+    expect((await mediaSession(caller, room)).statusCode).toBe(403)
+    expect((await mediaSession(stranger, room)).statusCode).toBe(403)
+
+    callerSocket.close()
+    strangerSocket.close()
+  })
+
+  it('звонок самому себе игнорируется', async () => {
+    const callerSocket = await connect(caller)
+    const selfCall = waitFor(callerSocket, 'incoming_call', 1500)
+    callerSocket.emit('call_invite', { toUserId: caller.id })
+    expect(await selfCall).toBeNull()
+
+    expect((await mediaSession(caller, `dmcall:${caller.id}_${caller.id}`)).statusCode).toBe(403)
+    callerSocket.close()
+  })
+
+  it('отклонённый звонок закрывает комнату для обоих', async () => {
+    const callerSocket = await connect(caller)
+    const friendSocket = await connect(friend)
+
+    const incoming = waitFor(friendSocket, 'incoming_call')
+    callerSocket.emit('call_invite', { toUserId: friend.id })
+    await incoming
+
+    const room = `dmcall:${[caller.id, friend.id].sort().join('_')}`
+    const declined = waitFor(callerSocket, 'call_declined')
+    friendSocket.emit('call_decline', { toUserId: caller.id, room })
+    expect(await declined).not.toBeNull()
+
+    expect((await mediaSession(friend, room)).statusCode).toBe(403)
+
+    callerSocket.close()
+    friendSocket.close()
+  })
+})
