@@ -1,3 +1,12 @@
+import {
+  asError,
+  cameraConstraints,
+  mediaConstraints,
+  sameSet,
+  standardDeviation,
+  type AudioProcessingOptions,
+} from './audioTuning'
+
 export type TarnMediaVideoSource = 'camera' | 'screen'
 export type TarnMediaConnectionQuality = 'excellent' | 'good' | 'poor' | 'lost' | 'unknown'
 
@@ -44,11 +53,7 @@ export interface TarnMediaTransportOptions {
   micId?: string
   speakerId?: string
   cameraId?: string
-  audioProcessing: {
-    echoCancellation: boolean
-    noiseSuppression: boolean
-    autoGainControl: boolean
-  }
+  audioProcessing: AudioProcessingOptions
   // Усиление входа (%, 100 = без изменений) и режим передачи микрофона.
   micGain?: number
   webAudioMix: boolean
@@ -130,43 +135,6 @@ const FEEDBACK_RELEASE_LEVEL = 0.2 // тишина, по которой возв
 // Приглушение не косметика: тише динамик → меньше попадает в чужой микрофон →
 // усиление контура падает ниже единицы и вой физически не может нарастать.
 const FEEDBACK_DUCK_GAIN = 0.12
-
-function asError(value: unknown, fallback: string): Error {
-  return value instanceof Error ? value : new Error(fallback)
-}
-
-function standardDeviation(values: number[]): number {
-  const mean = values.reduce((sum, value) => sum + value, 0) / values.length
-  return Math.sqrt(values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / values.length)
-}
-
-function mediaConstraints(
-  deviceId: string | undefined,
-  processing: TarnMediaTransportOptions['audioProcessing'],
-  forceVoiceProcessing = false,
-): MediaTrackConstraints {
-  return {
-    echoCancellation: forceVoiceProcessing || processing.echoCancellation,
-    noiseSuppression: forceVoiceProcessing || processing.noiseSuppression,
-    autoGainControl: forceVoiceProcessing || processing.autoGainControl,
-    ...(deviceId ? { deviceId: { exact: deviceId } } : {})
-  }
-}
-
-function cameraConstraints(deviceId?: string): MediaTrackConstraints {
-  return {
-    width: { ideal: 1280 },
-    height: { ideal: 720 },
-    frameRate: { ideal: 30, max: 30 },
-    ...(deviceId ? { deviceId: { exact: deviceId } } : {})
-  }
-}
-
-function sameSet(a: Set<string>, b: Set<string>): boolean {
-  if (a.size !== b.size) return false
-  for (const item of a) if (!b.has(item)) return false
-  return true
-}
 
 export class BrowserMediaTrack implements AttachableMediaTrack {
   readonly mediaStreamTrack: MediaStreamTrack
