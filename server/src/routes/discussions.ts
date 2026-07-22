@@ -7,11 +7,11 @@ import { emitToServer, emitToUser } from '../lib/realtime'
 import { summarizeReactions } from '../lib/reactions'
 import { sanitizeAttachment } from '../lib/attachment'
 import { requireActiveUser } from '../lib/requireActiveUser'
+import { userCardSelect } from '../lib/userSelect'
 
 // Поля вложения поста — общий select, чтобы не дублировать
 const POST_ATTACH = { attachmentUrl: true, attachmentName: true, attachmentType: true, attachmentSize: true }
 
-const USER_SELECT = { id: true, username: true, displayName: true, avatarUrl: true }
 
 // Доступ к форуму сервера: членство в сервере или роль администратора + проверка онбординга.
 // На уровне модуля (не внутри discussionsRoutes) — переиспользуется из search.ts для той же
@@ -47,7 +47,7 @@ export async function discussionsRoutes(app: FastifyInstance) {
         pinned: true,
         createdAt: true,
         updatedAt: true,
-        author: { select: USER_SELECT },
+        author: { select: userCardSelect },
         _count: { select: { posts: true } },
         posts: { orderBy: { createdAt: 'asc' }, take: 1, select: { content: true } }
       }
@@ -119,7 +119,7 @@ export async function discussionsRoutes(app: FastifyInstance) {
         pinned: true,
         createdAt: true,
         updatedAt: true,
-        author: { select: USER_SELECT },
+        author: { select: userCardSelect },
         posts: {
           orderBy: { createdAt: 'asc' },
           select: {
@@ -128,7 +128,7 @@ export async function discussionsRoutes(app: FastifyInstance) {
             content: true,
             createdAt: true,
             ...POST_ATTACH,
-            author: { select: USER_SELECT },
+            author: { select: userCardSelect },
             reactions: { select: { emoji: true, userId: true } }
           }
         }
@@ -191,7 +191,7 @@ export async function discussionsRoutes(app: FastifyInstance) {
         attachmentType: attachment?.type ?? null,
         attachmentSize: attachment?.size ?? null
       },
-      select: { id: true, parentId: true, content: true, createdAt: true, ...POST_ATTACH, author: { select: USER_SELECT } }
+      select: { id: true, parentId: true, content: true, createdAt: true, ...POST_ATTACH, author: { select: userCardSelect } }
     })
     // «подпрыгивает» в списке по активности
     await prisma.discussion.update({ where: { id }, data: { updatedAt: new Date() } })

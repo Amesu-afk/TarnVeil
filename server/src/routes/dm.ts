@@ -4,6 +4,7 @@ import { decryptDM } from '../lib/dmCrypto'
 import { purgeDmConversation } from '../lib/dmCleanup'
 import { requireActiveUser } from '../lib/requireActiveUser'
 import { summarizeReactions } from '../lib/reactions'
+import { userCardSelect, userWithLastSeenSelect } from '../lib/userSelect'
 
 const replyPreviewSelect = {
   id: true,
@@ -14,7 +15,7 @@ const replyPreviewSelect = {
   attachmentType: true,
   editedAt: true,
   deletedAt: true,
-  sender: { select: { id: true, username: true, displayName: true, avatarUrl: true } }
+  sender: { select: userCardSelect }
 } as const
 
 export async function dmRoutes(app: FastifyInstance) {
@@ -56,8 +57,8 @@ export async function dmRoutes(app: FastifyInstance) {
         attachmentUrl: true,
         attachmentName: true,
         attachmentType: true,
-        sender: { select: { id: true, username: true, displayName: true, avatarUrl: true, lastSeenAt: true } },
-        recipient: { select: { id: true, username: true, displayName: true, avatarUrl: true, lastSeenAt: true } }
+        sender: { select: userWithLastSeenSelect },
+        recipient: { select: userWithLastSeenSelect }
       }
     })
 
@@ -140,7 +141,7 @@ export async function dmRoutes(app: FastifyInstance) {
           orderBy: { createdAt: 'asc' }
         },
         replyTo: { select: replyPreviewSelect },
-        sender: { select: { id: true, username: true, displayName: true, avatarUrl: true } }
+        sender: { select: userCardSelect }
       }
     })
     const hasMore = rows.length > limit
@@ -256,7 +257,7 @@ export async function dmRoutes(app: FastifyInstance) {
           orderBy: { createdAt: 'asc' }
         },
         replyTo: { select: replyPreviewSelect },
-        sender: { select: { id: true, username: true, displayName: true, avatarUrl: true } }
+        sender: { select: userCardSelect }
       }
     })
     return reply.send({

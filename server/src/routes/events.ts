@@ -3,8 +3,8 @@ import { prisma } from '../lib/prisma'
 import { isAdmin } from '../lib/auth'
 import { canManageServer } from '../lib/perms'
 import { requireActiveUser } from '../lib/requireActiveUser'
+import { userCardSelect } from '../lib/userSelect'
 
-const USER_SELECT = { id: true, username: true, displayName: true, avatarUrl: true }
 
 interface RsvpRow {
   userId: string
@@ -48,7 +48,7 @@ export async function eventsRoutes(app: FastifyInstance) {
         title: true,
         startAt: true,
         durationMin: true,
-        organizer: { select: USER_SELECT },
+        organizer: { select: userCardSelect },
         server: { select: { id: true, name: true } },
         rsvps: { select: { userId: true, status: true } }
       }
@@ -95,7 +95,7 @@ export async function eventsRoutes(app: FastifyInstance) {
         description: true,
         startAt: true,
         durationMin: true,
-        organizer: { select: USER_SELECT },
+        organizer: { select: userCardSelect },
         rsvps: { select: { userId: true, status: true } }
       }
     })

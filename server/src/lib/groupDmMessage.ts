@@ -1,11 +1,11 @@
 import type { Prisma } from '@prisma/client'
 import { decryptDM } from './dmCrypto'
 import { summarizeReactions } from './reactions'
+import { userCardSelect } from './userSelect'
 
-const userSelect = { id: true, username: true, displayName: true, avatarUrl: true } as const
 
 export const groupDmMessageInclude = {
-  sender: { select: userSelect },
+  sender: { select: userCardSelect },
   replyTo: {
     select: {
       id: true,
@@ -16,7 +16,7 @@ export const groupDmMessageInclude = {
       attachmentType: true,
       editedAt: true,
       deletedAt: true,
-      sender: { select: userSelect }
+      sender: { select: userCardSelect }
     }
   },
   reactions: {

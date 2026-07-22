@@ -22,6 +22,7 @@ import { resolveRoleMentionTargets } from './lib/roleMentions'
 import { sanitizeAttachment, type Attachment } from './lib/attachment'
 import { groupDmMessageInclude, groupDmMessageOutput } from './lib/groupDmMessage'
 import { summarizeReactions } from './lib/reactions'
+import { userCardSelect, userWithLastSeenSelect } from './lib/userSelect'
 
 // Роль глобального администратора всегда берётся из БД в socket middleware, а не
 // из JWT. Это не позволяет старому или поддельному claim влиять на доступ.
@@ -62,8 +63,8 @@ type DmReactionAck = (
 const DM_REACTION_EMOJIS = new Set(['👍', '❤️', '😂', '😮', '😢', '🔥'])
 
 const dmMessageInclude = {
-  sender: { select: { id: true, username: true, displayName: true, avatarUrl: true, lastSeenAt: true } },
-  recipient: { select: { id: true, username: true, displayName: true, avatarUrl: true, lastSeenAt: true } },
+  sender: { select: userWithLastSeenSelect },
+  recipient: { select: userWithLastSeenSelect },
   replyTo: {
     select: {
       id: true,
@@ -74,7 +75,7 @@ const dmMessageInclude = {
       attachmentType: true,
       editedAt: true,
       deletedAt: true,
-      sender: { select: { id: true, username: true, displayName: true, avatarUrl: true } }
+      sender: { select: userCardSelect }
     }
   }
 } as const
@@ -798,7 +799,7 @@ export function setupSocket(io: Server) {
           attachmentType: attachment?.type ?? null,
           attachmentSize: attachment?.size ?? null
         },
-        include: { author: { select: { id: true, username: true, displayName: true, avatarUrl: true} } }
+        include: { author: { select: userCardSelect } }
       })
 
       io.to(`channel:${channelId}`).emit('new_message', {

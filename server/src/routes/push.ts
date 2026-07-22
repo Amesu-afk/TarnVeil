@@ -4,6 +4,7 @@ import { requireActiveUser } from '../lib/requireActiveUser'
 import { decryptDM, encryptDM } from '../lib/dmCrypto'
 import { emitToUser } from '../lib/realtime'
 import { sendPushToUser } from '../lib/push'
+import { userCardSelect } from '../lib/userSelect'
 
 // Регистрация/снятие токенов устройств для push-уведомлений (FCM).
 export async function pushRoutes(app: FastifyInstance) {
@@ -67,8 +68,8 @@ export async function pushRoutes(app: FastifyInstance) {
     const existing = await prisma.directMessage.findUnique({
       where: { senderId_clientId: { senderId: user.userId, clientId } },
       include: {
-        sender: { select: { id: true, username: true, displayName: true, avatarUrl: true } },
-        recipient: { select: { id: true, username: true, displayName: true, avatarUrl: true } }
+        sender: { select: userCardSelect },
+        recipient: { select: userCardSelect }
       }
     })
     if (existing && existing.recipientId !== recipient) {
@@ -90,8 +91,8 @@ export async function pushRoutes(app: FastifyInstance) {
           content: isE2E ? content : encryptDM(content)
         },
         include: {
-          sender: { select: { id: true, username: true, displayName: true, avatarUrl: true } },
-          recipient: { select: { id: true, username: true, displayName: true, avatarUrl: true } }
+          sender: { select: userCardSelect },
+          recipient: { select: userCardSelect }
         }
       }))
 

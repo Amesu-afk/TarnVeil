@@ -8,6 +8,7 @@ import { closeVoiceChannel, emitToServer, emitToUser, ejectUserFromServer } from
 import { deleteMediaRoom, removeUserFromMediaRooms } from '../lib/mediaAdmin'
 import { requireActiveUser } from '../lib/requireActiveUser'
 import { acceptUploadUrl } from '../lib/attachment'
+import { userCardSelect, userWithLastSeenSelect } from '../lib/userSelect'
 
 // Сигнал "инвайт исчерпан именно в этот момент" — отличить от прочих ошибок внутри транзакции.
 class InviteExhaustedError extends Error {}
@@ -40,7 +41,7 @@ export async function dataRoutes(app: FastifyInstance) {
           },
           memberships: {
             orderBy: { joinedAt: 'asc' },
-            select: { role: true, rulesAccepted: true, user: { select: { id: true, username: true, displayName: true, avatarUrl: true, lastSeenAt: true } } }
+            select: { role: true, rulesAccepted: true, user: { select: userWithLastSeenSelect } }
           }
         }
       })
@@ -84,7 +85,7 @@ export async function dataRoutes(app: FastifyInstance) {
             },
             memberships: {
               orderBy: { joinedAt: 'asc' },
-              select: { role: true, rulesAccepted: true, user: { select: { id: true, username: true, displayName: true, avatarUrl: true, lastSeenAt: true } } }
+              select: { role: true, rulesAccepted: true, user: { select: userWithLastSeenSelect } }
             }
           }
         }
@@ -603,7 +604,7 @@ export async function dataRoutes(app: FastifyInstance) {
       orderBy: { createdAt: 'desc' }
     })
     const userIds = bans.map(b => b.userId)
-    const users = await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, username: true, displayName: true, avatarUrl: true } })
+    const users = await prisma.user.findMany({ where: { id: { in: userIds } }, select: userCardSelect })
     const userMap = new Map(users.map(u => [u.id, u]))
     return reply.send({ bans: bans.map(b => ({ ...b, user: userMap.get(b.userId) || null })) })
   })

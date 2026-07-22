@@ -4,8 +4,8 @@ import { emitToUser } from '../lib/realtime'
 import { requireActiveUser } from '../lib/requireActiveUser'
 import { acceptUploadUrl } from '../lib/attachment'
 import { groupDmMessageInclude, groupDmMessageOutput } from '../lib/groupDmMessage'
+import { userCardSelect } from '../lib/userSelect'
 
-const userSelect = { id: true, username: true, displayName: true, avatarUrl: true } as const
 
 async function isGroupMember(groupId: string, userId: string) {
   return prisma.groupDmMember.findUnique({
@@ -24,7 +24,7 @@ export async function groupDmRoutes(app: FastifyInstance) {
       include: {
         group: {
           include: {
-            members: { orderBy: { joinedAt: 'asc' }, include: { user: { select: userSelect } } },
+            members: { orderBy: { joinedAt: 'asc' }, include: { user: { select: userCardSelect } } },
             messages: {
               take: 1,
               orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -92,7 +92,7 @@ export async function groupDmRoutes(app: FastifyInstance) {
           create: [user.userId, ...selected].map((userId) => ({ userId }))
         }
       },
-      include: { members: { orderBy: { joinedAt: 'asc' }, include: { user: { select: userSelect } } } }
+      include: { members: { orderBy: { joinedAt: 'asc' }, include: { user: { select: userCardSelect } } } }
     })
     for (const memberId of [user.userId, ...selected]) emitToUser(memberId, 'group_dm_update', { groupId: group.id })
     return reply.code(201).send({

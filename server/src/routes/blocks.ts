@@ -3,8 +3,8 @@ import { prisma } from '../lib/prisma'
 import { emitToUser } from '../lib/realtime'
 import { purgeDmConversation } from '../lib/dmCleanup'
 import { requireActiveUser } from '../lib/requireActiveUser'
+import { userCardSelect } from '../lib/userSelect'
 
-const USER_SELECT = { id: true, username: true, displayName: true, avatarUrl: true }
 
 export async function blocksRoutes(app: FastifyInstance) {
   // Список заблокированных мной пользователей
@@ -14,7 +14,7 @@ export async function blocksRoutes(app: FastifyInstance) {
     const rows = await prisma.block.findMany({
       where: { blockerId: user.userId },
       orderBy: { createdAt: 'desc' },
-      select: { blocked: { select: USER_SELECT } }
+      select: { blocked: { select: userCardSelect } }
     })
     return reply.send({ blocked: rows.map((r) => r.blocked) })
   })
