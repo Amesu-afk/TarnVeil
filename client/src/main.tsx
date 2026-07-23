@@ -7,6 +7,7 @@ import { installTauriExternalLinks } from './lib/externalLinks'
 import './index.css'
 import './design/tokens.css'
 import './design/motion.css'
+import './design/menu.css'
 import './app/shell.css'
 
 // Применяем сохранённую расцветку до первого рендера (без мигания дефолтного цвета)

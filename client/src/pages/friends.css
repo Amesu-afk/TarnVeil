@@ -330,46 +330,6 @@
 }
 
 /* Меню «ещё» */
-.fr-menu-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 40;
-}
-.fr-menu {
-  position: absolute;
-  top: calc(100% + 4px);
-  right: 0;
-  z-index: 41;
-  min-width: 210px;
-  padding: 6px;
-  background: var(--surface-pop);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-md);
-  box-shadow: var(--sh-lg);
-}
-.fr-menu button {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  padding: 9px 10px;
-  border-radius: var(--r-sm);
-  color: var(--text);
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  text-align: left;
-  transition: background 0.14s;
-}
-.fr-menu button:hover {
-  background: var(--surface-2);
-  color: var(--text-bright);
-}
-.fr-menu-danger {
-  color: var(--danger);
-}
-.fr-menu-danger:hover {
-  background: rgba(240, 67, 106, 0.12);
-}
 
 /* Пусто */
 .fr-empty {
