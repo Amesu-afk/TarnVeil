@@ -1,0 +1,64 @@
+import { useEffect, useState } from 'react'
+import ChatImage from './ui/ChatImage'
+import VoiceMessage from './VoiceMessage'
+import { Icon } from './ui/Icon'
+import { fileUrl } from '../lib/api'
+import { decryptFile } from '../lib/e2ee'
+
+// Рендер вложения личного сообщения. Если у сообщения есть fileKey — файл зашифрован
+// (см. lib/e2ee encryptFile): вместо прямой ссылки на сервер сами качаем шифротекст,
+// расшифровываем и показываем blob-URL. Без fileKey — обычная прямая ссылка
+// (старые сообщения / переписка без E2EE).
+export default function DmAttachmentView({
+  url,
+  fileKey,
+  mimeType,
+  name,
+}: {
+  url: string
+  fileKey: string | null | undefined
+  mimeType: string
+  name: string
+}) {
+  const [blobUrl, setBlobUrl] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    if (!fileKey) return
+    let cancelled = false
+    let created: string | null = null
+    setBlobUrl(null)
+    setFailed(false)
+    ;(async () => {
+      try {
+        const res = await fetch(fileUrl(url))
+        const buf = await res.arrayBuffer()
+        const blob = await decryptFile(buf, fileKey, mimeType)
+        if (cancelled) return
+        created = URL.createObjectURL(blob)
+        setBlobUrl(created)
+      } catch {
+        if (!cancelled) setFailed(true)
+      }
+    })()
+    return () => {
+      cancelled = true
+      if (created) URL.revokeObjectURL(created)
+    }
+  }, [url, fileKey, mimeType])
+
+  if (fileKey && failed) return <span className="ms-attach-err">Не удалось расшифровать вложение</span>
+  if (fileKey && !blobUrl) return <span className="ms-attach-load">Расшифровка…</span>
+
+  const displayUrl = fileKey ? blobUrl! : fileUrl(url)
+  if (mimeType.startsWith('image')) {
+    return <ChatImage src={displayUrl} alt={name || 'Изображение'} />
+  }
+  if (mimeType.startsWith('audio')) {
+    return <VoiceMessage src={displayUrl} />
+  }
+  return (
+    <a className="ms-file" href={displayUrl} target="_blank" rel="noreferrer">
+      <Icon name="link" size={16} /> {name || 'файл'}
+    </a>
+  )
+}

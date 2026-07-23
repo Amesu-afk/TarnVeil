@@ -13,9 +13,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import PageShell from '../components/ui/PageShell'
 import Avatar from '../components/ui/Avatar'
 import ExpandableAvatar from '../components/ui/ExpandableAvatar'
-import ChatImage from '../components/ui/ChatImage'
 import Modal from '../components/ui/Modal'
-import VoiceMessage from '../components/VoiceMessage'
 import MediaPicker, { mediaPickerRecentlyUsed, type MediaTab } from '../components/MediaPicker'
 import { scrollChatBottomOnKeyboard } from '../lib/keyboardScroll'
 import EmojiImg from '../components/EmojiImg'
@@ -23,17 +21,20 @@ import ChatMediaGallery, { hasChatMedia, type ChatMediaItem } from '../component
 import { Icon } from '../components/ui/Icon'
 import { cx } from '../lib/ui'
 import { api, fileUrl } from '../lib/api'
-import { decryptList, getStatus, encryptFile, decryptFile } from '../lib/e2ee'
+import { decryptList, getStatus, encryptFile } from '../lib/e2ee'
 import { downscaleImage } from '../lib/image'
 import { formatDayLabel, formatSize, formatTime, isGifOnly, isStickerOnly, isEmojiOnly, renderContent } from '../lib/format'
 import {
   applyMessageUpdate,
   applyReactionUpdate,
   mergeDelivered,
+  newDmClientId,
   replyPreviewText,
   withDeliveryFromRead,
   type ReplySource,
 } from '../lib/dmMessages'
+import { highlight } from '../lib/highlight'
+import DmAttachmentView from '../components/DmAttachmentView'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData, type Attachment, type DMMessage, type DMReactionSummary, type PersonUser } from '../app/AppData'
 import { useVoiceCtx } from '../app/VoiceProvider'
@@ -41,94 +42,12 @@ import { useIsMobile } from '../lib/useIsMobile'
 import MessagesSidebar from './MessagesSidebar'
 import './messages.css'
 
-// Подсветка совпадений поиска внутри текста сообщения
-function highlight(text: string, q: string): ReactNode {
-  const lower = text.toLowerCase()
-  const out: ReactNode[] = []
-  let i = 0
-  let k = 0
-  let idx = lower.indexOf(q, i)
-  while (idx !== -1) {
-    if (idx > i) out.push(text.slice(i, idx))
-    out.push(
-      <mark className="ms-hl" key={k++}>
-        {text.slice(idx, idx + q.length)}
-      </mark>
-    )
-    i = idx + q.length
-    idx = lower.indexOf(q, i)
-  }
-  if (i < text.length) out.push(text.slice(i))
-  return out
-}
-
-function newDmClientId(): string {
-  return `dm:${crypto.randomUUID()}`
-}
-
 const MAX_PENDING_ATTACHMENTS = 10
 
 interface PendingDmAttachment {
   attachment: Attachment
   fileKey: string | null
   previewUrl: string | null
-}
-
-// Рендер вложения. Если у сообщения есть fileKey — файл зашифрован (см. lib/e2ee encryptFile):
-// вместо прямой ссылки на сервер сами качаем шифротекст, расшифровываем и показываем blob-URL.
-// Без fileKey — как раньше, обычная прямая ссылка (старые сообщения / переписка без E2EE).
-function DmAttachmentView({
-  url,
-  fileKey,
-  mimeType,
-  name,
-}: {
-  url: string
-  fileKey: string | null | undefined
-  mimeType: string
-  name: string
-}) {
-  const [blobUrl, setBlobUrl] = useState<string | null>(null)
-  const [failed, setFailed] = useState(false)
-  useEffect(() => {
-    if (!fileKey) return
-    let cancelled = false
-    let created: string | null = null
-    setBlobUrl(null)
-    setFailed(false)
-    ;(async () => {
-      try {
-        const res = await fetch(fileUrl(url))
-        const buf = await res.arrayBuffer()
-        const blob = await decryptFile(buf, fileKey, mimeType)
-        if (cancelled) return
-        created = URL.createObjectURL(blob)
-        setBlobUrl(created)
-      } catch {
-        if (!cancelled) setFailed(true)
-      }
-    })()
-    return () => {
-      cancelled = true
-      if (created) URL.revokeObjectURL(created)
-    }
-  }, [url, fileKey, mimeType])
-
-  if (fileKey && failed) return <span className="ms-attach-err">Не удалось расшифровать вложение</span>
-  if (fileKey && !blobUrl) return <span className="ms-attach-load">Расшифровка…</span>
-
-  const displayUrl = fileKey ? blobUrl! : fileUrl(url)
-  if (mimeType.startsWith('image')) {
-    return <ChatImage src={displayUrl} alt={name || 'Изображение'} />
-  }
-  if (mimeType.startsWith('audio')) {
-    return <VoiceMessage src={displayUrl} />
-  }
-  return (
-    <a className="ms-file" href={displayUrl} target="_blank" rel="noreferrer">
-      <Icon name="link" size={16} /> {name || 'файл'}
-    </a>
-  )
 }
 
 const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🔥'] as const

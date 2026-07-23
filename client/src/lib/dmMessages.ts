@@ -8,6 +8,12 @@ import type { DMMessage, DMReactionSummary } from '../app/AppData'
 // статуса 'read' (в группах нет отметок о прочтении), а превью ответа там своё —
 // с отдельной подписью для голосовых. См. GroupDmPage.
 
+// Идентификатор оптимистичного сообщения: по нему сервер распознаёт повтор отправки,
+// а клиент схлопывает свою копию с пришедшей от сервера (см. mergeDelivered).
+export function newDmClientId(): string {
+  return `dm:${crypto.randomUUID()}`
+}
+
 export function mergeDelivered(list: DMMessage[], delivered: DMMessage): DMMessage[] {
   let replaced = false
   const next: DMMessage[] = []

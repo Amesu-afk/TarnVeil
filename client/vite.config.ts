@@ -18,8 +18,9 @@ export default defineConfig({
     }
   },
   test: {
-    // environment: 'node' — покрываем чистую логику из src/lib. Как только появятся
-    // тесты, рендерящие компоненты, им понадобится jsdom/happy-dom отдельной средой.
+    // По умолчанию 'node' — чистая логика из src/lib. Тесты, которые рендерят
+    // компоненты, объявляют среду сами докблоком `@vitest-environment jsdom`:
+    // так jsdom поднимается только там, где он нужен, и не замедляет остальные.
     environment: 'node',
     include: ['src/**/*.test.{ts,tsx}'],
     // Android/Tauri/Electron сюда не попадают: там свои тулчейны и свои прогоны.
