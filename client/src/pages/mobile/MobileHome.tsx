@@ -11,7 +11,7 @@ import { NotificationsList, useNotifCount } from '../../shell/Notifications'
 import SettingsModal from '../../shell/SettingsModal'
 import { api, fileUrl } from '../../lib/api'
 import { cx } from '../../lib/ui'
-import { formatAgo, formatEventWhen, formatTime, renderPreview, plural } from '../../lib/format'
+import { formatAgo, formatEventWhen, formatTime, renderPreview, plural, convoTime, greetingWord } from '../../lib/format'
 import { attachmentPreview } from '../../lib/messagePreview'
 import { useAppCtx } from '../../app/AppContext'
 import { useAppData, type Conversation, type PersonUser } from '../../app/AppData'
@@ -44,22 +44,6 @@ interface RecentDiscussion {
 }
 
 // Мелкие хелперы — зеркалят логику десктопной HomePage (вынесем в общий модуль при миграции).
-function greetingWord(): string {
-  const h = new Date().getHours()
-  if (h < 5) return 'Доброй ночи'
-  if (h < 12) return 'Доброе утро'
-  if (h < 18) return 'Добрый день'
-  return 'Добрый вечер'
-}
-function convoTime(iso: string): string {
-  const d = new Date(iso)
-  const now = new Date()
-  const y = new Date()
-  y.setDate(y.getDate() - 1)
-  if (d.toDateString() === now.toDateString()) return formatTime(iso)
-  if (d.toDateString() === y.toDateString()) return 'Вчера'
-  return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })
-}
 // Мобильный экран «Главная» — отдельная композиция под узкую раскладку (одна колонка).
 // Данные и хуки общие с десктопом, отличается только подача.
 export default function MobileHome() {

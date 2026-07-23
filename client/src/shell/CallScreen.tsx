@@ -5,7 +5,7 @@ import Modal from '../components/ui/Modal'
 import { Icon } from '../components/ui/Icon'
 import UserAudioMenu, { type UserAudioMenuState } from '../components/ui/UserAudioMenu'
 import { cx } from '../lib/ui'
-import { renderPreview } from '../lib/format'
+import { renderPreview, formatDuration } from '../lib/format'
 import { attachmentPreview } from '../lib/messagePreview'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData, type PersonUser } from '../app/AppData'
@@ -14,11 +14,6 @@ import { useIsMobile } from '../lib/useIsMobile'
 import type { CallVideo, CallParticipant } from '../lib/useVoice'
 import './call.css'
 
-function fmtDur(sec: number): string {
-  const m = Math.floor(sec / 60)
-  const s = sec % 60
-  return `${m}:${String(s).padStart(2, '0')}`
-}
 
 // Качество связи TarnMedia → подпись + цветовой класс
 function qualityInfo(q: string | null): { label: string; cls: string } {
@@ -411,7 +406,7 @@ export default function CallScreen() {
             <Avatar name={nameOf(peer)} url={peer.avatarUrl} size={36} online />
             <div className="cs-mhead-meta">
               <span className="cs-badge">{callLabel}</span>
-              <span className="cs-mhead-time">{active ? fmtDur(v.callSeconds) : 'Звоним…'}</span>
+              <span className="cs-mhead-time">{active ? formatDuration(v.callSeconds) : 'Звоним…'}</span>
             </div>
           </div>
           <div className="cs-mhead-actions">
@@ -592,7 +587,7 @@ export default function CallScreen() {
               <span className="cs-badge">{callLabel}</span>
             </div>
             <div className="cs-chead-sub">
-              {active ? 'Созвон идёт' : 'Звоним…'} <span className="cs-dotsep">•</span> {active ? fmtDur(v.callSeconds) : ''}
+              {active ? 'Созвон идёт' : 'Звоним…'} <span className="cs-dotsep">•</span> {active ? formatDuration(v.callSeconds) : ''}
               <Icon name="signal" size={15} className={cx('cs-chead-signal', q.cls)} />
             </div>
           </div>

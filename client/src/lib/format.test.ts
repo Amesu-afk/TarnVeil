@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { displayOf, formatLastSeen, formatSize, isGifOnly, isStickerOnly, markSticker, plural } from './format'
+import {
+  convoTime,
+  displayOf,
+  formatDuration,
+  formatLastSeen,
+  formatSize,
+  greetingWord,
+  isGifOnly,
+  isStickerOnly,
+  markSticker,
+  plural,
+} from './format'
 
 // Даты строим локальными конструкторами, а не ISO-строками с Z: сравнения внутри
 // formatLastSeen идут через toDateString() в местном времени, и жёсткий UTC разошёлся бы
@@ -113,5 +124,59 @@ describe('isGifOnly / isStickerOnly', () => {
 
   it('markSticker не трогает ссылку, где фрагмент уже есть', () => {
     expect(markSticker('https://example.com/cat.gif#x')).toBe('https://example.com/cat.gif#x')
+  })
+})
+
+describe('convoTime — время в списке диалогов', () => {
+  const now = at(2026, 7, 21, 15, 0)
+
+  it('сегодняшнее сообщение показывает часами', () => {
+    expect(convoTime(iso(at(2026, 7, 21, 9, 30)), now)).toMatch(/^\d{2}:\d{2}$/)
+  })
+
+  it('вчерашнее подписывает словом', () => {
+    expect(convoTime(iso(at(2026, 7, 20, 23, 59)), now)).toBe('Вчера')
+  })
+
+  it('более старое показывает датой', () => {
+    const label = convoTime(iso(at(2026, 7, 5, 12, 0)), now)
+    expect(label).not.toBe('Вчера')
+    expect(label).toMatch(/5/)
+  })
+
+  // Граница суток: 00:01 сегодня — это «сегодня», а не «вчера».
+  it('различает начало суток и конец предыдущих', () => {
+    expect(convoTime(iso(at(2026, 7, 21, 0, 1)), now)).toMatch(/^\d{2}:\d{2}$/)
+    expect(convoTime(iso(at(2026, 7, 20, 0, 1)), now)).toBe('Вчера')
+  })
+})
+
+describe('greetingWord', () => {
+  it.each([
+    [0, 'Доброй ночи'],
+    [4, 'Доброй ночи'],
+    [5, 'Доброе утро'],
+    [11, 'Доброе утро'],
+    [12, 'Добрый день'],
+    [17, 'Добрый день'],
+    [18, 'Добрый вечер'],
+    [23, 'Добрый вечер'],
+  ])('в %i часов — «%s»', (hour, expected) => {
+    expect(greetingWord(at(2026, 7, 21, hour, 0))).toBe(expected)
+  })
+})
+
+describe('formatDuration — длительность звонка', () => {
+  it.each([
+    [0, '0:00'],
+    [5, '0:05'],
+    [59, '0:59'],
+    [60, '1:00'],
+    [61, '1:01'],
+    [599, '9:59'],
+    [3600, '60:00'],
+    [3725, '62:05'],
+  ])('%i секунд → %s', (sec, expected) => {
+    expect(formatDuration(sec)).toBe(expected)
   })
 })

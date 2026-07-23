@@ -5,7 +5,7 @@ import Modal from '../../components/ui/Modal'
 import { Icon } from '../../components/ui/Icon'
 import MobileHeader from '../../shell/MobileHeader'
 import { cx } from '../../lib/ui'
-import { formatTime, renderPreview } from '../../lib/format'
+import { formatTime, renderPreview, convoTime } from '../../lib/format'
 import { attachmentPreview } from '../../lib/messagePreview'
 import { useAppData, type Conversation, type GroupDm } from '../../app/AppData'
 import { useVoiceCtx } from '../../app/VoiceProvider'
@@ -22,15 +22,6 @@ const FILTERS: { key: Tab; label: string }[] = [
   { key: 'requests', label: 'Запросы' },
 ]
 
-function convoTime(iso: string): string {
-  const d = new Date(iso)
-  const now = new Date()
-  const y = new Date()
-  y.setDate(y.getDate() - 1)
-  if (d.toDateString() === now.toDateString()) return formatTime(iso)
-  if (d.toDateString() === y.toDateString()) return 'Вчера'
-  return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })
-}
 
 // Мобильный экран «Сообщения» (список диалогов). Данные общие с десктопом.
 export default function MobileMessages() {

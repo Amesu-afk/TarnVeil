@@ -4,7 +4,7 @@ import PageShell from '../components/ui/PageShell'
 import Avatar from '../components/ui/Avatar'
 import { Icon } from '../components/ui/Icon'
 import { cx } from '../lib/ui'
-import { formatTime, renderPreview } from '../lib/format'
+import { formatTime, renderPreview, convoTime } from '../lib/format'
 import { attachmentPreview } from '../lib/messagePreview'
 import { useAppData, type Conversation, type GroupDm } from '../app/AppData'
 import { useVoiceCtx } from '../app/VoiceProvider'
@@ -16,15 +16,6 @@ import './messages.css'
 
 type Tab = MessagesTab
 
-function convoTime(iso: string): string {
-  const d = new Date(iso)
-  const now = new Date()
-  const y = new Date()
-  y.setDate(y.getDate() - 1)
-  if (d.toDateString() === now.toDateString()) return formatTime(iso)
-  if (d.toDateString() === y.toDateString()) return 'Вчера'
-  return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })
-}
 
 function dialogsWord(n: number): string {
   const a = n % 10

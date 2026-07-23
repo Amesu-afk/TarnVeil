@@ -77,6 +77,33 @@ export function formatAgo(iso: string): string {
   return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })
 }
 
+// Время последнего сообщения в списке диалогов: сегодня — часы, вчера — «Вчера»,
+// раньше — «5 июн». now внедряется, чтобы функцию можно было проверить тестом.
+export function convoTime(iso: string, now: Date = new Date()): string {
+  const d = new Date(iso)
+  const y = new Date(now)
+  y.setDate(y.getDate() - 1)
+  if (d.toDateString() === now.toDateString()) return formatTime(iso)
+  if (d.toDateString() === y.toDateString()) return 'Вчера'
+  return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })
+}
+
+// Приветствие на главной по времени суток.
+export function greetingWord(now: Date = new Date()): string {
+  const h = now.getHours()
+  if (h < 5) return 'Доброй ночи'
+  if (h < 12) return 'Доброе утро'
+  if (h < 18) return 'Добрый день'
+  return 'Добрый вечер'
+}
+
+// Длительность звонка «М:СС».
+export function formatDuration(sec: number): string {
+  const m = Math.floor(sec / 60)
+  const s = sec % 60
+  return `${m}:${String(s).padStart(2, '0')}`
+}
+
 // Русское склонение по числу: plural(n, 'участник', 'участника', 'участников').
 export function plural(n: number, one: string, few: string, many: string): string {
   const a = n % 10
