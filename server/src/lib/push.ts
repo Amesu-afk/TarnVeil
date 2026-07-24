@@ -48,7 +48,7 @@ const PREF_FIELD: Record<PushCategory, 'notifyDm' | 'notifyMention' | 'notifyCal
 // уведомлений и не включено общее "не беспокоить". Мёртвые токены (приложение удалено /
 // токен протух) сами вычищаются из БД.
 //
-// Вызывается fire-and-forget из socket.ts (не везде на вызывающей стороне есть .catch()),
+// Вызывается fire-and-forget из socket/ (не везде на вызывающей стороне есть .catch()),
 // поэтому ВСЁ тело — в одном try/catch: необработанный reject уронил бы весь процесс
 // (Node 24 по умолчанию завершает процесс на unhandledRejection), а не просто пропустил один пуш.
 export async function sendPushToUser(userId: string, payload: PushPayload, category: PushCategory): Promise<void> {

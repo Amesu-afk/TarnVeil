@@ -56,7 +56,7 @@ export function emitToAll(event: string, payload: unknown) {
 
 // Принудительно отключить все активные сокеты пользователя (все вкладки/устройства).
 // Нужно при бане — чтобы заблокированный сразу вылетел из реального времени, а не дожил
-// сессию на старом подключении. Реконнект он не сможет — io.use отвергнет (см. socket.ts).
+// сессию на старом подключении. Реконнект он не сможет — io.use отвергнет (см. socket/index.ts).
 export function disconnectUser(userId: string) {
   io?.in(`user:${userId}`).disconnectSockets(true)
 }

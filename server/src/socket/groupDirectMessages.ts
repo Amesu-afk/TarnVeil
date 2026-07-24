@@ -1,0 +1,240 @@
+import { prisma } from '../lib/prisma'
+import { encryptDM } from '../lib/dmCrypto'
+import { sanitizeAttachment, type Attachment } from '../lib/attachment'
+import { groupDmMessageInclude, groupDmMessageOutput } from '../lib/groupDmMessage'
+import { REACTION_EMOJIS, summarizeReactions } from '../lib/reactions'
+import type { MessageAck, ReactionAck, SocketContext } from './context'
+
+interface GroupDmSendPayload {
+  clientId?: string
+  replyToId?: string
+  groupId?: string
+  content?: string
+  attachment?: Attachment
+}
+
+export function registerGroupDmHandlers({ io, user, on }: SocketContext) {
+  on('group_dm_pin_toggle', async (payload: { messageId?: string }, ack?: MessageAck) => {
+    const fail = (error: string) => ack?.({ ok: false, error })
+    try {
+      const messageId = typeof payload?.messageId === 'string' ? payload.messageId.trim() : ''
+      if (!messageId) return fail('Некорректное сообщение')
+      const current = await prisma.groupDmMessage.findUnique({
+        where: { id: messageId },
+        include: { group: { select: { members: { select: { userId: true } } } } }
+      })
+      if (!current) return fail('Сообщение не найдено')
+      if (!current.group.members.some((member) => member.userId === user.userId)) return fail('Нет доступа к группе')
+      if (current.deletedAt) return fail('Удалённое сообщение нельзя закрепить')
+
+      const message = await prisma.groupDmMessage.update({
+        where: { id: messageId },
+        data: { pinned: !current.pinned },
+        include: groupDmMessageInclude
+      })
+      for (const member of current.group.members) {
+        io.to(`user:${member.userId}`).emit(
+          'group_dm_message_updated',
+          groupDmMessageOutput(message, member.userId)
+        )
+      }
+      ack?.({ ok: true, message: groupDmMessageOutput(message, user.userId) })
+    } catch (error) {
+      console.error('socket "group_dm_pin_toggle":', error)
+      fail('Не удалось изменить закрепление')
+    }
+  })
+
+  // Сообщение в малом групповом диалоге. Содержимое защищаем at-rest;
+  // полноценное групповое E2EE потребует отдельного управления ключами группы.
+  on('group_dm_send', async (payload: GroupDmSendPayload, ack?: MessageAck) => {
+    const fail = (error: string) => ack?.({ ok: false, error })
+    try {
+      const groupId = typeof payload?.groupId === 'string' ? payload.groupId.trim() : ''
+      const content = (payload?.content ?? '').trim()
+      const attachment = sanitizeAttachment(payload?.attachment, user.userId)
+      const clientId = typeof payload?.clientId === 'string' ? payload.clientId.trim() : ''
+      const replyToId = typeof payload?.replyToId === 'string' ? payload.replyToId.trim() : ''
+      if (!groupId || (!content && !attachment) || content.length > 2000)
+        return fail('Некорректное сообщение')
+      if (clientId && !/^[A-Za-z0-9:_-]{8,80}$/.test(clientId))
+        return fail('Некорректный идентификатор сообщения')
+      if (replyToId && !/^[A-Za-z0-9_-]{8,80}$/.test(replyToId))
+        return fail('Некорректная ссылка на сообщение')
+
+      const group = await prisma.groupDm.findUnique({
+        where: { id: groupId },
+        select: { members: { select: { userId: true } } }
+      })
+      if (!group || !group.members.some((member) => member.userId === user.userId))
+        return fail('Нет доступа к группе')
+
+      const existing = clientId
+        ? await prisma.groupDmMessage.findUnique({
+            where: { senderId_clientId: { senderId: user.userId, clientId } },
+            include: groupDmMessageInclude
+          })
+        : null
+      if (existing && existing.groupId !== groupId) return fail('Идентификатор сообщения уже использован')
+
+      if (!existing && replyToId) {
+        const original = await prisma.groupDmMessage.findUnique({
+          where: { id: replyToId },
+          select: { groupId: true }
+        })
+        if (!original || original.groupId !== groupId)
+          return fail('Исходное сообщение не найдено в этой группе')
+      }
+
+      const message =
+        existing ??
+        (await prisma.$transaction(async (tx) => {
+          const created = await tx.groupDmMessage.create({
+            data: {
+              clientId: clientId || null,
+              replyToId: replyToId || null,
+              groupId,
+              senderId: user.userId,
+              content: encryptDM(content),
+              attachmentUrl: attachment?.url ?? null,
+              attachmentName: attachment?.name ?? null,
+              attachmentType: attachment?.type ?? null,
+              attachmentSize: attachment?.size ?? null
+            },
+            include: groupDmMessageInclude
+          })
+          await tx.groupDm.update({ where: { id: groupId }, data: { updatedAt: new Date() } })
+          return created
+        }))
+      for (const member of group.members) {
+        io.to(`user:${member.userId}`).emit('group_dm_message', groupDmMessageOutput(message, member.userId))
+      }
+      ack?.({ ok: true, message: groupDmMessageOutput(message, user.userId) })
+    } catch (error) {
+      console.error('socket "group_dm_send":', error)
+      fail('Не удалось отправить сообщение')
+    }
+  })
+
+  on('group_dm_edit', async (payload: { messageId?: string; content?: string }, ack?: MessageAck) => {
+    const fail = (error: string) => ack?.({ ok: false, error })
+    try {
+      const messageId = typeof payload?.messageId === 'string' ? payload.messageId.trim() : ''
+      const content = (payload?.content ?? '').trim()
+      if (!messageId || !content || content.length > 2000) return fail('Некорректный текст сообщения')
+
+      const current = await prisma.groupDmMessage.findUnique({
+        where: { id: messageId },
+        include: { group: { select: { members: { select: { userId: true } } } } }
+      })
+      if (!current) return fail('Сообщение не найдено')
+      if (!current.group.members.some((member) => member.userId === user.userId)) return fail('Нет доступа к группе')
+      if (current.senderId !== user.userId) return fail('Можно изменять только свои сообщения')
+      if (current.deletedAt) return fail('Удалённое сообщение нельзя изменить')
+
+      const message = await prisma.groupDmMessage.update({
+        where: { id: messageId },
+        data: { content: encryptDM(content), editedAt: new Date() },
+        include: groupDmMessageInclude
+      })
+      for (const member of current.group.members) {
+        io.to(`user:${member.userId}`).emit(
+          'group_dm_message_updated',
+          groupDmMessageOutput(message, member.userId)
+        )
+      }
+      ack?.({ ok: true, message: groupDmMessageOutput(message, user.userId) })
+    } catch (error) {
+      console.error('socket "group_dm_edit":', error)
+      fail('Не удалось изменить сообщение')
+    }
+  })
+
+  on('group_dm_delete', async (payload: { messageId?: string }, ack?: MessageAck) => {
+    const fail = (error: string) => ack?.({ ok: false, error })
+    try {
+      const messageId = typeof payload?.messageId === 'string' ? payload.messageId.trim() : ''
+      if (!messageId) return fail('Некорректное сообщение')
+
+      const current = await prisma.groupDmMessage.findUnique({
+        where: { id: messageId },
+        include: { group: { select: { members: { select: { userId: true } } } } }
+      })
+      if (!current) return fail('Сообщение не найдено')
+      if (!current.group.members.some((member) => member.userId === user.userId)) return fail('Нет доступа к группе')
+      if (current.senderId !== user.userId) return fail('Можно удалять только свои сообщения')
+
+      const message = current.deletedAt
+        ? await prisma.groupDmMessage.findUniqueOrThrow({ where: { id: messageId }, include: groupDmMessageInclude })
+        : (
+            await prisma.$transaction([
+              prisma.groupDmMessageReaction.deleteMany({ where: { messageId } }),
+              prisma.groupDmMessage.update({
+                where: { id: messageId },
+                data: {
+                  content: '',
+                  deletedAt: new Date(),
+                  pinned: false,
+                  attachmentUrl: null,
+                  attachmentName: null,
+                  attachmentType: null,
+                  attachmentSize: null
+                },
+                include: groupDmMessageInclude
+              })
+            ])
+          )[1]
+      for (const member of current.group.members) {
+        io.to(`user:${member.userId}`).emit(
+          'group_dm_message_updated',
+          groupDmMessageOutput(message, member.userId)
+        )
+      }
+      ack?.({ ok: true, message: groupDmMessageOutput(message, user.userId) })
+    } catch (error) {
+      console.error('socket "group_dm_delete":', error)
+      fail('Не удалось удалить сообщение')
+    }
+  })
+
+  on('group_dm_reaction_toggle', async (payload: { messageId?: string; emoji?: string }, ack?: ReactionAck) => {
+    const fail = (error: string) => ack?.({ ok: false, error })
+    try {
+      const messageId = typeof payload?.messageId === 'string' ? payload.messageId.trim() : ''
+      const emoji = typeof payload?.emoji === 'string' ? payload.emoji.trim() : ''
+      if (!messageId || !REACTION_EMOJIS.has(emoji)) return fail('Недоступная реакция')
+
+      const message = await prisma.groupDmMessage.findUnique({
+        where: { id: messageId },
+        select: {
+          deletedAt: true,
+          group: { select: { members: { select: { userId: true } } } }
+        }
+      })
+      if (!message) return fail('Сообщение не найдено')
+      if (!message.group.members.some((member) => member.userId === user.userId)) return fail('Нет доступа к группе')
+      if (message.deletedAt) return fail('Нельзя реагировать на удалённое сообщение')
+
+      const key = { messageId_userId_emoji: { messageId, userId: user.userId, emoji } }
+      const existing = await prisma.groupDmMessageReaction.findUnique({ where: key, select: { id: true } })
+      if (existing) await prisma.groupDmMessageReaction.delete({ where: { id: existing.id } })
+      else await prisma.groupDmMessageReaction.create({ data: { messageId, userId: user.userId, emoji } })
+
+      const rows = await prisma.groupDmMessageReaction.findMany({
+        where: { messageId },
+        select: { emoji: true, userId: true },
+        orderBy: { createdAt: 'asc' }
+      })
+      for (const member of message.group.members) {
+        io.to(`user:${member.userId}`).emit('group_dm_reactions_updated', {
+          messageId,
+          reactions: summarizeReactions(rows, member.userId)
+        })
+      }
+      ack?.({ ok: true, messageId, reactions: summarizeReactions(rows, user.userId) })
+    } catch (error) {
+      console.error('socket "group_dm_reaction_toggle":', error)
+      fail('Не удалось изменить реакцию')
+    }
+  })
+}

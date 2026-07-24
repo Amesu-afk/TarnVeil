@@ -10,6 +10,10 @@ import MediaPicker, { mediaPickerRecentlyUsed, type MediaTab } from '../componen
 import { scrollChatBottomOnKeyboard } from '../lib/keyboardScroll'
 import EmojiImg from '../components/EmojiImg'
 import ChatMediaGallery, { hasChatMedia, type ChatMediaItem } from '../components/ChatMediaGallery'
+import ComposerBanner from '../components/chat/ComposerBanner'
+import MessageReactions from '../components/chat/MessageReactions'
+import MobileInfoSheet from '../components/chat/MobileInfoSheet'
+import ReplyQuote from '../components/chat/ReplyQuote'
 import { Icon } from '../components/ui/Icon'
 import Modal from '../components/ui/Modal'
 import { api, fileUrl } from '../lib/api'
@@ -604,10 +608,11 @@ export default function GroupDmPage() {
             onContextMenu={(event) => openMessageMenu(event, message)}
           >
             {!message.deletedAt && message.replyTo && (
-              <button type="button" className="ms-reply-quote" onClick={() => scrollToMessage(message.replyTo!.id)}>
-                <strong>{nameOf(message.replyTo.sender)}</strong>
-                <span>{replyPreviewText(message.replyTo)}</span>
-              </button>
+              <ReplyQuote
+                name={nameOf(message.replyTo.sender)}
+                preview={replyPreviewText(message.replyTo)}
+                onClick={() => scrollToMessage(message.replyTo!.id)}
+              />
             )}
             {message.deletedAt ? (
               <span className="ms-deleted-text">Сообщение удалено</span>
@@ -631,20 +636,11 @@ export default function GroupDmPage() {
             {own && message.delivery === 'sending' && <Icon name="clock" size={12} />}
             {own && message.delivery === 'error' && <Icon name="retry" size={12} />}
           </div>
-          {!message.deletedAt && !!message.reactions?.length && (
-            <div className="ms-reactions" aria-label="Реакции на сообщение">
-              {message.reactions.map((reaction) => (
-                <button
-                  type="button"
-                  className={cx('ms-reaction', reaction.mine && 'mine')}
-                  key={reaction.emoji}
-                  onClick={() => void toggleGroupReaction(message, reaction.emoji)}
-                >
-                  <EmojiImg em={reaction.emoji} />
-                  <b>{reaction.count}</b>
-                </button>
-              ))}
-            </div>
+          {!message.deletedAt && (
+            <MessageReactions
+              reactions={message.reactions}
+              onToggle={(emoji) => void toggleGroupReaction(message, emoji)}
+            />
           )}
         </div>
         {!own && !message.deletedAt && message.delivery !== 'sending' && message.delivery !== 'error' && (
@@ -764,25 +760,13 @@ export default function GroupDmPage() {
         </div>
 
         <form className="ms-composer" onSubmit={send}>
-          {editingMessage ? (
-            <div className="ms-replying editing">
-              <Icon name="edit" size={17} />
-              <div>
-                <strong>Редактирование сообщения</strong>
-                <span className={editError ? 'error' : undefined}>{editError || 'Enter — сохранить, Esc — отменить'}</span>
-              </div>
-              <button type="button" aria-label="Отменить редактирование" onClick={cancelEditing}><Icon name="close" size={16} /></button>
-            </div>
-          ) : replyTo ? (
-            <div className="ms-replying">
-              <Icon name="reply" size={17} />
-              <div>
-                <strong>Ответ для {nameOf(replyTo.sender)}</strong>
-                <span>{replyPreviewText(replyTo)}</span>
-              </div>
-              <button type="button" aria-label="Отменить ответ" onClick={() => setReplyTo(null)}><Icon name="close" size={16} /></button>
-            </div>
-          ) : null}
+          <ComposerBanner
+            editing={!!editingMessage}
+            editError={editError}
+            reply={replyTo ? { name: nameOf(replyTo.sender), preview: replyPreviewText(replyTo) } : null}
+            onCancelEdit={cancelEditing}
+            onCancelReply={() => setReplyTo(null)}
+          />
           {pickerTab && (
             <MediaPicker
               tab={editingMessage ? 'emoji' : pickerTab}
@@ -872,17 +856,7 @@ export default function GroupDmPage() {
         </form>
       </div>
 
-      {isMobile && infoOpen && (
-        <div className="ms-info-sheet">
-          <header className="ms-info-sheet-head">
-            <button className="ms-back" onClick={() => setInfoOpen(false)} aria-label="Назад">
-              <Icon name="chevron-left" size={22} />
-            </button>
-            <span>Сведения</span>
-          </header>
-          <div className="ms-info-sheet-body">{right}</div>
-        </div>
-      )}
+      {isMobile && infoOpen && <MobileInfoSheet onClose={() => setInfoOpen(false)}>{right}</MobileInfoSheet>}
 
       {settingsOpen && group && (
         <Modal title="Настройки группы" onClose={() => setSettingsOpen(false)}>

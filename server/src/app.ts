@@ -4,7 +4,10 @@ import helmet from '@fastify/helmet'
 import rateLimit from '@fastify/rate-limit'
 import { Server } from 'socket.io'
 import { authRoutes } from './routes/auth'
-import { dataRoutes } from './routes/data'
+import { communityRoutes } from './routes/communities'
+import { channelRoutes } from './routes/channels'
+import { memberRoutes } from './routes/members'
+import { inviteRoutes } from './routes/invites'
 import { mediaRoutes } from './routes/media'
 import { uploadRoutes, UPLOAD_DIR } from './routes/upload'
 import { adminRoutes } from './routes/admin'
@@ -100,7 +103,10 @@ export async function buildApp() {
   // HTTP-роуты
   fastify.get('/health', async () => ({ status: 'ok', service: 'tarnveil-server' }))
   fastify.register(authRoutes) // /auth/register, /auth/login, /auth/me
-  fastify.register(dataRoutes) // /servers, /servers/:id/channels, /invites
+  fastify.register(communityRoutes) // /servers (список, создание, настройки, владение)
+  fastify.register(channelRoutes) // /servers/:id/channels, /channels/:id, /categories (структура)
+  fastify.register(memberRoutes) // /servers/:id/members/…, /bans, /audit (участники и модерация)
+  fastify.register(inviteRoutes) // /servers/:id/invites, /invites/:code/join
   fastify.register(mediaRoutes) // /media/session (TarnMedia)
   fastify.register(uploadRoutes) // /upload
   fastify.register(adminRoutes) // /admin/users (только администратор)

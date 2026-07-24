@@ -1,0 +1,208 @@
+import type { Server, Socket } from 'socket.io'
+import { prisma } from '../lib/prisma'
+import { isAdmin } from '../lib/auth'
+import { hasMediaPresence, revokeMediaPresence } from '../lib/mediaPresence'
+import { removeUserFromMediaRoom } from '../lib/mediaAdmin'
+
+// Голосовые каналы и пространственные комнаты держат состояние вместе не по недосмотру:
+// у них общий инвариант — один пользователь не может быть одновременно и там, и там,
+// поэтому вход в любую из них выселяет его из другой (ejectUserFromVoiceAndSpatial).
+// Разведи это по двум модулям — и они станут импортировать друг друга по кругу.
+// Здесь только состояние и выселение; сами обработчики — в voice.ts и spatial.ts.
+
+// Кто в каких голосовых каналах: channelId -> Map<socketId, {userId, username, displayName}>
+export const voiceRooms = new Map<string, Map<string, { userId: string; username: string; displayName: string }>>()
+
+// Пространственные аудио-комнаты: room("spatial:<serverId>") -> Map<socketId, участник+координаты>.
+// Координаты нормированы [0..1] (не зависят от размера холста). Звук участников клиент глушит
+// по расстоянию сам (через локальное управление громкостью) — сервер лишь синхронизирует позиции.
+export interface SpatialMember {
+  userId: string
+  username: string
+  name: string
+  avatarUrl: string | null
+  x: number
+  y: number
+}
+export const spatialRooms = new Map<string, Map<string, SpatialMember>>()
+
+export function clamp01(n: unknown): number {
+  const x = typeof n === 'number' && Number.isFinite(n) ? n : 0.5
+  return x < 0 ? 0 : x > 1 ? 1 : x
+}
+
+// Состояние голосовых каналов: { channelId: [{socketId, userId, username, displayName}] }
+// Приватная рассылка: пользователь видит участников голосовых каналов только тех серверов,
+// членом которых он является (или если он админ).
+export async function sendVoiceStateToSocket(socket: Socket) {
+  const sUser = socket.data.user
+  if (!sUser) return
+  try {
+    const activeChannelIds = Array.from(voiceRooms.keys())
+    const channels = await prisma.channel.findMany({
+      where: { id: { in: activeChannelIds } },
+      select: { id: true, serverId: true }
+    })
+    const channelToServerMap = new Map(channels.map(c => [c.id, c.serverId]))
+
+    const memberships = await prisma.membership.findMany({
+      where: { userId: sUser.userId },
+      select: { serverId: true }
+    })
+    const myServerIds = new Set(memberships.map(m => m.serverId))
+    const isUserAdmin = isAdmin(sUser)
+
+    const obj: Record<string, { socketId: string; userId: string; username: string; displayName: string }[]> = {}
+    for (const [channelId, members] of voiceRooms) {
+      const serverId = channelToServerMap.get(channelId)
+      if (isUserAdmin || (serverId && myServerIds.has(serverId))) {
+        obj[channelId] = Array.from(members.entries()).map(([socketId, v]) => ({
+          socketId,
+          userId: v.userId,
+          username: v.username,
+          displayName: v.displayName
+        }))
+      }
+    }
+    socket.emit('voice_state', obj)
+  } catch (e) {
+    console.error('Error in sendVoiceStateToSocket:', e)
+  }
+}
+
+export function broadcastVoiceState(io: Server) {
+  for (const s of io.sockets.sockets.values()) {
+    sendVoiceStateToSocket(s).catch(() => {})
+  }
+}
+
+// Убрать сокет из всех голосовых комнат + уведомить оставшихся (voice_peer_left)
+export function removeFromVoice(socketId: string): boolean {
+  let changed = false
+  for (const [channelId, members] of voiceRooms) {
+    const member = members.get(socketId)
+    if (member && members.delete(socketId)) {
+      revokeMediaPresence(channelId, member.userId, socketId)
+      if (!hasMediaPresence(channelId, member.userId)) {
+        void removeUserFromMediaRoom(channelId, member.userId, member.username)
+      }
+      changed = true
+      if (members.size === 0) voiceRooms.delete(channelId)
+    }
+  }
+  return changed
+}
+
+// Текущие участники пространственной комнаты (для синхронизации позиций новичку/всем).
+export function spatialList(room: string): SpatialMember[] {
+  const m = spatialRooms.get(room)
+  return m ? Array.from(m.values()) : []
+}
+
+// Убрать сокет из всех пространственных комнат — вернуть список затронутых комнат (для рассылки).
+export function removeFromSpatial(socketId: string): string[] {
+  const rooms: string[] = []
+  for (const [room, members] of spatialRooms) {
+    const member = members.get(socketId)
+    if (member && members.delete(socketId)) {
+      revokeMediaPresence(room, member.userId, socketId)
+      if (!hasMediaPresence(room, member.userId)) {
+        void removeUserFromMediaRoom(room, member.userId, member.username)
+      }
+      rooms.push(room)
+      if (members.size === 0) spatialRooms.delete(room)
+    }
+  }
+  return rooms
+}
+
+// Убрать ВСЕ другие подключения пользователя (userId) из голосовых и пространственных комнат,
+// принудительно отключив их через сокет, чтобы не было конфликтов при переподключении с новой вкладки.
+export function ejectUserFromVoiceAndSpatial(io: Server, userId: string, currentSocketId: string): boolean {
+  let changed = false
+  // 1. Проверяем обычные голосовые комнаты
+  for (const [channelId, members] of voiceRooms) {
+    for (const [socketId, member] of members) {
+      if (member.userId === userId && socketId !== currentSocketId) {
+        members.delete(socketId)
+        revokeMediaPresence(channelId, member.userId, socketId)
+        if (!hasMediaPresence(channelId, member.userId)) {
+          void removeUserFromMediaRoom(channelId, member.userId, member.username)
+        }
+        if (members.size === 0) voiceRooms.delete(channelId)
+        io.to(socketId).emit('voice_force_leave', { channelId })
+        changed = true
+        const otherSocket = io.sockets.sockets.get(socketId)
+        if (otherSocket) {
+          otherSocket.leave(`channel:${channelId}`)
+        }
+      }
+    }
+  }
+
+  // 2. Проверяем пространственные комнаты
+  for (const [room, members] of spatialRooms) {
+    for (const [socketId, member] of members) {
+      if (member.userId === userId && socketId !== currentSocketId) {
+        members.delete(socketId)
+        revokeMediaPresence(room, member.userId, socketId)
+        if (!hasMediaPresence(room, member.userId)) {
+          void removeUserFromMediaRoom(room, member.userId, member.username)
+        }
+        if (members.size === 0) spatialRooms.delete(room)
+        io.to(socketId).emit('spatial_force_leave', { room })
+        io.to(`spatialroom:${room}`).emit('spatial_left', { userId })
+        const otherSocket = io.sockets.sockets.get(socketId)
+        if (otherSocket) {
+          otherSocket.leave(`spatialroom:${room}`)
+        }
+      }
+    }
+  }
+  return changed
+}
+
+export function ejectUserFromServerVoice(io: Server, userId: string, serverId: string, channelIds: string[]) {
+  const allowedChannels = new Set(channelIds)
+  let voiceChanged = false
+  for (const [channelId, members] of voiceRooms) {
+    if (!allowedChannels.has(channelId)) continue
+    for (const [socketId, member] of members) {
+      if (member.userId !== userId) continue
+      members.delete(socketId)
+      revokeMediaPresence(channelId, member.userId, socketId)
+      io.to(socketId).emit('voice_force_leave', { channelId, reason: 'kicked' })
+      voiceChanged = true
+    }
+    if (members.size === 0) voiceRooms.delete(channelId)
+  }
+
+  const spatialRoom = `spatial:${serverId}`
+  const spatialMembers = spatialRooms.get(spatialRoom)
+  if (spatialMembers) {
+    for (const [socketId, member] of spatialMembers) {
+      if (member.userId !== userId) continue
+      spatialMembers.delete(socketId)
+      revokeMediaPresence(spatialRoom, member.userId, socketId)
+      const targetSocket = io.sockets.sockets.get(socketId)
+      if (targetSocket) {
+        targetSocket.data.spatialRoom = undefined
+        targetSocket.leave(`spatialroom:${spatialRoom}`)
+      }
+      io.to(`spatialroom:${spatialRoom}`).emit('spatial_left', { userId })
+    }
+    if (spatialMembers.size === 0) spatialRooms.delete(spatialRoom)
+  }
+  if (voiceChanged) broadcastVoiceState(io)
+}
+
+export function closeVoiceChannelState(io: Server, channelId: string) {
+  const members = voiceRooms.get(channelId)
+  if (!members) return
+  for (const [socketId, member] of members) {
+    revokeMediaPresence(channelId, member.userId, socketId)
+    io.to(socketId).emit('voice_force_leave', { channelId, reason: 'channel_deleted' })
+  }
+  voiceRooms.delete(channelId)
+  broadcastVoiceState(io)
+}

@@ -1,0 +1,265 @@
+import type { FastifyInstance } from 'fastify'
+import { prisma } from '../lib/prisma'
+import { isAdmin } from '../lib/auth'
+import { canManageServer } from '../lib/perms'
+import { emitToServer, ejectUserFromServer } from '../lib/realtime'
+import { deleteMediaRoom } from '../lib/mediaAdmin'
+import { requireActiveUser } from '../lib/requireActiveUser'
+import { acceptUploadUrl } from '../lib/attachment'
+import { userWithLastSeenSelect } from '../lib/userSelect'
+import { channelCardSelect } from '../lib/serverSelect'
+
+// Само сообщество: список, создание, настройки, передача владения, удаление.
+// Каналы и категории — в channels.ts, участники и модерация — в members.ts,
+// приглашения — в invites.ts.
+export async function communityRoutes(app: FastifyInstance) {
+  // Список серверов, в которых состоит пользователь (вместе с каналами).
+  // Админ видит ВСЕ серверы — для модерации.
+  app.get('/servers', async (request, reply) => {
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
+
+    if (isAdmin(user)) {
+      const servers = await prisma.server.findMany({
+        orderBy: { createdAt: 'asc' },
+        select: {
+          id: true,
+          name: true,
+          description: true,
+          avatarUrl: true,
+          bannerUrl: true,
+          ownerId: true,
+          rules: true,
+          onboardingEnabled: true,
+          categories: {
+            orderBy: { position: 'asc' }
+          },
+          channels: {
+            select: channelCardSelect,
+            orderBy: { createdAt: 'asc' }
+          },
+          memberships: {
+            orderBy: { joinedAt: 'asc' },
+            select: { role: true, rulesAccepted: true, user: { select: userWithLastSeenSelect } }
+          }
+        }
+      })
+      return reply.send({
+        servers: servers.map((s) => ({
+          id: s.id,
+          name: s.name,
+          description: s.description,
+          avatarUrl: s.avatarUrl,
+          bannerUrl: s.bannerUrl,
+          ownerId: s.ownerId,
+          rules: s.rules,
+          onboardingEnabled: s.onboardingEnabled,
+          categories: s.categories,
+          channels: s.channels,
+          members: s.memberships.map((m) => ({ ...m.user, role: m.user.id === s.ownerId ? 'owner' : m.role, rulesAccepted: m.rulesAccepted }))
+        }))
+      })
+    }
+
+    const memberships = await prisma.membership.findMany({
+      where: { userId: user.userId },
+      orderBy: { joinedAt: 'asc' },
+      select: {
+        server: {
+          select: {
+            id: true,
+            name: true,
+            description: true,
+            avatarUrl: true,
+            bannerUrl: true,
+            ownerId: true,
+            rules: true,
+            onboardingEnabled: true,
+            categories: {
+              orderBy: { position: 'asc' }
+            },
+            channels: {
+              select: channelCardSelect,
+              orderBy: { createdAt: 'asc' }
+            },
+            memberships: {
+              orderBy: { joinedAt: 'asc' },
+              select: { role: true, rulesAccepted: true, user: { select: userWithLastSeenSelect } }
+            }
+          }
+        }
+      }
+    })
+
+    return reply.send({
+      servers: memberships.map((m) => {
+        const myRole = m.server.memberships.find(mm => mm.user.id === user.userId)?.role
+        const isMod = m.server.ownerId === user.userId || myRole === 'admin' || myRole === 'moderator'
+
+        return {
+          id: m.server.id,
+          name: m.server.name,
+          description: m.server.description,
+          avatarUrl: m.server.avatarUrl,
+          bannerUrl: m.server.bannerUrl,
+          ownerId: m.server.ownerId,
+          rules: m.server.rules,
+          onboardingEnabled: m.server.onboardingEnabled,
+          categories: m.server.categories,
+          channels: isMod ? m.server.channels : m.server.channels.filter(c => !c.isPrivate),
+          members: m.server.memberships.map((mm) => ({
+            ...mm.user,
+            role: mm.user.id === m.server.ownerId ? 'owner' : mm.role,
+            rulesAccepted: mm.rulesAccepted
+          }))
+        }
+      })
+    })
+  })
+
+  // Создать новый сервер: сразу создаётся голосовой канал «Общий голос», а владелец становится участником
+  app.post('/servers', async (request, reply) => {
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
+
+    const { name } = (request.body ?? {}) as { name?: string }
+    const trimmed = (name ?? '').trim()
+    if (trimmed.length < 2) return reply.code(400).send({ error: 'Название — минимум 2 символа' })
+
+    const server = await prisma.server.create({
+      data: {
+        name: trimmed,
+        ownerId: user.userId,
+        channels: { create: [{ name: 'Общий голос', type: 'voice' }] },
+        memberships: { create: [{ userId: user.userId }] }
+      },
+      select: {
+        id: true,
+        name: true,
+        description: true,
+        avatarUrl: true,
+        bannerUrl: true,
+        rules: true,
+        onboardingEnabled: true,
+        categories: true,
+        channels: { select: channelCardSelect }
+      }
+    })
+    return reply.code(201).send({ server })
+  })
+
+  // Удалить сервер (только владелец). Каскадом удаляются каналы, сообщения, участники, приглашения.
+  app.delete('/servers/:serverId', async (request, reply) => {
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
+
+    const { serverId } = request.params as { serverId: string }
+    const server = await prisma.server.findUnique({
+      where: { id: serverId },
+      select: {
+        ownerId: true,
+        channels: { select: { id: true } },
+        memberships: { select: { userId: true } }
+      }
+    })
+    if (!server) return reply.code(404).send({ error: 'Сервер не найден' })
+    if (server.ownerId !== user.userId && !isAdmin(user))
+      return reply.code(403).send({ error: 'Удалять может только владелец' })
+
+    await prisma.server.delete({ where: { id: serverId } })
+    const channelIds = server.channels.map((channel) => channel.id)
+    server.memberships.forEach((membership) => ejectUserFromServer(membership.userId, serverId, channelIds))
+    await Promise.all([...channelIds, `spatial:${serverId}`].map(deleteMediaRoom))
+    return reply.send({ ok: true })
+  })
+
+  // Переименовать сервер (только владелец или админ)
+  app.patch('/servers/:serverId', async (request, reply) => {
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
+    const { serverId } = request.params as { serverId: string }
+    const { name, description, avatarUrl, bannerUrl, onboardingEnabled, rules } = (request.body ?? {}) as { name?: string; description?: string | null; avatarUrl?: string | null; bannerUrl?: string | null; onboardingEnabled?: boolean; rules?: string | null }
+
+    const server = await prisma.server.findUnique({
+      where: { id: serverId },
+      select: { ownerId: true, avatarUrl: true, bannerUrl: true }
+    })
+    if (!server) return reply.code(404).send({ error: 'Сервер не найден' })
+    if (!(await canManageServer(user, serverId)))
+      return reply.code(403).send({ error: 'Недостаточно прав' })
+
+    const updateData: any = {}
+    if (typeof name === 'string') {
+      const trimmed = name.trim()
+      if (trimmed.length >= 2) updateData.name = trimmed
+    }
+    if (description !== undefined) updateData.description = description
+    // Картинки: null — убрать; неизменённое значение — оставить; новый url — только
+    // с подписью загрузки (?u= из ответа /upload), чужой файл поставить нельзя.
+    if (avatarUrl !== undefined) {
+      const next = avatarUrl ? acceptUploadUrl(avatarUrl, user.userId, server.avatarUrl) : null
+      if (avatarUrl && !next) return reply.code(400).send({ error: 'Недопустимый адрес картинки' })
+      updateData.avatarUrl = next
+    }
+    if (bannerUrl !== undefined) {
+      const next = bannerUrl ? acceptUploadUrl(bannerUrl, user.userId, server.bannerUrl) : null
+      if (bannerUrl && !next) return reply.code(400).send({ error: 'Недопустимый адрес картинки' })
+      updateData.bannerUrl = next
+    }
+    if (typeof onboardingEnabled === 'boolean') updateData.onboardingEnabled = onboardingEnabled
+    if (rules !== undefined) updateData.rules = rules
+
+    if (Object.keys(updateData).length > 0) {
+      const updated = await prisma.server.update({
+        where: { id: serverId },
+        data: updateData,
+        select: { id: true, name: true, description: true, avatarUrl: true, bannerUrl: true, onboardingEnabled: true, rules: true }
+      })
+      emitToServer(serverId, 'server_updated', { serverId, ...updated })
+      return reply.send({ server: updated })
+    }
+    return reply.send({ ok: true })
+  })
+
+  // Передача прав владельца
+  app.post('/servers/:serverId/transfer-owner', async (request, reply) => {
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
+    const { serverId } = request.params as { serverId: string }
+    const { newOwnerId } = (request.body ?? {}) as { newOwnerId: string }
+
+    const server = await prisma.server.findUnique({ where: { id: serverId } })
+    if (!server) return reply.code(404).send({ error: 'Сервер не найден' })
+    if (server.ownerId !== user.userId) return reply.code(403).send({ error: 'Только владелец может передать права' })
+    if (!newOwnerId || newOwnerId === user.userId) return reply.code(400).send({ error: 'Неверный пользователь' })
+
+    const newOwnerMember = await prisma.membership.findUnique({ where: { userId_serverId: { userId: newOwnerId, serverId } } })
+    if (!newOwnerMember) return reply.code(400).send({ error: 'Пользователь не состоит в сообществе' })
+
+    await prisma.$transaction([
+      prisma.server.update({ where: { id: serverId }, data: { ownerId: newOwnerId } }),
+      prisma.membership.update({ where: { userId_serverId: { userId: user.userId, serverId } }, data: { role: 'admin' } })
+    ])
+
+    emitToServer(serverId, 'server_updated', { serverId, ownerId: newOwnerId })
+    return reply.send({ ok: true })
+  })
+
+  // Принять правила сервера
+  app.post('/servers/:serverId/accept-rules', async (request, reply) => {
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
+    const { serverId } = request.params as { serverId: string }
+
+    const member = await prisma.membership.findUnique({
+      where: { userId_serverId: { userId: user.userId, serverId } }
+    })
+    if (!member) return reply.code(404).send({ error: 'Вы не участник сервера' })
+
+    await prisma.membership.update({
+      where: { userId_serverId: { userId: user.userId, serverId } },
+      data: { rulesAccepted: true }
+    })
+    return reply.send({ ok: true })
+  })
+}

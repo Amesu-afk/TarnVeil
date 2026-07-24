@@ -1,0 +1,104 @@
+import type { FastifyInstance } from 'fastify'
+import { randomBytes } from 'crypto'
+import { Prisma } from '@prisma/client'
+import { prisma } from '../lib/prisma'
+import { isAdmin } from '../lib/auth'
+import { isUserBanned } from '../lib/perms'
+import { requireActiveUser } from '../lib/requireActiveUser'
+import { channelCardSelect } from '../lib/serverSelect'
+
+// Сигнал "инвайт исчерпан именно в этот момент" — отличить от прочих ошибок внутри транзакции.
+class InviteExhaustedError extends Error {}
+
+export async function inviteRoutes(app: FastifyInstance) {
+  // Создать приглашение в сервер (только участник) — возвращает короткий код
+  app.post('/servers/:serverId/invites', async (request, reply) => {
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
+
+    const { serverId } = request.params as { serverId: string }
+    const { maxUses, expiresIn } = (request.body ?? {}) as { maxUses?: number, expiresIn?: number }
+    const member = await prisma.membership.findUnique({
+      where: { userId_serverId: { userId: user.userId, serverId } }
+    })
+    if (!member && !isAdmin(user)) return reply.code(403).send({ error: 'Ты не участник этого сервера' })
+
+    const code = randomBytes(6).toString('base64url').slice(0, 8)
+    const expiresAt = expiresIn ? new Date(Date.now() + expiresIn * 1000) : null
+    await prisma.invite.create({ data: { code, serverId, createdBy: user.userId, maxUses: maxUses || 0, expiresAt } })
+    return reply.code(201).send({ code })
+  })
+
+  // Вступить в сервер по коду приглашения (идемпотентно)
+  app.post('/invites/:code/join', async (request, reply) => {
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
+
+    const { code } = request.params as { code: string }
+    const invite = await prisma.invite.findUnique({ where: { code } })
+    if (!invite) return reply.code(404).send({ error: 'Приглашение не найдено' })
+
+    if (invite.expiresAt && invite.expiresAt < new Date()) return reply.code(403).send({ error: 'Приглашение истекло' })
+    if (invite.maxUses > 0 && invite.uses >= invite.maxUses) return reply.code(403).send({ error: 'Приглашение больше недоступно' })
+
+    const banCheck = await isUserBanned(user.userId, invite.serverId)
+    if (banCheck.banned) return reply.code(403).send({ error: 'Вы забанены в этом сообществе' })
+
+    const existingMember = await prisma.membership.findUnique({ where: { userId_serverId: { userId: user.userId, serverId: invite.serverId } } })
+    if (!existingMember) {
+      // Инвайт "занимаем" и membership создаём одной интерактивной транзакцией — раньше это была
+      // array-форма $transaction, которая просто группирует два запроса, но НЕ переисполняет
+      // проверку лимита (строка выше) в момент записи: два параллельных запроса оба читают
+      // invite.uses ДО инкремента, оба проходят проверку и оба увеличивают uses — лимит превышается.
+      // updateMany с условием в WHERE — атомарная проверка-и-инкремент одним запросом на стороне БД
+      // (тот же приём используется для punishments в members.ts и для resolve в reports.ts).
+      // maxUses здесь константа с момента создания инвайта (ни один роут его не меняет) — безопасно
+      // использовать уже прочитанное значение как литерал; гонка была только по uses, а её проверяет
+      // живой предикат `uses < invite.maxUses` в самой БД, а не значение из памяти.
+      try {
+        await prisma.$transaction(async (tx) => {
+          let alreadyMember = false
+          try {
+            await tx.membership.create({ data: { userId: user.userId, serverId: invite.serverId } })
+          } catch (err) {
+            // P2002 (@@unique([userId, serverId])) — параллельный повторный клик ОДНОГО И ТОГО ЖЕ
+            // пользователя. Он и так уже вступает — идемпотентный успех, invite.uses не трогаем.
+            if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+              alreadyMember = true
+            } else {
+              throw err
+            }
+          }
+          if (!alreadyMember) {
+            const result = await tx.invite.updateMany({
+              where: { code, OR: [{ maxUses: 0 }, { uses: { lt: invite.maxUses } }] },
+              data: { uses: { increment: 1 } }
+            })
+            // Лимит исчерпан ДРУГИМ параллельным запросом, пока мы создавали membership —
+            // откатываем ВСЮ транзакцию, включая только что созданный membership.
+            if (result.count === 0) throw new InviteExhaustedError()
+          }
+        })
+      } catch (err) {
+        if (err instanceof InviteExhaustedError) return reply.code(403).send({ error: 'Приглашение больше недоступно' })
+        throw err
+      }
+    }
+
+    const server = await prisma.server.findUnique({
+      where: { id: invite.serverId },
+      select: {
+        id: true,
+        name: true,
+        description: true,
+        avatarUrl: true,
+        bannerUrl: true,
+        rules: true,
+        onboardingEnabled: true,
+        categories: true,
+        channels: { select: channelCardSelect, orderBy: { createdAt: 'asc' } }
+      }
+    })
+    return reply.send({ server })
+  })
+}
