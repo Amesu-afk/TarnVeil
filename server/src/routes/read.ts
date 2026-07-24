@@ -12,35 +12,16 @@ const previewPending = new Map<string, Promise<LinkPreviewData>>()
 
 // Индикатор непрочитанного с запоминанием между заходами: ReadState хранит «до куда прочитано».
 export async function readRoutes(app: FastifyInstance) {
-  // Сколько непрочитанного по каналам и личным чатам
+  // Сколько непрочитанного по личным чатам. Текстовых каналов в сообществах нет (там
+  // обсуждения со своим счётчиком), поэтому канальную ветку отсюда убрали: она делала
+  // COUNT на каждый канал каждого сообщества, а клиент этот кусок ответа выбрасывал.
   app.get('/unread', async (request, reply) => {
     const user = await requireActiveUser(request, reply)
     if (!user) return
 
-    const states = await prisma.readState.findMany({ where: { userId: user.userId } })
-    const lastRead = new Map<string, Date>() // `${kind}:${refId}` -> когда прочитано
-    for (const s of states) lastRead.set(`${s.kind}:${s.refId}`, s.lastReadAt)
-
-    // Текстовые каналы пользователя (по членствам)
-    const memberships = await prisma.membership.findMany({
-      where: { userId: user.userId },
-      select: { server: { select: { channels: { select: { id: true, type: true } } } } }
-    })
-    const channelIds = memberships.flatMap((m) =>
-      m.server.channels.filter((c) => c.type !== 'voice').map((c) => c.id)
-    )
-
-    // Считаем непрочитанное по всем каналам параллельно (а не последовательным циклом запросов).
-    const channels: Record<string, number> = {}
-    await Promise.all(
-      channelIds.map(async (cid) => {
-        const since = lastRead.get(`channel:${cid}`) ?? EPOCH
-        const count = await prisma.message.count({
-          where: { channelId: cid, authorId: { not: user.userId }, createdAt: { gt: since } }
-        })
-        if (count > 0) channels[cid] = count
-      })
-    )
+    const states = await prisma.readState.findMany({ where: { userId: user.userId, kind: 'dm' } })
+    const lastRead = new Map<string, Date>() // refId (собеседник) -> когда прочитано
+    for (const s of states) lastRead.set(s.refId, s.lastReadAt)
 
     // Личка: ВСЕ, кто когда-либо писал мне (на счётчик влияют только входящие).
     // Раньше собеседники брались из последних 500 сообщений — старый непрочитанный
@@ -54,7 +35,7 @@ export async function readRoutes(app: FastifyInstance) {
     const dms: Record<string, number> = {}
     await Promise.all(
       Array.from(partnerIds).map(async (pid) => {
-        const since = lastRead.get(`dm:${pid}`) ?? EPOCH
+        const since = lastRead.get(pid) ?? EPOCH
         const count = await prisma.directMessage.count({
           where: { senderId: pid, recipientId: user.userId, createdAt: { gt: since } }
         })
@@ -62,15 +43,15 @@ export async function readRoutes(app: FastifyInstance) {
       })
     )
 
-    return reply.send({ channels, dms })
+    return reply.send({ dms })
   })
 
-  // Отметить чат прочитанным «до сейчас»
+  // Отметить диалог прочитанным «до сейчас»
   app.post('/read', async (request, reply) => {
     const user = await requireActiveUser(request, reply)
     if (!user) return
     const { kind, refId } = (request.body ?? {}) as { kind?: string; refId?: string }
-    if ((kind !== 'channel' && kind !== 'dm') || !refId) return reply.code(400).send({ error: 'Неверные kind/refId' })
+    if (kind !== 'dm' || !refId) return reply.code(400).send({ error: 'Неверные kind/refId' })
 
     const now = new Date()
     await prisma.readState.upsert({
@@ -78,11 +59,9 @@ export async function readRoutes(app: FastifyInstance) {
       update: { lastReadAt: now },
       create: { userId: user.userId, kind, refId, lastReadAt: now }
     })
-    // В личке сообщаем автору, что его сообщения прочитаны (для индикатора «прочитано» —
-    // две галочки). refId диалога = id собеседника, чьи сообщения мы только что прочитали.
-    if (kind === 'dm') {
-      emitToUser(refId, 'dm_read', { byUserId: user.userId, at: now.toISOString() })
-    }
+    // Сообщаем автору, что его сообщения прочитаны (для индикатора «прочитано» — две
+    // галочки). refId диалога = id собеседника, чьи сообщения мы только что прочитали.
+    emitToUser(refId, 'dm_read', { byUserId: user.userId, at: now.toISOString() })
     return reply.send({ ok: true })
   })
 

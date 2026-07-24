@@ -23,7 +23,8 @@ export async function uploadRoutes(app: FastifyInstance) {
   if (!existsSync(UPLOAD_DIR)) mkdirSync(UPLOAD_DIR, { recursive: true })
 
   // Загрузка одного файла (multipart). Возвращает метаданные — клиент потом
-  // прикрепит их к сообщению через сокет (см. socket/channelMessages.ts → send_message).
+  // прикрепит их к сообщению (socket/directMessages.ts, socket/groupDirectMessages.ts)
+  // или к посту обсуждения (routes/discussions.ts).
   // Лимит частоты загрузок на клиента (IP) — чтобы нельзя было забить диск массой файлов.
   // Неиспользуемые файлы дополнительно подчищает фоновая уборка (lib/uploadCleanup).
   app.post('/upload', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (request, reply) => {

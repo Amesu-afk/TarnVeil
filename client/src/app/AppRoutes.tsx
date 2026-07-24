@@ -31,8 +31,15 @@ function PushNavigation() {
         const type = typeof data.type === 'string' ? data.type : ''
         const fromUserId = typeof data.fromUserId === 'string' ? data.fromUserId : ''
         const serverId = typeof data.serverId === 'string' ? data.serverId : ''
+        const groupId = typeof data.groupId === 'string' ? data.groupId : ''
+        const discussionId = typeof data.discussionId === 'string' ? data.discussionId : ''
         if ((type === 'dm' || type === 'call') && fromUserId) navigate(`/messages/${fromUserId}`)
-        else if (type === 'mention' && serverId) navigate(`/communities/${serverId}`)
+        else if (type === 'group_dm' && groupId) navigate(`/messages/group/${groupId}`)
+        // Упоминание в обсуждении открывает саму ветку, а не общую страницу сообщества.
+        else if (type === 'discussion_mention' && serverId && discussionId)
+          navigate(`/communities/${serverId}/discussions/${discussionId}`)
+        else if ((type === 'mention' || type === 'discussion_mention') && serverId)
+          navigate(`/communities/${serverId}`)
       }),
     [navigate]
   )

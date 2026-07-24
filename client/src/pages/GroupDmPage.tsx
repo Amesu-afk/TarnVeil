@@ -29,10 +29,10 @@ import {
 import { useAppCtx } from '../app/AppContext'
 import { useAppData, type Attachment, type DMReactionSummary, type GroupDm, type GroupDmMessage } from '../app/AppData'
 import { useIsMobile } from '../lib/useIsMobile'
+import { QUICK_REACTIONS } from '../lib/reactions'
 import MessagesSidebar from './MessagesSidebar'
 import './messages.css'
 
-const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🔥'] as const
 const MAX_GROUP_ATTACHMENTS = 10
 
 export default function GroupDmPage() {
@@ -48,6 +48,7 @@ export default function GroupDmPage() {
     markGroupDmRead,
     setActiveGroupDm,
     reloadGroupDms,
+    notifyGroupDmTyping,
     nameOf,
     online,
   } = useAppData()
@@ -82,6 +83,10 @@ export default function GroupDmPage() {
   const restoreHeightRef = useRef<number | null>(null)
   const activeGroupRef = useRef(groupId)
   activeGroupRef.current = groupId
+  // Кто сейчас печатает в этой группе: userId -> отображаемое имя. Событие эфемерное,
+  // поэтому имя приходит вместе с ним, а запись сама гаснет по таймеру.
+  const [typingNames, setTypingNames] = useState<Record<string, string>>({})
+  const typingTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
   // Был ли разрыв сокета — чтобы догрузить пропущенное только после реального реконнекта.
   const reconnectRef = useRef(false)
 
@@ -179,12 +184,27 @@ export default function GroupDmPage() {
     function onDisconnect() {
       reconnectRef.current = true
     }
+    function onTyping(payload: { groupId: string; userId: string; name: string }) {
+      if (payload.groupId !== groupId || payload.userId === user.id) return
+      setTypingNames((prev) => ({ ...prev, [payload.userId]: payload.name }))
+      clearTimeout(typingTimers.current[payload.userId])
+      typingTimers.current[payload.userId] = setTimeout(() => {
+        delete typingTimers.current[payload.userId]
+        setTypingNames((prev) => {
+          if (!(payload.userId in prev)) return prev
+          const next = { ...prev }
+          delete next[payload.userId]
+          return next
+        })
+      }, 4000)
+    }
     socket.on('connect', onConnect)
     socket.on('disconnect', onDisconnect)
     socket.on('group_dm_message', onMessage)
     socket.on('group_dm_message_updated', onMessageUpdated)
     socket.on('group_dm_reactions_updated', onReactionsUpdated)
     socket.on('group_dm_update', onUpdate)
+    socket.on('group_dm_typing', onTyping)
     return () => {
       socket.off('connect', onConnect)
       socket.off('disconnect', onDisconnect)
@@ -192,6 +212,10 @@ export default function GroupDmPage() {
       socket.off('group_dm_message_updated', onMessageUpdated)
       socket.off('group_dm_reactions_updated', onReactionsUpdated)
       socket.off('group_dm_update', onUpdate)
+      socket.off('group_dm_typing', onTyping)
+      for (const timer of Object.values(typingTimers.current)) clearTimeout(timer)
+      typingTimers.current = {}
+      setTypingNames({})
     }
   }, [socket, groupId, token, user.id, markGroupDmRead, reloadGroupDms])
 
@@ -727,6 +751,16 @@ export default function GroupDmPage() {
     </div>
   ) : null
 
+  const typingList = Object.values(typingNames)
+  const typingText =
+    typingList.length === 0
+      ? ''
+      : typingList.length === 1
+        ? `${typingList[0]} печатает…`
+        : typingList.length === 2
+          ? `${typingList[0]} и ${typingList[1]} печатают…`
+          : 'Несколько человек печатают…'
+
   return (
     <PageShell sidebar={isMobile ? undefined : <MessagesSidebar activeTab="groups" />} right={isMobile ? undefined : right} className="ms-dlg-shell" centerClassName="ms-center">
       <div className="ms-dlg chat-enter" key={groupId}>
@@ -758,6 +792,8 @@ export default function GroupDmPage() {
             <div ref={bottomRef} />
           </div>
         </div>
+
+        {typingText && <div className="ms-typing">{typingText}</div>}
 
         <form className="ms-composer" onSubmit={send}>
           <ComposerBanner
@@ -811,7 +847,12 @@ export default function GroupDmPage() {
               <textarea
                 ref={textareaRef}
                 value={text}
-                onChange={(event) => setText(event.target.value)}
+                onChange={(event) => {
+                  setText(event.target.value)
+                  // При правке уже отправленного сообщения «печатает…» не шлём — событие
+                  // означает новое сообщение, а его в этот момент никто не набирает.
+                  if (event.target.value && !editingMessage) notifyGroupDmTyping(groupId)
+                }}
                 placeholder={`Сообщение в «${group?.name || 'группу'}»`}
                 rows={1}
                 maxLength={2000}

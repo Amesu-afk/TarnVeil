@@ -21,7 +21,6 @@ import {
 import { registerVoiceHandlers } from './voice'
 import { registerSpatialHandlers } from './spatial'
 import { cleanupCallsOnDisconnect, deliverPendingCall, registerCallHandlers } from './calls'
-import { registerChannelMessageHandlers, startSpamSweep } from './channelMessages'
 import { registerDirectMessageHandlers } from './directMessages'
 import { registerGroupDmHandlers } from './groupDirectMessages'
 
@@ -29,7 +28,6 @@ import { registerGroupDmHandlers } from './groupDirectMessages'
 // по доменным модулям. Сама логика событий живёт в них, здесь только проводка.
 export function setupSocket(io: Server) {
   setIO(io) // дать REST-роутам возможность слать события через сокет (друзья/личка)
-  startSpamSweep()
   startPresenceReporting(io)
 
   setRealtimeVoiceHandlers({
@@ -105,7 +103,8 @@ export function setupSocket(io: Server) {
 
     // Персональная комната — для личных событий (личка, заявки в друзья)
     socket.join(`user:${user.userId}`)
-    // Комнаты серверов — для уведомлений о новых сообщениях в каналах (индикатор непрочитанного)
+    // Комнаты сообществ — для событий сообщества (активность обсуждений, наказания,
+    // изменения структуры), которые рассылает emitToServer
     prisma.membership
       .findMany({ where: { userId: user.userId }, select: { serverId: true } })
       .then((ms) => ms.forEach((m) => socket.join(`server:${m.serverId}`)))
@@ -122,7 +121,6 @@ export function setupSocket(io: Server) {
     // доставляем входящий звонок сейчас, когда соединение установлено.
     deliverPendingCall(ctx)
 
-    registerChannelMessageHandlers(ctx)
     registerDirectMessageHandlers(ctx)
     registerGroupDmHandlers(ctx)
     registerCallHandlers(ctx)

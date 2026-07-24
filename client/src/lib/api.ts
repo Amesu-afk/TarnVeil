@@ -303,9 +303,6 @@ export const api = {
   deleteChannel: (channelId: string, token: string) =>
     request(`/channels/${channelId}`, { method: 'DELETE' }, token),
 
-  clearChannelMessages: (channelId: string, token: string) =>
-    request(`/channels/${channelId}/messages`, { method: 'DELETE' }, token),
-
   getLinkPreview: (url: string, token: string) =>
     request(`/og-preview?url=${encodeURIComponent(url)}`, {}, token),
 
@@ -466,6 +463,6 @@ export const api = {
 
   // --- Непрочитанное ---
   getUnread: (token: string) => request('/unread', {}, token),
-  markRead: (kind: 'channel' | 'dm', refId: string, token: string) =>
+  markRead: (kind: 'dm', refId: string, token: string) =>
     request('/read', { method: 'POST', body: JSON.stringify({ kind, refId }) }, token)
 }

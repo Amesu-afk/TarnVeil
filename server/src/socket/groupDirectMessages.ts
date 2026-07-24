@@ -3,6 +3,7 @@ import { encryptDM } from '../lib/dmCrypto'
 import { sanitizeAttachment, type Attachment } from '../lib/attachment'
 import { groupDmMessageInclude, groupDmMessageOutput } from '../lib/groupDmMessage'
 import { REACTION_EMOJIS, summarizeReactions } from '../lib/reactions'
+import { sendPushToUser } from '../lib/push'
 import type { MessageAck, ReactionAck, SocketContext } from './context'
 
 interface GroupDmSendPayload {
@@ -13,7 +14,7 @@ interface GroupDmSendPayload {
   attachment?: Attachment
 }
 
-export function registerGroupDmHandlers({ io, user, on }: SocketContext) {
+export function registerGroupDmHandlers({ io, user, displayName, on }: SocketContext) {
   on('group_dm_pin_toggle', async (payload: { messageId?: string }, ack?: MessageAck) => {
     const fail = (error: string) => ack?.({ ok: false, error })
     try {
@@ -64,7 +65,7 @@ export function registerGroupDmHandlers({ io, user, on }: SocketContext) {
 
       const group = await prisma.groupDm.findUnique({
         where: { id: groupId },
-        select: { members: { select: { userId: true } } }
+        select: { name: true, members: { select: { userId: true } } }
       })
       if (!group || !group.members.some((member) => member.userId === user.userId))
         return fail('Нет доступа к группе')
@@ -108,6 +109,23 @@ export function registerGroupDmHandlers({ io, user, on }: SocketContext) {
         }))
       for (const member of group.members) {
         io.to(`user:${member.userId}`).emit('group_dm_message', groupDmMessageOutput(message, member.userId))
+      }
+      // Push шлём только на первой доставке: повтор с тем же clientId (потерянный ack,
+      // разрыв сети) переотправляет событие, но уведомлять о нём второй раз не нужно.
+      if (!existing) {
+        const preview = content || '📎 Вложение'
+        for (const member of group.members) {
+          if (member.userId === user.userId) continue
+          sendPushToUser(
+            member.userId,
+            {
+              title: group.name,
+              body: `${displayName}: ${preview}`,
+              data: { type: 'group_dm', groupId, messageId: message.id }
+            },
+            'groupDm'
+          ).catch(() => {})
+        }
       }
       ack?.({ ok: true, message: groupDmMessageOutput(message, user.userId) })
     } catch (error) {
@@ -235,6 +253,26 @@ export function registerGroupDmHandlers({ io, user, on }: SocketContext) {
     } catch (error) {
       console.error('socket "group_dm_reaction_toggle":', error)
       fail('Не удалось изменить реакцию')
+    }
+  })
+
+  // «Печатает…» в группе (эфемерно, ничего не храним). Шлём остальным участникам,
+  // предварительно убедившись, что отправитель сам состоит в группе.
+  on('group_dm_typing', async (payload?: { groupId?: string }) => {
+    const groupId = typeof payload?.groupId === 'string' ? payload.groupId.trim() : ''
+    if (!groupId) return
+    const group = await prisma.groupDm.findUnique({
+      where: { id: groupId },
+      select: { members: { select: { userId: true } } }
+    })
+    if (!group || !group.members.some((member) => member.userId === user.userId)) return
+    for (const member of group.members) {
+      if (member.userId === user.userId) continue
+      io.to(`user:${member.userId}`).emit('group_dm_typing', {
+        groupId,
+        userId: user.userId,
+        name: displayName
+      })
     }
   })
 }

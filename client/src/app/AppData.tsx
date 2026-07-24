@@ -202,6 +202,7 @@ interface AppData {
   setActiveGroupDm: (groupId: string | null) => void
   setActiveDiscussion: (discussionId: string | null) => void
   notifyDmTyping: (userId: string) => void
+  notifyGroupDmTyping: (groupId: string) => void
   nicknames: Record<string, string>
   setFriendNickname: (userId: string, value: string) => void
   statusOf: (id: string) => string | null
@@ -257,6 +258,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const activeGroupDmRef = useRef<string | null>(null)
   const activeDiscussionRef = useRef<string | null>(null)
   const typingSentRef = useRef(0)
+  const groupTypingSentRef = useRef(0)
   const nickSaveTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
 
   // Относительные подписи «был 3 мин назад» должны идти сами, даже если в чате
@@ -1021,6 +1023,17 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     },
     [socket]
   )
+  // Отдельный счётчик от лички: иначе печать в одном чате глушила бы событие в другом,
+  // если переключиться между ними быстрее окна троттлинга.
+  const notifyGroupDmTyping = useCallback(
+    (groupId: string) => {
+      const now = Date.now()
+      if (now - groupTypingSentRef.current < 2500) return
+      groupTypingSentRef.current = now
+      socket?.emit('group_dm_typing', { groupId })
+    },
+    [socket]
+  )
   const setStatus = useCallback(
     (text: string): Promise<void> =>
       new Promise((resolve, reject) => {
@@ -1103,6 +1116,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     setActiveGroupDm,
     setActiveDiscussion,
     notifyDmTyping,
+    notifyGroupDmTyping,
     nicknames,
     setFriendNickname,
     statusOf,

@@ -33,13 +33,20 @@ interface PushPayload {
   data?: Record<string, string>
 }
 
-export type PushCategory = 'dm' | 'mention' | 'call'
+export type PushCategory = 'dm' | 'groupDm' | 'mention' | 'call'
 
 // Канал уведомлений на устройстве (звук/важность) по категории.
-const ANDROID_CHANNEL: Record<PushCategory, string> = { dm: 'messages_v2', mention: 'messages_v2', call: 'calls_v2' }
+const ANDROID_CHANNEL: Record<PushCategory, string> = {
+  dm: 'messages_v2',
+  groupDm: 'messages_v2',
+  mention: 'messages_v2',
+  call: 'calls_v2'
+}
 // Какое поле User проверять для категории (dndEnabled проверяется отдельно, для всех разом).
+// Групповая личка идёт под настройкой лички: для пользователя это тот же раздел «Сообщения».
 const PREF_FIELD: Record<PushCategory, 'notifyDm' | 'notifyMention' | 'notifyCall'> = {
   dm: 'notifyDm',
+  groupDm: 'notifyDm',
   mention: 'notifyMention',
   call: 'notifyCall'
 }
@@ -98,6 +105,10 @@ export async function sendPushToUser(userId: string, payload: PushPayload, categ
       })
     }
 
+    // Data-only с действиями («Ответить»/«Прочитано») умеет только личка 1:1: APK разбирает
+    // её сам (TarnVeilMessagingService, type == "dm"). Групповая личка и остальные категории
+    // идут обычным notification-payload — их показывает Capacitor-плагин, поэтому уведомление
+    // приходит и на уже установленные APK, без пересборки.
     if (category === 'dm') {
       const actionTokens = me.pushTokens.filter((t) => t.platform === 'android-actions-v1').map((t) => t.token)
       const legacyTokens = me.pushTokens.filter((t) => t.platform !== 'android-actions-v1').map((t) => t.token)

@@ -4,6 +4,7 @@ import { isAdmin } from '../lib/auth'
 import { canModerateServer } from '../lib/perms'
 import { isUserMuted } from '../lib/perms'
 import { emitToServer, emitToUser } from '../lib/realtime'
+import { sendPushToUser } from '../lib/push'
 import { summarizeReactions } from '../lib/reactions'
 import { sanitizeAttachment } from '../lib/attachment'
 import { requireActiveUser } from '../lib/requireActiveUser'
@@ -223,6 +224,17 @@ export async function discussionsRoutes(app: FastifyInstance) {
           authorName,
           content: content.slice(0, 100)
         })
+        // Сокет-событие видит только открытое приложение; упоминание должно догонять
+        // и на свёрнутом устройстве — как это уже работает в личке и звонках.
+        sendPushToUser(
+          mem.userId,
+          {
+            title: `${authorName} упомянул вас`,
+            body: content.slice(0, 100) || '📎 Вложение',
+            data: { type: 'discussion_mention', serverId: disc.serverId, discussionId: id }
+          },
+          'mention'
+        ).catch(() => {})
       }
     }
 
