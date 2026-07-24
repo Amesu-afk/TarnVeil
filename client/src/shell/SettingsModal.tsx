@@ -7,6 +7,7 @@ import ExpandableAvatar from '../components/ui/ExpandableAvatar'
 import AvatarCropModal from '../components/AvatarCropModal'
 import { Icon } from '../components/ui/Icon'
 import { api, appOrigin, setMediaToken, IS_DESKTOP } from '../lib/api'
+import { formatAgo } from '../lib/format'
 import { prepareRewrapForNewPassword } from '../lib/e2ee'
 import GuestLogoutConfirm from '../components/GuestLogoutConfirm'
 import { useDesktopUpdate } from '../components/DesktopUpdatePrompt'
@@ -23,6 +24,16 @@ interface AdminUser {
   avatarUrl?: string | null
   serverCount?: number
   messageCount?: number
+}
+
+// Активный вход с одного устройства (GET /auth/sessions)
+interface DeviceSession {
+  id: string
+  device: string
+  ip: string | null
+  createdAt: string
+  lastSeenAt: string
+  current: boolean
 }
 
 type SettingsTab = 'profile' | 'voice' | 'notifications' | 'privacy' | 'updates' | 'account'
@@ -100,6 +111,10 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
 
   const [blocked, setBlocked] = useState<AdminUser[] | null>(null)
 
+  // Активные входы (устройства). null — ещё не загружали.
+  const [sessions, setSessions] = useState<DeviceSession[] | null>(null)
+  const [sessionsMsg, setSessionsMsg] = useState('')
+
   const [delOpen, setDelOpen] = useState(false)
   const [delPw, setDelPw] = useState('')
   const [delMsg, setDelMsg] = useState('')
@@ -148,6 +163,37 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
       .then((r) => setBlocked(r.blocked))
       .catch(() => setBlocked([]))
   }, [tab, blocked, token])
+
+  // Список устройств — при заходе на вкладку аккаунта
+  useEffect(() => {
+    if (tab !== 'account' || sessions !== null) return
+    api
+      .getSessions(token)
+      .then((r) => setSessions(r.sessions))
+      .catch(() => setSessions([]))
+  }, [tab, sessions, token])
+
+  async function revokeSession(id: string) {
+    setSessionsMsg('')
+    try {
+      await api.revokeSession(id, token)
+      setSessions((prev) => (prev ? prev.filter((s) => s.id !== id) : prev))
+      setSessionsMsg('Вход завершён ✓')
+    } catch (e) {
+      setSessionsMsg(e instanceof Error ? e.message : 'Не удалось завершить вход')
+    }
+  }
+
+  async function revokeOtherSessions() {
+    setSessionsMsg('')
+    try {
+      const r = await api.revokeOtherSessions(token)
+      setSessions((prev) => (prev ? prev.filter((s) => s.current) : prev))
+      setSessionsMsg(r.revoked > 0 ? `Завершено входов: ${r.revoked} ✓` : 'Других устройств не было')
+    } catch (e) {
+      setSessionsMsg(e instanceof Error ? e.message : 'Не удалось завершить другие входы')
+    }
+  }
 
   async function saveNick() {
     setMsg('')
@@ -854,6 +900,52 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                   </form>
                 </>
               )}
+
+              <label className="settings-label">Устройства с активным входом</label>
+              <div className="settings-hint">
+                Здесь видно, откуда выполнен вход в аккаунт. Если какое-то устройство вам
+                незнакомо — завершите его вход и смените пароль.
+              </div>
+              {sessions === null && <div className="settings-hint">Загрузка…</div>}
+              {sessions !== null && sessions.length === 0 && (
+                <div className="settings-hint">Активных входов не найдено</div>
+              )}
+              {sessions !== null && sessions.length > 0 && (
+                <div className="admin-user-list">
+                  {sessions.map((s) => (
+                    <div className="admin-user-row" key={s.id}>
+                      <Icon name={s.current ? 'shield' : 'leave'} size={20} />
+                      <div className="au-meta">
+                        <div className="au-name">
+                          {s.device}
+                          {s.current && <span className="settings-badge">это устройство</span>}
+                        </div>
+                        <div className="au-stats">
+                          {s.ip ? `${s.ip} · ` : ''}
+                          был активен {formatAgo(s.lastSeenAt)}
+                        </div>
+                      </div>
+                      {!s.current && (
+                        <button className="ghost-btn small" onClick={() => void revokeSession(s.id)}>
+                          Завершить
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+              {sessions !== null && sessions.some((s) => !s.current) && (
+                <div className="settings-actions">
+                  <button
+                    type="button"
+                    className="ghost-btn settings-action-btn"
+                    onClick={() => void revokeOtherSessions()}
+                  >
+                    <Icon name="leave" size={16} /> Выйти на других устройствах
+                  </button>
+                </div>
+              )}
+              {sessionsMsg && <div className="add-friend-msg">{sessionsMsg}</div>}
 
               <label className="settings-label">Сессия</label>
               <div className="settings-actions">

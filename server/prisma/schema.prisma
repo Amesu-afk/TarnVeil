@@ -92,8 +92,29 @@ model User {
   blocksGot              Block[]                  @relation("BlockBlocked")
   // Жалобы, которые я подал (модерация)
   reportsMade            Report[]                 @relation("ReportReporter")
+  // Активные входы (устройства/браузеры) — «Сессии» в настройках
+  sessions               Session[]
 
   @@index([avatarUrl])
+}
+
+// Один вход = одно устройство/браузер. id уходит в JWT как claim sid, поэтому удаление
+// записи обесценивает ровно этот токен, не трогая остальные (в отличие от sessionVersion,
+// который рубит сразу все). Токены, выпущенные до появления сессий, идут без sid — они
+// продолжают работать до истечения своих 7 дней и просто не видны в списке.
+model Session {
+  id         String   @id @default(cuid())
+  userId     String
+  createdAt  DateTime @default(now())
+  lastSeenAt DateTime @default(now())
+  userAgent  String?
+  ip         String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  // Уборка протухших: сессия живёт не дольше своего токена (7 дней)
+  @@index([lastSeenAt])
 }
 
 // Сервер (как «гильдия» в Discord) — контейнер для каналов

@@ -579,6 +579,17 @@ button.link:hover {
   color: var(--text-muted);
   margin-top: 6px;
 }
+/* Метка «это устройство» рядом с названием текущей сессии в списке входов */
+.settings-badge {
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--brand);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  vertical-align: middle;
+}
 .settings-select {
   width: 100%;
   background: var(--bg-input);

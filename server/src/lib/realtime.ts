@@ -72,6 +72,17 @@ export function disconnectUserStaleSockets(userId: string, currentSessionVersion
   }
 }
 
+// Отключить сокеты одной сессии (устройства) — «Выйти на этом устройстве» в настройках.
+// Строку Session к этому моменту уже удалили, поэтому переподключиться сокет не сможет:
+// io.use сверяет sid из токена с БД (см. socket/index.ts).
+export function disconnectSessionSockets(sessionId: string) {
+  if (!io) return
+  for (const s of io.of('/').sockets.values()) {
+    const u = s.data?.user as { sid?: string } | undefined
+    if (u?.sid === sessionId) s.disconnect(true)
+  }
+}
+
 // Выгнать пользователя из комнат сокета сервера и его каналов (при кике, бане или выходе).
 export function ejectUserFromServer(userId: string, serverId: string, channelIds: string[]) {
   const rooms = [`server:${serverId}`, ...channelIds.map((id) => `channel:${id}`)]

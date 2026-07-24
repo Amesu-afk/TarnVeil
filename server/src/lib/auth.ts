@@ -34,6 +34,9 @@ export interface TokenPayload {
   userId: string
   username: string
   sessionVersion?: number
+  // Идентификатор сессии (устройства). Появился позже sessionVersion, поэтому опционален:
+  // токены, выпущенные до него, дорабатывают свои 7 дней без привязки к строке Session.
+  sid?: string
   exp?: number // unix-секунды; заполняет jwt.verify — в signToken его передавать нельзя (конфликт с expiresIn)
 }
 

@@ -204,6 +204,11 @@ export const api = {
   deleteAccount: (password: string, token: string) =>
     request('/auth/delete', { method: 'POST', body: JSON.stringify({ password }) }, token),
 
+  // --- Активные входы (устройства) ---
+  getSessions: (token: string) => request('/auth/sessions', {}, token),
+  revokeSession: (id: string, token: string) => request(`/auth/sessions/${id}`, { method: 'DELETE' }, token),
+  revokeOtherSessions: (token: string) => request('/auth/sessions/revoke-others', { method: 'POST' }, token),
+
   changeDisplayName: (displayName: string, token: string) =>
     request('/auth/display-name', { method: 'POST', body: JSON.stringify({ displayName }) }, token),
 

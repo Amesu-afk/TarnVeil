@@ -52,6 +52,12 @@ export function setupSocket(io: Server) {
     if (banActive(db)) return next(new Error('banned'))
     // Токен отозван (бан уже отловлен выше; тут — смена пароля после выпуска токена)
     if ((user.sessionVersion ?? 0) !== db.sessionVersion) return next(new Error('unauthorized'))
+    // Сессию этого устройства могли завершить из настроек на другом устройстве.
+    // Токены без sid выпущены до появления сессий — их пропускаем как раньше.
+    if (user.sid) {
+      const session = await prisma.session.findUnique({ where: { id: user.sid }, select: { userId: true } })
+      if (!session || session.userId !== user.userId) return next(new Error('unauthorized'))
+    }
     socket.data.user = { ...user, isGlobalAdmin: db.isGlobalAdmin } satisfies SocketUser
     socket.data.displayName = db?.displayName || user.username
     socket.data.avatarUrl = db?.avatarUrl ?? null

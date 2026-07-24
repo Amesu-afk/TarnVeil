@@ -13,7 +13,8 @@ import {
 import { acceptUploadUrl } from '../lib/attachment'
 import { banActive, banMessage } from '../lib/ban'
 import { requireActiveUser } from '../lib/requireActiveUser'
-import { disconnectUserStaleSockets } from '../lib/realtime'
+import { createSession, describeDevice } from '../lib/sessions'
+import { disconnectSessionSockets, disconnectUserStaleSockets } from '../lib/realtime'
 import { revokeTarnMediaUser } from '../lib/tarnmediaAdmin'
 
 interface AuthBody {
@@ -89,7 +90,8 @@ export async function authRoutes(app: FastifyInstance) {
       data: { username: cleanUsername, displayName: dn, passwordHash: await hashPassword(password) }
     })
 
-    const token = signToken({ userId: user.id, username: user.username, sessionVersion: user.sessionVersion })
+    const sid = await createSession(request, user.id)
+    const token = signToken({ userId: user.id, username: user.username, sessionVersion: user.sessionVersion, sid })
     return reply.code(201).send({
       token,
       // Подпись для просмотра файлов /uploads/ (в <img> нельзя передать Authorization)
@@ -126,7 +128,8 @@ export async function authRoutes(app: FastifyInstance) {
       data: { username, passwordHash: await hashPassword(password), isGuest: true }
     })
 
-    const token = signToken({ userId: user.id, username: user.username, sessionVersion: user.sessionVersion })
+    const sid = await createSession(request, user.id)
+    const token = signToken({ userId: user.id, username: user.username, sessionVersion: user.sessionVersion, sid })
     return reply.code(201).send({
       token,
       mediaToken: issueMediaToken(user.id, user.sessionVersion),
@@ -193,7 +196,16 @@ export async function authRoutes(app: FastifyInstance) {
       mediaRevocationPending = true
       request.log.error({ error, userId: updated.id }, 'failed to revoke TarnMedia sessions after account claim')
     }
-    const token = signToken({ userId: updated.id, username: updated.username, sessionVersion: updated.sessionVersion })
+    // Новый sessionVersion обесценил токены всех устройств — их сессии больше ничего
+    // не подтверждают; оставляем только свежую, выпущенную для этого устройства.
+    await prisma.session.deleteMany({ where: { userId: updated.id } })
+    const sid = await createSession(request, updated.id)
+    const token = signToken({
+      userId: updated.id,
+      username: updated.username,
+      sessionVersion: updated.sessionVersion,
+      sid
+    })
     const { sessionVersion: _sv, ...me } = updated
     return reply.send({
       token,
@@ -215,7 +227,8 @@ export async function authRoutes(app: FastifyInstance) {
     // Забаненному вход закрыт (с причиной/сроком)
     if (banActive(user)) return reply.code(403).send({ error: banMessage(user), code: 'banned' })
 
-    const token = signToken({ userId: user.id, username: user.username, sessionVersion: user.sessionVersion })
+    const sid = await createSession(request, user.id)
+    const token = signToken({ userId: user.id, username: user.username, sessionVersion: user.sessionVersion, sid })
     return reply.send({
       token,
       mediaToken: issueMediaToken(user.id, user.sessionVersion),
@@ -301,7 +314,16 @@ export async function authRoutes(app: FastifyInstance) {
     // пароля до конца соединения. Рвём только их (не свежие): это устройство переподключится
     // с новым токеном само (клиент пересоздаёт сокет при смене токена), остальные получат
     // разрыв и уйдут на экран входа при следующей проверке сессии.
-    const token = signToken({ userId: updated.id, username: updated.username, sessionVersion: updated.sessionVersion })
+    // Смена пароля — способ выгнать всех: старые сессии больше ничего не подтверждают,
+    // в списке устройств должно остаться только текущее.
+    await prisma.session.deleteMany({ where: { userId: updated.id } })
+    const sid = await createSession(request, updated.id)
+    const token = signToken({
+      userId: updated.id,
+      username: updated.username,
+      sessionVersion: updated.sessionVersion,
+      sid
+    })
     // Свежий медиа-токен: старый привязан к прежнему sessionVersion и картинки /uploads/
     // перестали бы открываться до следующего /auth/me
     return reply.send({ ok: true, token, mediaToken: issueMediaToken(updated.id, updated.sessionVersion), mediaRevocationPending })
@@ -360,6 +382,55 @@ export async function authRoutes(app: FastifyInstance) {
     if (typeof dndEnabled === 'boolean') data.dndEnabled = dndEnabled
     const u = await prisma.user.update({ where: { id: user.userId }, data, select: ME_SELECT })
     return reply.send({ user: publicUser(u) })
+  })
+
+  // Мои активные входы (устройства). Показываем только свои — доступа к чужим нет
+  // по построению: выборка идёт по userId из проверенного токена.
+  app.get('/auth/sessions', async (request, reply) => {
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
+    const sessions = await prisma.session.findMany({
+      where: { userId: user.userId },
+      orderBy: { lastSeenAt: 'desc' },
+      select: { id: true, createdAt: true, lastSeenAt: true, userAgent: true, ip: true }
+    })
+    return reply.send({
+      sessions: sessions.map((s) => ({
+        id: s.id,
+        device: describeDevice(s.userAgent),
+        ip: s.ip,
+        createdAt: s.createdAt,
+        lastSeenAt: s.lastSeenAt,
+        current: s.id === user.sessionId
+      }))
+    })
+  })
+
+  // Завершить один вход. Сокеты этого устройства рвём сразу, иначе оно доживало бы
+  // на уже открытом соединении до ближайшего HTTP-запроса.
+  app.delete('/auth/sessions/:id', async (request, reply) => {
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
+    const { id } = request.params as { id: string }
+    const deleted = await prisma.session.deleteMany({ where: { id, userId: user.userId } })
+    if (deleted.count === 0) return reply.code(404).send({ error: 'Сессия не найдена' })
+    disconnectSessionSockets(id)
+    return reply.send({ ok: true })
+  })
+
+  // «Выйти на всех других устройствах». Текущую сессию не трогаем — пользователь
+  // остаётся в приложении. Токены без sid (выпущенные до появления сессий) этим
+  // не отзываются: для них есть смена пароля, поднимающая sessionVersion.
+  app.post('/auth/sessions/revoke-others', async (request, reply) => {
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
+    const others = await prisma.session.findMany({
+      where: { userId: user.userId, ...(user.sessionId ? { id: { not: user.sessionId } } : {}) },
+      select: { id: true }
+    })
+    await prisma.session.deleteMany({ where: { id: { in: others.map((s) => s.id) } } })
+    for (const s of others) disconnectSessionSockets(s.id)
+    return reply.send({ ok: true, revoked: others.length })
   })
 
   // Удалить СВОЙ аккаунт со всеми данными (право пользователя на удаление — требование

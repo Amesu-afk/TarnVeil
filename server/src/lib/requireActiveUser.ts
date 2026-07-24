@@ -2,14 +2,17 @@ import type { FastifyReply, FastifyRequest } from 'fastify'
 import { prisma } from './prisma'
 import { getUserFromHeader } from './auth'
 import { banActive, banMessage } from './ban'
+import { touchSession } from './sessions'
 
 // Пользователь, прошедший полную проверку: подпись токена, существование в БД,
-// актуальность сессии (sessionVersion) и отсутствие активного бана.
+// актуальность сессии (sessionVersion), живая сессия устройства и отсутствие бана.
 export interface ActiveUser {
   userId: string
   username: string
   isGlobalAdmin: boolean
   sessionVersion: number
+  // id текущей сессии-устройства (null у токенов, выпущенных до появления сессий)
+  sessionId: string | null
   bannedAt: Date | null
   bannedUntil: Date | null
   bannedReason: string | null
@@ -36,7 +39,10 @@ export async function requireActiveUser(request: FastifyRequest, reply: FastifyR
       sessionVersion: true,
       bannedAt: true,
       bannedUntil: true,
-      bannedReason: true
+      bannedReason: true,
+      // Сессию тянем этим же запросом, а не вторым обращением к БД. Пустой id
+      // (у старых токенов без sid) просто не совпадёт ни с одной строкой.
+      sessions: { where: { id: payload.sid ?? '' }, select: { id: true, lastSeenAt: true } }
     }
   })
   if (!user) {
@@ -59,11 +65,20 @@ export async function requireActiveUser(request: FastifyRequest, reply: FastifyR
     return null
   }
 
+  // Сессию этого устройства могли завершить из настроек на другом устройстве.
+  const session = user.sessions[0] ?? null
+  if (payload.sid && !session) {
+    reply.code(401).send({ error: 'Вход с этого устройства завершён' })
+    return null
+  }
+  if (session) touchSession(session.id, session.lastSeenAt)
+
   const active: ActiveUser = {
     userId: user.id,
     username: user.username,
     isGlobalAdmin: user.isGlobalAdmin,
     sessionVersion: user.sessionVersion,
+    sessionId: session?.id ?? null,
     bannedAt: user.bannedAt,
     bannedUntil: user.bannedUntil,
     bannedReason: user.bannedReason
