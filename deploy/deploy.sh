@@ -47,6 +47,9 @@ git -C "$ROOT" archive --format=tar HEAD | tar -xf - -C "$BUILD_DIR"
 echo "== [3/6] Код и TarnMedia на сервер =="
 git -C "$ROOT" archive --format=tar HEAD | ssh -i "$SSH_KEY" "$HOST" "tar xf - -C $APP"
 git -C "$ROOT" rev-parse HEAD | ssh -i "$SSH_KEY" "$HOST" "cat > $APP/DEPLOYED_COMMIT"
+# git archive копирует новые файлы, но НЕ удаляет убранные из git — шлём список актуально
+# отслеживаемых, чтобы сервер снёс орфаны под src/ до сборки (см. remote-часть ниже).
+git -C "$ROOT" ls-files | ssh -i "$SSH_KEY" "$HOST" "cat > $APP/.tracked-files"
 scp -i "$SSH_KEY" "$MEDIA_BINARY" "$HOST:/tmp/tarnmedia.new"
 
 echo "== [4/6] Сборка, миграции и рестарт на сервере =="
@@ -56,6 +59,20 @@ APP=/opt/voxgrid
 
 # git archive с Windows отдаёт скрипты с CRLF — чинит и себя на будущее, и cron-бэкап
 sed -i 's/\r$//' "$APP"/deploy/*.sh
+
+# Орфаны: git archive не удаляет то, что убрали из git. Крупный файл, разбитый на папку,
+# оставляет старый файл рядом с новой директорией, и esbuild резолвит ./socket в ФАЙЛ
+# socket.ts раньше папки socket/ — собирается старый код. Зеркалим ТОЛЬКО src/ по списку
+# отслеживаемых файлов и лишь при непустом списке (пустой — ничего не трогаем).
+if [ -s "$APP/.tracked-files" ]; then
+  for tree in server/src client/src; do
+    [ -d "$APP/$tree" ] || continue
+    while IFS= read -r -d '' f; do
+      rel="${f#"$APP"/}"
+      grep -qxF "$rel" "$APP/.tracked-files" || { echo "  орфан удалён: $rel"; rm -f "$f"; }
+    done < <(find "$APP/$tree" -type f -print0)
+  done
+fi
 
 cd "$APP/server"
 # ci, не install: ставим ровно то, что в package-lock (воспроизводимо, без тихих апгрейдов)
