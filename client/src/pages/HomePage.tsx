@@ -4,6 +4,7 @@ import PageShell from '../components/ui/PageShell'
 import Avatar from '../components/ui/Avatar'
 import ExpandableAvatar from '../components/ui/ExpandableAvatar'
 import EmojiImg from '../components/EmojiImg'
+import OnboardingChecklist from '../components/OnboardingChecklist'
 import { Icon } from '../components/ui/Icon'
 import { cx } from '../lib/ui'
 import { api } from '../lib/api'
@@ -314,6 +315,8 @@ function DesktopHome() {
         </h1>
         <p>Всё важное в одном месте</p>
       </div>
+
+      <OnboardingChecklist />
 
       <div className="hm-cards">
         <button className="hm-card" onClick={() => nav('/messages')}>
