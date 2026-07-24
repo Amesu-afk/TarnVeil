@@ -14,6 +14,7 @@ interface User {
   notifyDm?: boolean
   notifyMention?: boolean
   notifyCall?: boolean
+  notifyEvent?: boolean
   dndEnabled?: boolean
 }
 

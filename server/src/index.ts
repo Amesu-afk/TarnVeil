@@ -3,6 +3,7 @@ import { buildApp } from './app'
 import { UPLOAD_DIR } from './routes/upload'
 import { startUploadCleanup } from './lib/uploadCleanup'
 import { startSessionSweep } from './lib/sessions'
+import { startEventReminders } from './lib/eventReminders'
 
 const PORT = Number(process.env.PORT) || 3001
 
@@ -17,6 +18,9 @@ const start = async () => {
     // Тем же правилом: строки сессий, чьи токены давно протухли, чистим только в
     // реальном процессе.
     startSessionSweep()
+    // Напоминания о событиях сообществ (за 15 минут до начала) — тоже только в реальном
+    // процессе, иначе каждый buildApp() в тестах заводил бы свой планировщик.
+    startEventReminders()
 
     await fastify.listen({ port: PORT, host: '127.0.0.1' })
     fastify.log.info(`🚀 TarnVeil server слушает на http://localhost:${PORT}`)

@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import Avatar from '../components/ui/Avatar'
 import Modal from '../components/ui/Modal'
 import { Icon } from '../components/ui/Icon'
-import { formatAgo, renderPreview } from '../lib/format'
+import { formatAgo, formatEventWhen, renderPreview } from '../lib/format'
 import { attachmentPreview } from '../lib/messagePreview'
 import { useAppData, type Announcement } from '../app/AppData'
 
@@ -11,10 +11,11 @@ import { useAppData, type Announcement } from '../app/AppData'
 // непрочитанные ЛС + новые сообщения в обсуждениях сообществ + непросмотренные объявления.
 // Используется и для бейджа-счётчика у колокольчика, и для счётчика в шапке панели.
 export function useNotifCount(): number {
-  const { incoming, unreadDms, unreadGroupDms, unreadDiscussions, unseenAnnouncementCount } = useAppData()
+  const { incoming, unreadDms, unreadGroupDms, unreadDiscussions, unseenAnnouncementCount, eventReminders } =
+    useAppData()
   const unread = Object.values(unreadDms).reduce((a, b) => a + b, 0) + Object.values(unreadGroupDms).reduce((a, b) => a + b, 0)
   const disc = Object.values(unreadDiscussions).reduce((a, d) => a + d.count, 0)
-  return incoming.length + unread + disc + unseenAnnouncementCount
+  return incoming.length + unread + disc + unseenAnnouncementCount + eventReminders.length
 }
 
 // Содержимое панели уведомлений — общее для мобильной шторки и десктопного дропдауна.
@@ -31,6 +32,8 @@ export function NotificationsList({ onClose }: { onClose: () => void }) {
     announcements,
     unseenAnnouncementCount,
     markAnnouncementsSeen,
+    eventReminders,
+    dismissEventReminder,
     servers,
     nameOf,
     acceptRequest,
@@ -51,7 +54,8 @@ export function NotificationsList({ onClose }: { onClose: () => void }) {
     unreadConvos.length === 0 &&
     unreadGroups.length === 0 &&
     unreadDiscList.length === 0 &&
-    announcements.length === 0
+    announcements.length === 0 &&
+    eventReminders.length === 0
   ) {
     return <div className="nt-empty">Новых уведомлений нет</div>
   }
@@ -72,6 +76,33 @@ export function NotificationsList({ onClose }: { onClose: () => void }) {
   return (
     <>
     <div className="nt-list">
+      {eventReminders.length > 0 && (
+        <div className="nt-group">
+          <div className="nt-group-title">
+            <Icon name="clock" size={14} /> Скоро начнётся
+          </div>
+          {eventReminders.map((r) => (
+            <button
+              className="nt-item nt-item-btn"
+              key={r.eventId}
+              onClick={() => {
+                dismissEventReminder(r.eventId)
+                onClose()
+                nav(`/communities/${r.serverId}`)
+              }}
+            >
+              <Avatar name={r.serverName} size={40} />
+              <div className="nt-item-body">
+                <div className="nt-item-name">{r.title}</div>
+                <div className="nt-item-sub">
+                  {formatEventWhen(r.startAt)} · {r.serverName}
+                </div>
+              </div>
+            </button>
+          ))}
+        </div>
+      )}
+
       {announcements.length > 0 && (
         <div className="nt-group">
           <div className="nt-group-title">

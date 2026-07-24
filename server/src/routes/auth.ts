@@ -39,6 +39,7 @@ const ME_SELECT = {
   notifyDm: true,
   notifyMention: true,
   notifyCall: true,
+  notifyEvent: true,
   dndEnabled: true
 } as const
 
@@ -369,16 +370,18 @@ export async function authRoutes(app: FastifyInstance) {
   app.post('/auth/notification-prefs', async (request, reply) => {
     const user = await requireActiveUser(request, reply)
     if (!user) return
-    const { notifyDm, notifyMention, notifyCall, dndEnabled } = (request.body ?? {}) as {
+    const { notifyDm, notifyMention, notifyCall, notifyEvent, dndEnabled } = (request.body ?? {}) as {
       notifyDm?: boolean
       notifyMention?: boolean
       notifyCall?: boolean
+      notifyEvent?: boolean
       dndEnabled?: boolean
     }
     const data: Record<string, boolean> = {}
     if (typeof notifyDm === 'boolean') data.notifyDm = notifyDm
     if (typeof notifyMention === 'boolean') data.notifyMention = notifyMention
     if (typeof notifyCall === 'boolean') data.notifyCall = notifyCall
+    if (typeof notifyEvent === 'boolean') data.notifyEvent = notifyEvent
     if (typeof dndEnabled === 'boolean') data.dndEnabled = dndEnabled
     const u = await prisma.user.update({ where: { id: user.userId }, data, select: ME_SELECT })
     return reply.send({ user: publicUser(u) })

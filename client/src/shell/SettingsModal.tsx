@@ -341,7 +341,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
     if (tab !== 'voice') setMicTestOn(false)
   }, [tab])
 
-  async function toggleNotifPref(key: 'notifyDm' | 'notifyMention' | 'notifyCall' | 'dndEnabled') {
+  async function toggleNotifPref(key: 'notifyDm' | 'notifyMention' | 'notifyCall' | 'notifyEvent' | 'dndEnabled') {
     try {
       const d = await api.updateNotificationPrefs({ [key]: !user[key] }, token)
       onUserUpdate(d.user)
@@ -727,6 +727,13 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                     <span className="toggle-sub">Push на входящий звонок</span>
                   </span>
                   <input type="checkbox" className="toggle-switch" checked={user.notifyCall ?? true} onChange={() => toggleNotifPref('notifyCall')} />
+                </label>
+                <label className="toggle-row">
+                  <span className="toggle-text">
+                    <span className="toggle-title">События</span>
+                    <span className="toggle-sub">Напоминание за 15 минут до начала встречи сообщества</span>
+                  </span>
+                  <input type="checkbox" className="toggle-switch" checked={user.notifyEvent ?? true} onChange={() => toggleNotifPref('notifyEvent')} />
                 </label>
                 <label className="toggle-row">
                   <span className="toggle-text">

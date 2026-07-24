@@ -218,7 +218,7 @@ export const api = {
 
   // Частичное обновление настроек push-уведомлений (можно передать один или несколько тогглов)
   updateNotificationPrefs: (
-    data: { notifyDm?: boolean; notifyMention?: boolean; notifyCall?: boolean; dndEnabled?: boolean },
+    data: { notifyDm?: boolean; notifyMention?: boolean; notifyCall?: boolean; notifyEvent?: boolean; dndEnabled?: boolean },
     token: string
   ) => request('/auth/notification-prefs', { method: 'POST', body: JSON.stringify(data) }, token),
 

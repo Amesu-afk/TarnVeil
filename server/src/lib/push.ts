@@ -33,22 +33,26 @@ interface PushPayload {
   data?: Record<string, string>
 }
 
-export type PushCategory = 'dm' | 'groupDm' | 'mention' | 'call'
+export type PushCategory = 'dm' | 'groupDm' | 'mention' | 'call' | 'event'
 
-// Канал уведомлений на устройстве (звук/важность) по категории.
+// Канал уведомлений на устройстве (звук/важность) по категории. Отдельного канала для
+// событий не заводим: он появился бы только в пересобранном APK, а «messages_v2» уже есть
+// на всех установленных.
 const ANDROID_CHANNEL: Record<PushCategory, string> = {
   dm: 'messages_v2',
   groupDm: 'messages_v2',
   mention: 'messages_v2',
-  call: 'calls_v2'
+  call: 'calls_v2',
+  event: 'messages_v2'
 }
 // Какое поле User проверять для категории (dndEnabled проверяется отдельно, для всех разом).
 // Групповая личка идёт под настройкой лички: для пользователя это тот же раздел «Сообщения».
-const PREF_FIELD: Record<PushCategory, 'notifyDm' | 'notifyMention' | 'notifyCall'> = {
+const PREF_FIELD: Record<PushCategory, 'notifyDm' | 'notifyMention' | 'notifyCall' | 'notifyEvent'> = {
   dm: 'notifyDm',
   groupDm: 'notifyDm',
   mention: 'notifyMention',
-  call: 'notifyCall'
+  call: 'notifyCall',
+  event: 'notifyEvent'
 }
 
 // Отправить push на все устройства пользователя, если у него включена эта категория
@@ -68,6 +72,7 @@ export async function sendPushToUser(userId: string, payload: PushPayload, categ
         notifyDm: true,
         notifyMention: true,
         notifyCall: true,
+        notifyEvent: true,
         pushTokens: { select: { token: true, platform: true } }
       }
     })

@@ -146,6 +146,17 @@ export interface Announcement {
   createdBy: string
 }
 
+// Напоминание «событие вот-вот начнётся» — приходит сокетом за 15 минут до начала.
+// Живёт только в памяти вкладки: после начала события оно неактуально (см. фильтр ниже).
+export interface EventReminder {
+  eventId: string
+  serverId: string
+  serverName: string
+  channelId: string | null
+  title: string
+  startAt: string
+}
+
 interface AppData {
   // presence + друзья
   online: Set<string>
@@ -176,6 +187,9 @@ interface AppData {
   announcements: Announcement[]
   unseenAnnouncementCount: number
   markAnnouncementsSeen: () => Promise<void>
+  // Напоминания о ближайших событиях (по сокету, только те, что ещё не начались)
+  eventReminders: EventReminder[]
+  dismissEventReminder: (eventId: string) => void
   sendDm: (
     peer: PersonUser,
     content: string,
@@ -253,6 +267,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   // «До какого момента я это уже видел» — курсор с сервера (User.announcementsSeenAt),
   // синхронизирован между устройствами. 0 = ни разу не открывал (см. loadAnnouncements).
   const [seenAnnouncementsAt, setSeenAnnouncementsAt] = useState<number>(0)
+  const [eventReminders, setEventReminders] = useState<EventReminder[]>([])
 
   const activeDmRef = useRef<string | null>(null)
   const activeGroupDmRef = useRef<string | null>(null)
@@ -585,6 +600,12 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       setAnnouncements((prev) => [a, ...prev].slice(0, 20))
     })
 
+    // «событие начнётся через 15 минут» — приходит тем, кто идёт, и организатору.
+    sock.on('event_reminder', (reminder: EventReminder) => {
+      playNotification()
+      setEventReminders((prev) => [reminder, ...prev.filter((r) => r.eventId !== reminder.eventId)].slice(0, 10))
+    })
+
     // избранное изменилось на другой вкладке/устройстве этого же пользователя — перечитать.
     sock.on('favorites_update', refetchFavorites)
 
@@ -633,6 +654,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       sock.off('dm_conversation_deleted')
       sock.off('server_updated')
       sock.off('announcement_new')
+      sock.off('event_reminder')
       sock.off('favorites_update', refetchFavorites)
       sock.off('server_access_revoked', onServerAccessRevoked)
       sock.off('server_kicked', onServerAccessRevoked)
@@ -1078,6 +1100,16 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     }
   }, [unseenAnnouncementCount, token])
 
+  // Показываем только те напоминания, чьё событие ещё не началось: «now» берётся из
+  // тикающего каждую минуту таймера присутствия, так что список гаснет сам.
+  const activeEventReminders = useMemo(
+    () => eventReminders.filter((r) => new Date(r.startAt).getTime() > presenceNow),
+    [eventReminders, presenceNow]
+  )
+  const dismissEventReminder = useCallback((eventId: string) => {
+    setEventReminders((prev) => prev.filter((r) => r.eventId !== eventId))
+  }, [])
+
   const value: AppData = {
     online,
     voiceChannelOf,
@@ -1102,6 +1134,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     unreadDiscussions,
     announcements,
     unseenAnnouncementCount,
+    eventReminders: activeEventReminders,
+    dismissEventReminder,
     markAnnouncementsSeen,
     sendDm,
     editDm,

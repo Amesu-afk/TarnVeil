@@ -38,7 +38,7 @@ function PushNavigation() {
         // Упоминание в обсуждении открывает саму ветку, а не общую страницу сообщества.
         else if (type === 'discussion_mention' && serverId && discussionId)
           navigate(`/communities/${serverId}/discussions/${discussionId}`)
-        else if ((type === 'mention' || type === 'discussion_mention') && serverId)
+        else if ((type === 'mention' || type === 'discussion_mention' || type === 'event') && serverId)
           navigate(`/communities/${serverId}`)
       }),
     [navigate]

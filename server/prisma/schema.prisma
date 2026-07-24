@@ -47,10 +47,11 @@ model User {
   encPrivKey String?
 
   // Настройки push-уведомлений по категориям + общий "не беспокоить" (см. lib/push.ts).
-  // "События"/"активность сообщества" тут нет — для них пока нет ни одной push-отправки.
+  // Групповая личка идёт под notifyDm — для пользователя это тот же раздел «Сообщения».
   notifyDm      Boolean @default(true)
   notifyMention Boolean @default(true)
   notifyCall    Boolean @default(true)
+  notifyEvent   Boolean @default(true) // напоминание о событии сообщества за 15 минут
   dndEnabled    Boolean @default(false)
 
   // Курсор "объявления просмотрены до какого момента" (см. Announcement ниже). null — ни разу
@@ -469,12 +470,17 @@ model Event {
   durationMin Int      @default(30)
   organizerId String
   createdAt   DateTime @default(now())
+  // Когда разослали напоминание «начнётся через 15 минут». Заполняется один раз и служит
+  // защёлкой: перезапуск процесса или второй тик планировщика не пришлют его повторно.
+  remindedAt  DateTime?
 
   server    Server      @relation(fields: [serverId], references: [id], onDelete: Cascade)
   organizer User        @relation("EventOrganizer", fields: [organizerId], references: [id], onDelete: Cascade)
   rsvps     EventRsvp[]
 
   @@index([serverId, startAt])
+  // Выборка планировщика: ближайшие события, которым напоминание ещё не слали
+  @@index([remindedAt, startAt])
 }
 
 // Ответ на приглашение (RSVP): пойду / не пойду. Один на пару событие+юзер.

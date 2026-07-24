@@ -10,6 +10,7 @@ export interface AppUser {
   notifyDm?: boolean
   notifyMention?: boolean
   notifyCall?: boolean
+  notifyEvent?: boolean
   dndEnabled?: boolean
 }
 
