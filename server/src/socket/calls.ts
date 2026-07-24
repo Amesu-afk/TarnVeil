@@ -1,4 +1,4 @@
-import type { Server } from 'socket.io'
+import type { Server, Socket } from 'socket.io'
 import { areFriends } from '../lib/friendship'
 import { sendPushToUser, pushEnabled } from '../lib/push'
 import { grantCallAccess, revokeCallAccess, revokeCallRoom } from '../lib/callGrants'
@@ -83,6 +83,28 @@ function cancelInvitesFrom(io: Server, call: CallState, inviterId: string) {
     io.to(`user:${inviteeId}`).emit('call_canceled', { from: inviterId, room: call.room })
     clearCallInvite(call, inviteeId)
   }
+}
+
+// Общий хвост для «участник ушёл из звонка» (отмена/завершение/дисконнект): снять его
+// сокет, отменить его исходящие приглашения, и либо закрыть звонок (был последним),
+// либо оповестить остальных. Раньше эта последовательность была продублирована трижды
+// и рисковала разойтись (например, забыть cancelInvitesFrom в одной из копий).
+function handleParticipantLeft(
+  io: Server,
+  socket: Socket,
+  call: CallState,
+  userId: string,
+  username?: string
+): boolean {
+  const participantLeft = removeCallSocket(io, call, socket.id, userId, username)
+  if (!participantLeft) return false
+  cancelInvitesFrom(io, call, userId)
+  if (call.participants.size <= 1) {
+    closeCall(io, call, userId)
+  } else {
+    socket.to(`call:${call.room}`).emit('call_participant_left', { userId, room: call.room })
+  }
+  return true
 }
 
 function scheduleInviteTimeout(io: Server, call: CallState, inviteeId: string, inviterId: string): NodeJS.Timeout {
@@ -249,11 +271,7 @@ export function registerCallHandlers({ io, socket, user, displayName, on }: Sock
 
     // Ответ мог прийти одновременно с локальной ошибкой медиа-подключения. В этом случае
     // cancel превращается в обычный выход инициатора из уже принятого звонка.
-    const participantLeft = removeCallSocket(io, call, socket.id, user.userId, user.username)
-    if (!participantLeft) return
-    cancelInvitesFrom(io, call, user.userId)
-    if (call.participants.size <= 1) closeCall(io, call, user.userId)
-    else socket.to(`call:${call.room}`).emit('call_participant_left', { userId: user.userId, room: call.room })
+    handleParticipantLeft(io, socket, call, user.userId, user.username)
   })
 
   on('call_end', async (p?: { toUserId?: string; room?: string }) => {
@@ -275,32 +293,13 @@ export function registerCallHandlers({ io, socket, user, displayName, on }: Sock
     if (!call.sockets.has(socket.id) || !call.participants.has(user.userId)) return
 
     socket.leave(`call:${call.room}`)
-    const participantLeft = removeCallSocket(io, call, socket.id, user.userId, user.username)
-    if (!participantLeft) return
-    cancelInvitesFrom(io, call, user.userId)
-
-    if (call.participants.size <= 1) {
-      closeCall(io, call, user.userId)
-    } else {
-      socket.to(`call:${call.room}`).emit('call_participant_left', { userId: user.userId, room: call.room })
-    }
+    handleParticipantLeft(io, socket, call, user.userId, user.username)
   })
 }
 
 export function cleanupCallsOnDisconnect({ io, socket, user }: SocketContext) {
   for (const call of Array.from(activeCalls.values())) {
     if (!call.sockets.has(socket.id)) continue
-    const participantLeft = removeCallSocket(io, call, socket.id, user.userId, user.username)
-    if (!participantLeft) continue
-    cancelInvitesFrom(io, call, user.userId)
-
-    if (call.participants.size <= 1) {
-      closeCall(io, call, user.userId)
-    } else {
-      socket.to(`call:${call.room}`).emit('call_participant_left', {
-        userId: user.userId,
-        room: call.room
-      })
-    }
+    handleParticipantLeft(io, socket, call, user.userId, user.username)
   }
 }

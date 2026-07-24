@@ -43,6 +43,7 @@ import { useAppCtx } from '../app/AppContext'
 import { useAppData, type Attachment, type DMMessage, type DMReactionSummary, type PersonUser } from '../app/AppData'
 import { useVoiceCtx } from '../app/VoiceProvider'
 import { useIsMobile } from '../lib/useIsMobile'
+import { QUICK_REACTIONS } from '../lib/reactions'
 import MessagesSidebar from './MessagesSidebar'
 import './messages.css'
 
@@ -53,8 +54,6 @@ interface PendingDmAttachment {
   fileKey: string | null
   previewUrl: string | null
 }
-
-const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🔥'] as const
 
 export default function DmPage() {
   const { userId = '' } = useParams()
