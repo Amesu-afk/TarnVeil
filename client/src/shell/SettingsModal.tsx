@@ -6,12 +6,12 @@ import Avatar from '../components/ui/Avatar'
 import ExpandableAvatar from '../components/ui/ExpandableAvatar'
 import AvatarCropModal from '../components/AvatarCropModal'
 import { Icon } from '../components/ui/Icon'
-import { api, appOrigin, setMediaToken, IS_DESKTOP } from '../lib/api'
+import { api, appOrigin, setMediaToken, IS_DESKTOP, IS_ELECTRON, IS_TAURI } from '../lib/api'
 import { formatAgo } from '../lib/format'
 import { prepareRewrapForNewPassword } from '../lib/e2ee'
 import GuestLogoutConfirm from '../components/GuestLogoutConfirm'
 import { useDesktopUpdate } from '../components/DesktopUpdatePrompt'
-import { cx } from '../lib/ui'
+import { copyText, cx } from '../lib/ui'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData } from '../app/AppData'
 import { useVoiceCtx } from '../app/VoiceProvider'
@@ -36,6 +36,13 @@ interface DeviceSession {
   current: boolean
 }
 
+// Сборка, отвечающая на запросы (GET /version)
+interface ServerBuild {
+  version: string
+  commit: string | null
+  startedAt: string
+}
+
 type SettingsTab = 'profile' | 'voice' | 'notifications' | 'privacy' | 'updates' | 'account'
 
 // Навигация — только текст (без иконок): у активного пункта акцентная полоса слева.
@@ -48,6 +55,11 @@ const TABS: { id: SettingsTab; label: string; sub: string }[] = [
   { id: 'updates', label: 'Обновление', sub: 'Проверка версии и установка новых сборок' },
   { id: 'account', label: 'Аккаунт', sub: 'Пароль, сессия и удаление' },
 ]
+
+// Где именно запущено приложение — веб, APK или десктопная оболочка. Считается один раз:
+// оболочка за время сессии не меняется.
+const PLATFORM_LABEL =
+  Capacitor.getPlatform() === 'android' ? 'Android' : IS_TAURI ? 'Windows (Tauri)' : IS_ELECTRON ? 'Windows' : 'Веб'
 
 // Человеко-понятная подпись клавиши по KeyboardEvent.code для кнопки рации.
 function formatKeyLabel(code: string): string {
@@ -115,6 +127,10 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
   const [sessions, setSessions] = useState<DeviceSession[] | null>(null)
   const [sessionsMsg, setSessionsMsg] = useState('')
 
+  // Сборка сервера (GET /version). null — ещё не спрашивали.
+  const [serverBuild, setServerBuild] = useState<ServerBuild | null>(null)
+  const [aboutCopied, setAboutCopied] = useState(false)
+
   const [delOpen, setDelOpen] = useState(false)
   const [delPw, setDelPw] = useState('')
   const [delMsg, setDelMsg] = useState('')
@@ -125,6 +141,21 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
   function switchTab(next: SettingsTab) {
     setTab(next)
     setMsg('')
+  }
+
+  // У APK и десктопной оболочки версия своя (её знает нативная часть), у веба — вшитая
+  // в бандл на сборке. Нативную спрашивать не нужно: оба провайдера обновлений сами
+  // узнают её при старте.
+  const clientVersion = androidUpdate.installedVersion || desktopUpdate.installedVersion || __APP_VERSION__
+
+  async function copyAbout() {
+    const server = serverBuild?.version
+      ? `${serverBuild.version}${serverBuild.commit ? ` · ${serverBuild.commit}` : ''}`
+      : 'неизвестно'
+    const ok = await copyText(
+      [`TarnVeil ${clientVersion || '—'} · ${PLATFORM_LABEL}`, `Сервер: ${server}`, navigator.userAgent].join('\n')
+    )
+    if (ok) setAboutCopied(true)
   }
 
   // Списки устройств нужны только на вкладке звука: кратко берём микрофон, чтобы
@@ -163,6 +194,15 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
       .then((r) => setBlocked(r.blocked))
       .catch(() => setBlocked([]))
   }, [tab, blocked, token])
+
+  // Что за сборка на сервере — при заходе на вкладку обновления
+  useEffect(() => {
+    if (tab !== 'updates' || serverBuild !== null) return
+    api
+      .serverVersion(token)
+      .then((r) => setServerBuild(r))
+      .catch(() => setServerBuild({ version: '', commit: null, startedAt: '' }))
+  }, [tab, serverBuild, token])
 
   // Список устройств — при заходе на вкладку аккаунта
   useEffect(() => {
@@ -845,6 +885,35 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                 </>
               )}
               {updateMessage && <div className="settings-hint settings-update-message">{updateMessage}</div>}
+
+              {/* «О приложении»: что установлено у пользователя и что крутится на сервере.
+                  Кнопка копирует обе строки — чтобы в поддержку присылали факты, а не «последняя». */}
+              <label className="settings-label" style={{ marginTop: 20 }}>О приложении</label>
+              <div className="settings-about">
+                <div className="settings-about-row">
+                  <span>Приложение</span>
+                  <b>{clientVersion || '—'} · {PLATFORM_LABEL}</b>
+                </div>
+                <div className="settings-about-row">
+                  <span>Сервер</span>
+                  <b>
+                    {serverBuild === null
+                      ? 'спрашиваем…'
+                      : serverBuild.version
+                        ? `${serverBuild.version}${serverBuild.commit ? ` · ${serverBuild.commit}` : ''}`
+                        : 'неизвестно'}
+                  </b>
+                </div>
+                {serverBuild?.startedAt && (
+                  <div className="settings-about-row">
+                    <span>Перезапущен</span>
+                    <b>{formatAgo(serverBuild.startedAt)}</b>
+                  </div>
+                )}
+                <button type="button" className="fr-btn" onClick={() => void copyAbout()}>
+                  {aboutCopied ? 'Скопировано ✓' : 'Скопировать для поддержки'}
+                </button>
+              </div>
             </div>
           )}
 

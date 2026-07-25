@@ -337,6 +337,10 @@ export const api = {
   // Живые показатели сервера (CPU/ОЗУ/диск/онлайн) — карточка «Сервер» дашборда
   adminSystem: (token: string) => request('/admin/system', {}, token),
 
+  // Что за сборка крутится на сервере — для раздела «О приложении» в настройках
+  serverVersion: (token: string) =>
+    request('/version', {}, token) as Promise<{ version: string; commit: string | null; startedAt: string }>,
+
   // --- Объявления «что нового» ---
   listAnnouncements: (token: string) => request('/announcements', {}, token),
   markAnnouncementsSeen: (token: string) => request('/announcements/seen', { method: 'POST', body: JSON.stringify({}) }, token),

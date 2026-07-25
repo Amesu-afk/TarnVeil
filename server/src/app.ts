@@ -26,6 +26,7 @@ import { favoritesRoutes } from './routes/favorites'
 import { searchRoutes } from './routes/search'
 import { gifRoutes } from './routes/gifs'
 import { emojiRoutes } from './routes/emoji'
+import { versionRoutes } from './routes/version'
 import { setupSocket } from './socket'
 import { uploadsGuard } from './lib/uploadsAcl'
 import fastifyStatic from '@fastify/static'
@@ -125,6 +126,7 @@ export async function buildApp() {
   fastify.register(searchRoutes) // /search (посты форума и обсуждения)
   fastify.register(gifRoutes) // /gifs (поиск гифок, прокси к Klipy)
   fastify.register(emojiRoutes) // /emoji/<кодпоинты>.png (Apple-эмодзи, кэш-прокси к jsDelivr)
+  fastify.register(versionRoutes) // /version (версия и коммит сборки — «О приложении»)
 
   // Раздаём загруженные вложения по /uploads/<имя>. Папка должна существовать до регистрации.
   // Раздача ПРИВАТНАЯ: uploadsGuard пускает только с валидным медиа-токеном (?t=) и правами

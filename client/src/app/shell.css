@@ -1225,6 +1225,33 @@ button:is(
   font-size: var(--fs-sm);
   line-height: 1.4;
 }
+/* «О приложении» — версии клиента и сервера строками ключ/значение */
+.settings-about {
+  display: grid;
+  gap: var(--sp-2);
+  padding: var(--sp-4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+}
+.settings-about-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+.settings-about-row b {
+  color: var(--text-bright);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  word-break: break-word;
+}
+.settings-about .fr-btn {
+  justify-self: start;
+  margin-top: var(--sp-2);
+}
 .settings-update-progress {
   display: flex;
   justify-content: space-between;
