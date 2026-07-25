@@ -1,5 +1,9 @@
+import { promises as fsp } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { FastifyInstance } from 'fastify'
+import { backupsStatus } from '../src/routes/admin'
 import { authHeader, closeApp, makeApp, prisma, promoteToGlobalAdmin, registerUser, type TestUser } from './helpers'
 
 interface SystemBody {
@@ -7,6 +11,12 @@ interface SystemBody {
   memory: { total: number; available: number; used: number }
   disk: { total: number; free: number; used: number } | null
   storage: { dbBytes: number | null; uploadsBytes: number | null; uploadsFiles: number | null }
+  backups: {
+    db: { at: string; bytes: number } | null
+    files: { at: string; bytes: number } | null
+    count: number
+    totalBytes: number
+  } | null
   process: { rss: number; heapUsed: number; uptimeSec: number; node: string }
   host: { uptimeSec: number; platform: string; arch: string; hostname: string }
   online: { foreground: number; connected: number; sockets: number }
@@ -57,9 +67,16 @@ describe('показатели сервера для дашборда (/admin/sy
     // HTTP-inject не открывает сокетов — все счётчики онлайна по нулям.
     expect(body.online).toEqual({ foreground: 0, connected: 0, sockets: 0 })
 
-    // Тестовая БД — файл SQLite: размер должен определиться и быть ненулевым.
+    // Размер БД должен определиться и быть ненулевым (на PG — pg_database_size).
     expect(body.storage.dbBytes).not.toBeNull()
     expect(body.storage.dbBytes!).toBeGreaterThan(0)
+
+    // Папка бэкапов живёт только на сервере: локально ждём null, но если она есть —
+    // структура должна быть согласованной.
+    if (body.backups) {
+      expect(body.backups.count).toBeGreaterThanOrEqual(0)
+      expect(body.backups.totalBytes).toBeGreaterThanOrEqual(0)
+    }
 
     // Диск может быть null только там, где statfs недоступен; если есть — числа согласованы.
     if (body.disk) {
@@ -67,5 +84,45 @@ describe('показатели сервера для дашборда (/admin/sy
       expect(body.disk.used).toBeGreaterThanOrEqual(0)
       expect(body.disk.used).toBeLessThanOrEqual(body.disk.total)
     }
+  })
+})
+
+describe('свежесть бэкапов (backupsStatus)', () => {
+  let dir: string
+
+  beforeAll(async () => {
+    dir = await fsp.mkdtemp(join(tmpdir(), 'tarnveil-backups-'))
+    // Два дампа и два архива разного возраста + посторонние файлы, которые считать нельзя.
+    await fsp.writeFile(join(dir, 'db.dump.20260101_040000'), 'x'.repeat(100))
+    await fsp.writeFile(join(dir, 'db.dump.20260102_040000'), 'x'.repeat(200))
+    await fsp.writeFile(join(dir, 'files.20260101_040000.tar.gz'), 'x'.repeat(300))
+    await fsp.writeFile(join(dir, 'files.20260102_040000.tar.gz'), 'x'.repeat(400))
+    await fsp.writeFile(join(dir, 'backup.log'), 'backup ok')
+    await fsp.mkdir(join(dir, 'migrations-sqlite-archive'))
+
+    // mtime, а не имя, решает, какой снимок свежий — задаём его явно.
+    await fsp.utimes(join(dir, 'db.dump.20260101_040000'), new Date('2026-01-01T04:00:00Z'), new Date('2026-01-01T04:00:00Z'))
+    await fsp.utimes(join(dir, 'db.dump.20260102_040000'), new Date('2026-01-02T04:00:00Z'), new Date('2026-01-02T04:00:00Z'))
+    await fsp.utimes(join(dir, 'files.20260101_040000.tar.gz'), new Date('2026-01-01T04:00:00Z'), new Date('2026-01-01T04:00:00Z'))
+    await fsp.utimes(join(dir, 'files.20260102_040000.tar.gz'), new Date('2026-01-02T04:00:00Z'), new Date('2026-01-02T04:00:00Z'))
+  })
+
+  afterAll(async () => {
+    await fsp.rm(dir, { recursive: true, force: true })
+  })
+
+  it('берёт самые свежие дамп и архив, считает только бэкапы', async () => {
+    const status = await backupsStatus(dir)
+    expect(status).not.toBeNull()
+    expect(status!.db?.bytes).toBe(200)
+    expect(status!.files?.bytes).toBe(400)
+    expect(Date.parse(status!.db!.at)).toBe(Date.parse('2026-01-02T04:00:00Z'))
+    // backup.log и папка архива в счёт не идут — только 4 файла бэкапов.
+    expect(status!.count).toBe(4)
+    expect(status!.totalBytes).toBe(1000)
+  })
+
+  it('нет папки — null, а не падение', async () => {
+    expect(await backupsStatus(join(dir, 'нет-такой'))).toBeNull()
   })
 })

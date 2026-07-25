@@ -68,6 +68,13 @@ interface AdminSystem {
   memory: { total: number; available: number; used: number }
   disk: { total: number; free: number; used: number } | null
   storage: { dbBytes: number | null; uploadsBytes: number | null; uploadsFiles: number | null }
+  // null — папки бэкапов нет (дев-запуск); внутри поля null, если такого файла ещё не было
+  backups: {
+    db: { at: string; bytes: number } | null
+    files: { at: string; bytes: number } | null
+    count: number
+    totalBytes: number
+  } | null
   process: { rss: number; heapUsed: number; uptimeSec: number; node: string }
   host: { uptimeSec: number; platform: string; arch: string; hostname: string }
   online: { foreground: number; connected: number; sockets: number }
@@ -138,17 +145,39 @@ function SysGauge({ label, percent, value, sub }: { label: string; percent: numb
   )
 }
 
-// Метрика без полоски — просто значение с подписью.
-function SysStat({ label, value, sub }: { label: string; value: string; sub?: string }) {
+// Метрика без полоски — просто значение с подписью. level красит значение, когда
+// само число уже плохая новость (протухший бэкап).
+function SysStat({
+  label,
+  value,
+  sub,
+  level
+}: {
+  label: string
+  value: string
+  sub?: string
+  level?: 'warn' | 'crit'
+}) {
   return (
     <div className="adm-sys-item">
       <div className="adm-sys-row">
         <span className="adm-sys-label">{label}</span>
-        <span className="adm-sys-val">{value}</span>
+        <span className={cx('adm-sys-val', level)}>{value}</span>
       </div>
       {sub && <div className="adm-sys-sub">{sub}</div>}
     </div>
   )
+}
+
+// Бэкап снимается раз в сутки в 4:00 МСК. К 30 часам без свежей копии cron уже точно
+// пропустил прогон (жёлтый), к 48 — пропущено двое суток подряд (красный). Нет файла
+// вообще — сразу красный: бэкапов просто нет.
+function backupLevel(at: string | null | undefined): 'warn' | 'crit' | undefined {
+  if (!at) return 'crit'
+  const hours = (Date.now() - Date.parse(at)) / 3600000
+  if (hours > 48) return 'crit'
+  if (hours > 30) return 'warn'
+  return undefined
 }
 
 type Tab = 'overview' | 'users' | 'reports' | 'audit' | 'announcements'
@@ -454,7 +483,7 @@ export default function AdminPage() {
                       <SysStat
                         label="База данных"
                         value={sys.storage.dbBytes !== null ? formatSize(sys.storage.dbBytes) : '—'}
-                        sub="SQLite"
+                        sub="PostgreSQL"
                       />
                       <SysStat
                         label="Вложения"
@@ -465,6 +494,28 @@ export default function AdminPage() {
                             : undefined
                         }
                       />
+                      {/* Бэкапы: cron на сервере пишет их молча, и до сих пор узнать,
+                          что он перестал отрабатывать, можно было только по ssh. */}
+                      {sys.backups && (
+                        <>
+                          <SysStat
+                            label="Бэкап базы"
+                            value={sys.backups.db ? formatAgo(sys.backups.db.at) : 'нет'}
+                            level={backupLevel(sys.backups.db?.at)}
+                            sub={
+                              sys.backups.db
+                                ? `${formatSize(sys.backups.db.bytes)} · всего ${nf.format(sys.backups.count)} ${plural(sys.backups.count, 'копия', 'копии', 'копий')}, ${formatSize(sys.backups.totalBytes)}`
+                                : 'дампов ещё не было'
+                            }
+                          />
+                          <SysStat
+                            label="Бэкап файлов"
+                            value={sys.backups.files ? formatAgo(sys.backups.files.at) : 'нет'}
+                            level={backupLevel(sys.backups.files?.at)}
+                            sub={sys.backups.files ? formatSize(sys.backups.files.bytes) : 'архивов ещё не было'}
+                          />
+                        </>
+                      )}
                     </div>
                   )}
                 </div>

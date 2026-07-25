@@ -399,6 +399,13 @@
   font-size: var(--fs-sm);
   white-space: nowrap;
 }
+/* Значение само по себе тревожное (протухший бэкап) — те же цвета, что у полосок */
+.adm-sys-val.warn {
+  color: #e6a23c;
+}
+.adm-sys-val.crit {
+  color: var(--danger);
+}
 .adm-sys-bar {
   height: 6px;
   border-radius: 3px;

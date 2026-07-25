@@ -89,6 +89,57 @@ async function uploadsUsage(): Promise<{ bytes: number; files: number } | null> 
   }
 }
 
+// Свежесть бэкапов. Смотрим на сами файлы в $APP/backups (cron кладёт их в 4:00 МСК),
+// а не на backup.log: лог пишется последней строкой и может остаться от прошлого удачного
+// прогона, тогда как сегодняшний дамп не создался (кончилось место, упал pg_dump).
+// Файлов десятки — readdir+stat дешевле, чем кажется, и роут всё равно админский.
+const BACKUP_DIR = join(process.cwd(), '..', 'backups')
+
+interface BackupEntry {
+  at: string
+  bytes: number
+}
+
+export async function backupsStatus(dir: string = BACKUP_DIR): Promise<{
+  db: BackupEntry | null
+  files: BackupEntry | null
+  count: number
+  totalBytes: number
+} | null> {
+  let names: string[]
+  try {
+    names = await fsp.readdir(dir)
+  } catch {
+    return null // папки нет (дев-машина) — карточку просто не показываем
+  }
+  let db: BackupEntry | null = null
+  let files: BackupEntry | null = null
+  let count = 0
+  let totalBytes = 0
+  for (const name of names) {
+    const isDb = name.startsWith('db.dump.')
+    const isFiles = name.startsWith('files.') && name.endsWith('.tar.gz')
+    if (!isDb && !isFiles) continue
+    try {
+      const st = await fsp.stat(join(dir, name))
+      if (!st.isFile()) continue
+      count++
+      totalBytes += st.size
+      // Имена содержат метку времени, но ориентируемся на mtime: он не врёт даже
+      // если файл дописывался или его перенесли.
+      const entry: BackupEntry = { at: st.mtime.toISOString(), bytes: st.size }
+      if (isDb) {
+        if (!db || entry.at > db.at) db = entry
+      } else if (!files || entry.at > files.at) {
+        files = entry
+      }
+    } catch {
+      /* файл могли удалить между readdir и stat (ротация) */
+    }
+  }
+  return { db, files, count, totalBytes }
+}
+
 // Роуты модерации — доступны только глобальному администратору из БД.
 export async function adminRoutes(app: FastifyInstance) {
   // Список всех пользователей со статистикой и статусом бана — основа админ-панели.
@@ -314,7 +365,7 @@ export async function adminRoutes(app: FastifyInstance) {
     if (!isAdmin(user)) return reply.code(403).send({ error: 'Только для администратора' })
 
     const t0 = cpuTimes()
-    const [memAvailable, dbBytes, uploads, disk] = await Promise.all([
+    const [memAvailable, dbBytes, uploads, disk, backups] = await Promise.all([
       memAvailableBytes(),
       dbSizeBytes(),
       uploadsUsage(),
@@ -326,6 +377,7 @@ export async function adminRoutes(app: FastifyInstance) {
           used: s.bsize * (s.blocks - s.bfree)
         }))
         .catch(() => null),
+      backupsStatus(),
       new Promise((resolve) => setTimeout(resolve, 250))
     ])
     const t1 = cpuTimes()
@@ -347,6 +399,7 @@ export async function adminRoutes(app: FastifyInstance) {
       memory: { total: memTotal, available: memAvailable, used: Math.max(0, memTotal - memAvailable) },
       disk,
       storage: { dbBytes, uploadsBytes: uploads?.bytes ?? null, uploadsFiles: uploads?.files ?? null },
+      backups,
       process: { rss: mem.rss, heapUsed: mem.heapUsed, uptimeSec: Math.round(process.uptime()), node: process.version },
       host: { uptimeSec: Math.round(os.uptime()), platform: process.platform, arch: process.arch, hostname: os.hostname() },
       online: getPresenceStats()
