@@ -682,7 +682,11 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                     value={tuning.vadThreshold}
                     onChange={(e) => voice.setVoiceTuning({ ...tuning, vadThreshold: Number(e.target.value) })}
                   />
-                  <div className="settings-hint">Микрофон открывается, когда громкость выше порога. 0 — передавать всегда.</div>
+                  <div className="settings-hint">
+                    Микрофон открывается, когда громкость выше порога. 0 — передавать всегда: звук идёт напрямую,
+                    и шумоподавление браузера работает в полную силу. Выше нуля — тихие звуки не уходят собеседникам,
+                    но обработка идёт внутри приложения, и шумодав чуть слабее.
+                  </div>
                 </>
               )}
 

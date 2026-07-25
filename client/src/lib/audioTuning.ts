@@ -44,6 +44,47 @@ export function cameraConstraints(deviceId?: string): MediaTrackConstraints {
   }
 }
 
+// Порог «человек говорит» для обводки участника: нормализованный RMS. Один и тот же
+// для чужих дорожек и для собственного микрофона — иначе своя обводка загоралась бы
+// раньше или позже, чем её видят остальные.
+export const SPEAKING_RMS = 0.035
+
+// Показывать ли обводку САМОМУ говорящему. Недостаточно «уровень выше порога»: в mute
+// или при закрытом гейте (рация не нажата, активация голосом не сработала) голос наружу
+// не уходит, и обводка обманывала бы — человек думал бы, что его слышат.
+export function selfIsSpeaking(level: number, muted: boolean, gateOpen: boolean): boolean {
+  return !muted && gateOpen && level > SPEAKING_RMS
+}
+
+// Режим передачи микрофона: открытый, активация голосом, рация.
+export type TransmitMode = 'open' | 'vad' | 'ptt'
+
+// Нужен ли графу Web Audio (усиление + анализатор) — он ослабляет браузерные
+// эхо-/шумоподавление, поэтому поднимается только ради усиления или РАБОТАЮЩЕЙ
+// активации голосом. Порог 0 = активация выключена, платить качеством не за что.
+export function micGraphNeeded(
+  androidAudioPath: boolean,
+  micGain: number,
+  mode: TransmitMode,
+  vadThreshold: number,
+): boolean {
+  if (androidAudioPath) return false
+  return micGain !== 100 || (mode === 'vad' && vadThreshold > 0)
+}
+
+// Открыт ли передающий гейт. Отдельно проверяем нулевой порог: без графа нет
+// анализатора, hangover никто не продлевает — и микрофон замолчал бы навсегда.
+export function transmitGateOpen(
+  mode: TransmitMode,
+  pttHeld: boolean,
+  vadThreshold: number,
+  hangoverActive: boolean,
+): boolean {
+  if (mode === 'ptt') return pttHeld
+  if (mode === 'vad' && vadThreshold > 0) return hangoverActive
+  return true
+}
+
 export function sameSet(a: Set<string>, b: Set<string>): boolean {
   if (a.size !== b.size) return false
   for (const item of a) if (!b.has(item)) return false

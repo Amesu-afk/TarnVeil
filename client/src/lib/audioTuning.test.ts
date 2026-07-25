@@ -3,8 +3,12 @@ import {
   asError,
   cameraConstraints,
   mediaConstraints,
+  micGraphNeeded,
   sameSet,
+  selfIsSpeaking,
+  SPEAKING_RMS,
   standardDeviation,
+  transmitGateOpen,
   type AudioProcessingOptions,
 } from './audioTuning'
 
@@ -123,5 +127,71 @@ describe('asError', () => {
     expect(asError('строка', 'запасная').message).toBe('запасная')
     expect(asError(undefined, 'запасная').message).toBe('запасная')
     expect(asError({ code: 500 }, 'запасная').message).toBe('запасная')
+  })
+})
+
+describe('обводка говорящего у самого себя', () => {
+  // Порог тот же, что для чужих дорожек: своя обводка должна загораться ровно тогда,
+  // когда её видят остальные.
+  it('загорается при голосе выше порога', () => {
+    expect(selfIsSpeaking(SPEAKING_RMS + 0.01, false, true)).toBe(true)
+  })
+
+  it('молчит на фоне ниже порога', () => {
+    expect(selfIsSpeaking(SPEAKING_RMS - 0.001, false, true)).toBe(false)
+    expect(selfIsSpeaking(0, false, true)).toBe(false)
+  })
+
+  it('не обманывает в mute — собеседники нас не слышат', () => {
+    expect(selfIsSpeaking(0.5, true, true)).toBe(false)
+  })
+
+  it('не обманывает при закрытом гейте (рация не нажата, голос не сработал)', () => {
+    expect(selfIsSpeaking(0.5, false, false)).toBe(false)
+  })
+})
+
+describe('граф Web Audio на пути микрофона', () => {
+  // Граф ослабляет браузерные шумо- и эхоподавление, поэтому поднимается только
+  // ради усиления или реально работающей активации голосом.
+  it('не нужен при усилении 100% и выключенной активации (порог 0)', () => {
+    expect(micGraphNeeded(false, 100, 'vad', 0)).toBe(false)
+    expect(micGraphNeeded(false, 100, 'open', 0)).toBe(false)
+    expect(micGraphNeeded(false, 100, 'ptt', 0)).toBe(false)
+  })
+
+  it('нужен, когда активация голосом действительно включена', () => {
+    expect(micGraphNeeded(false, 100, 'vad', 0.02)).toBe(true)
+  })
+
+  it('нужен ради усиления, даже без активации', () => {
+    expect(micGraphNeeded(false, 140, 'open', 0)).toBe(true)
+    expect(micGraphNeeded(false, 60, 'open', 0)).toBe(true)
+  })
+
+  it('на Android не поднимается никогда — там прямой путь важнее', () => {
+    expect(micGraphNeeded(true, 140, 'vad', 0.02)).toBe(false)
+  })
+})
+
+describe('передающий гейт', () => {
+  it('открытый режим передаёт всегда', () => {
+    expect(transmitGateOpen('open', false, 0, false)).toBe(true)
+  })
+
+  it('рация передаёт только при нажатой клавише', () => {
+    expect(transmitGateOpen('ptt', true, 0, false)).toBe(true)
+    expect(transmitGateOpen('ptt', false, 0, true)).toBe(false)
+  })
+
+  it('активация голосом открывает гейт по свежему звуку и закрывает в тишине', () => {
+    expect(transmitGateOpen('vad', false, 0.02, true)).toBe(true)
+    expect(transmitGateOpen('vad', false, 0.02, false)).toBe(false)
+  })
+
+  // Ключевой случай: порог 0 = активация выключена, графа нет, hangover продлевать
+  // некому. Не будь этой ветки — микрофон закрылся бы навсегда.
+  it('при нулевом пороге микрофон остаётся открытым, а не замолкает навсегда', () => {
+    expect(transmitGateOpen('vad', false, 0, false)).toBe(true)
   })
 })

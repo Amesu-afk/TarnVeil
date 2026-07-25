@@ -2,9 +2,14 @@ import {
   asError,
   cameraConstraints,
   mediaConstraints,
+  micGraphNeeded,
   sameSet,
+  selfIsSpeaking,
+  SPEAKING_RMS,
   standardDeviation,
+  transmitGateOpen,
   type AudioProcessingOptions,
+  type TransmitMode,
 } from './audioTuning'
 
 export type TarnMediaVideoSource = 'camera' | 'screen'
@@ -81,7 +86,7 @@ export interface TarnMediaTransportOptions {
 }
 
 // Режим передачи микрофона: открытый, активация по голосу (VAD) или рация (PTT).
-export type TarnMediaTransmitMode = 'open' | 'vad' | 'ptt'
+export type TarnMediaTransmitMode = TransmitMode
 
 interface SignalEnvelope {
   event: string
@@ -231,6 +236,8 @@ export class TarnMediaTransport {
   private disconnectTimer: ReturnType<typeof setTimeout> | null = null
   private statsTimer: ReturnType<typeof setInterval> | null = null
   private speakingTimer: ReturnType<typeof setInterval> | null = null
+  private localLevelTimer: ReturnType<typeof setInterval> | null = null
+  private lastLocalLevel = 0
   private previousPackets: { received: number; lost: number } | null = null
   private pingSamples: number[] = []
   private lastSpeaking = new Set<string>()
@@ -355,9 +362,11 @@ export class TarnMediaTransport {
     // echo canceller on a number of devices. During a native call the direct
     // capture path is more important than a software gain adjustment.
     if (this.options.androidAudioPath) return
-    if (this.micGainNode) {
+    if (this.micGainNode && this.needsMicGraph()) {
       this.micGainNode.gain.value = this.micGain / 100
-    } else if (this.microphoneTrack && this.needsMicGraph()) {
+    } else if (this.microphoneTrack && this.needsMicGraph() !== !!this.micDestination) {
+      // Усиление вернули на 100% и гейт не нужен — граф пора убрать: без него звук
+      // идёт сырой дорожкой и не теряет браузерное шумоподавление.
       void this.restartMicrophone(this.options.micId, this.options.audioProcessing)
     }
   }
@@ -372,7 +381,10 @@ export class TarnMediaTransport {
     // there, therefore never leave the microphone gated on a phone.
     this.transmitMode = this.options.androidAudioPath ? 'open' : mode
     this.vadThreshold = Math.max(0, Math.min(1, threshold))
-    if (this.microphoneTrack && this.needsMicGraph() && !this.micAnalyser) {
+    // Пересобираем дорожку в ОБЕ стороны: включили порог — нужен анализатор, вернули
+    // на 0 — граф надо убрать, иначе шумоподавление так и останется ослабленным
+    // до переподключения.
+    if (this.microphoneTrack && this.needsMicGraph() !== !!this.micDestination) {
       void this.restartMicrophone(this.options.micId, this.options.audioProcessing)
     } else {
       this.recomputeGate()
@@ -387,14 +399,16 @@ export class TarnMediaTransport {
   }
 
   private needsMicGraph(): boolean {
-    return !this.options.androidAudioPath && (this.micGain !== 100 || this.transmitMode === 'vad')
+    return micGraphNeeded(!!this.options.androidAudioPath, this.micGain, this.transmitMode, this.vadThreshold)
   }
 
   private recomputeGate(): void {
-    let open: boolean
-    if (this.transmitMode === 'ptt') open = this.pttHeld
-    else if (this.transmitMode === 'vad') open = performance.now() < this.vadHangoverUntil
-    else open = true
+    const open = transmitGateOpen(
+      this.transmitMode,
+      this.pttHeld,
+      this.vadThreshold,
+      performance.now() < this.vadHangoverUntil,
+    )
     this.gateOpen = open
     this.applyMicEnabled()
   }
@@ -528,8 +542,30 @@ export class TarnMediaTransport {
 
     // Без усиления и VAD публикуем сырую дорожку: так сохраняются браузерные
     // эхо-/шумоподавление, которые ослабевают при прогоне через Web Audio.
-    const ctx = this.needsMicGraph() ? this.getAudioContext() : null
-    if (!ctx) return raw
+    if (!this.needsMicGraph()) {
+      // Но уровень собственного микрофона нужен всегда — им питаются индикатор и
+      // обводка говорящего. Вешаем анализатор ОТВОДОМ: он ничего не публикует и никуда
+      // не играет, только читает, поэтому сама дорожка остаётся сырой и необработанной.
+      // На Android не трогаем Web Audio вовсе — там любая ветка ломает аппаратный эходав.
+      if (!this.options.androidAudioPath) {
+        try {
+          const monitorCtx = this.getAudioContext()
+          if (monitorCtx) {
+            const monitorSource = monitorCtx.createMediaStreamSource(new MediaStream([raw]))
+            const monitorAnalyser = monitorCtx.createAnalyser()
+            monitorAnalyser.fftSize = 512
+            monitorSource.connect(monitorAnalyser)
+            this.micSourceNode = monitorSource
+            this.micAnalyser = monitorAnalyser
+          }
+        } catch {
+          /* без индикатора уровня переживём — звук важнее */
+        }
+      }
+      return raw
+    }
+    const ctx = this.getAudioContext()
+    if (!ctx) return raw // без Web Audio публикуем как есть — лучше сырой звук, чем никакого
 
     this.micRawTrack = raw
     const source = ctx.createMediaStreamSource(new MediaStream([raw]))
@@ -921,6 +957,9 @@ export class TarnMediaTransport {
   private ensureMediaTimers() {
     if (!this.statsTimer) this.statsTimer = setInterval(() => { void this.collectStats() }, 2000)
     if (!this.speakingTimer) this.speakingTimer = setInterval(() => this.collectSpeaking(), 100)
+    // Уровень микрофона опрашиваем чаще, чем обводку: при 100 мс гейт активации голосом
+    // открывался с задержкой до десятой доли секунды и срезал начало первого слова.
+    if (!this.localLevelTimer) this.localLevelTimer = setInterval(() => this.collectLocalLevel(), 25)
     if (!this.feedbackTimer) {
       this.feedbackTimer = setInterval(() => { void this.sampleFeedback() }, FEEDBACK_SAMPLE_MS)
     }
@@ -1058,7 +1097,10 @@ export class TarnMediaTransport {
   // Уровень собственного микрофона (после усиления) — питает индикатор и активацию голосом.
   private collectLocalLevel() {
     const analyser = this.micAnalyser
-    if (!analyser) return
+    if (!analyser) {
+      this.lastLocalLevel = 0
+      return
+    }
     const samples = new Uint8Array(analyser.fftSize)
     analyser.getByteTimeDomainData(samples)
     let sum = 0
@@ -1067,6 +1109,7 @@ export class TarnMediaTransport {
       sum += normalized * normalized
     }
     const level = Math.sqrt(sum / samples.length)
+    this.lastLocalLevel = level
     this.options.onLocalLevel?.(level)
     if (this.transmitMode === 'vad') {
       // Порог с «хвостом» (hangover), чтобы гейт не дрожал в паузах между словами.
@@ -1076,8 +1119,11 @@ export class TarnMediaTransport {
   }
 
   private collectSpeaking() {
-    this.collectLocalLevel()
     const speaking = new Set<string>()
+    // Себя в этот перебор добавляем отдельно: собственного голоса среди remoteAudioTracks
+    // нет по определению, поэтому раньше говорящий видел обводку у кого угодно, кроме себя.
+    const me = this.participants.get(this.selfParticipantId)?.username
+    if (me && selfIsSpeaking(this.lastLocalLevel, this.muted, this.gateOpen)) speaking.add(me)
     for (const entry of this.remoteAudioTracks.values()) {
       const analyser = entry.analyser
       const username = this.participants.get(entry.participantId)?.username
@@ -1089,7 +1135,7 @@ export class TarnMediaTransport {
         const normalized = (sample - 128) / 128
         sum += normalized * normalized
       }
-      if (Math.sqrt(sum / samples.length) > 0.035) speaking.add(username)
+      if (Math.sqrt(sum / samples.length) > SPEAKING_RMS) speaking.add(username)
     }
     if (!sameSet(speaking, this.lastSpeaking)) {
       this.lastSpeaking = speaking
@@ -1125,11 +1171,14 @@ export class TarnMediaTransport {
     if (this.disconnectTimer) clearTimeout(this.disconnectTimer)
     if (this.statsTimer) clearInterval(this.statsTimer)
     if (this.speakingTimer) clearInterval(this.speakingTimer)
+    if (this.localLevelTimer) clearInterval(this.localLevelTimer)
     if (this.feedbackTimer) clearInterval(this.feedbackTimer)
     this.connectTimer = null
     this.disconnectTimer = null
     this.statsTimer = null
     this.speakingTimer = null
+    this.localLevelTimer = null
+    this.lastLocalLevel = 0
     this.feedbackTimer = null
   }
 }
