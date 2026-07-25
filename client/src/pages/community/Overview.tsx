@@ -199,7 +199,15 @@ export default function Overview() {
         </div>
       )}
 
-      {inviteOpen && <InviteModal serverId={community.id} token={token} onClose={() => setInviteOpen(false)} />}
+      {inviteOpen && (
+        <InviteModal
+          serverId={community.id}
+          serverName={community.name}
+          memberIds={community.members.map((m) => m.id)}
+          token={token}
+          onClose={() => setInviteOpen(false)}
+        />
+      )}
     </CmSection>
   )
 }

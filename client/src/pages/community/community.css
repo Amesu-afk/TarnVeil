@@ -531,6 +531,58 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* «Позвать друзей»: список тех, кого в сообществе ещё нет. Прокручивается внутри себя —
+   у кого много друзей, модалка не должна вырастать на весь экран. */
+.cmu-invite-friends {
+  margin-top: var(--sp-4);
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--line);
+}
+.cmu-invite-friend-list {
+  display: grid;
+  gap: var(--sp-2);
+  max-height: 220px;
+  overflow-y: auto;
+}
+.cmu-invite-friend {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+.cmu-invite-friend-name {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-bright);
+  font-size: var(--fs-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cmu-invite-ask {
+  flex: none;
+  padding: 7px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface-inset);
+  color: var(--text-bright);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  white-space: nowrap;
+  transition: background 0.14s, color 0.14s;
+}
+.cmu-invite-ask:hover:not(:disabled) {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #fff;
+}
+.cmu-invite-ask:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+.cmu-invite-ask.done {
+  color: var(--success);
+  opacity: 1;
+}
 .cmu-invite-qr {
   display: flex;
   justify-content: center;
