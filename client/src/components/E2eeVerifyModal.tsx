@@ -1,0 +1,122 @@
+import { useEffect, useState } from 'react'
+import Modal from './ui/Modal'
+import { copyText } from '../lib/ui'
+import { safetyCode } from '../lib/e2ee'
+
+// Отметка «сверено» лежит локально и хранит САМ код: если ключ собеседника сменится
+// (новое устройство, сброс пароля или подмена сервером), код станет другим и сверка
+// автоматически перестанет считаться пройденной — ровно то поведение, которое нужно.
+function verifiedKey(meId: string, peerId: string): string {
+  return `e2eeVerified:${meId}:${peerId}`
+}
+
+export function readVerifiedCode(meId: string, peerId: string): string | null {
+  try {
+    return localStorage.getItem(verifiedKey(meId, peerId))
+  } catch {
+    return null
+  }
+}
+
+// Модалка «сверить шифрование»: показывает код безопасности пары и даёт отметить,
+// что он совпал у собеседника. Открывается кликом по замку в шапке диалога.
+export default function E2eeVerifyModal({
+  meId,
+  peerId,
+  peerName,
+  onClose,
+  onVerifiedChange,
+}: {
+  meId: string
+  peerId: string
+  peerName: string
+  onClose: () => void
+  onVerifiedChange: (verified: boolean) => void
+}) {
+  const [code, setCode] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
+  const [verifiedCode, setVerifiedCode] = useState<string | null>(() => readVerifiedCode(meId, peerId))
+  const [copied, setCopied] = useState(false)
+
+  useEffect(() => {
+    let alive = true
+    safetyCode(peerId)
+      .then((c) => {
+        if (!alive) return
+        if (c) setCode(c)
+        else setFailed(true)
+      })
+      .catch(() => alive && setFailed(true))
+    return () => {
+      alive = false
+    }
+  }, [peerId])
+
+  const verified = !!code && verifiedCode === code
+
+  function markVerified() {
+    if (!code) return
+    try {
+      localStorage.setItem(verifiedKey(meId, peerId), code)
+    } catch {
+      /* приватный режим — отметка не переживёт перезагрузку, но окно отработает */
+    }
+    setVerifiedCode(code)
+    onVerifiedChange(true)
+  }
+
+  function resetVerified() {
+    try {
+      localStorage.removeItem(verifiedKey(meId, peerId))
+    } catch {
+      /* см. выше */
+    }
+    setVerifiedCode(null)
+    onVerifiedChange(false)
+  }
+
+  return (
+    <Modal title="Проверка шифрования" onClose={onClose} width={420}>
+      <p className="e2ee-verify-text">
+        Продиктуйте этот код {peerName} по видеосвязи или при встрече. Если он совпал — переписку читаете
+        только вы двое. Не совпал — кто-то подменил ключи, и писать в этот диалог не стоит.
+      </p>
+
+      {failed ? (
+        <div className="e2ee-verify-empty">
+          Код недоступен: у вас или у собеседника нет ключа шифрования на этом устройстве.
+        </div>
+      ) : (
+        <div className="e2ee-verify-code">{code ?? 'считаем…'}</div>
+      )}
+
+      {verified && <div className="e2ee-verify-ok">Код сверен ✓</div>}
+
+      <div className="e2ee-verify-actions">
+        <button
+          type="button"
+          className="primary small"
+          disabled={!code || verified}
+          onClick={markVerified}
+        >
+          {verified ? 'Уже сверено' : 'Код совпал'}
+        </button>
+        <button
+          type="button"
+          className="small"
+          disabled={!code}
+          onClick={async () => {
+            if (code && (await copyText(code))) setCopied(true)
+          }}
+        >
+          {copied ? 'Скопировано ✓' : 'Скопировать'}
+        </button>
+        {verified && (
+          <button type="button" className="small" onClick={resetVerified}>
+            Сбросить
+          </button>
+        )}
+      </div>
+    </Modal>
+  )
+}

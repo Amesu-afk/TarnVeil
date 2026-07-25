@@ -926,6 +926,58 @@ button.ms-empty-action:hover {
   color: var(--danger);
   background: rgba(240, 67, 106, 0.12);
 }
+/* Активный замок — кнопка (открывает сверку кода), поэтому реагирует на курсор.
+   Сверенный диалог отмечаем кольцом: цвет тот же, разница читается без подписи. */
+button.ms-e2e {
+  cursor: pointer;
+  transition: background var(--t-fast) var(--ease);
+}
+button.ms-e2e:hover {
+  background: rgba(45, 212, 111, 0.24);
+}
+.ms-e2e.verified {
+  box-shadow: 0 0 0 1.5px var(--online);
+}
+
+/* Модалка сверки отпечатков */
+.e2ee-verify-text {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+.e2ee-verify-code {
+  margin: var(--sp-4) 0;
+  padding: var(--sp-4);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface-inset);
+  color: var(--text-bright);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: var(--fs-lg);
+  letter-spacing: 0.08em;
+  text-align: center;
+  word-spacing: 0.4em;
+}
+.e2ee-verify-empty {
+  margin: var(--sp-4) 0;
+  padding: var(--sp-4);
+  border-radius: var(--r-sm);
+  background: var(--surface-inset);
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+.e2ee-verify-ok {
+  margin-bottom: var(--sp-3);
+  color: var(--online);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  text-align: center;
+}
+.e2ee-verify-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
 /* Узкий десктоп (769–1080px): PageShell рисует плавающий гамбургер правой панели
    (инфо о друге) в правом верхнем углу — резервируем под него место в шапке диалога,
    иначе он наезжает на кнопки поиск/звонок/⋯. */

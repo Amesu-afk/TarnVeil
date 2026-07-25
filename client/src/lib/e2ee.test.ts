@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { decryptFile, encryptFile, isEncrypted } from './e2ee'
+import { decryptFile, encryptFile, isEncrypted, safetyCodeFor } from './e2ee'
 
 // Покрыто ровно то, что самодостаточно: шифрование вложений личных сообщений
 // (ключ отдаётся и принимается напрямую) и предикат уже зашифрованной строки.
@@ -84,5 +84,27 @@ describe('isEncrypted', () => {
   // расшифровываемой текущим кодом, иначе её попробуют разобрать как v1.
   it('не признаёт другую версию формата', () => {
     expect(isEncrypted('e2e:v2:AAAA')).toBe(false)
+  })
+})
+
+describe('код безопасности пары', () => {
+  const PUB_A = 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEaGVsbG8td29ybGQtYQ=='
+  const PUB_B = 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEaGVsbG8td29ybGQtYg=='
+
+  it('одинаков у обеих сторон — порядок ключей не важен', async () => {
+    expect(await safetyCodeFor(PUB_A, PUB_B)).toBe(await safetyCodeFor(PUB_B, PUB_A))
+  })
+
+  it('шесть групп по пять цифр', async () => {
+    expect(await safetyCodeFor(PUB_A, PUB_B)).toMatch(/^\d{5}( \d{5}){5}$/)
+  })
+
+  it('смена ключа собеседника меняет код — иначе сверка ничего не значила бы', async () => {
+    const other = 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEaGVsbG8td29ybGQtYw=='
+    expect(await safetyCodeFor(PUB_A, PUB_B)).not.toBe(await safetyCodeFor(PUB_A, other))
+  })
+
+  it('устойчив между вызовами (можно сверять в разное время)', async () => {
+    expect(await safetyCodeFor(PUB_A, PUB_B)).toBe(await safetyCodeFor(PUB_A, PUB_B))
   })
 })

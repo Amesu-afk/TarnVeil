@@ -25,7 +25,8 @@ import ReplyQuote from '../components/chat/ReplyQuote'
 import { Icon } from '../components/ui/Icon'
 import { cx } from '../lib/ui'
 import { api, fileUrl } from '../lib/api'
-import { decryptList, getStatus, encryptFile } from '../lib/e2ee'
+import { decryptList, getStatus, encryptFile, safetyCode } from '../lib/e2ee'
+import E2eeVerifyModal, { readVerifiedCode } from '../components/E2eeVerifyModal'
 import { downscaleImage } from '../lib/image'
 import { formatDayLabel, formatSize, formatTime, isGifOnly, isStickerOnly, isEmojiOnly, renderContent } from '../lib/format'
 import {
@@ -154,6 +155,27 @@ export default function DmPage() {
       cancelled = true
     }
   }, [userId, messages.length])
+
+  // Сверен ли отпечаток с этим собеседником: отметка хранится вместе с самим кодом,
+  // поэтому смена ключа (новое устройство или подмена) сама сбрасывает «сверено».
+  const [verifyOpen, setVerifyOpen] = useState(false)
+  const [e2eVerified, setE2eVerified] = useState(false)
+  useEffect(() => {
+    if (e2eStatus !== 'active') {
+      setE2eVerified(false)
+      return
+    }
+    let cancelled = false
+    const saved = readVerifiedCode(user.id, userId)
+    if (!saved) {
+      setE2eVerified(false)
+      return
+    }
+    safetyCode(userId).then((code) => !cancelled && setE2eVerified(!!code && code === saved))
+    return () => {
+      cancelled = true
+    }
+  }, [userId, user.id, e2eStatus])
 
   // Загрузка истории + пометка «прочитано» + активный диалог
   useEffect(() => {
@@ -1331,18 +1353,31 @@ export default function DmPage() {
             </div>
           </div>
           <div className="ms-dlg-actions">
-            <span
-              className={cx('ms-e2e', e2eStatus)}
-              title={
-                e2eStatus === 'active'
-                  ? 'Сквозное шифрование активно — текст шифруется на устройстве. Ключ собеседника приходит с сервера без сверки отпечатков'
-                  : e2eStatus === 'peer-not-ready'
+            {e2eStatus === 'active' ? (
+              <button
+                type="button"
+                className={cx('ms-e2e', 'active', e2eVerified && 'verified')}
+                title={
+                  e2eVerified
+                    ? 'Сквозное шифрование активно, код безопасности сверен. Нажмите, чтобы посмотреть его снова'
+                    : 'Сквозное шифрование активно — текст шифруется на устройстве. Ключ собеседника приходит с сервера: нажмите, чтобы сверить код безопасности'
+                }
+                onClick={() => setVerifyOpen(true)}
+              >
+                <Icon name="lock" size={14} />
+              </button>
+            ) : (
+              <span
+                className={cx('ms-e2e', e2eStatus)}
+                title={
+                  e2eStatus === 'peer-not-ready'
                     ? 'Собеседник ещё не настроил шифрование — сообщения защищены только на сервере'
                     : 'Шифрование недоступно на этом устройстве — попробуйте перезайти'
-              }
-            >
-              <Icon name="lock" size={14} />
-            </span>
+                }
+              >
+                <Icon name="lock" size={14} />
+              </span>
+            )}
             <button
               className={cx('ms-icon-btn', searchOpen && 'active')}
               title="Поиск по сообщениям"
@@ -1722,6 +1757,16 @@ export default function DmPage() {
             </div>
           </div>
         </Modal>
+      )}
+
+      {verifyOpen && (
+        <E2eeVerifyModal
+          meId={user.id}
+          peerId={userId}
+          peerName={nameOf(peer)}
+          onClose={() => setVerifyOpen(false)}
+          onVerifiedChange={setE2eVerified}
+        />
       )}
 
       {isMobile && infoOpen && <MobileInfoSheet onClose={() => setInfoOpen(false)}>{right}</MobileInfoSheet>}

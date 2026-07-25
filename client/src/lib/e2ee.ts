@@ -29,6 +29,9 @@ let meId = ''
 let myPriv: CryptoKey | null = null
 let loadPromise: Promise<void> | null = null
 const peerPubCache = new Map<string, CryptoKey>() // userId → импортированный открытый ключ
+// Мой открытый ключ с сервера: собеседник видит именно его, поэтому и сверять надо его,
+// а не выведенный из пары в памяти. Меняется только при пересоздании пары.
+let myPubB64: string | null = null
 const sharedCache = new Map<string, CryptoKey>() // userId → общий AES-ключ
 
 const subtle = () => crypto.subtle
@@ -266,6 +269,7 @@ export function configure(t: string, uid: string): void {
   if (uid !== meId) {
     meId = uid
     myPriv = null
+    myPubB64 = null
     peerPubCache.clear()
     sharedCache.clear()
     loadPromise = null
@@ -347,6 +351,41 @@ export async function getStatus(otherUserId: string): Promise<'active' | 'peer-n
   if (!myPriv) return 'unavailable'
   const key = await getSharedKey(otherUserId)
   return key ? 'active' : 'peer-not-ready'
+}
+
+// --- сверка отпечатков ---
+
+// Код безопасности пары: SHA-256 от двух ОТКРЫТЫХ ключей, отсортированных
+// лексикографически — поэтому он одинаков у обоих собеседников, кто бы ни открыл окно.
+// Сравнивается голосом или другим каналом: совпал — значит сервер не подменил ключи
+// (единственная дыра в этой схеме, ключи-то приходят от него).
+// 24 байта дайджеста → 6 групп по 5 цифр (~100 бит) — читается вслух за один присест.
+export async function safetyCodeFor(pubA: string, pubB: string): Promise<string> {
+  const [x, y] = [pubA, pubB].sort()
+  const digest = new Uint8Array(await subtle().digest('SHA-256', ab(enc.encode(`${x}|${y}`))))
+  const groups: string[] = []
+  for (let i = 0; i < 6; i++) {
+    const n = (digest[i * 4] << 24) | (digest[i * 4 + 1] << 16) | (digest[i * 4 + 2] << 8) | digest[i * 4 + 3]
+    groups.push(String((n >>> 0) % 100000).padStart(5, '0'))
+  }
+  return groups.join(' ')
+}
+
+// Код для конкретного диалога. null — сверять нечего (нет моего ключа или ключа собеседника).
+export async function safetyCode(otherUserId: string): Promise<string | null> {
+  await ensureLoaded()
+  if (!myPriv) return null
+  const peer = await getPeerPub(otherUserId)
+  if (!peer) return null
+  try {
+    const mineB64: string | null = myPubB64 ?? ((await api.keysMe(token)).pubKey || null)
+    if (!mineB64) return null
+    myPubB64 = mineB64
+    const peerB64 = b64encode(await subtle().exportKey('spki', peer))
+    return await safetyCodeFor(mineB64, peerB64)
+  } catch {
+    return null
+  }
 }
 
 export type DmEncryptResult =
