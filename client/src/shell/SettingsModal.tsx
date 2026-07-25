@@ -15,7 +15,16 @@ import { copyText, cx } from '../lib/ui'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData } from '../app/AppData'
 import { useVoiceCtx } from '../app/VoiceProvider'
+import { browserNoiseSuppression, isNeuralMode, type NoiseSuppressionMode } from '../lib/audioTuning'
 import { useAndroidUpdate } from '../components/AndroidUpdatePrompt'
+
+// Лестница по силе: чем правее, тем чище звук и тем дороже он обходится.
+const NOISE_MODES: { value: NoiseSuppressionMode; label: string }[] = [
+  { value: 'off', label: 'Выкл' },
+  { value: 'browser', label: 'Обычное' },
+  { value: 'neural', label: 'Умное' },
+  { value: 'deep', label: 'Сильное' },
+]
 
 interface AdminUser {
   id: string
@@ -291,9 +300,28 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
   }
 
   const ap = voice.audioProcessing
-  function toggleProc(key: keyof typeof ap) {
+  // Только тумблеры: шумоподавление — не флаг, а режим, у него свой селектор.
+  function toggleProc(key: 'echoCancellation' | 'autoGainControl') {
     voice.setAudioProcessing({ ...ap, [key]: !ap[key] })
   }
+
+  // Честно говорим, что вышло на самом деле: выбранный режим — ещё не значит, что
+  // нейросеть поднялась именно на этом устройстве.
+  const noiseHint = (() => {
+    if (ap.noiseSuppression === 'off') return 'Собеседники услышат фоновый шум как есть'
+    if (ap.noiseSuppression === 'browser') return 'Убирает ровный фоновый шум: вентилятор, гул, шипение'
+    if (voice.noiseSuppressor === false) {
+      return 'Не удалось включить на этом устройстве — работает обычное шумоподавление'
+    }
+    if (ap.noiseSuppression === 'deep') {
+      return voice.noiseSuppressor
+        ? 'Работает: нейросеть вычищает даже стук и щелчки, ценой ~30 мс задержки'
+        : 'Самое чистое: нейросеть берёт и неровный шум — стук, щелчки, улицу. Заметно грузит процессор, добавляет ~30 мс задержки и при первом включении качает ~24 МБ'
+    }
+    return voice.noiseSuppressor
+      ? 'Работает: нейросеть вычищает шум даже во время речи'
+      : 'Нейросеть вычищает шум даже во время речи — сильнее обычного, но заметнее грузит процессор'
+  })()
 
   // Живой тест микрофона: свой поток + анализатор, отражает выбранное устройство,
   // обработку и усиление. Уровень пишем прямо в ширину полоски (без ре-рендеров).
@@ -311,7 +339,9 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
         stream = await navigator.mediaDevices.getUserMedia({
           audio: {
             echoCancellation: ap.echoCancellation,
-            noiseSuppression: ap.noiseSuppression,
+            // Нейросеть в тесте не поднимаем — он про уровень, а не про качество.
+            // Поэтому здесь тот же откат, что и в звонке при неподнявшемся wasm.
+            noiseSuppression: browserNoiseSuppression(ap.noiseSuppression, false),
             autoGainControl: ap.autoGainControl,
             ...(voice.micId ? { deviceId: { exact: voice.micId } } : {}),
           },
@@ -616,32 +646,27 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                 ))}
               </select>
 
+              <label className="settings-label">Шумоподавление</label>
+              {/* Один выбор из трёх, а не два тумблера: браузерный и нейросетевой шумодав
+                  нельзя включать вместе — второй получал бы уже перекроенный первым звук. */}
+              <div className="settings-seg">
+                {/* На Android нейросетевых режимов нет вовсе: там прямой путь микрофона
+                    держит аппаратный эходав, а граф Web Audio его ломает. */}
+                {NOISE_MODES.filter((m) => !(nativeAndroid && isNeuralMode(m.value))).map((m) => (
+                  <button
+                    key={m.value}
+                    type="button"
+                    className={cx('settings-seg-btn', ap.noiseSuppression === m.value && 'active')}
+                    onClick={() => voice.setAudioProcessing({ ...ap, noiseSuppression: m.value })}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+              <div className="settings-hint">{noiseHint}</div>
+
               <label className="settings-label">Обработка микрофона</label>
               <div className="settings-toggles">
-                <label className="toggle-row">
-                  <span className="toggle-text">
-                    <span className="toggle-title">Шумоподавление</span>
-                    <span className="toggle-sub">Убирает фоновый шум: клавиатуру, вентилятор, гул</span>
-                  </span>
-                  <input type="checkbox" className="toggle-switch" checked={ap.noiseSuppression} onChange={() => toggleProc('noiseSuppression')} />
-                </label>
-                {!nativeAndroid && (
-                  <label className="toggle-row">
-                    <span className="toggle-text">
-                      <span className="toggle-title">Умное шумоподавление</span>
-                      <span className="toggle-sub">
-                        {/* Честно говорим, что вышло на самом деле: тумблер включён — ещё не значит,
-                            что нейросеть поднялась именно на этом устройстве. */}
-                        {ap.rnnoise && voice.noiseSuppressor === false
-                          ? 'Не поддерживается на этом устройстве — работает обычное шумоподавление'
-                          : ap.rnnoise && voice.noiseSuppressor
-                            ? 'Работает: нейросеть вычищает шум даже во время речи'
-                            : 'Нейросеть вычищает шум даже во время речи — сильнее обычного, но заметнее грузит процессор'}
-                      </span>
-                    </span>
-                    <input type="checkbox" className="toggle-switch" checked={ap.rnnoise} onChange={() => toggleProc('rnnoise')} />
-                  </label>
-                )}
                 <label className="toggle-row">
                   <span className="toggle-text">
                     <span className="toggle-title">Эхоподавление</span>
@@ -700,9 +725,14 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                     onChange={(e) => voice.setVoiceTuning({ ...tuning, vadThreshold: Number(e.target.value) })}
                   />
                   <div className="settings-hint">
-                    Микрофон открывается, когда громкость выше порога. 0 — передавать всегда: звук идёт напрямую,
-                    и шумоподавление браузера работает в полную силу. Выше нуля — тихие звуки не уходят собеседникам,
-                    но обработка идёт внутри приложения, и шумодав чуть слабее.
+                    Микрофон открывается, когда громкость выше порога. 0 — передавать всегда, выше нуля — тихие
+                    звуки не уходят собеседникам.
+                    {/* Компромисс «прямой путь против активации» есть только при браузерном шумодаве:
+                        умный и так живёт в графе Web Audio, порог там ничего не меняет. */}
+                    {!isNeuralMode(ap.noiseSuppression) && (
+                      <> При нулевом пороге звук идёт напрямую и браузерное шумоподавление работает в полную
+                        силу; выше нуля обработка идёт внутри приложения, и шумодав чуть слабее.</>
+                    )}
                   </div>
                 </>
               )}

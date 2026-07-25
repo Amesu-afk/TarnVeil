@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
   asError,
+  browserNoiseSuppression,
   cameraConstraints,
+  isNeuralMode,
   mediaConstraints,
   micGraphNeeded,
   sameSet,
@@ -14,9 +16,8 @@ import {
 
 const off: AudioProcessingOptions = {
   echoCancellation: false,
-  noiseSuppression: false,
+  noiseSuppression: 'off',
   autoGainControl: false,
-  rnnoise: false,
 }
 
 describe('standardDeviation как признак акустической заводки', () => {
@@ -54,17 +55,60 @@ describe('standardDeviation как признак акустической за�
   })
 })
 
+// Ключевое свойство после объединения шумодавов в один режим: браузерный и нейросетевой
+// никогда не работают одновременно, но выключить оба «нечаянно» нельзя.
+describe('выбор шумодава', () => {
+  it('различает нейросетевые режимы и остальные', () => {
+    expect(isNeuralMode('neural')).toBe(true)
+    expect(isNeuralMode('deep')).toBe(true)
+    expect(isNeuralMode('browser')).toBe(false)
+    expect(isNeuralMode('off')).toBe(false)
+  })
+
+  it('в режиме «выкл» браузерный не просим никогда', () => {
+    expect(browserNoiseSuppression('off', false)).toBe(false)
+    expect(browserNoiseSuppression('off', true)).toBe(false)
+  })
+
+  it('в обычном режиме просим браузерный независимо от нейросети', () => {
+    expect(browserNoiseSuppression('browser', false)).toBe(true)
+    expect(browserNoiseSuppression('browser', true)).toBe(true)
+  })
+
+  // Ради этого всё и затевалось: два подавителя подряд давали металлический призвук.
+  it('поднявшаяся нейросеть гасит браузерный — двойной обработки не будет', () => {
+    expect(browserNoiseSuppression('neural', true)).toBe(false)
+    expect(browserNoiseSuppression('deep', true)).toBe(false)
+  })
+
+  // Иначе неподнявшийся wasm (или недокачанные 24 МБ ассетов DFN3) оставил бы человека
+  // вообще без шумоподавления.
+  it('не поднявшаяся нейросеть откатывается на браузерный', () => {
+    expect(browserNoiseSuppression('neural', false)).toBe(true)
+    expect(browserNoiseSuppression('deep', false)).toBe(true)
+  })
+})
+
 describe('mediaConstraints', () => {
   it('передаёт пользовательские настройки обработки как есть', () => {
     const constraints = mediaConstraints(undefined, {
       echoCancellation: true,
-      noiseSuppression: false,
+      noiseSuppression: 'off',
       autoGainControl: true,
-      rnnoise: false,
     })
     expect(constraints.echoCancellation).toBe(true)
     expect(constraints.noiseSuppression).toBe(false)
     expect(constraints.autoGainControl).toBe(true)
+  })
+
+  it('при работающей нейросети не просит браузерное шумоподавление', () => {
+    const processing: AudioProcessingOptions = {
+      echoCancellation: true,
+      noiseSuppression: 'neural',
+      autoGainControl: true,
+    }
+    expect(mediaConstraints(undefined, processing, false, true).noiseSuppression).toBe(false)
+    expect(mediaConstraints(undefined, processing, false, false).noiseSuppression).toBe(true)
   })
 
   // Ключевое для телефона: выключенная пользователем обработка означает эхо у
@@ -171,8 +215,20 @@ describe('граф Web Audio на пути микрофона', () => {
     expect(micGraphNeeded(false, 60, 'open', 0)).toBe(true)
   })
 
+  // Нейросети без графа взяться неоткуда: она живёт узлом в этом самом графе.
+  it('нужен ради работающей нейросети', () => {
+    expect(micGraphNeeded(false, 100, 'open', 0, true)).toBe(true)
+  })
+
+  // Выбранный, но не поднявшийся шумодав — не повод держать граф: он бы только
+  // ослабил браузерную обработку, ничего не дав взамен.
+  it('не поднимается ради нейросети, которая не завелась', () => {
+    expect(micGraphNeeded(false, 100, 'open', 0, false)).toBe(false)
+  })
+
   it('на Android не поднимается никогда — там прямой путь важнее', () => {
     expect(micGraphNeeded(true, 140, 'vad', 0.02)).toBe(false)
+    expect(micGraphNeeded(true, 100, 'open', 0, true)).toBe(false)
   })
 })
 

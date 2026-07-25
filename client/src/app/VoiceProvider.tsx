@@ -3,6 +3,7 @@ import {
   useVoice,
   DEFAULT_VOICE_TUNING,
   type AudioProcessing,
+  type NoiseSuppressionMode,
   type CallParticipant,
   type CallVideo,
   type VoiceConnectionQuality,
@@ -41,7 +42,8 @@ interface VoiceCtxValue {
   micError: boolean
   // Обнаружена акустическая заводка, входящий звук временно приглушён.
   feedbackGuard: boolean
-  // Свой шумодав: null — выключен, true — работает, false — не поддерживается здесь.
+  // Нейросетевой шумодав: null — режим не выбран, true — работает, false — выбран, но
+  // среда не потянула (тогда микрофон захвачен с браузерным шумодавом).
   noiseSuppressor: boolean | null
   participants: CallParticipant[]
   speaking: Set<string>
@@ -94,19 +96,34 @@ export function useVoiceCtx(): VoiceCtxValue {
   return v
 }
 
+const DEFAULT_AUDIO_PROCESSING: AudioProcessing = {
+  echoCancellation: true,
+  // По умолчанию браузерное: нейросетевое ест процессор и на слабых машинах может
+  // щёлкать, поэтому включается осознанно в настройках звука.
+  noiseSuppression: 'browser',
+  autoGainControl: true,
+}
+
+// До версии с единым режимом настройка хранилась двумя флагами: noiseSuppression
+// (браузерный) и rnnoise (нейросетевой) — их можно было включить одновременно.
+// Разворачиваем старую пару в один режим, отдавая приоритет нейросетевому.
+function migrateNoiseSuppression(stored: unknown, rnnoise: unknown): NoiseSuppressionMode {
+  if (stored === 'off' || stored === 'browser' || stored === 'neural' || stored === 'deep') return stored
+  if (rnnoise === true) return 'neural'
+  if (stored === false) return 'off'
+  return 'browser'
+}
+
 function readAudioProcessing(): AudioProcessing {
   try {
     const s = JSON.parse(localStorage.getItem('audioProcessing') || '{}')
     return {
       echoCancellation: s.echoCancellation ?? true,
-      noiseSuppression: s.noiseSuppression ?? true,
+      noiseSuppression: migrateNoiseSuppression(s.noiseSuppression, s.rnnoise),
       autoGainControl: s.autoGainControl ?? true,
-      // По умолчанию выключен: он ест процессор и на слабых машинах может щёлкать,
-      // поэтому включается осознанно в настройках звука.
-      rnnoise: s.rnnoise ?? false,
     }
   } catch {
-    return { echoCancellation: true, noiseSuppression: true, autoGainControl: true, rnnoise: false }
+    return { ...DEFAULT_AUDIO_PROCESSING }
   }
 }
 

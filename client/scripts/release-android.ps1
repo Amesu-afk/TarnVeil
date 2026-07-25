@@ -17,18 +17,21 @@ if (Test-Path -LiteralPath (Join-Path $androidStudioJbr 'bin\java.exe') -PathTyp
 npm run cap:sync
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-# Воркет нейросетевого шумодава (~1.9 МБ) в APK — мёртвый груз: на Android микрофон идёт
-# прямым путём ради аппаратного эхоподавления, Web Audio там не поднимается вовсе, и
-# тумблер в настройках скрыт. Без этой чистки APK толстеет на треть впустую.
-# ВНИМАНИЕ: если шумодав когда-нибудь включат на Android, эту строку надо убрать —
+# Код нейросетевых шумодавов в APK — мёртвый груз: на Android микрофон идёт прямым путём
+# ради аппаратного эхоподавления, Web Audio там не поднимается вовсе, и оба режима скрыты
+# из настроек. Это воркет RNNoise (~1.9 МБ, без него APK толстеет на треть впустую) и чанк
+# DeepFilterNet 3 (~17 КБ; его 24 МБ ассетов в APK и так нет — они качаются с сервера).
+# ВНИМАНИЕ: если шумодав когда-нибудь включат на Android, эту чистку надо убрать —
 # иначе фича молча не заработает именно в релизной сборке.
 $worklets = Join-Path $root 'android\app\src\main\assets\public\assets'
 if (Test-Path -LiteralPath $worklets) {
-  Get-ChildItem -LiteralPath $worklets -Filter 'rnnoiseWorklet-*.js' -ErrorAction SilentlyContinue |
-    ForEach-Object {
-      Write-Host "Исключено из APK (не используется на Android): $($_.Name)"
-      Remove-Item -LiteralPath $_.FullName -Force
-    }
+  foreach ($pattern in @('rnnoiseWorklet-*.js', 'deepfilternet3-*.js')) {
+    Get-ChildItem -LiteralPath $worklets -Filter $pattern -ErrorAction SilentlyContinue |
+      ForEach-Object {
+        Write-Host "Исключено из APK (не используется на Android): $($_.Name)"
+        Remove-Item -LiteralPath $_.FullName -Force
+      }
+  }
 }
 
 Push-Location (Join-Path $root 'android')

@@ -81,7 +81,7 @@ connectButton.addEventListener('click', async () => {
 
     const session: TarnMediaSession = { backend: 'tarnmedia', token, url, protocolVersion: 1 }
     transport = new TarnMediaTransport(session, {
-      audioProcessing: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      audioProcessing: { echoCancellation: true, noiseSuppression: 'browser', autoGainControl: true },
       webAudioMix: false,
       audioContainer,
       getParticipantVolume: () => 1,

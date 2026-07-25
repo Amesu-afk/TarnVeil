@@ -45,6 +45,12 @@ artifacts/
 # дисковый кэш картинок эмодзи (сервер скачивает с CDN по мере надобности)
 emoji-cache/
 
+# ассеты шумодава DeepFilterNet 3 (~24 МБ): качаются скриптом
+# `npm --prefix client run dfn3:assets`, на сервер заливаются разово мимо git.
+# Намеренно НЕ в client/public — иначе уехали бы в dist и внутрь установщиков десктопа.
+dfn3/
+client/dfn3-assets/
+
 # системное
 .DS_Store
 Thumbs.db

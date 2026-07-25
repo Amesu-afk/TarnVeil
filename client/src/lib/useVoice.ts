@@ -10,6 +10,9 @@ import {
   type TarnMediaTransmitMode,
   type TarnMediaVideo,
 } from './tarnMediaTransport'
+import type { NoiseSuppressionMode } from './audioTuning'
+
+export type { NoiseSuppressionMode }
 
 const ANDROID_AUDIO_PATH = Capacitor.getPlatform() === 'android'
   || (typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent))
@@ -35,10 +38,10 @@ export interface CallParticipant {
 
 export interface AudioProcessing {
   echoCancellation: boolean
-  noiseSuppression: boolean
+  // Один режим на всё шумоподавление: 'neural' (свой RNNoise) заменяет 'browser',
+  // а не дополняет его — подробности в audioTuning.
+  noiseSuppression: NoiseSuppressionMode
   autoGainControl: boolean
-  // Свой нейросетевой шумодав (RNNoise) поверх браузерного.
-  rnnoise: boolean
 }
 
 export type VoiceInputMode = 'voice' | 'ptt'
@@ -73,8 +76,7 @@ function useTarnMediaVoice(
   voiceTuning?: VoiceTuning
 ) {
   const ec = audioProcessing?.echoCancellation ?? true
-  const ns = audioProcessing?.noiseSuppression ?? true
-  const rnn = audioProcessing?.rnnoise ?? false
+  const ns = audioProcessing?.noiseSuppression ?? 'browser'
   const agc = audioProcessing?.autoGainControl ?? true
   const inputMode = voiceTuning?.inputMode ?? 'voice'
   const vadThreshold = voiceTuning?.vadThreshold ?? 0
@@ -126,7 +128,7 @@ function useTarnMediaVoice(
   const micIdRef = useRef(micId)
   const spkIdRef = useRef(spkId)
   const camIdRef = useRef(camId)
-  const audioProcRef = useRef<AudioProcessing>({ echoCancellation: ec, noiseSuppression: ns, autoGainControl: agc, rnnoise: rnn })
+  const audioProcRef = useRef<AudioProcessing>({ echoCancellation: ec, noiseSuppression: ns, autoGainControl: agc })
   // Настройки микрофона держим в рефах: нужны при создании транспорта (в эффекте, не
   // зависящем от них) и для клавиши рации, не пересоздавая при этом коннект.
   const micGainRef = useRef(micGain)
@@ -200,18 +202,17 @@ function useTarnMediaVoice(
   }, [micId, spkId, camId])
 
   useEffect(() => {
-    const next = { echoCancellation: ec, noiseSuppression: ns, autoGainControl: agc, rnnoise: rnn }
+    const next = { echoCancellation: ec, noiseSuppression: ns, autoGainControl: agc }
     const previous = audioProcRef.current
     audioProcRef.current = next
     const transport = transportRef.current
     if (!transport || (
       previous.echoCancellation === next.echoCancellation
       && previous.noiseSuppression === next.noiseSuppression
-      && previous.rnnoise === next.rnnoise
       && previous.autoGainControl === next.autoGainControl
     )) return
     transport.restartMicrophone(micIdRef.current, next).catch(() => {})
-  }, [ec, ns, agc, rnn])
+  }, [ec, ns, agc])
 
   // Усиление входа и режим передачи (VAD/PTT/открытый) применяем к живому транспорту
   // без пересоздания коннекта.

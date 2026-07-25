@@ -187,6 +187,22 @@ export async function buildApp() {
     }
   })
 
+  // Ассеты нейросетевого шумодава DeepFilterNet 3 (wasm ~16 МБ + модель ~8 МБ).
+  // Папка dfn3/ — как downloads/: ВНЕ git, переживает редеплой. В git их класть нельзя:
+  // клиент собирается на сервере из git archive, и 24 МБ ездили бы при каждом деплое.
+  // preCompressed отдаёт df_bg.wasm.br (~3,2 МБ) тем, кто принимает brotli — впятеро меньше.
+  // Пути version-pinned (/v3/...), файл под конкретным путём неизменен → кэш навсегда.
+  const DFN_DIR = join(process.cwd(), 'dfn3')
+  if (!existsSync(DFN_DIR)) mkdirSync(DFN_DIR, { recursive: true })
+  fastify.register(fastifyStatic, {
+    root: DFN_DIR,
+    prefix: '/dfn3/',
+    decorateReply: false,
+    preCompressed: true,
+    maxAge: 31536000000, // 365 дней
+    immutable: true
+  })
+
   // В собранном виде отдаём веб-клиент (client/dist) прямо с сервера —
   // тогда всё приложение доступно по одному адресу (удобно для туннеля/хостинга).
   const clientDist = join(process.cwd(), '..', 'client', 'dist')

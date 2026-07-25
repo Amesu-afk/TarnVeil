@@ -1,7 +1,9 @@
 import { createNoiseSuppressorNode } from './noiseSuppressor'
+import { createDeepFilterNode } from './deepFilterNet'
 import {
   asError,
   cameraConstraints,
+  isNeuralMode,
   mediaConstraints,
   micGraphNeeded,
   sameSet,
@@ -83,8 +85,9 @@ export interface TarnMediaTransportOptions {
   onFeedbackGuard?: (active: boolean) => void
   // Уровень собственного микрофона (0..1, после усиления) — для индикатора и активации голосом.
   onLocalLevel?: (level: number) => void
-  // Состояние своего шумодава: true — работает, false — включён, но среда не потянула,
-  // null — выключен пользователем. UI показывает это честно, без «включено» вслепую.
+  // Состояние нейросетевого шумодава: true — работает, false — выбран, но среда не
+  // потянула (тогда захват идёт с браузерным), null — режим не выбран. UI показывает
+  // это честно, без «включено» вслепую.
   onNoiseSuppressor?: (active: boolean | null) => void
   onError: (error: Error) => void
 }
@@ -403,13 +406,15 @@ export class TarnMediaTransport {
     this.recomputeGate()
   }
 
-  private needsMicGraph(): boolean {
+  // neuralActive по умолчанию берём из живого узла, а не из настроек: выбранный, но
+  // не поднявшийся шумодав не повод держать граф Web Audio в тракте.
+  private needsMicGraph(neuralActive = !!this.micDenoiser): boolean {
     return micGraphNeeded(
       !!this.options.androidAudioPath,
       this.micGain,
       this.transmitMode,
       this.vadThreshold,
-      this.options.audioProcessing.rnnoise,
+      neuralActive,
     )
   }
 
@@ -536,24 +541,61 @@ export class TarnMediaTransport {
     await Promise.all([...this.remoteAudioTracks.values()].map((entry) => entry.element?.play().catch(() => {})))
   }
 
+  // Поднимает нейросетевой шумодав, если он выбран в настройках. Возвращает узел или
+  // null — «работаем без него». Заодно сообщает наверх честное состояние для настроек:
+  // null — режим не выбран, false — выбран, но среда не потянула, true — работает.
+  private async prepareDenoiser(): Promise<AudioWorkletNode | null> {
+    const mode = this.options.audioProcessing.noiseSuppression
+    // На Android граф Web Audio ломает аппаратный эходав — там только браузерный путь.
+    if (!isNeuralMode(mode) || this.options.androidAudioPath) {
+      this.options.onNoiseSuppressor?.(null)
+      return null
+    }
+    const ctx = this.getAudioContext()
+    if (!ctx) {
+      this.options.onNoiseSuppressor?.(false)
+      return null
+    }
+    const node = mode === 'deep'
+      ? await createDeepFilterNode(ctx)
+      : await createNoiseSuppressorNode(ctx)
+    this.options.onNoiseSuppressor?.(!!node)
+    return node
+  }
+
   private async captureMicrophone(): Promise<MediaStreamTrack> {
     // Порядок важен: сначала система встаёт в разговорный режим, потом создаём
     // дорожку. Иначе Android отдаёт микрофон без аппаратного эходава и динамик
     // возвращается в него эхом.
     await this.options.awaitCallAudioRoute?.().catch(() => {})
+    // Нейросетевой шумодав поднимаем ДО захвата: только зная, что он реально завёлся,
+    // можно погасить браузерный в constraints. Иначе при неподнявшемся wasm остались бы
+    // вообще без шумоподавления. Узел от дорожки не зависит, так что порядок бесплатный.
+    const denoiser = await this.prepareDenoiser()
     const stream = await navigator.mediaDevices.getUserMedia({
-      audio: mediaConstraints(this.options.micId, this.options.audioProcessing, this.options.androidAudioPath),
+      audio: mediaConstraints(
+        this.options.micId,
+        this.options.audioProcessing,
+        this.options.androidAudioPath,
+        !!denoiser,
+      ),
       video: false
     })
     const raw = stream.getAudioTracks()[0]
-    if (!raw) throw new Error('Микрофон не выдал аудиодорожку')
+    if (!raw) {
+      denoiser?.disconnect()
+      throw new Error('Микрофон не выдал аудиодорожку')
+    }
 
     // Прошлый граф больше не нужен — гасим (заодно останавливает старую сырую дорожку).
+    // Строго после prepareDenoiser: teardown рвёт ПРОШЛЫЙ this.micDenoiser, а новый до
+    // этого момента лежит в локальной переменной и под раздачу не попадает.
     this.teardownMicGraph()
 
-    // Без усиления и VAD публикуем сырую дорожку: так сохраняются браузерные
+    // Без усиления, VAD и нейросети публикуем сырую дорожку: так сохраняются браузерные
     // эхо-/шумоподавление, которые ослабевают при прогоне через Web Audio.
-    if (!this.needsMicGraph()) {
+    if (!this.needsMicGraph(!!denoiser)) {
+      denoiser?.disconnect() // сюда с поднятым шумодавом не попасть, но узел за собой убираем
       // Но уровень собственного микрофона нужен всегда — им питаются индикатор и
       // обводка говорящего. Вешаем анализатор ОТВОДОМ: он ничего не публикует и никуда
       // не играет, только читает, поэтому сама дорожка остаётся сырой и необработанной.
@@ -576,7 +618,10 @@ export class TarnMediaTransport {
       return raw
     }
     const ctx = this.getAudioContext()
-    if (!ctx) return raw // без Web Audio публикуем как есть — лучше сырой звук, чем никакого
+    if (!ctx) {
+      denoiser?.disconnect()
+      return raw // без Web Audio публикуем как есть — лучше сырой звук, чем никакого
+    }
 
     this.micRawTrack = raw
     const source = ctx.createMediaStreamSource(new MediaStream([raw]))
@@ -587,9 +632,7 @@ export class TarnMediaTransport {
     const dest = ctx.createMediaStreamDestination()
     // Шумодав ставим ПЕРЕД усилением: RNNoise ждёт сигнал в исходном масштабе, а
     // усиливать уже вычищенный звук правильнее, чем поднимать шум вместе с голосом.
-    const denoiser = this.options.audioProcessing.rnnoise ? await createNoiseSuppressorNode(ctx) : null
     this.micDenoiser = denoiser
-    this.options.onNoiseSuppressor?.(this.options.audioProcessing.rnnoise ? !!denoiser : null)
     if (denoiser) {
       source.connect(denoiser)
       denoiser.connect(gainNode)

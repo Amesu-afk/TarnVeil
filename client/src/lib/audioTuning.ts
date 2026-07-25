@@ -2,13 +2,28 @@
 // акустической заводки. Вынесены из tarnMediaTransport, потому что это единственная
 // его часть, которую можно проверить без WebRTC и живого звонка.
 
+// Шумоподавление — ровно ОДИН режим, а не набор независимых флагов. Браузерный шумодав
+// (WebRTC APM на захвате) перед нейросетевым отдал бы модели уже перекроенный спектр, а
+// та обучена на сыром шуме: на выходе металлический призвук и съеденные хвосты слов,
+// плюс лишний процессор. Поэтому нейросетевые режимы ЗАМЕНЯЮТ браузерный.
+//
+//   'neural' — RNNoise: полосовые множители, ~85 тыс. параметров, задержка ~10 мс.
+//              Берёт стационарный шум, против чужих голосов почти бессилен.
+//   'deep'   — DeepFilterNet 3: фильтрация по бинам, вытягивает нестационарный шум,
+//              но 24 МБ ассетов и задержка ~31 мс.
+//
+// Оба требуют прогона звука через Web Audio (см. micGraphNeeded).
+export type NoiseSuppressionMode = 'off' | 'browser' | 'neural' | 'deep'
+
+// Режимы, которые считает нейросеть внутри приложения, а не браузер на захвате.
+export function isNeuralMode(mode: NoiseSuppressionMode): boolean {
+  return mode === 'neural' || mode === 'deep'
+}
+
 export interface AudioProcessingOptions {
   echoCancellation: boolean
-  noiseSuppression: boolean
+  noiseSuppression: NoiseSuppressionMode
   autoGainControl: boolean
-  // Нейросетевой шумодав RNNoise внутри приложения — сильнее браузерного, но требует
-  // прогона звука через Web Audio (см. micGraphNeeded) и немного процессора.
-  rnnoise: boolean
 }
 
 export function asError(value: unknown, fallback: string): Error {
@@ -23,16 +38,26 @@ export function standardDeviation(values: number[]): number {
   return Math.sqrt(values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / values.length)
 }
 
+// Просить ли браузерный шумодав на захвате. В нейросетевых режимах — нет, чистит модель.
+// Но neuralActive здесь не «включено в настройках», а «нейросеть реально поднялась»:
+// если wasm не завёлся или не докачались ассеты, возвращаем браузерный, потому что
+// остаться совсем без шумоподавления хуже, чем без «умного».
+export function browserNoiseSuppression(mode: NoiseSuppressionMode, neuralActive: boolean): boolean {
+  if (mode === 'off') return false
+  return !isNeuralMode(mode) || !neuralActive
+}
+
 // forceVoiceProcessing включает эходав/шумодав/АРУ поверх пользовательских настроек:
 // на телефоне отключённая обработка означает эхо для собеседника, а не «чистый звук».
 export function mediaConstraints(
   deviceId: string | undefined,
   processing: AudioProcessingOptions,
   forceVoiceProcessing = false,
+  neuralActive = false,
 ): MediaTrackConstraints {
   return {
     echoCancellation: forceVoiceProcessing || processing.echoCancellation,
-    noiseSuppression: forceVoiceProcessing || processing.noiseSuppression,
+    noiseSuppression: forceVoiceProcessing || browserNoiseSuppression(processing.noiseSuppression, neuralActive),
     autoGainControl: forceVoiceProcessing || processing.autoGainControl,
     ...(deviceId ? { deviceId: { exact: deviceId } } : {})
   }
@@ -65,15 +90,17 @@ export type TransmitMode = 'open' | 'vad' | 'ptt'
 // Нужен ли графу Web Audio (усиление + анализатор) — он ослабляет браузерные
 // эхо-/шумоподавление, поэтому поднимается только ради усиления или РАБОТАЮЩЕЙ
 // активации голосом. Порог 0 = активация выключена, платить качеством не за что.
+// neuralActive — снова «нейросеть реально поднялась», а не «выбрана в настройках»:
+// не завёлся wasm — графу взяться неоткуда и незачем.
 export function micGraphNeeded(
   androidAudioPath: boolean,
   micGain: number,
   mode: TransmitMode,
   vadThreshold: number,
-  rnnoise = false,
+  neuralActive = false,
 ): boolean {
   if (androidAudioPath) return false
-  return rnnoise || micGain !== 100 || (mode === 'vad' && vadThreshold > 0)
+  return neuralActive || micGain !== 100 || (mode === 'vad' && vadThreshold > 0)
 }
 
 // Открыт ли передающий гейт. Отдельно проверяем нулевой порог: без графа нет
