@@ -26,7 +26,7 @@ import { Icon } from '../components/ui/Icon'
 import { cx } from '../lib/ui'
 import { api, fileUrl } from '../lib/api'
 import { decryptList, getStatus, encryptFile, safetyCode } from '../lib/e2ee'
-import E2eeVerifyModal, { readVerifiedCode } from '../components/E2eeVerifyModal'
+import E2eeVerifyModal, { readSeenCode, readVerifiedCode, rememberSeenCode } from '../components/E2eeVerifyModal'
 import { downscaleImage } from '../lib/image'
 import { formatDayLabel, formatSize, formatTime, isGifOnly, isStickerOnly, isEmojiOnly, renderContent } from '../lib/format'
 import {
@@ -158,24 +158,38 @@ export default function DmPage() {
 
   // Сверен ли отпечаток с этим собеседником: отметка хранится вместе с самим кодом,
   // поэтому смена ключа (новое устройство или подмена) сама сбрасывает «сверено».
+  // Параллельно запоминаем последний увиденный код — даже без сверки: только так можно
+  // заметить, что ключ собеседника подменили посреди переписки.
   const [verifyOpen, setVerifyOpen] = useState(false)
   const [e2eVerified, setE2eVerified] = useState(false)
+  const [codeChanged, setCodeChanged] = useState(false)
+  const [currentCode, setCurrentCode] = useState<string | null>(null)
   useEffect(() => {
+    setCodeChanged(false)
+    setCurrentCode(null)
     if (e2eStatus !== 'active') {
       setE2eVerified(false)
       return
     }
     let cancelled = false
-    const saved = readVerifiedCode(user.id, userId)
-    if (!saved) {
-      setE2eVerified(false)
-      return
-    }
-    safetyCode(userId).then((code) => !cancelled && setE2eVerified(!!code && code === saved))
+    safetyCode(userId).then((code) => {
+      if (cancelled || !code) return
+      setCurrentCode(code)
+      setE2eVerified(readVerifiedCode(user.id, userId) === code)
+      const seen = readSeenCode(user.id, userId)
+      if (!seen) rememberSeenCode(user.id, userId, code)
+      else if (seen !== code) setCodeChanged(true)
+    })
     return () => {
       cancelled = true
     }
   }, [userId, user.id, e2eStatus])
+
+  // «Скрыть» на плашке = принять новый ключ как текущий: второй раз о нём не напомним.
+  function acceptChangedCode() {
+    if (currentCode) rememberSeenCode(user.id, userId, currentCode)
+    setCodeChanged(false)
+  }
 
   // Загрузка истории + пометка «прочитано» + активный диалог
   useEffect(() => {
@@ -1547,6 +1561,27 @@ export default function DmPage() {
 
         {peerTyping && <div className="ms-typing">{nameOf(peer)} печатает…</div>}
 
+        {/* Ключ собеседника сменился с прошлого раза. Обычно это переустановка приложения,
+            но выглядит ровно так же, как подмена ключа сервером, — поэтому говорим прямо
+            и предлагаем сверить заново, а не гасим молча. */}
+        {codeChanged && (
+          <div className="ms-e2e-changed">
+            <Icon name="shield" size={16} />
+            <div>
+              <strong>Код безопасности изменился</strong>
+              <span>
+                {nameOf(peer)} переустановил приложение или сменил устройство — либо ключ подменили. Сверьте код заново.
+              </span>
+            </div>
+            <button type="button" className="ms-e2e-changed-check" onClick={() => setVerifyOpen(true)}>
+              Проверить
+            </button>
+            <button type="button" title="Скрыть" aria-label="Скрыть" onClick={acceptChangedCode}>
+              <Icon name="close" size={16} />
+            </button>
+          </div>
+        )}
+
         <form className="ms-composer" onSubmit={send}>
           <input type="file" ref={fileInputRef} hidden multiple onChange={handleFilePick} />
           <ComposerBanner
@@ -1765,7 +1800,11 @@ export default function DmPage() {
           peerId={userId}
           peerName={nameOf(peer)}
           onClose={() => setVerifyOpen(false)}
-          onVerifiedChange={setE2eVerified}
+          onVerifiedChange={(verified) => {
+            setE2eVerified(verified)
+            // Сверили новый код — предупреждать о его смене больше не о чем.
+            if (verified) acceptChangedCode()
+          }}
         />
       )}
 

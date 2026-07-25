@@ -1,5 +1,7 @@
 import type { FastifyRequest } from 'fastify'
 import { prisma } from './prisma'
+import { emitToUser } from './realtime'
+import { sendPushToUser } from './push'
 
 // Сессия = один вход с одного устройства. Её id уходит в JWT (claim sid), поэтому
 // «Выйти на этом устройстве» = удалить строку: конкретный токен сразу перестаёт
@@ -20,6 +22,40 @@ export async function createSession(request: FastifyRequest, userId: string): Pr
     select: { id: true }
   })
   return session.id
+}
+
+// Вход по паролю — единственный момент, когда чужой человек может оказаться в аккаунте
+// незаметно: ключи E2EE при этом не меняются, код безопасности у собеседника остаётся
+// прежним, и «замок зелёный» ничего не подскажет. Поэтому пишем след и шумим.
+//
+// Push шлём, только если у аккаунта есть ДРУГИЕ живые сессии: если вход первый и
+// единственный, предупреждать некого — это сам пользователь, и push прилетел бы ему
+// в ту же секунду на то же устройство. Запись в колокольчике остаётся в любом случае.
+export async function reportNewLogin(request: FastifyRequest, userId: string, sessionId: string): Promise<void> {
+  try {
+    const device = describeDevice(request.headers['user-agent'])
+    const [alert, otherSessions] = await Promise.all([
+      prisma.securityAlert.create({
+        data: { userId, kind: 'new_login', device, ip: request.ip || null }
+      }),
+      prisma.session.count({ where: { userId, id: { not: sessionId } } })
+    ])
+
+    emitToUser(userId, 'security_alert', alert)
+    if (otherSessions > 0) {
+      await sendPushToUser(
+        userId,
+        {
+          title: 'Вход в аккаунт',
+          body: `${device}${alert.ip ? ` · ${alert.ip}` : ''}. Это не вы? Смените пароль и завершите сеанс в настройках.`,
+          data: { type: 'security' }
+        },
+        'security'
+      )
+    }
+  } catch {
+    /* оповещение не должно ломать сам вход */
+  }
 }
 
 // Вызывается из requireActiveUser на каждом запросе — отсюда и троттлинг, и «не ждём».

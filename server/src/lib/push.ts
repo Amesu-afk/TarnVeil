@@ -33,7 +33,7 @@ interface PushPayload {
   data?: Record<string, string>
 }
 
-export type PushCategory = 'dm' | 'groupDm' | 'mention' | 'call' | 'event'
+export type PushCategory = 'dm' | 'groupDm' | 'mention' | 'call' | 'event' | 'security'
 
 // Канал уведомлений на устройстве (звук/важность) по категории. Отдельного канала для
 // событий не заводим: он появился бы только в пересобранном APK, а «messages_v2» уже есть
@@ -43,16 +43,20 @@ const ANDROID_CHANNEL: Record<PushCategory, string> = {
   groupDm: 'messages_v2',
   mention: 'messages_v2',
   call: 'calls_v2',
-  event: 'messages_v2'
+  event: 'messages_v2',
+  security: 'messages_v2'
 }
 // Какое поле User проверять для категории (dndEnabled проверяется отдельно, для всех разом).
 // Групповая личка идёт под настройкой лички: для пользователя это тот же раздел «Сообщения».
-const PREF_FIELD: Record<PushCategory, 'notifyDm' | 'notifyMention' | 'notifyCall' | 'notifyEvent'> = {
+// null — у категории нет тумблера: вход в аккаунт нельзя «отключить в настройках», иначе
+// тот, кто увёл пароль, первым делом выключил бы себе слежку.
+const PREF_FIELD: Record<PushCategory, 'notifyDm' | 'notifyMention' | 'notifyCall' | 'notifyEvent' | null> = {
   dm: 'notifyDm',
   groupDm: 'notifyDm',
   mention: 'notifyMention',
   call: 'notifyCall',
-  event: 'notifyEvent'
+  event: 'notifyEvent',
+  security: null
 }
 
 // Отправить push на все устройства пользователя, если у него включена эта категория
@@ -76,7 +80,8 @@ export async function sendPushToUser(userId: string, payload: PushPayload, categ
         pushTokens: { select: { token: true, platform: true } }
       }
     })
-    if (!me || me.dndEnabled || !me[PREF_FIELD[category]]) return
+    const prefField = PREF_FIELD[category]
+    if (!me || me.dndEnabled || (prefField !== null && !me[prefField])) return
     if (me.pushTokens.length === 0) return
     const tokens = me.pushTokens.map((t) => t.token)
 

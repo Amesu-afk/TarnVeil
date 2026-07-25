@@ -939,6 +939,47 @@ button.ms-e2e:hover {
   box-shadow: 0 0 0 1.5px var(--online);
 }
 
+/* Плашка «код безопасности изменился» — над полем ввода, в тон предупреждения */
+.ms-e2e-changed {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  margin: 0 var(--sp-4) var(--sp-2);
+  padding: 10px 12px;
+  border: 1px solid rgba(230, 162, 60, 0.45);
+  border-radius: var(--r-sm);
+  background: rgba(230, 162, 60, 0.1);
+  color: #e6a23c;
+}
+.ms-e2e-changed > div {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.ms-e2e-changed strong {
+  color: var(--text-bright);
+  font-size: var(--fs-sm);
+}
+.ms-e2e-changed span {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+}
+.ms-e2e-changed-check {
+  flex: none;
+  padding: 6px 12px;
+  border: 1px solid rgba(230, 162, 60, 0.6);
+  border-radius: var(--r-sm);
+  color: #e6a23c;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.ms-e2e-changed-check:hover {
+  background: rgba(230, 162, 60, 0.18);
+}
+
 /* Модалка сверки отпечатков */
 .e2ee-verify-text {
   color: var(--text-muted);

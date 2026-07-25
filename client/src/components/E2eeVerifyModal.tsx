@@ -18,6 +18,29 @@ export function readVerifiedCode(meId: string, peerId: string): string | null {
   }
 }
 
+// Последний код, который мы вообще видели в этом диалоге — пишется сам, без всякой сверки.
+// Нужен именно для того, чтобы заметить СМЕНУ ключа: сверку делают единицы, а предупредить
+// о подмене надо всех.
+function seenKey(meId: string, peerId: string): string {
+  return `e2eeSeenCode:${meId}:${peerId}`
+}
+
+export function readSeenCode(meId: string, peerId: string): string | null {
+  try {
+    return localStorage.getItem(seenKey(meId, peerId))
+  } catch {
+    return null
+  }
+}
+
+export function rememberSeenCode(meId: string, peerId: string, code: string): void {
+  try {
+    localStorage.setItem(seenKey(meId, peerId), code)
+  } catch {
+    /* приватный режим — просто не запомним, предупреждение придёт снова */
+  }
+}
+
 // Модалка «сверить шифрование»: показывает код безопасности пары и даёт отметить,
 // что он совпал у собеседника. Открывается кликом по замку в шапке диалога.
 export default function E2eeVerifyModal({

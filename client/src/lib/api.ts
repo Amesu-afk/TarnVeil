@@ -349,6 +349,11 @@ export const api = {
   adminDeleteAnnouncement: (id: string, token: string) =>
     request(`/admin/announcements/${id}`, { method: 'DELETE' }, token),
 
+  // --- Оповещения безопасности (вход в аккаунт) ---
+  listSecurityAlerts: (token: string) => request('/security-alerts', {}, token),
+  markSecurityAlertsSeen: (token: string) =>
+    request('/security-alerts/seen', { method: 'POST', body: JSON.stringify({}) }, token),
+
   // --- Избранное (друзья/сообщества) ---
   getFavorites: (token: string) => request('/favorites', {}, token),
   addFavorite: (targetId: string, token: string) =>

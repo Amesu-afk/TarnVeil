@@ -11,11 +11,19 @@ import { useAppData, type Announcement } from '../app/AppData'
 // непрочитанные ЛС + новые сообщения в обсуждениях сообществ + непросмотренные объявления.
 // Используется и для бейджа-счётчика у колокольчика, и для счётчика в шапке панели.
 export function useNotifCount(): number {
-  const { incoming, unreadDms, unreadGroupDms, unreadDiscussions, unseenAnnouncementCount, eventReminders } =
+  const {
+    incoming,
+    unreadDms,
+    unreadGroupDms,
+    unreadDiscussions,
+    unseenAnnouncementCount,
+    unseenSecurityAlertCount,
+    eventReminders,
+  } =
     useAppData()
   const unread = Object.values(unreadDms).reduce((a, b) => a + b, 0) + Object.values(unreadGroupDms).reduce((a, b) => a + b, 0)
   const disc = Object.values(unreadDiscussions).reduce((a, d) => a + d.count, 0)
-  return incoming.length + unread + disc + unseenAnnouncementCount + eventReminders.length
+  return incoming.length + unread + disc + unseenAnnouncementCount + unseenSecurityAlertCount + eventReminders.length
 }
 
 // Содержимое панели уведомлений — общее для мобильной шторки и десктопного дропдауна.
@@ -32,6 +40,9 @@ export function NotificationsList({ onClose }: { onClose: () => void }) {
     announcements,
     unseenAnnouncementCount,
     markAnnouncementsSeen,
+    securityAlerts,
+    unseenSecurityAlertCount,
+    markSecurityAlertsSeen,
     eventReminders,
     dismissEventReminder,
     servers,
@@ -49,12 +60,18 @@ export function NotificationsList({ onClose }: { onClose: () => void }) {
     if (unseenAnnouncementCount > 0) markAnnouncementsSeen()
   }, [unseenAnnouncementCount, markAnnouncementsSeen])
 
+  // То же самое для оповещений о входе: сам факт больше не «новый», но запись остаётся.
+  useEffect(() => {
+    if (unseenSecurityAlertCount > 0) markSecurityAlertsSeen()
+  }, [unseenSecurityAlertCount, markSecurityAlertsSeen])
+
   if (
     incoming.length === 0 &&
     unreadConvos.length === 0 &&
     unreadGroups.length === 0 &&
     unreadDiscList.length === 0 &&
     announcements.length === 0 &&
+    securityAlerts.length === 0 &&
     eventReminders.length === 0
   ) {
     return <div className="nt-empty">Новых уведомлений нет</div>
@@ -116,6 +133,27 @@ export function NotificationsList({ onClose }: { onClose: () => void }) {
                 <div className="nt-announce-meta">{formatAgo(a.createdAt)}</div>
               </div>
             </button>
+          ))}
+        </div>
+      )}
+
+      {securityAlerts.length > 0 && (
+        <div className="nt-group">
+          <div className="nt-group-title">
+            <Icon name="shield" size={14} /> Безопасность
+          </div>
+          {securityAlerts.slice(0, 3).map((a) => (
+            <div className="nt-item" key={a.id}>
+              <div className="nt-item-body">
+                <div className="nt-item-name">Вход в аккаунт</div>
+                <div className="nt-announce-text">
+                  {a.device}
+                  {a.ip ? ` · ${a.ip}` : ''}
+                  {'\n'}Это не вы? Смените пароль и завершите чужой сеанс: Настройки → Аккаунт.
+                </div>
+                <div className="nt-announce-meta">{formatAgo(a.createdAt)}</div>
+              </div>
+            </div>
           ))}
         </div>
       )}

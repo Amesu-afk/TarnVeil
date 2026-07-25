@@ -58,6 +58,10 @@ model User {
   // не открывал колокольчик, клиент трактует как 0 (всё непросмотрено).
   announcementsSeenAt DateTime?
 
+  // Тот же курсор для оповещений безопасности (см. SecurityAlert): до какого момента
+  // пользователь их видел. Отдельный от объявлений — это разные группы в колокольчике.
+  securityAlertsSeenAt DateTime?
+
   ownedServers Server[]     @relation("ServerOwner")
   memberships  Membership[]
   messages     Message[]
@@ -95,6 +99,8 @@ model User {
   reportsMade            Report[]                 @relation("ReportReporter")
   // Активные входы (устройства/браузеры) — «Сессии» в настройках
   sessions               Session[]
+  // Оповещения безопасности (вход с нового устройства)
+  securityAlerts         SecurityAlert[]
 
   @@index([avatarUrl])
 }
@@ -580,6 +586,23 @@ model Category {
 // Системное объявление «что нового» (короткий чейнджлог) — публикует админ при деплое,
 // видят все пользователи в колокольчике уведомлений. "Прочитано" — курсор User.announcementsSeenAt
 // (синхронизирован между устройствами), см. routes/announcements.ts.
+// Оповещение безопасности: «в аккаунт вошли с такого-то устройства». Пишется на КАЖДЫЙ
+// вход по паролю и остаётся историей — угнанный пароль иначе никак не заметить: ключи
+// E2EE при этом не меняются, и код безопасности у собеседника остаётся прежним.
+// Живёт отдельно от сессий: сессию можно завершить, а след о входе должен сохраниться.
+model SecurityAlert {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  kind      String   @default("new_login")
+  device    String // человекочитаемое описание из describeDevice()
+  ip        String?
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+}
+
 model Announcement {
   id        String   @id @default(cuid())
   title     String

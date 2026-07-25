@@ -13,7 +13,7 @@ import {
 import { acceptUploadUrl } from '../lib/attachment'
 import { banActive, banMessage } from '../lib/ban'
 import { requireActiveUser } from '../lib/requireActiveUser'
-import { createSession, describeDevice } from '../lib/sessions'
+import { createSession, describeDevice, reportNewLogin } from '../lib/sessions'
 import { disconnectSessionSockets, disconnectUserStaleSockets } from '../lib/realtime'
 import { revokeTarnMediaUser } from '../lib/tarnmediaAdmin'
 
@@ -233,6 +233,8 @@ export async function authRoutes(app: FastifyInstance) {
     if (banActive(user)) return reply.code(403).send({ error: banMessage(user), code: 'banned' })
 
     const sid = await createSession(request, user.id)
+    // Не ждём: оповещение о входе не должно задерживать сам вход (внутри свой try/catch).
+    void reportNewLogin(request, user.id, sid)
     const token = signToken({ userId: user.id, username: user.username, sessionVersion: user.sessionVersion, sid })
     return reply.send({
       token,

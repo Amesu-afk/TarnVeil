@@ -146,6 +146,16 @@ export interface Announcement {
   createdBy: string
 }
 
+// Оповещение безопасности: в аккаунт вошли с устройства. Приходит сокетом на все
+// остальные устройства и остаётся историей в колокольчике.
+export interface SecurityAlert {
+  id: string
+  kind: string
+  device: string
+  ip: string | null
+  createdAt: string
+}
+
 // Напоминание «событие вот-вот начнётся» — приходит сокетом за 15 минут до начала.
 // Живёт только в памяти вкладки: после начала события оно неактуально (см. фильтр ниже).
 export interface EventReminder {
@@ -187,6 +197,10 @@ interface AppData {
   announcements: Announcement[]
   unseenAnnouncementCount: number
   markAnnouncementsSeen: () => Promise<void>
+  // Оповещения безопасности (вход в аккаунт) — та же механика, что у объявлений.
+  securityAlerts: SecurityAlert[]
+  unseenSecurityAlertCount: number
+  markSecurityAlertsSeen: () => Promise<void>
   // Напоминания о ближайших событиях (по сокету, только те, что ещё не начались)
   eventReminders: EventReminder[]
   dismissEventReminder: (eventId: string) => void
@@ -268,6 +282,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   // синхронизирован между устройствами. 0 = ни разу не открывал (см. loadAnnouncements).
   const [seenAnnouncementsAt, setSeenAnnouncementsAt] = useState<number>(0)
   const [eventReminders, setEventReminders] = useState<EventReminder[]>([])
+  const [securityAlerts, setSecurityAlerts] = useState<SecurityAlert[]>([])
+  const [seenSecurityAlertsAt, setSeenSecurityAlertsAt] = useState<number>(0)
 
   const activeDmRef = useRef<string | null>(null)
   const activeGroupDmRef = useRef<string | null>(null)
@@ -348,6 +364,16 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       const d = await api.listAnnouncements(token)
       setAnnouncements(d.announcements || [])
       setSeenAnnouncementsAt(d.seenAt ? new Date(d.seenAt).getTime() : 0)
+    } catch {
+      /* игнор */
+    }
+  }, [token])
+
+  const loadSecurityAlerts = useCallback(async () => {
+    try {
+      const d = await api.listSecurityAlerts(token)
+      setSecurityAlerts(d.alerts || [])
+      setSeenSecurityAlertsAt(d.seenAt ? new Date(d.seenAt).getTime() : 0)
     } catch {
       /* игнор */
     }
@@ -449,6 +475,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       loadRequests()
       loadServers()
       loadAnnouncements()
+      loadSecurityAlerts()
       api
         .getUnread(token)
         .then((d) => setUnreadDms(d.dms || {}))
@@ -600,6 +627,12 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       setAnnouncements((prev) => [a, ...prev].slice(0, 20))
     })
 
+    // вход в аккаунт с какого-то устройства — прилетает на все остальные живьём.
+    sock.on('security_alert', (alert: SecurityAlert) => {
+      playNotification()
+      setSecurityAlerts((prev) => [alert, ...prev].slice(0, 20))
+    })
+
     // «событие начнётся через 15 минут» — приходит тем, кто идёт, и организатору.
     sock.on('event_reminder', (reminder: EventReminder) => {
       playNotification()
@@ -631,6 +664,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     loadGroupDms()
     loadServers()
     loadAnnouncements()
+    loadSecurityAlerts()
     loadFavorites()
     api
       .getUnread(token)
@@ -654,6 +688,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       sock.off('dm_conversation_deleted')
       sock.off('server_updated')
       sock.off('announcement_new')
+      sock.off('security_alert')
       sock.off('event_reminder')
       sock.off('favorites_update', refetchFavorites)
       sock.off('server_access_revoked', onServerAccessRevoked)
@@ -1090,6 +1125,20 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     () => announcements.filter((a) => new Date(a.createdAt).getTime() > seenAnnouncementsAt).length,
     [announcements, seenAnnouncementsAt]
   )
+  const unseenSecurityAlertCount = useMemo(
+    () => securityAlerts.filter((a) => new Date(a.createdAt).getTime() > seenSecurityAlertsAt).length,
+    [securityAlerts, seenSecurityAlertsAt]
+  )
+  const markSecurityAlertsSeen = useCallback(async () => {
+    if (unseenSecurityAlertCount === 0) return
+    try {
+      const d = await api.markSecurityAlertsSeen(token)
+      setSeenSecurityAlertsAt(d.seenAt ? new Date(d.seenAt).getTime() : Date.now())
+    } catch {
+      /* курсор не продвинулся — попробуем при следующем открытии колокольчика */
+    }
+  }, [token, unseenSecurityAlertCount])
+
   const markAnnouncementsSeen = useCallback(async () => {
     if (unseenAnnouncementCount === 0) return
     try {
@@ -1133,6 +1182,9 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     unreadGroupDms,
     unreadDiscussions,
     announcements,
+    securityAlerts,
+    unseenSecurityAlertCount,
+    markSecurityAlertsSeen,
     unseenAnnouncementCount,
     eventReminders: activeEventReminders,
     dismissEventReminder,
