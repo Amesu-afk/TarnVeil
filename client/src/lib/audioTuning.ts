@@ -6,6 +6,9 @@ export interface AudioProcessingOptions {
   echoCancellation: boolean
   noiseSuppression: boolean
   autoGainControl: boolean
+  // Нейросетевой шумодав RNNoise внутри приложения — сильнее браузерного, но требует
+  // прогона звука через Web Audio (см. micGraphNeeded) и немного процессора.
+  rnnoise: boolean
 }
 
 export function asError(value: unknown, fallback: string): Error {
@@ -67,9 +70,10 @@ export function micGraphNeeded(
   micGain: number,
   mode: TransmitMode,
   vadThreshold: number,
+  rnnoise = false,
 ): boolean {
   if (androidAudioPath) return false
-  return micGain !== 100 || (mode === 'vad' && vadThreshold > 0)
+  return rnnoise || micGain !== 100 || (mode === 'vad' && vadThreshold > 0)
 }
 
 // Открыт ли передающий гейт. Отдельно проверяем нулевой порог: без графа нет

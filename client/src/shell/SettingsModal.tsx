@@ -625,6 +625,23 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                   </span>
                   <input type="checkbox" className="toggle-switch" checked={ap.noiseSuppression} onChange={() => toggleProc('noiseSuppression')} />
                 </label>
+                {!nativeAndroid && (
+                  <label className="toggle-row">
+                    <span className="toggle-text">
+                      <span className="toggle-title">Умное шумоподавление</span>
+                      <span className="toggle-sub">
+                        {/* Честно говорим, что вышло на самом деле: тумблер включён — ещё не значит,
+                            что нейросеть поднялась именно на этом устройстве. */}
+                        {ap.rnnoise && voice.noiseSuppressor === false
+                          ? 'Не поддерживается на этом устройстве — работает обычное шумоподавление'
+                          : ap.rnnoise && voice.noiseSuppressor
+                            ? 'Работает: нейросеть вычищает шум даже во время речи'
+                            : 'Нейросеть вычищает шум даже во время речи — сильнее обычного, но заметнее грузит процессор'}
+                      </span>
+                    </span>
+                    <input type="checkbox" className="toggle-switch" checked={ap.rnnoise} onChange={() => toggleProc('rnnoise')} />
+                  </label>
+                )}
                 <label className="toggle-row">
                   <span className="toggle-text">
                     <span className="toggle-title">Эхоподавление</span>

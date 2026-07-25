@@ -1,3 +1,4 @@
+import { createNoiseSuppressorNode } from './noiseSuppressor'
 import {
   asError,
   cameraConstraints,
@@ -82,6 +83,9 @@ export interface TarnMediaTransportOptions {
   onFeedbackGuard?: (active: boolean) => void
   // Уровень собственного микрофона (0..1, после усиления) — для индикатора и активации голосом.
   onLocalLevel?: (level: number) => void
+  // Состояние своего шумодава: true — работает, false — включён, но среда не потянула,
+  // null — выключен пользователем. UI показывает это честно, без «включено» вслепую.
+  onNoiseSuppressor?: (active: boolean | null) => void
   onError: (error: Error) => void
 }
 
@@ -206,6 +210,7 @@ export class TarnMediaTransport {
   // Граф source→gain→analyser→destination поднимаем только когда он нужен
   // (усиление ≠ 100% или режим VAD): иначе публикуем сырую дорожку, чтобы не
   // терять браузерные эхо-/шумоподавление на пути через Web Audio.
+  private micDenoiser: AudioWorkletNode | null = null
   private micGain = 100
   private transmitMode: TarnMediaTransmitMode = 'open'
   private vadThreshold = 0.06 // нормализованный RMS-порог активации голосом
@@ -399,7 +404,13 @@ export class TarnMediaTransport {
   }
 
   private needsMicGraph(): boolean {
-    return micGraphNeeded(!!this.options.androidAudioPath, this.micGain, this.transmitMode, this.vadThreshold)
+    return micGraphNeeded(
+      !!this.options.androidAudioPath,
+      this.micGain,
+      this.transmitMode,
+      this.vadThreshold,
+      this.options.audioProcessing.rnnoise,
+    )
   }
 
   private recomputeGate(): void {
@@ -574,7 +585,17 @@ export class TarnMediaTransport {
     const analyser = ctx.createAnalyser()
     analyser.fftSize = 512
     const dest = ctx.createMediaStreamDestination()
-    source.connect(gainNode)
+    // Шумодав ставим ПЕРЕД усилением: RNNoise ждёт сигнал в исходном масштабе, а
+    // усиливать уже вычищенный звук правильнее, чем поднимать шум вместе с голосом.
+    const denoiser = this.options.audioProcessing.rnnoise ? await createNoiseSuppressorNode(ctx) : null
+    this.micDenoiser = denoiser
+    this.options.onNoiseSuppressor?.(this.options.audioProcessing.rnnoise ? !!denoiser : null)
+    if (denoiser) {
+      source.connect(denoiser)
+      denoiser.connect(gainNode)
+    } else {
+      source.connect(gainNode)
+    }
     gainNode.connect(analyser)
     analyser.connect(dest)
     this.micSourceNode = source
@@ -585,6 +606,8 @@ export class TarnMediaTransport {
   }
 
   private teardownMicGraph(): void {
+    this.micDenoiser?.disconnect()
+    this.micDenoiser = null
     this.micSourceNode?.disconnect()
     this.micGainNode?.disconnect()
     this.micAnalyser?.disconnect()
@@ -874,7 +897,8 @@ export class TarnMediaTransport {
   private getAudioContext(): AudioContext | null {
     if (this.audioContext) return this.audioContext
     try {
-      this.audioContext = new AudioContext()
+      // 48 кГц обязательны для RNNoise; для остального графа это тоже нормальная частота.
+      this.audioContext = new AudioContext({ sampleRate: 48000 })
       return this.audioContext
     } catch {
       return null

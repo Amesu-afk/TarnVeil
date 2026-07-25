@@ -41,6 +41,8 @@ interface VoiceCtxValue {
   micError: boolean
   // Обнаружена акустическая заводка, входящий звук временно приглушён.
   feedbackGuard: boolean
+  // Свой шумодав: null — выключен, true — работает, false — не поддерживается здесь.
+  noiseSuppressor: boolean | null
   participants: CallParticipant[]
   speaking: Set<string>
   // видео / демонстрация экрана / качество
@@ -99,9 +101,12 @@ function readAudioProcessing(): AudioProcessing {
       echoCancellation: s.echoCancellation ?? true,
       noiseSuppression: s.noiseSuppression ?? true,
       autoGainControl: s.autoGainControl ?? true,
+      // По умолчанию выключен: он ест процессор и на слабых машинах может щёлкать,
+      // поэтому включается осознанно в настройках звука.
+      rnnoise: s.rnnoise ?? false,
     }
   } catch {
-    return { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+    return { echoCancellation: true, noiseSuppression: true, autoGainControl: true, rnnoise: false }
   }
 }
 
@@ -421,6 +426,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     toggleDeafen: v.toggleDeafen,
     micError: v.micError,
     feedbackGuard: v.feedbackGuard,
+    noiseSuppressor: v.noiseSuppressor,
     participants,
     speaking: v.speaking,
     cameraOn: v.cameraOn,

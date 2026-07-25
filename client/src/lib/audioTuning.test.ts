@@ -16,6 +16,7 @@ const off: AudioProcessingOptions = {
   echoCancellation: false,
   noiseSuppression: false,
   autoGainControl: false,
+  rnnoise: false,
 }
 
 describe('standardDeviation как признак акустической заводки', () => {
@@ -59,6 +60,7 @@ describe('mediaConstraints', () => {
       echoCancellation: true,
       noiseSuppression: false,
       autoGainControl: true,
+      rnnoise: false,
     })
     expect(constraints.echoCancellation).toBe(true)
     expect(constraints.noiseSuppression).toBe(false)
