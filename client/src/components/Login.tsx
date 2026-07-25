@@ -26,6 +26,20 @@ function randomGuestPassword(): string {
   return btoa(s).replace(/[+/=]/g, '')
 }
 
+// Зеркало серверных правил из server/src/lib/auth.ts (usernameError/passwordError).
+// Держим их одинаковыми: расхождение либо пропустит заведомо плохую форму на сервер,
+// либо запретит то, что сервер бы принял.
+export function registerFormError(username: string, password: string): string | null {
+  const u = username.trim()
+  if (!u || !password) return 'Укажи имя и пароль'
+  if (u.length < 3) return 'Имя — минимум 3 символа'
+  if (u.length > 20) return 'Имя — максимум 20 символов'
+  if (!/^[\p{L}\p{N}_.-]+$/u.test(u)) return 'Имя: только буквы, цифры и _ . - (без пробелов)'
+  if (password.length < 6) return 'Пароль — минимум 6 символов'
+  if (new TextEncoder().encode(password).length > 72) return 'Пароль слишком длинный (максимум 72 байта)'
+  return null
+}
+
 export default function Login({ onAuth }: Props) {
   const [mode, setMode] = useState<'login' | 'register'>('login')
   const [username, setUsername] = useState('')
@@ -39,6 +53,16 @@ export default function Login({ onAuth }: Props) {
   async function submit(e: FormEvent) {
     e.preventDefault()
     setError('')
+    // Те же правила, что на сервере (lib/auth.ts): проверяем ЗДЕСЬ, потому что каждая
+    // неудачная попытка тратит лимит регистраций по IP — промахнувшись пару раз в форме,
+    // человек упирался в «слишком много попыток» вместо подсказки, что не так.
+    if (mode === 'register') {
+      const localError = registerFormError(username, password)
+      if (localError) {
+        setError(localError)
+        return
+      }
+    }
     setBusy(true)
     try {
       const data =

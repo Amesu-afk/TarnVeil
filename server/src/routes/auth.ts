@@ -72,8 +72,12 @@ function generateGuestUsername(): string {
 }
 
 export async function authRoutes(app: FastifyInstance) {
-  // Регистрация нового пользователя (строгий лимит — против спам-регистраций)
-  app.post('/auth/register', { config: { rateLimit: { max: 5, timeWindow: '5 minutes' } } }, async (request, reply) => {
+  // Регистрация нового пользователя. Лимит против спам-регистраций, но не такой злой,
+  // как был (5 за 5 минут): счётчик тратят и неудачные попытки — занятое имя, короткий
+  // пароль, — поэтому человек, промахнувшийся пару раз в форме, упирался в блокировку
+  // раньше, чем успевал зарегистрироваться. Форма теперь проверяет то же самое на месте,
+  // а сюда доезжают в основном осмысленные попытки.
+  app.post('/auth/register', { config: { rateLimit: { max: 12, timeWindow: '10 minutes' } } }, async (request, reply) => {
     const { username, password, displayName } = (request.body ?? {}) as AuthBody
     if (!username || !password) return reply.code(400).send({ error: 'Укажи имя и пароль' })
     const uErr = usernameError(username)

@@ -57,19 +57,27 @@ describe('регистрация и вход', () => {
     expect(res.statusCode).toBe(401)
   })
 
-  it('превышение rate-limit на /auth/login → 429', async () => {
+  it('превышение rate-limit на /auth/login → 429 с понятным русским текстом', async () => {
     const user = await registerUser(app)
 
-    let lastStatus = 0
+    let last = { statusCode: 0, body: '' }
     for (let i = 0; i < 11; i++) {
       const res = await app.inject({
         method: 'POST',
         url: '/auth/login',
         payload: { username: user.username, password: 'заведомо-неверный' }
       })
-      lastStatus = res.statusCode
+      last = { statusCode: res.statusCode, body: res.body }
     }
     // Лимит /auth/login — 10 в минуту (auth.ts); 11-я попытка подряд должна упереться в лимит.
-    expect(lastStatus).toBe(429)
+    expect(last.statusCode).toBe(429)
+
+    // Клиент показывает поле error как есть — там должен быть русский текст со сроком
+    // ожидания, а не англоязычное «Too Many Requests» от плагина.
+    const body = JSON.parse(last.body) as { error: string; code: string; retryAfterSec: number }
+    expect(body.code).toBe('rate_limited')
+    expect(body.error).toMatch(/Слишком много попыток/)
+    expect(body.error).toMatch(/\d+\s+(сек|мин)/)
+    expect(body.retryAfterSec).toBeGreaterThan(0)
   })
 })

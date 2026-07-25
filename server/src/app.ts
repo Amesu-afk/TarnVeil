@@ -76,7 +76,23 @@ export async function buildApp() {
   fastify.register(rateLimit, {
     global: true,
     max: 600,
-    timeWindow: '1 minute'
+    timeWindow: '1 minute',
+    // Без своего билдера плагин отдаёт англоязычное «Too Many Requests» в поле error,
+    // а клиент показывает это поле как есть — пользователь видел непонятную английскую
+    // строку и не знал, сколько ждать. Теперь по-русски и со сроком.
+    errorResponseBuilder: (_request, context) => {
+      const seconds = Math.max(1, Math.ceil(context.ttl / 1000))
+      const wait =
+        seconds >= 60
+          ? `${Math.ceil(seconds / 60)} мин`
+          : `${seconds} сек`
+      return {
+        statusCode: 429,
+        code: 'rate_limited',
+        error: `Слишком много попыток подряд. Подождите ${wait} и попробуйте снова`,
+        retryAfterSec: seconds
+      }
+    }
   })
 
   // CORS — dev-клиент на :5173 ходит к API на :3001, поэтому нужны не только GET/POST,
