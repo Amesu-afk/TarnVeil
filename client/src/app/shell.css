@@ -1248,7 +1248,7 @@ button:is(
   text-align: right;
   word-break: break-word;
 }
-.settings-about .fr-btn {
+.settings-about button {
   justify-self: start;
   margin-top: var(--sp-2);
 }

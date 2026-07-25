@@ -910,7 +910,9 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                     <b>{formatAgo(serverBuild.startedAt)}</b>
                   </div>
                 )}
-                <button type="button" className="fr-btn" onClick={() => void copyAbout()}>
+                {/* именно .primary.small: .fr-btn описан в CSS страниц друзей/сообществ,
+                    а он в настройках может быть ещё не загружен (lazy-чанки) */}
+                <button type="button" className="primary small" onClick={() => void copyAbout()}>
                   {aboutCopied ? 'Скопировано ✓' : 'Скопировать для поддержки'}
                 </button>
               </div>
