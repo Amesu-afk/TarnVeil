@@ -1,10 +1,10 @@
 {
-  "version": "1.9.0",
+  "version": "1.9.1",
   "notes": "Все звонки идут через собственный сервер TarnMedia — прежний медиа-бэкенд полностью убран.\nБлокировка и смена пароля немедленно завершают активные звонки на всех устройствах.\nНастройки открываются поверх экрана звонка и больше не захватывают микрофон повторно.\nРация и активация голосом теперь работают во время звонка.",
   "pub_date": "2026-07-21T12:00:00Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSbE42b1dKeHljb0VJdTVRNjVVSWNReWFRVWlORnNJT09DWWFFL0o0eWh6OGZiSkEvRHVRSjdHOXBPVEovNW11dSsvUTd6SmIwa0V1REpqekRFb0hQNU5PTVJoK003Tnc4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzg0OTczMzk3CWZpbGU6VGFyblZlaWwgVGF1cmkgQmV0YV8xLjkuMF94NjQtc2V0dXAuZXhlCkhIbmhRRlVHb1h1SHZGbmZjakZ6ZmJVcjRoK3UxV3FKamVBNkdrZjVpWVgrOEpLdzJFcGJZT055ZEU2bjJzdnRlV2pMUHNjcDN2dDFDZHB3cFV4SENRPT0K",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSbE42b1dKeHljb0ZhRVRWdnp3TDJ1N3RRRTJxc1I0Q0VDL1NBR2FnRGpTd1E2T3lBNGprNlBlN3crOHB5WWJIZ0RVN2c4c2h2SHdxeGFEdy83QlllVDdiQ29VWDkyUGdJPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzg0OTkyODQyCWZpbGU6VGFyblZlaWwgVGF1cmkgQmV0YV8xLjkuMV94NjQtc2V0dXAuZXhlClZwSDlSVXFnNDl2bGNhWktDZTJVRE1ZNitxbEg3SkE4VVJZVDZoeXZIb3ZqYS82ckQrU0VSVjFxdVEzYXVNZ2szd3JaeCtFamZkcHhDa0JMbTlGNUFnPT0K",
       "url": "https://tarnveil.ru/download/tarnveil-tauri-setup.exe"
     }
   }
