@@ -44,8 +44,12 @@ android {
     }
     buildTypes {
         release {
-            minifyEnabled false
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            // R8 ужимает Java-часть и убирает неиспользуемый код; всё, что ищется по имени
+            // (сервисы из манифеста, плагины Capacitor, мост WebView), защищено правилами
+            // в proguard-rules.pro. JS-бандл лежит в assets и под R8 не попадает.
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             if (keystorePropertiesFile.exists()) {
                 signingConfig signingConfigs.release
             }
