@@ -14,8 +14,10 @@ import { useDesktopUpdate } from '../components/DesktopUpdatePrompt'
 import { copyText, cx } from '../lib/ui'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData } from '../app/AppData'
-import { useVoiceCtx } from '../app/VoiceProvider'
-import { browserNoiseSuppression, isNeuralMode, type NoiseSuppressionMode } from '../lib/audioTuning'
+import { isAndroidAudioPath, useVoiceCtx } from '../app/VoiceProvider'
+import { browserNoiseSuppression, configureVoiceLimiter, isNeuralMode, type NoiseSuppressionMode } from '../lib/audioTuning'
+import { createNoiseSuppressorNode } from '../lib/noiseSuppressor'
+import { createDeepFilterNode } from '../lib/deepFilterNet'
 import { useAndroidUpdate } from '../components/AndroidUpdatePrompt'
 
 // Лестница по силе: чем правее, тем чище звук и тем дороже он обходится.
@@ -95,7 +97,9 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
   const androidUpdate = useAndroidUpdate()
   const desktopUpdate = useDesktopUpdate()
   const nav = useNavigate()
-  const nativeAndroid = Capacitor.getPlatform() === 'android'
+  // Должно совпадать с TarnMedia: мобильный Chrome на Android тоже использует
+  // прямую дорожку микрофона, хотя Capacitor там сообщает platform = web.
+  const androidAudioPath = isAndroidAudioPath()
   const voiceCallActive = !!voice.voiceChannelId || voice.callStatus !== null
 
   const [tab, setTab] = useState<SettingsTab>(initialTab ?? 'profile')
@@ -112,6 +116,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
 
   // Тонкая настройка микрофона + живой тест уровня
   const [micTestOn, setMicTestOn] = useState(false)
+  const [micTestNoiseSuppressor, setMicTestNoiseSuppressor] = useState<boolean | null>(null)
   const [capturingPtt, setCapturingPtt] = useState(false)
   const meterRef = useRef<HTMLDivElement>(null)
   const gainNodeRef = useRef<GainNode | null>(null)
@@ -174,7 +179,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
     if (tab !== 'voice') return
     // A second Android capture can compete with the active call's AudioRecord
     // and break routing/AEC. Keep the existing device list while in a call.
-    if (nativeAndroid && voiceCallActive) return
+    if (androidAudioPath && voiceCallActive) return
     let alive = true
     ;(async () => {
       try {
@@ -193,7 +198,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
     return () => {
       alive = false
     }
-  }, [tab, nativeAndroid, voiceCallActive])
+  }, [tab, androidAudioPath, voiceCallActive])
 
   // Заблокированные подгружаются сами при заходе на вкладку приватности
   useEffect(() => {
@@ -308,17 +313,25 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
   // Честно говорим, что вышло на самом деле: выбранный режим — ещё не значит, что
   // нейросеть поднялась именно на этом устройстве.
   const noiseHint = (() => {
+    if (androidAudioPath) {
+      return 'На Android шумодав, эходав и автоусиление управляются системой и всегда включены для защиты разговора от эха'
+    }
     if (ap.noiseSuppression === 'off') return 'Собеседники услышат фоновый шум как есть'
     if (ap.noiseSuppression === 'browser') return 'Убирает ровный фоновый шум: вентилятор, гул, шипение'
-    if (voice.noiseSuppressor === false) {
+    const activeSuppressor = voiceCallActive
+      ? voice.noiseSuppressor
+      : micTestOn
+        ? micTestNoiseSuppressor
+        : null
+    if (activeSuppressor === false) {
       return 'Не удалось включить на этом устройстве — работает обычное шумоподавление'
     }
     if (ap.noiseSuppression === 'deep') {
-      return voice.noiseSuppressor
-        ? 'Работает: нейросеть вычищает даже стук и щелчки, ценой ~30 мс задержки'
-        : 'Самое чистое: нейросеть берёт и неровный шум — стук, щелчки, улицу. Заметно грузит процессор, добавляет ~30 мс задержки и при первом включении качает ~24 МБ'
+      return activeSuppressor
+        ? 'Работает: нейросеть вычищает даже стук и щелчки, ценой около 40 мс задержки'
+        : 'Самое чистое: нейросеть берёт и неровный шум — стук, щелчки, улицу. Заметно грузит процессор, добавляет около 40 мс задержки и при первом включении качает ~24 МБ'
     }
-    return voice.noiseSuppressor
+    return activeSuppressor
       ? 'Работает: нейросеть вычищает шум даже во время речи'
       : 'Нейросеть вычищает шум даже во время речи — сильнее обычного, но заметнее грузит процессор'
   })()
@@ -326,37 +339,64 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
   // Живой тест микрофона: свой поток + анализатор, отражает выбранное устройство,
   // обработку и усиление. Уровень пишем прямо в ширину полоски (без ре-рендеров).
   useEffect(() => {
-    if (tab !== 'voice' || !micTestOn || (nativeAndroid && voiceCallActive)) {
-      if (nativeAndroid && voiceCallActive) setMicTestOn(false)
+    if (tab !== 'voice' || !micTestOn || (androidAudioPath && voiceCallActive)) {
+      if (androidAudioPath && voiceCallActive) setMicTestOn(false)
+      setMicTestNoiseSuppressor(null)
       return
     }
     let alive = true
     let raf = 0
     let ctx: AudioContext | null = null
     let stream: MediaStream | null = null
+    let denoiser: AudioWorkletNode | null = null
     ;(async () => {
       try {
+        ctx = new AudioContext({ sampleRate: 48000 })
+        if (!androidAudioPath && isNeuralMode(ap.noiseSuppression)) {
+          denoiser = ap.noiseSuppression === 'deep'
+            ? await createDeepFilterNode(ctx)
+            : await createNoiseSuppressorNode(ctx)
+          if (!alive) {
+            denoiser?.disconnect()
+            return
+          }
+          setMicTestNoiseSuppressor(!!denoiser)
+        } else {
+          setMicTestNoiseSuppressor(null)
+        }
         stream = await navigator.mediaDevices.getUserMedia({
           audio: {
             echoCancellation: ap.echoCancellation,
-            // Нейросеть в тесте не поднимаем — он про уровень, а не про качество.
-            // Поэтому здесь тот же откат, что и в звонке при неподнявшемся wasm.
-            noiseSuppression: browserNoiseSuppression(ap.noiseSuppression, false),
+            noiseSuppression: browserNoiseSuppression(ap.noiseSuppression, !!denoiser),
             autoGainControl: ap.autoGainControl,
             ...(voice.micId ? { deviceId: { exact: voice.micId } } : {}),
           },
           video: false,
         })
         if (!alive) { stream.getTracks().forEach((t) => t.stop()); return }
-        ctx = new AudioContext()
         const src = ctx.createMediaStreamSource(stream)
         const gain = ctx.createGain()
         gain.gain.value = voiceRef.current.voiceTuning.micGain / 100
         gainNodeRef.current = gain
+        const limiter = configureVoiceLimiter(ctx.createDynamicsCompressor())
         const analyser = ctx.createAnalyser()
         analyser.fftSize = 512
-        src.connect(gain)
-        gain.connect(analyser)
+        if (denoiser) {
+          denoiser.port.postMessage({ type: 'RESET' })
+          src.connect(denoiser)
+          denoiser.connect(gain)
+        } else {
+          src.connect(gain)
+        }
+        gain.connect(limiter)
+        limiter.connect(analyser)
+        // Keep AudioWorklet rendering even though the microphone test is
+        // intentionally silent. A zero-gain sink pulls the graph without
+        // feeding the microphone back into the speakers.
+        const silentSink = ctx.createGain()
+        silentSink.gain.value = 0
+        analyser.connect(silentSink)
+        silentSink.connect(ctx.destination)
         const buf = new Uint8Array(analyser.fftSize)
         const tick = () => {
           analyser.getByteTimeDomainData(buf)
@@ -375,11 +415,12 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
       alive = false
       cancelAnimationFrame(raf)
       gainNodeRef.current = null
+      denoiser?.disconnect()
       stream?.getTracks().forEach((t) => t.stop())
       ctx?.close().catch(() => {})
       if (meterRef.current) meterRef.current.style.width = '0%'
     }
-  }, [tab, micTestOn, voice.micId, ap.echoCancellation, ap.noiseSuppression, ap.autoGainControl, nativeAndroid, voiceCallActive])
+  }, [tab, micTestOn, voice.micId, ap.echoCancellation, ap.noiseSuppression, ap.autoGainControl, androidAudioPath, voiceCallActive])
 
   // Усиление применяем к живому тесту без пересоздания потока.
   useEffect(() => {
@@ -388,7 +429,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
 
   // Захват клавиши рации: следующее нажатие становится клавишей.
   useEffect(() => {
-    if (!capturingPtt || nativeAndroid) return
+    if (!capturingPtt || androidAudioPath) return
     const onKey = (e: KeyboardEvent) => {
       e.preventDefault()
       const v = voiceRef.current
@@ -397,14 +438,14 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [capturingPtt, nativeAndroid])
+  }, [capturingPtt, androidAudioPath])
 
   // Android WebView has no dependable global keyboard PTT, and TarnMedia keeps
   // its direct Android capture path open to preserve hardware echo cancellation.
   useEffect(() => {
-    if (!nativeAndroid || tuning.inputMode !== 'ptt') return
+    if (!androidAudioPath || tuning.inputMode !== 'ptt') return
     voice.setVoiceTuning({ ...tuning, inputMode: 'voice' })
-  }, [nativeAndroid, tuning, voice])
+  }, [androidAudioPath, tuning, voice])
 
   // Тест уровня живёт только на вкладке звука.
   useEffect(() => {
@@ -650,18 +691,22 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
               {/* Один выбор из трёх, а не два тумблера: браузерный и нейросетевой шумодав
                   нельзя включать вместе — второй получал бы уже перекроенный первым звук. */}
               <div className="settings-seg">
-                {/* На Android нейросетевых режимов нет вовсе: там прямой путь микрофона
-                    держит аппаратный эходав, а граф Web Audio его ломает. */}
-                {NOISE_MODES.filter((m) => !(nativeAndroid && isNeuralMode(m.value))).map((m) => (
-                  <button
-                    key={m.value}
-                    type="button"
-                    className={cx('settings-seg-btn', ap.noiseSuppression === m.value && 'active')}
-                    onClick={() => voice.setAudioProcessing({ ...ap, noiseSuppression: m.value })}
-                  >
-                    {m.label}
+                {androidAudioPath ? (
+                  <button type="button" className="settings-seg-btn active" disabled>
+                    Системное
                   </button>
-                ))}
+                ) : (
+                  NOISE_MODES.map((m) => (
+                    <button
+                      key={m.value}
+                      type="button"
+                      className={cx('settings-seg-btn', ap.noiseSuppression === m.value && 'active')}
+                      onClick={() => voice.setAudioProcessing({ ...ap, noiseSuppression: m.value })}
+                    >
+                      {m.label}
+                    </button>
+                  ))
+                )}
               </div>
               <div className="settings-hint">{noiseHint}</div>
 
@@ -672,17 +717,33 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                     <span className="toggle-title">Эхоподавление</span>
                     <span className="toggle-sub">Убирает эхо от динамиков, попавшее в микрофон</span>
                   </span>
-                  <input type="checkbox" className="toggle-switch" checked={ap.echoCancellation} onChange={() => toggleProc('echoCancellation')} />
+                  <input
+                    type="checkbox"
+                    className="toggle-switch"
+                    checked={ap.echoCancellation}
+                    disabled={androidAudioPath}
+                    onChange={() => toggleProc('echoCancellation')}
+                  />
                 </label>
                 <label className="toggle-row">
                   <span className="toggle-text">
                     <span className="toggle-title">Автоусиление громкости</span>
                     <span className="toggle-sub">Выравнивает громкость, если говоришь тихо или громко</span>
                   </span>
-                  <input type="checkbox" className="toggle-switch" checked={ap.autoGainControl} onChange={() => toggleProc('autoGainControl')} />
+                  <input
+                    type="checkbox"
+                    className="toggle-switch"
+                    checked={ap.autoGainControl}
+                    disabled={androidAudioPath}
+                    onChange={() => toggleProc('autoGainControl')}
+                  />
                 </label>
               </div>
-              <div className="settings-hint">Применится при следующем включении микрофона</div>
+              <div className="settings-hint">
+                {androidAudioPath
+                  ? 'Системная обработка закреплена за прямой дорожкой микрофона и применяется во всех звонках и голосовых комнатах'
+                  : 'Применяется сразу; при активном звонке микрофон может кратко перезапуститься'}
+              </div>
 
               <label className="settings-label">Режим микрофона</label>
               <div className="settings-seg">
@@ -691,9 +752,9 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                   className={cx('settings-seg-btn', tuning.inputMode === 'voice' && 'active')}
                   onClick={() => voice.setVoiceTuning({ ...tuning, inputMode: 'voice' })}
                 >
-                  {nativeAndroid ? 'Открытый микрофон' : 'Активация голосом'}
+                  {androidAudioPath ? 'Открытый микрофон' : 'Активация голосом'}
                 </button>
-                {!nativeAndroid && (
+                {!androidAudioPath && (
                   <button
                     type="button"
                     className={cx('settings-seg-btn', tuning.inputMode === 'ptt' && 'active')}
@@ -704,13 +765,13 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                 )}
               </div>
 
-              {nativeAndroid && (
+              {androidAudioPath && (
                 <div className="settings-hint">
                   На Android используется прямой микрофон с аппаратным эхоподавлением. Рация, VAD и программное усиление здесь отключены, чтобы не потерять звук в звонке.
                 </div>
               )}
 
-              {!nativeAndroid && tuning.inputMode === 'voice' && (
+              {!androidAudioPath && tuning.inputMode === 'voice' && (
                 <>
                   <label className="settings-label">
                     Порог активации: {tuning.vadThreshold === 0 ? 'выкл (передавать всегда)' : `${tuning.vadThreshold}%`}
@@ -737,7 +798,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                 </>
               )}
 
-              {!nativeAndroid && tuning.inputMode === 'ptt' && (
+              {!androidAudioPath && tuning.inputMode === 'ptt' && (
                 <>
                   <label className="settings-label">Клавиша рации</label>
                   <div className="settings-row">
@@ -753,7 +814,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                 </>
               )}
 
-              {!nativeAndroid && (
+              {!androidAudioPath && (
                 <>
                   <label className="settings-label">Громкость микрофона: {tuning.micGain}%</label>
                   <input
@@ -774,7 +835,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                   type="button"
                   className="ghost-btn"
                   onClick={() => setMicTestOn((v) => !v)}
-                  disabled={nativeAndroid && voiceCallActive}
+                  disabled={androidAudioPath && voiceCallActive}
                 >
                   {micTestOn ? 'Остановить' : 'Проверить'}
                 </button>
@@ -789,7 +850,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                 Скажите что-нибудь — увидите уровень.
                 {tuning.inputMode === 'voice' && tuning.vadThreshold > 0 ? ' Метка — порог активации.' : ''}
                 {' '}Тонкая настройка работает на новом голосовом движке (TarnMedia).
-                {nativeAndroid && voiceCallActive ? ' Во время активного звонка тест отключён, чтобы не захватывать микрофон второй раз.' : ''}
+                {androidAudioPath && voiceCallActive ? ' Во время активного звонка тест отключён, чтобы не захватывать микрофон второй раз.' : ''}
               </div>
             </div>
           )}

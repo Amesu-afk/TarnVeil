@@ -33,6 +33,7 @@ export interface Server {
   description?: string | null
   avatarUrl?: string | null
   bannerUrl?: string | null
+  bannerFit?: 'contain' | 'cover' | 'stretch'
   ownerId: string
   onboardingEnabled?: boolean
   rules?: string | null
@@ -281,7 +282,7 @@ export const api = {
   deleteServer: (serverId: string, token: string) =>
     request(`/servers/${serverId}`, { method: 'DELETE' }, token),
 
-  updateServer: (serverId: string, data: { name?: string; description?: string | null; avatarUrl?: string | null; bannerUrl?: string | null; onboardingEnabled?: boolean; rules?: string | null }, token: string) =>
+  updateServer: (serverId: string, data: { name?: string; description?: string | null; avatarUrl?: string | null; bannerUrl?: string | null; bannerFit?: 'contain' | 'cover' | 'stretch'; onboardingEnabled?: boolean; rules?: string | null }, token: string) =>
     request(`/servers/${serverId}`, { method: 'PATCH', body: JSON.stringify(data) }, token),
   transferServerOwner: (serverId: string, newOwnerId: string, token: string) =>
     request(`/servers/${serverId}/transfer-owner`, { method: 'POST', body: JSON.stringify({ newOwnerId }) }, token),

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import PageShell from '../components/ui/PageShell'
 import Avatar from '../components/ui/Avatar'
@@ -9,6 +9,7 @@ import { avatarColor, cx } from '../lib/ui'
 import { api, fileUrl } from '../lib/api'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData, type Community } from '../app/AppData'
+import { useVoiceCtx } from '../app/VoiceProvider'
 import { useIsMobile } from '../lib/useIsMobile'
 import MobileCommunities from './mobile/MobileCommunities'
 import './communities.css'
@@ -16,11 +17,18 @@ import { plural } from '../lib/format'
 
 type Tab = 'all' | 'managed'
 
+interface CommunityDiscussionPreview {
+  id: string
+  title: string
+  pinned?: boolean
+}
+
 function DesktopCommunities() {
   const nav = useNavigate()
   const { token, user } = useAppCtx()
   const meId = user.id
   const data = useAppData()
+  const voice = useVoiceCtx()
   const { servers, nameOf } = data
 
   const [tab, setTab] = useState<Tab>('all')
@@ -31,12 +39,45 @@ function DesktopCommunities() {
   const [joinCode, setJoinCode] = useState('')
   const [joinMsg, setJoinMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
+  const [discussionPreviews, setDiscussionPreviews] = useState<Record<string, CommunityDiscussionPreview[]>>({})
 
   const managedCount = servers.filter((s) => s.ownerId === meId).length
+  const serverIdsKey = servers.map((server) => server.id).sort().join(',')
   const query = q.trim().toLowerCase()
   let shown = servers.filter((s) => !query || s.name.toLowerCase().includes(query))
   if (tab === 'managed') shown = shown.filter((s) => s.ownerId === meId)
   const counts: Record<Tab, number> = { all: servers.length, managed: managedCount }
+
+  useEffect(() => {
+    let cancelled = false
+    const currentServers = servers
+    if (currentServers.length === 0) {
+      setDiscussionPreviews({})
+      return
+    }
+
+    Promise.all(
+      currentServers.map(async (server) => {
+        try {
+          const result = await api.listDiscussions(server.id, token) as {
+            discussions?: CommunityDiscussionPreview[]
+          }
+          return [server.id, Array.isArray(result.discussions) ? result.discussions : []] as const
+        } catch {
+          return [server.id, []] as const
+        }
+      }),
+    ).then((entries) => {
+      if (!cancelled) setDiscussionPreviews(Object.fromEntries(entries))
+    })
+
+    return () => {
+      cancelled = true
+    }
+    // Состав сообществ отслеживаем стабильной строкой id, чтобы обновление карточек
+    // участников не перезапрашивало все обсуждения.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [serverIdsKey, token])
 
   async function handleCreate(e: FormEvent) {
     e.preventDefault()
@@ -72,25 +113,46 @@ function DesktopCommunities() {
     }
   }
 
+  function openCommunityChannel(s: Community, channel: Community['channels'][number]) {
+    if (channel.type === 'voice') {
+      voice.joinChannel(channel.id, channel.name)
+      nav(`/communities/${s.id}/voice`)
+      return
+    }
+    nav(`/communities/${s.id}/discussions?channel=${encodeURIComponent(channel.id)}`)
+  }
+
   function renderCard(s: Community) {
     const owner = s.ownerId === meId
     const channelCount = s.channels.length
     const themed = Boolean(s.bannerUrl)
+    const bannerFit = s.bannerFit || 'contain'
+    // Сервер уже скрывает приватные комнаты от пользователей без доступа.
+    // Владельцу и модераторам возвращаются все комнаты — их здесь повторно не фильтруем.
+    const visibleChannels = s.channels
+    const channelPreview = visibleChannels.slice(0, 4)
+    const discussions = discussionPreviews[s.id] || []
+    const discussionPreview = discussions.slice(0, 3)
+    const ownerMember = s.members.find((member) => member.id === s.ownerId)
+    const channelSection = visibleChannels.some((channel) => channel.type !== 'voice')
+      ? `/communities/${s.id}/discussions`
+      : `/communities/${s.id}/voice`
     return (
       <div
         className={cx('cm-card', themed && 'themed')}
         key={s.id}
-        style={
-          themed
-            ? {
-                backgroundImage: `linear-gradient(90deg, rgba(14,14,20,0.52) 0%, rgba(14,14,20,0.44) 42%, rgba(14,14,20,0.74) 100%), url(${fileUrl(s.bannerUrl!)})`,
-                backgroundSize: 'cover',
-                backgroundPosition: 'center',
-              }
-            : undefined
-        }
       >
-        <div className="cm-accent" style={{ background: avatarColor(s.name) }} />
+        {themed ? (
+          <div className="cm-card-cover" aria-hidden="true">
+            <div
+              className="cm-card-cover-backdrop"
+              style={{ backgroundImage: `url(${fileUrl(s.bannerUrl!)})` }}
+            />
+            <img className={cx('cm-card-cover-image', `fit-${bannerFit}`)} src={fileUrl(s.bannerUrl!)} alt="" />
+          </div>
+        ) : (
+          <div className="cm-accent" style={{ background: avatarColor(s.name) }} />
+        )}
         <div className="cm-card-row">
           <Avatar name={s.name} url={s.avatarUrl} size={56} />
           <div className="cm-card-info">
@@ -112,6 +174,107 @@ function DesktopCommunities() {
           <button className="cm-open" onClick={() => nav(`/communities/${s.id}`)}>
             Открыть
           </button>
+        </div>
+        <div className="cm-card-reveal">
+          <div className="cm-card-reveal-clip">
+            <div className="cm-card-reveal-content">
+              <div className="cm-card-reveal-copy">
+                <span>Коротко о сообществе</span>
+                <p>{s.description?.trim() || 'Пространство для общения, обсуждений и совместных активностей.'}</p>
+              </div>
+              <div className="cm-card-reveal-facts">
+                <button
+                  type="button"
+                  onClick={() => nav(`/communities/${s.id}/members`)}
+                  title="Открыть список участников"
+                >
+                  <Icon name="friends" size={15} />
+                  <b>{s.members.length}</b> {plural(s.members.length, 'участник', 'участника', 'участников')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => nav(channelSection)}
+                  title="Открыть комнаты сообщества"
+                >
+                  <Icon name="chat" size={15} />
+                  <b>{channelCount}</b> {plural(channelCount, 'комната', 'комнаты', 'комнат')}
+                </button>
+                {discussions.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => nav(`/communities/${s.id}/discussions`)}
+                    title="Открыть обсуждения сообщества"
+                  >
+                    <Icon name="message-plus" size={15} />
+                    <b>{discussions.length}</b>{' '}
+                    {plural(discussions.length, 'обсуждение', 'обсуждения', 'обсуждений')}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => nav(owner ? `/communities/${s.id}?settings=general` : `/communities/${s.id}/members`)}
+                  title={owner ? 'Открыть настройки сообщества' : 'Показать участников сообщества'}
+                >
+                  <Icon name="shield" size={15} />
+                  {owner ? 'Вы управляете' : ownerMember ? `Владелец: ${nameOf(ownerMember)}` : 'Владелец сообщества'}
+                </button>
+              </div>
+              {(channelPreview.length > 0 || discussionPreview.length > 0) && (
+                <div className="cm-card-channel-preview">
+                  {channelPreview.map((channel) => {
+                    const isVoice = channel.type === 'voice'
+                    return (
+                      <button
+                        type="button"
+                        className={cx('cm-card-channel', isVoice ? 'voice' : 'text')}
+                        key={channel.id}
+                        onClick={() => openCommunityChannel(s, channel)}
+                        title={isVoice ? `Войти в голосовую комнату «${channel.name}»` : `Открыть обычную комнату «${channel.name}»`}
+                      >
+                        <Icon name={isVoice ? 'headphones' : 'chat'} size={14} />
+                        <span>{channel.name}</span>
+                        <small>{isVoice ? 'Голосовая' : 'Текстовая'}</small>
+                        {channel.isPrivate && <Icon name="lock" size={12} className="cm-card-channel-lock" />}
+                      </button>
+                    )
+                  })}
+                  {visibleChannels.length > channelPreview.length && (
+                    <button
+                      type="button"
+                      className="cm-card-channel more"
+                      onClick={() => nav(channelSection)}
+                      title="Показать остальные комнаты"
+                    >
+                      +{visibleChannels.length - channelPreview.length}
+                    </button>
+                  )}
+                  {discussionPreview.map((discussion) => (
+                    <button
+                      type="button"
+                      className="cm-card-channel discussion"
+                      key={discussion.id}
+                      onClick={() => nav(`/communities/${s.id}/discussions/${discussion.id}`)}
+                      title={`Открыть обсуждение «${discussion.title}»`}
+                    >
+                      <Icon name={discussion.pinned ? 'pin' : 'message-plus'} size={14} />
+                      <span>{discussion.title}</span>
+                      <small>Обсуждение</small>
+                    </button>
+                  ))}
+                  {discussions.length > discussionPreview.length && (
+                    <button
+                      type="button"
+                      className="cm-card-channel more discussion-more"
+                      onClick={() => nav(`/communities/${s.id}/discussions`)}
+                      title="Показать остальные обсуждения"
+                    >
+                      +{discussions.length - discussionPreview.length} тем
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       </div>
     )

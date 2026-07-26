@@ -12,17 +12,17 @@ datasource db {
 
 // Пользователь
 model User {
-  id           String    @id @default(cuid())
-  username     String    @unique // логин — уникальный, для входа и добавления в друзья
-  displayName  String? // ник для отображения в чатах (если пусто — показываем username)
-  avatarUrl    String? // картинка-аватарка (url в /uploads); пусто — цветная буква
-  passwordHash String
+  id            String    @id @default(cuid())
+  username      String    @unique // логин — уникальный, для входа и добавления в друзья
+  displayName   String? // ник для отображения в чатах (если пусто — показываем username)
+  avatarUrl     String? // картинка-аватарка (url в /uploads); пусто — цветная буква
+  passwordHash  String
   // Глобальная роль платформы. Выдаётся только через обслуживающий скрипт по
   // неизменяемому User.id; пользовательские API не могут её менять.
-  isGlobalAdmin Boolean @default(false)
-  createdAt    DateTime  @default(now())
-  lastSeenAt   DateTime? // когда последний раз был онлайн (обновляем при отключении сокета)
-  statusText   String? // кастомный статус («Играю в…», «Слушаю…»); показывается, пока онлайн
+  isGlobalAdmin Boolean   @default(false)
+  createdAt     DateTime  @default(now())
+  lastSeenAt    DateTime? // когда последний раз был онлайн (обновляем при отключении сокета)
+  statusText    String? // кастомный статус («Играю в…», «Слушаю…»); показывается, пока онлайн
 
   // Бан (модерация). Если bannedAt задано и бан ещё активен (bannedUntil в будущем или null) —
   // вход и подключение сокета блокируются. bannedUntil=null → бессрочно. Снятие = очистка полей.
@@ -131,6 +131,7 @@ model Server {
   description       String?
   avatarUrl         String?
   bannerUrl         String?
+  bannerFit         String   @default("contain") // contain | cover | stretch
   ownerId           String
   rules             String   @default("")
   onboardingEnabled Boolean  @default(false)
@@ -467,15 +468,15 @@ model Reaction {
 
 // Событие/встреча сообщества (Фаза 2). Опц. привязка к голосовой комнате (channelId).
 model Event {
-  id          String   @id @default(cuid())
+  id          String    @id @default(cuid())
   serverId    String
   channelId   String? // голосовая комната для входа (если задана)
   title       String
-  description String   @default("")
+  description String    @default("")
   startAt     DateTime
-  durationMin Int      @default(30)
+  durationMin Int       @default(30)
   organizerId String
-  createdAt   DateTime @default(now())
+  createdAt   DateTime  @default(now())
   // Когда разослали напоминание «начнётся через 15 минут». Заполняется один раз и служит
   // защёлкой: перезапуск процесса или второй тик планировщика не пришлют его повторно.
   remindedAt  DateTime?

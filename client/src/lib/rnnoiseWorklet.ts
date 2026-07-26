@@ -6,10 +6,16 @@
 // Модуль исполняется в аудиопотоке, поэтому здесь нельзя ни fetch, ни async-загрузки:
 // берём СИНХРОННУЮ сборку wasm (base64 внутри JS), её можно инициализировать прямо здесь.
 import createRNNWasmModuleSync from '@jitsi/rnnoise-wasm/dist/rnnoise-sync'
+import { alignedAudioStartupDelay } from './audioTuning'
 
 // RNNoise работает строго на 48 кГц кадрами по 480 сэмплов (10 мс) и ждёт значения
 // в шкале int16, а не -1..1 — отсюда масштабирование.
 const FRAME = 480
+const RENDER_QUANTUM = 128
+// Seed the output FIFO with one quantum-aligned RNNoise frame of silence.
+// Without this fixed delay, 480-sample model frames periodically leave only
+// 96 samples for a 128-sample render block and insert a 32-sample hole.
+const STARTUP_DELAY = alignedAudioStartupDelay(FRAME, RENDER_QUANTUM)
 const INT16_SCALE = 32768
 
 declare const sampleRate: number
@@ -44,8 +50,8 @@ class NoiseSuppressorProcessor extends AudioWorkletProcessor {
   private pendingFill = 0
   private readonly ring = new Float32Array(FRAME * 4)
   private ringRead = 0
-  private ringWrite = 0
-  private ringSize = 0
+  private ringWrite = STARTUP_DELAY
+  private ringSize = STARTUP_DELAY
 
   // processorOptions читаем синхронно при создании: сообщение через port доходит
   // асинхронно и в офлайн-рендере (проверки, тесты) опаздывает к началу обработки.

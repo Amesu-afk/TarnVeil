@@ -9,6 +9,8 @@ import { acceptUploadUrl } from '../lib/attachment'
 import { userWithLastSeenSelect } from '../lib/userSelect'
 import { channelCardSelect } from '../lib/serverSelect'
 
+const ALLOWED_BANNER_FITS = new Set(['contain', 'cover', 'stretch'])
+
 // Само сообщество: список, создание, настройки, передача владения, удаление.
 // Каналы и категории — в channels.ts, участники и модерация — в members.ts,
 // приглашения — в invites.ts.
@@ -28,6 +30,7 @@ export async function communityRoutes(app: FastifyInstance) {
           description: true,
           avatarUrl: true,
           bannerUrl: true,
+          bannerFit: true,
           ownerId: true,
           rules: true,
           onboardingEnabled: true,
@@ -51,6 +54,7 @@ export async function communityRoutes(app: FastifyInstance) {
           description: s.description,
           avatarUrl: s.avatarUrl,
           bannerUrl: s.bannerUrl,
+          bannerFit: s.bannerFit,
           ownerId: s.ownerId,
           rules: s.rules,
           onboardingEnabled: s.onboardingEnabled,
@@ -72,6 +76,7 @@ export async function communityRoutes(app: FastifyInstance) {
             description: true,
             avatarUrl: true,
             bannerUrl: true,
+            bannerFit: true,
             ownerId: true,
             rules: true,
             onboardingEnabled: true,
@@ -102,6 +107,7 @@ export async function communityRoutes(app: FastifyInstance) {
           description: m.server.description,
           avatarUrl: m.server.avatarUrl,
           bannerUrl: m.server.bannerUrl,
+          bannerFit: m.server.bannerFit,
           ownerId: m.server.ownerId,
           rules: m.server.rules,
           onboardingEnabled: m.server.onboardingEnabled,
@@ -139,6 +145,7 @@ export async function communityRoutes(app: FastifyInstance) {
         description: true,
         avatarUrl: true,
         bannerUrl: true,
+        bannerFit: true,
         rules: true,
         onboardingEnabled: true,
         categories: true,
@@ -178,7 +185,15 @@ export async function communityRoutes(app: FastifyInstance) {
     const user = await requireActiveUser(request, reply)
     if (!user) return
     const { serverId } = request.params as { serverId: string }
-    const { name, description, avatarUrl, bannerUrl, onboardingEnabled, rules } = (request.body ?? {}) as { name?: string; description?: string | null; avatarUrl?: string | null; bannerUrl?: string | null; onboardingEnabled?: boolean; rules?: string | null }
+    const { name, description, avatarUrl, bannerUrl, bannerFit, onboardingEnabled, rules } = (request.body ?? {}) as {
+      name?: string
+      description?: string | null
+      avatarUrl?: string | null
+      bannerUrl?: string | null
+      bannerFit?: string
+      onboardingEnabled?: boolean
+      rules?: string | null
+    }
 
     const server = await prisma.server.findUnique({
       where: { id: serverId },
@@ -206,6 +221,11 @@ export async function communityRoutes(app: FastifyInstance) {
       if (bannerUrl && !next) return reply.code(400).send({ error: 'Недопустимый адрес картинки' })
       updateData.bannerUrl = next
     }
+    if (bannerFit !== undefined) {
+      if (!ALLOWED_BANNER_FITS.has(bannerFit))
+        return reply.code(400).send({ error: 'Недопустимый режим обложки' })
+      updateData.bannerFit = bannerFit
+    }
     if (typeof onboardingEnabled === 'boolean') updateData.onboardingEnabled = onboardingEnabled
     if (rules !== undefined) updateData.rules = rules
 
@@ -213,7 +233,7 @@ export async function communityRoutes(app: FastifyInstance) {
       const updated = await prisma.server.update({
         where: { id: serverId },
         data: updateData,
-        select: { id: true, name: true, description: true, avatarUrl: true, bannerUrl: true, onboardingEnabled: true, rules: true }
+        select: { id: true, name: true, description: true, avatarUrl: true, bannerUrl: true, bannerFit: true, onboardingEnabled: true, rules: true }
       })
       emitToServer(serverId, 'server_updated', { serverId, ...updated })
       return reply.send({ server: updated })

@@ -2,6 +2,7 @@ import { useEffect, useState, useRef, Suspense, type ChangeEvent, type FormEvent
 import { NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router-dom'
 import Avatar from '../../components/ui/Avatar'
 import ExpandableAvatar from '../../components/ui/ExpandableAvatar'
+import AvatarCropModal, { type ImageFitMode } from '../../components/AvatarCropModal'
 import Modal from '../../components/ui/Modal'
 import InviteModal from '../../components/ui/InviteModal'
 import { Icon } from '../../components/ui/Icon'
@@ -13,6 +14,8 @@ import { useIsMobile } from '../../lib/useIsMobile'
 import { plural } from '../../lib/format'
 import './community.css'
 import './community.mobile.css'
+
+type CommunityMediaKind = 'avatar' | 'banner'
 
 // Оболочка конкретного сообщества: левый сабнав (Обзор/Обсуждения/Голосовые/Участники)
 // + область раздела (Outlet). Само сообщество прокидываем разделам через context Outlet'а.
@@ -30,11 +33,15 @@ export default function CommunityLayout() {
   const [editDescription, setEditDescription] = useState('')
   const [editAvatarUrl, setEditAvatarUrl] = useState<string | null>(null)
   const [editBannerUrl, setEditBannerUrl] = useState<string | null>(null)
+  const [editBannerFit, setEditBannerFit] = useState<ImageFitMode>('contain')
   const [editOnboardingEnabled, setEditOnboardingEnabled] = useState(false)
   const [editRules, setEditRules] = useState('')
   const [settingsTab, setSettingsTab] = useState<'general' | 'onboarding'>('general')
   const [isUpdating, setIsUpdating] = useState(false)
-  const [uploadingMedia, setUploadingMedia] = useState<'avatar' | 'banner' | null>(null)
+  const [uploadingMedia, setUploadingMedia] = useState<CommunityMediaKind | null>(null)
+  const [preparingMedia, setPreparingMedia] = useState<CommunityMediaKind | null>(null)
+  const [mediaCrop, setMediaCrop] = useState<{ kind: CommunityMediaKind; file: File } | null>(null)
+  const [mediaSourceFiles, setMediaSourceFiles] = useState<Partial<Record<CommunityMediaKind, File>>>({})
   const [isAcceptingRules, setIsAcceptingRules] = useState(false)
   const groupAvatarRef = useRef<HTMLInputElement>(null)
   const groupBannerRef = useRef<HTMLInputElement>(null)
@@ -92,6 +99,26 @@ export default function CommunityLayout() {
       resizeObserver?.disconnect()
     }
   }, [isMobile, location.pathname, community])
+
+  useEffect(() => {
+    if (!community || new URLSearchParams(location.search).get('settings') !== 'general') return
+    const role = community.members.find((member: any) => member.id === user.id)?.role
+    const canManage = community.ownerId === user.id || !!user.isAdmin || role === 'admin'
+    if (canManage) {
+      setEditName(community.name)
+      setEditDescription(community.description || '')
+      setEditAvatarUrl(community.avatarUrl || null)
+      setEditBannerUrl(community.bannerUrl || null)
+      setEditBannerFit(community.bannerFit || 'contain')
+      setEditOnboardingEnabled(community.onboardingEnabled || false)
+      setEditRules(community.rules || '')
+      setMediaCrop(null)
+      setMediaSourceFiles({})
+      setSettingsTab('general')
+      setSettingsOpen(true)
+    }
+    nav(location.pathname, { replace: true })
+  }, [community, location.pathname, location.search, nav, user.id, user.isAdmin])
 
   if (!community) {
     return (
@@ -197,6 +224,7 @@ export default function CommunityLayout() {
         description: editDescription,
         avatarUrl: editAvatarUrl,
         bannerUrl: editBannerUrl,
+        bannerFit: editBannerFit,
         onboardingEnabled: editOnboardingEnabled,
         rules: editRules
       }, token)
@@ -209,43 +237,60 @@ export default function CommunityLayout() {
     }
   }
 
-  async function uploadCommunityAvatar(e: ChangeEvent<HTMLInputElement>) {
+  function pickCommunityMedia(e: ChangeEvent<HTMLInputElement>, kind: CommunityMediaKind) {
     const input = e.currentTarget
     const file = e.target.files?.[0]
+    input.value = ''
     if (!file) return
     if (file.size > 5 * 1024 * 1024) {
-      input.value = ''
       return alert('Файл слишком большой (до 5 МБ)')
     }
+    setMediaSourceFiles((current) => ({ ...current, [kind]: file }))
+    setMediaCrop({ kind, file })
+  }
+
+  async function uploadCommunityMedia(file: File, fit?: ImageFitMode) {
+    const kind = mediaCrop?.kind
+    if (!kind) return
+    setMediaCrop(null)
     try {
-      setUploadingMedia('avatar')
+      setUploadingMedia(kind)
       const res = await api.uploadFile(file, token)
-      setEditAvatarUrl(res.url)
-    } catch (err) {
-      alert('Не удалось загрузить аватар')
+      if (kind === 'avatar') setEditAvatarUrl(res.url)
+      else {
+        setEditBannerUrl(res.url)
+        if (fit) setEditBannerFit(fit)
+      }
+    } catch {
+      alert(kind === 'avatar' ? 'Не удалось загрузить аватар' : 'Не удалось загрузить обложку')
     } finally {
       setUploadingMedia(null)
-      input.value = ''
     }
   }
 
-  async function uploadCommunityBanner(e: ChangeEvent<HTMLInputElement>) {
-    const input = e.currentTarget
-    const file = e.target.files?.[0]
-    if (!file) return
-    if (file.size > 5 * 1024 * 1024) {
-      input.value = ''
-      return alert('Файл слишком большой (до 5 МБ)')
+  async function editCommunityMedia(kind: CommunityMediaKind) {
+    const sourceFile = mediaSourceFiles[kind]
+    if (sourceFile) {
+      setMediaCrop({ kind, file: sourceFile })
+      return
     }
+
+    const currentUrl = kind === 'avatar' ? editAvatarUrl : editBannerUrl
+    if (!currentUrl || preparingMedia) return
+    setPreparingMedia(kind)
     try {
-      setUploadingMedia('banner')
-      const res = await api.uploadFile(file, token)
-      setEditBannerUrl(res.url)
-    } catch (err) {
-      alert('Не удалось загрузить баннер')
+      const response = await fetch(fileUrl(currentUrl))
+      if (!response.ok) throw new Error('download failed')
+      const blob = await response.blob()
+      const file = new File([blob], kind === 'avatar' ? 'community-avatar.webp' : 'community-cover.webp', {
+        type: blob.type || 'image/webp',
+      })
+      setMediaSourceFiles((current) => ({ ...current, [kind]: file }))
+      setMediaCrop({ kind, file })
+    } catch {
+      alert('Не удалось открыть изображение для редактирования')
     } finally {
-      setUploadingMedia(null)
-      input.value = ''
+      setPreparingMedia(null)
     }
   }
 
@@ -267,14 +312,19 @@ export default function CommunityLayout() {
     setEditDescription(activeCommunity.description || '')
     setEditAvatarUrl(activeCommunity.avatarUrl || null)
     setEditBannerUrl(activeCommunity.bannerUrl || null)
+    setEditBannerFit(activeCommunity.bannerFit || 'contain')
     setEditOnboardingEnabled(activeCommunity.onboardingEnabled || false)
     setEditRules(activeCommunity.rules || '')
+    setMediaCrop(null)
+    setMediaSourceFiles({})
     setSettingsTab('general')
     setSettingsOpen(true)
   }
 
   function renderSettingsModal() {
     return (
+      <>
+      {!mediaCrop && (
       <Modal title="Настройки сообщества" onClose={() => setSettingsOpen(false)} width={560} className="cmu-settings-modal">
         <form className="cmu-settings-form" onSubmit={handleUpdateCommunity}>
           <div className="cmu-settings-tabs" role="tablist" aria-label="Разделы настроек">
@@ -311,10 +361,17 @@ export default function CommunityLayout() {
               </div>
 
               <div className="cmu-settings-preview">
-                <div
-                  className={cx('cmu-settings-preview-cover', !editBannerUrl && 'empty')}
-                  style={{ backgroundImage: editBannerUrl ? `linear-gradient(180deg, rgba(8, 9, 15, 0.04), rgba(8, 9, 15, 0.72)), url(${fileUrl(editBannerUrl)})` : undefined }}
-                >
+                <div className={cx('cmu-settings-preview-cover', !editBannerUrl && 'empty', editBannerUrl && `fit-${editBannerFit}`)}>
+                  {editBannerUrl && (
+                    <>
+                      <div
+                        className="cmu-settings-preview-backdrop"
+                        aria-hidden="true"
+                        style={{ backgroundImage: `url(${fileUrl(editBannerUrl)})` }}
+                      />
+                      <img className={cx('cmu-settings-preview-image', `fit-${editBannerFit}`)} src={fileUrl(editBannerUrl)} alt="" />
+                    </>
+                  )}
                   {!editBannerUrl && <Icon name="image" size={24} />}
                 </div>
                 <div className="cmu-settings-preview-info">
@@ -340,12 +397,26 @@ export default function CommunityLayout() {
                     </div>
                   </div>
                   <div className="cmu-media-actions">
-                    <input type="file" hidden accept="image/png, image/jpeg, image/webp" ref={groupAvatarRef} onChange={uploadCommunityAvatar} />
-                    <button type="button" className="cmu-media-action" disabled={isUpdating || uploadingMedia !== null} onClick={() => groupAvatarRef.current?.click()}>
-                      <Icon name="image" size={16} /> {uploadingMedia === 'avatar' ? 'Загрузка…' : editAvatarUrl ? 'Заменить' : 'Загрузить'}
+                    <input type="file" hidden accept="image/png, image/jpeg, image/webp" ref={groupAvatarRef} onChange={(e) => pickCommunityMedia(e, 'avatar')} />
+                    <button
+                      type="button"
+                      className="cmu-media-action"
+                      disabled={isUpdating || uploadingMedia !== null || preparingMedia !== null}
+                      onClick={() => editAvatarUrl ? void editCommunityMedia('avatar') : groupAvatarRef.current?.click()}
+                    >
+                      <Icon name={editAvatarUrl ? 'gear' : 'image'} size={16} />{' '}
+                      {uploadingMedia === 'avatar' ? 'Загрузка…' : preparingMedia === 'avatar' ? 'Открываем…' : editAvatarUrl ? 'Настроить' : 'Загрузить'}
                     </button>
                     {editAvatarUrl && (
-                      <button type="button" className="cmu-media-action danger" onClick={() => setEditAvatarUrl(null)} aria-label="Удалить аватар">
+                      <button type="button" className="cmu-media-action compact" disabled={isUpdating || uploadingMedia !== null || preparingMedia !== null} onClick={() => groupAvatarRef.current?.click()} aria-label="Выбрать другой аватар" title="Выбрать другой файл">
+                        <Icon name="image" size={16} />
+                      </button>
+                    )}
+                    {editAvatarUrl && (
+                      <button type="button" className="cmu-media-action danger" onClick={() => {
+                        setEditAvatarUrl(null)
+                        setMediaSourceFiles((current) => ({ ...current, avatar: undefined }))
+                      }} aria-label="Удалить аватар">
                         <Icon name="trash" size={16} />
                       </button>
                     )}
@@ -355,7 +426,7 @@ export default function CommunityLayout() {
                 <div className="cmu-media-card">
                   <div className="cmu-media-card-head">
                     <div
-                      className={cx('cmu-media-thumb', 'banner', !editBannerUrl && 'empty')}
+                      className={cx('cmu-media-thumb', 'banner', !editBannerUrl && 'empty', editBannerUrl && `fit-${editBannerFit}`)}
                       style={{ backgroundImage: editBannerUrl ? `url(${fileUrl(editBannerUrl)})` : undefined }}
                     >
                       {!editBannerUrl && <Icon name="image" size={20} />}
@@ -366,12 +437,27 @@ export default function CommunityLayout() {
                     </div>
                   </div>
                   <div className="cmu-media-actions">
-                    <input type="file" hidden accept="image/png, image/jpeg, image/webp" ref={groupBannerRef} onChange={uploadCommunityBanner} />
-                    <button type="button" className="cmu-media-action" disabled={isUpdating || uploadingMedia !== null} onClick={() => groupBannerRef.current?.click()}>
-                      <Icon name="image" size={16} /> {uploadingMedia === 'banner' ? 'Загрузка…' : editBannerUrl ? 'Заменить' : 'Загрузить'}
+                    <input type="file" hidden accept="image/png, image/jpeg, image/webp" ref={groupBannerRef} onChange={(e) => pickCommunityMedia(e, 'banner')} />
+                    <button
+                      type="button"
+                      className="cmu-media-action"
+                      disabled={isUpdating || uploadingMedia !== null || preparingMedia !== null}
+                      onClick={() => editBannerUrl ? void editCommunityMedia('banner') : groupBannerRef.current?.click()}
+                    >
+                      <Icon name={editBannerUrl ? 'gear' : 'image'} size={16} />{' '}
+                      {uploadingMedia === 'banner' ? 'Загрузка…' : preparingMedia === 'banner' ? 'Открываем…' : editBannerUrl ? 'Настроить' : 'Загрузить'}
                     </button>
                     {editBannerUrl && (
-                      <button type="button" className="cmu-media-action danger" onClick={() => setEditBannerUrl(null)} aria-label="Удалить обложку">
+                      <button type="button" className="cmu-media-action compact" disabled={isUpdating || uploadingMedia !== null || preparingMedia !== null} onClick={() => groupBannerRef.current?.click()} aria-label="Выбрать другую обложку" title="Выбрать другой файл">
+                        <Icon name="image" size={16} />
+                      </button>
+                    )}
+                    {editBannerUrl && (
+                      <button type="button" className="cmu-media-action danger" onClick={() => {
+                        setEditBannerUrl(null)
+                        setEditBannerFit('contain')
+                        setMediaSourceFiles((current) => ({ ...current, banner: undefined }))
+                      }} aria-label="Удалить обложку">
                         <Icon name="trash" size={16} />
                       </button>
                     )}
@@ -422,12 +508,23 @@ export default function CommunityLayout() {
 
           <div className="cmu-set-footer">
             <button type="button" className="fr-btn" onClick={() => setSettingsOpen(false)}>Отмена</button>
-            <button type="submit" className="fr-btn-primary" disabled={isUpdating || uploadingMedia !== null || editName.trim().length < 2}>
-              {isUpdating ? 'Сохраняем…' : uploadingMedia ? 'Загружаем файл…' : 'Сохранить изменения'}
+            <button type="submit" className="fr-btn-primary" disabled={isUpdating || uploadingMedia !== null || preparingMedia !== null || editName.trim().length < 2}>
+              {isUpdating ? 'Сохраняем…' : uploadingMedia ? 'Загружаем файл…' : preparingMedia ? 'Открываем изображение…' : 'Сохранить изменения'}
             </button>
           </div>
         </form>
       </Modal>
+      )}
+      {mediaCrop && (
+        <AvatarCropModal
+          file={mediaCrop.file}
+          mode={mediaCrop.kind}
+          initialFit={mediaCrop.kind === 'banner' ? editBannerFit : undefined}
+          onClose={() => setMediaCrop(null)}
+          onApply={(file, fit) => void uploadCommunityMedia(file, fit)}
+        />
+      )}
+      </>
     )
   }
 
@@ -454,12 +551,7 @@ export default function CommunityLayout() {
       <>
         <div className="cmm-layout">
           <div className="cmm-topbar">
-            <header className="cmm-header" style={{
-            backgroundImage: community.bannerUrl ? `linear-gradient(rgba(0,0,0,0.5), rgba(0,0,0,0.8)), url(${fileUrl(community.bannerUrl)})` : undefined,
-            backgroundSize: 'cover',
-            backgroundPosition: 'center',
-            textShadow: community.bannerUrl ? '0 1px 2px rgba(0,0,0,0.8)' : undefined
-          }}>
+            <header className="cmm-header">
             <button className="cmm-back" onClick={() => nav('/communities')} aria-label="Назад">
               <Icon name="chevron-left" size={22} />
             </button>
@@ -563,8 +655,9 @@ export default function CommunityLayout() {
         </button>
         <div className="cmu-srv" style={{
           backgroundImage: community.bannerUrl ? `linear-gradient(rgba(0,0,0,0.5), rgba(0,0,0,0.8)), url(${fileUrl(community.bannerUrl)})` : undefined,
-          backgroundSize: 'cover',
+          backgroundSize: community.bannerFit === 'stretch' ? '100% 100%' : community.bannerFit === 'contain' ? 'contain' : 'cover',
           backgroundPosition: 'center',
+          backgroundRepeat: 'no-repeat',
           borderBottom: community.bannerUrl ? 'none' : undefined,
           textShadow: community.bannerUrl ? '0 1px 2px rgba(0,0,0,0.8)' : undefined
         }}>

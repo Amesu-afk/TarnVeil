@@ -93,6 +93,7 @@ export async function inviteRoutes(app: FastifyInstance) {
         description: true,
         avatarUrl: true,
         bannerUrl: true,
+        bannerFit: true,
         rules: true,
         onboardingEnabled: true,
         categories: true,

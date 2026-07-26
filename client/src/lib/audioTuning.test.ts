@@ -1,13 +1,21 @@
 import { describe, expect, it } from 'vitest'
 import {
+  alignedAudioStartupDelay,
+  androidAudioProcessing,
   asError,
+  audioLevelFromStats,
   browserNoiseSuppression,
   cameraConstraints,
+  clampUserVolume,
+  configureVoiceLimiter,
+  hasActiveVoiceSession,
   isNeuralMode,
   mediaConstraints,
   micGraphNeeded,
   sameSet,
   selfIsSpeaking,
+  speakingWithHold,
+  SPEAKING_HOLD_MS,
   SPEAKING_RMS,
   standardDeviation,
   transmitGateOpen,
@@ -19,6 +27,69 @@ const off: AudioProcessingOptions = {
   noiseSuppression: 'off',
   autoGainControl: false,
 }
+
+describe('платформенная политика звука', () => {
+  it('на Android закрепляет эходав, шумодав и автоусиление', () => {
+    expect(androidAudioProcessing()).toEqual({
+      echoCancellation: true,
+      noiseSuppression: 'browser',
+      autoGainControl: true,
+    })
+  })
+
+  it('включает разговорный режим и для звонка, и для любой голосовой комнаты', () => {
+    expect(hasActiveVoiceSession(null, null)).toBe(false)
+    expect(hasActiveVoiceSession('voice-room', null)).toBe(true)
+    expect(hasActiveVoiceSession('spatial:server', null)).toBe(true)
+    expect(hasActiveVoiceSession(null, 'outgoing')).toBe(true)
+  })
+})
+
+describe('безопасное усиление', () => {
+  it('не обещает громкость воспроизведения выше возможностей HTMLAudioElement', () => {
+    expect(clampUserVolume(-1)).toBe(0)
+    expect(clampUserVolume(0.65)).toBe(0.65)
+    expect(clampUserVolume(2)).toBe(1)
+    expect(clampUserVolume(Number.NaN)).toBe(1)
+  })
+
+  it('настраивает единый быстрый лимитер для звонка и теста микрофона', () => {
+    const limiter = {
+      threshold: { value: 0 },
+      knee: { value: 0 },
+      ratio: { value: 0 },
+      attack: { value: 0 },
+      release: { value: 0 },
+    } as DynamicsCompressorNode
+
+    expect(configureVoiceLimiter(limiter)).toBe(limiter)
+    expect(limiter.threshold.value).toBe(-3)
+    expect(limiter.knee.value).toBe(0)
+    expect(limiter.ratio.value).toBe(20)
+    expect(limiter.attack.value).toBe(0.003)
+    expect(limiter.release.value).toBe(0.12)
+  })
+})
+
+describe('буфер нейрошумодава', () => {
+  it('выравнивает кадр RNNoise 480 под рендер-квант 128 без промежуточного провала', () => {
+    const frame = 480
+    const quantum = 128
+    let pending = 0
+    let buffered = alignedAudioStartupDelay(frame, quantum)
+
+    expect(buffered).toBe(512)
+    for (let block = 0; block < 200; block++) {
+      pending += quantum
+      while (pending >= frame) {
+        pending -= frame
+        buffered += frame
+      }
+      expect(buffered).toBeGreaterThanOrEqual(quantum)
+      buffered -= quantum
+    }
+  })
+})
 
 describe('standardDeviation как признак акустической заводки', () => {
   // Пороги детектора из tarnMediaTransport: окно 10 отсчётов, «залипло у потолка»
@@ -194,6 +265,41 @@ describe('обводка говорящего у самого себя', () => {
 
   it('не обманывает при закрытом гейте (рация не нажата, голос не сработал)', () => {
     expect(selfIsSpeaking(0.5, false, false)).toBe(false)
+  })
+})
+
+describe('стабильная обводка говорящего', () => {
+  it('удерживает обводку в короткой паузе между словами', () => {
+    const activeUntil = new Map<string, number>()
+
+    expect(speakingWithHold(new Set(['alice']), activeUntil, 1_000)).toEqual(new Set(['alice']))
+    expect(speakingWithHold(new Set(), activeUntil, 1_000 + SPEAKING_HOLD_MS - 1)).toEqual(new Set(['alice']))
+    expect(speakingWithHold(new Set(), activeUntil, 1_000 + SPEAKING_HOLD_MS)).toEqual(new Set())
+  })
+
+  it('продлевает обводку по каждому новому фрагменту речи', () => {
+    const activeUntil = new Map<string, number>()
+
+    speakingWithHold(new Set(['alice']), activeUntil, 1_000)
+    speakingWithHold(new Set(['alice']), activeUntil, 1_300)
+    expect(speakingWithHold(new Set(), activeUntil, 1_300 + SPEAKING_HOLD_MS - 1)).toEqual(new Set(['alice']))
+  })
+})
+
+describe('уровень речи из WebRTC-статистики', () => {
+  it('использует прямой audioLevel, когда браузер его отдаёт', () => {
+    expect(audioLevelFromStats(0.25, { energy: 4, duration: 8 }, null)).toBe(0.25)
+  })
+
+  it('восстанавливает RMS из прироста энергии на Android', () => {
+    const previous = { energy: 1, duration: 10 }
+    const current = { energy: 1.04, duration: 11 }
+    expect(audioLevelFromStats(null, current, previous)).toBeCloseTo(0.2, 6)
+  })
+
+  it('не считает сброшенные или неподвижные счётчики голосом', () => {
+    expect(audioLevelFromStats(null, { energy: 1, duration: 10 }, null)).toBeNull()
+    expect(audioLevelFromStats(null, { energy: 1, duration: 10 }, { energy: 1, duration: 10 })).toBe(0)
   })
 })
 

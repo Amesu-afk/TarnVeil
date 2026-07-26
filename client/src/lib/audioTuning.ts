@@ -10,7 +10,7 @@
 //   'neural' — RNNoise: полосовые множители, ~85 тыс. параметров, задержка ~10 мс.
 //              Берёт стационарный шум, против чужих голосов почти бессилен.
 //   'deep'   — DeepFilterNet 3: фильтрация по бинам, вытягивает нестационарный шум,
-//              но 24 МБ ассетов и задержка ~31 мс.
+//              но 24 МБ ассетов и задержка около 40 мс.
 //
 // Оба требуют прогона звука через Web Audio (см. micGraphNeeded).
 export type NoiseSuppressionMode = 'off' | 'browser' | 'neural' | 'deep'
@@ -24,6 +24,41 @@ export interface AudioProcessingOptions {
   echoCancellation: boolean
   noiseSuppression: NoiseSuppressionMode
   autoGainControl: boolean
+}
+
+// Android keeps the microphone on the direct WebRTC path. Its voice processing
+// is therefore a platform policy rather than three optional effects: disabling
+// any of them commonly reintroduces speaker echo or unstable input levels.
+export function androidAudioProcessing(): AudioProcessingOptions {
+  return {
+    echoCancellation: true,
+    noiseSuppression: 'browser',
+    autoGainControl: true,
+  }
+}
+
+export function hasActiveVoiceSession(voiceChannelId: string | null, personalCallStatus: string | null): boolean {
+  return voiceChannelId !== null || personalCallStatus !== null
+}
+
+export function alignedAudioStartupDelay(frameSize: number, renderQuantum: number): number {
+  if (frameSize <= 0 || renderQuantum <= 0) return 0
+  return Math.ceil(frameSize / renderQuantum) * renderQuantum
+}
+
+export const MAX_USER_VOLUME = 1
+
+export function clampUserVolume(volume: number): number {
+  return Number.isFinite(volume) ? Math.max(0, Math.min(MAX_USER_VOLUME, volume)) : 1
+}
+
+export function configureVoiceLimiter(limiter: DynamicsCompressorNode): DynamicsCompressorNode {
+  limiter.threshold.value = -3
+  limiter.knee.value = 0
+  limiter.ratio.value = 20
+  limiter.attack.value = 0.003
+  limiter.release.value = 0.12
+  return limiter
 }
 
 export function asError(value: unknown, fallback: string): Error {
@@ -76,6 +111,46 @@ export function cameraConstraints(deviceId?: string): MediaTrackConstraints {
 // для чужих дорожек и для собственного микрофона — иначе своя обводка загоралась бы
 // раньше или позже, чем её видят остальные.
 export const SPEAKING_RMS = 0.035
+export const SPEAKING_HOLD_MS = 480
+
+export interface AudioEnergySnapshot {
+  energy: number
+  duration: number
+}
+
+// Some browsers expose audioLevel directly, while Android WebView commonly
+// exposes only cumulative energy counters. Convert either shape to the same
+// normalized RMS value used by the Web Audio analysers.
+export function audioLevelFromStats(
+  audioLevel: number | null,
+  current: AudioEnergySnapshot,
+  previous: AudioEnergySnapshot | null,
+): number | null {
+  if (audioLevel !== null && Number.isFinite(audioLevel)) {
+    return Math.max(0, Math.min(1, audioLevel))
+  }
+  if (!previous) return null
+  const energyDelta = current.energy - previous.energy
+  const durationDelta = current.duration - previous.duration
+  if (energyDelta <= 0 || durationDelta <= 0) return 0
+  return Math.min(1, Math.sqrt(energyDelta / durationDelta))
+}
+
+// Speech naturally drops below the RMS threshold between syllables. Keep the
+// visual state alive briefly so the outline follows a phrase instead of
+// flickering on individual audio frames.
+export function speakingWithHold(
+  detected: ReadonlySet<string>,
+  activeUntil: Map<string, number>,
+  now: number,
+  holdMs = SPEAKING_HOLD_MS,
+): Set<string> {
+  for (const username of detected) activeUntil.set(username, now + holdMs)
+  for (const [username, deadline] of activeUntil) {
+    if (deadline <= now) activeUntil.delete(username)
+  }
+  return new Set(activeUntil.keys())
+}
 
 // Показывать ли обводку САМОМУ говорящему. Недостаточно «уровень выше порога»: в mute
 // или при закрытом гейте (рация не нажата, активация голосом не сработала) голос наружу

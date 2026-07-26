@@ -4,7 +4,8 @@ import { appOrigin } from './api'
 // Подключение DeepFilterNet 3 к графу микрофона — сильный режим шумоподавления.
 // В отличие от RNNoise (см. noiseSuppressor.ts) это не полосовые множители, а комплексная
 // фильтрация по бинам, поэтому он вытягивает нестационарный шум: щелчки, стук, фон улицы.
-// Плата — 24 МБ ассетов и задержка ~31 мс против ~10 у RNNoise (замерено на стенде).
+// Плата — 24 МБ ассетов и задержка около 40 мс против ~11 у RNNoise: небольшой
+// дополнительный буфер нужен, чтобы кадры модели 480 не рвали рендер-блоки по 128.
 //
 // Узел встаёт в тот же разрыв: source → [шумодав] → gain → analyser → destination.
 
@@ -27,10 +28,35 @@ function assetBase(): string {
 // Одно ядро на приложение: держит скомпилированный wasm и байты модели. Качать 24 МБ
 // повторно не за что — микрофон перезапускается часто.
 let corePromise: Promise<DeepFilterNet3Core | null> | null = null
+const INITIALIZATION_TIMEOUT_MS = 15_000
+
+// Вендорный AssetLoader не принимает AbortSignal, поэтому физически отменить уже
+// начатый fetch нельзя. Но ограничиваем ожидание, которое блокирует запуск
+// микрофона: по истечении дедлайна транспорт честно перейдёт на browser fallback,
+// а поздний результат будет проигнорирован и следующий выбор режима попробует ещё раз.
+function initializeWithinTimeout(core: DeepFilterNet3Core): Promise<DeepFilterNet3Core | null> {
+  return new Promise((resolve) => {
+    let settled = false
+    let timeout: ReturnType<typeof setTimeout> | null = null
+    const finish = (result: DeepFilterNet3Core | null) => {
+      if (settled) return
+      settled = true
+      if (timeout !== null) clearTimeout(timeout)
+      resolve(result)
+    }
+
+    timeout = setTimeout(() => finish(null), INITIALIZATION_TIMEOUT_MS)
+    void core.initialize().then(
+      () => finish(core),
+      () => finish(null)
+    )
+  })
+}
 
 async function getCore(): Promise<DeepFilterNet3Core | null> {
-  if (!corePromise) {
-    corePromise = (async () => {
+  let pending = corePromise
+  if (!pending) {
+    pending = (async () => {
       try {
         // Грузим вендорный файл лениво: внутри него ~18 КБ кода воркета, и висеть в
         // общем чанке звонка ради тех, кто этот режим не включал, ему незачем.
@@ -42,16 +68,16 @@ async function getCore(): Promise<DeepFilterNet3Core | null> {
         })
         // Здесь качаются ассеты и компилируется wasm — самая рискованная часть, и она
         // честно бросает: нет сети, не залиты файлы, нет SIMD в браузере.
-        await core.initialize()
-        return core
+        return await initializeWithinTimeout(core)
       } catch {
         return null
       }
     })()
+    corePromise = pending
   }
-  const core = await corePromise
+  const core = await pending
   // Неудачу не запоминаем: сеть могла моргнуть, следующее включение микрофона повторит.
-  if (!core) corePromise = null
+  if (!core && corePromise === pending) corePromise = null
   return core
 }
 
@@ -65,18 +91,34 @@ async function getCore(): Promise<DeepFilterNet3Core | null> {
 // Переподключать один и тот же узел безопасно: с отключённым входом его process()
 // просто ничего не делает.
 const nodes = new WeakMap<BaseAudioContext, AudioWorkletNode>()
+const WORKLET_READY_TIMEOUT_MS = 5_000
 
 export function deepFilterSupported(ctx: BaseAudioContext): boolean {
   return typeof AudioWorkletNode !== 'undefined' && !!ctx.audioWorklet && ctx.sampleRate === REQUIRED_SAMPLE_RATE
 }
 
+function waitForWorkletReady(node: AudioWorkletNode): Promise<boolean> {
+  return new Promise((resolve) => {
+    let settled = false
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const finish = (ready: boolean) => {
+      if (settled) return
+      settled = true
+      if (timer !== null) clearTimeout(timer)
+      node.port.onmessage = null
+      resolve(ready)
+    }
+    timer = setTimeout(() => finish(false), WORKLET_READY_TIMEOUT_MS)
+    node.port.onmessage = (event: MessageEvent) => {
+      const data = event.data as { type?: string }
+      if (data?.type === 'ready') finish(true)
+      else if (data?.type === 'error') finish(false)
+    }
+  })
+}
+
 // null — среда не тянет или ассеты недоступны. Вызывающий строит граф без шумодава и
 // показывает это в настройках честно.
-//
-// ОГОВОРКА: в отличие от RNNoise мы НЕ ждём подтверждения из воркета — вендорный
-// процессор при внутренней ошибке молча уходит в проброс, не сообщая наружу. Окно для
-// такой тихой неудачи узкое: всё тяжёлое (загрузка + WebAssembly.compile) происходит
-// в главном потоке выше и бросает по-настоящему.
 export async function createDeepFilterNode(ctx: BaseAudioContext): Promise<AudioWorkletNode | null> {
   if (!deepFilterSupported(ctx)) return null
   const cached = nodes.get(ctx)
@@ -85,6 +127,10 @@ export async function createDeepFilterNode(ctx: BaseAudioContext): Promise<Audio
   if (!core) return null
   try {
     const node = await core.createAudioWorkletNode(ctx)
+    if (!await waitForWorkletReady(node)) {
+      node.disconnect()
+      return null
+    }
     nodes.set(ctx, node)
     return node
   } catch {

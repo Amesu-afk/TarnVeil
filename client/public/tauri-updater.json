@@ -1,10 +1,10 @@
 {
-  "version": "1.10.0",
-  "notes": "Все звонки идут через собственный сервер TarnMedia — прежний медиа-бэкенд полностью убран.\nБлокировка и смена пароля немедленно завершают активные звонки на всех устройствах.\nНастройки открываются поверх экрана звонка и больше не захватывают микрофон повторно.\nРация и активация голосом теперь работают во время звонка.",
-  "pub_date": "2026-07-21T12:00:00Z",
+  "version": "1.10.1",
+  "notes": "Сообщества получили крупные адаптивные обложки, корректные аватары, предпросмотр и редактор изображения без обязательной обрезки.\nКарточки сообществ раскрываются при наведении, а текстовые и голосовые комнаты теперь различаются визуально и открываются по клику.\nУчастники голосовой комнаты отображаются отдельным списком с состоянием микрофона и стабильной подсветкой активного говорящего.\nАудиотракт переработан: шумоподавление, эхоподавление и усиление больше не конфликтуют, нейросетевые фильтры подтверждают готовность, а лимитер защищает от перегрузки.",
+  "pub_date": "2026-07-26T12:00:00Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSbE42b1dKeHljb096WTBSQUxmRzhxRGtzVGRwQW1QME05bnp1MVZiZmZZdDY4cktmaEJ0Tzh5Q1Nya1hvYXF2THJ2T3owMWg1UnlPdEhOR3NIc1J6czJyalRibExCSFFZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzg1MDA5MjczCWZpbGU6VGFyblZlaWwgVGF1cmkgQmV0YV8xLjEwLjBfeDY0LXNldHVwLmV4ZQpxSFRFT05EUXRjNmYvUHRwT2tQZUZqelZqQmh3elFhRUZlZTBxQVFQejVZaFJMUlFpc3BGMUlFZThCa0piZG1tOEhLZHhGUlArZXZGZWhYYzkxcFhCZz09Cg==",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSbE42b1dKeHljb0NLMy96dEJjeXlocEM3bmEzRWczYXlraHVtTk1XU0ZBUDlFS2NsTzl2cHJHZ1BIdFMrZlltVW9VRGRPdk5xSDJOYUxra3FPSEdDY3ptTHlSUk5oQ0FNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzg1MDY5NTEwCWZpbGU6VGFyblZlaWwgVGF1cmkgQmV0YV8xLjEwLjFfeDY0LXNldHVwLmV4ZQpOSVhDbDUvQ3ZJaEkvbXdVeDNabTliS2ZCaXo3bXJoajd5aEgreVAweTRUdTM5TXhpbzVCcHgyUTBtMWlicEgzcE1rZVdicTNQRW13Ly91TU4xNEFBQT09Cg==",
       "url": "https://tarnveil.ru/download/tarnveil-tauri-setup.exe"
     }
   }

@@ -11,6 +11,7 @@ import { useAppCtx } from '../app/AppContext'
 import { useAppData, type PersonUser } from '../app/AppData'
 import { useVoiceCtx } from '../app/VoiceProvider'
 import { useIsMobile } from '../lib/useIsMobile'
+import { MAX_USER_VOLUME } from '../lib/audioTuning'
 import type { CallVideo, CallParticipant } from '../lib/useVoice'
 import './call.css'
 
@@ -498,7 +499,7 @@ export default function CallScreen() {
                     <input
                       type="range"
                       min={0}
-                      max={200}
+                      max={MAX_USER_VOLUME * 100}
                       step={5}
                       value={vol}
                       onChange={(e) => v.setUserVolume(p.username, Number(e.target.value) / 100)}

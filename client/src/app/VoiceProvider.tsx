@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
+import { Capacitor } from '@capacitor/core'
 import {
   useVoice,
   DEFAULT_VOICE_TUNING,
@@ -9,6 +10,7 @@ import {
   type VoiceConnectionQuality,
   type VoiceTuning,
 } from '../lib/useVoice'
+import { androidAudioProcessing, hasActiveVoiceSession } from '../lib/audioTuning'
 import { useSpatial, type SpatialApi } from '../lib/useSpatial'
 import { startRingtone, stopRingtone } from '../lib/sounds'
 import { setNativeCallAudioActive } from '../lib/nativeCallAudio'
@@ -67,7 +69,7 @@ interface VoiceCtxValue {
   setMicId: (id: string) => void
   setSpkId: (id: string) => void
   setCamId: (id: string) => void
-  // обработка микрофона (шумо-/эхоподавление, автоусиление) — применяется к следующему включению микрофона
+  // обработка микрофона (шумо-/эхоподавление, автоусиление) — применяется сразу; при активном звонке микрофон кратко перезапускается
   audioProcessing: AudioProcessing
   setAudioProcessing: (p: AudioProcessing) => void
   // тонкая настройка микрофона: активация голосом/рация, порог, усиление входа (TarnMedia)
@@ -104,6 +106,25 @@ const DEFAULT_AUDIO_PROCESSING: AudioProcessing = {
   autoGainControl: true,
 }
 
+// Этот предикат должен совпадать с прямым аудиопутём TarnMedia: Android WebView и
+// Android-браузер не пропускают микрофон через Web Audio, чтобы не потерять AEC.
+// Экспортируем его для настроек, чтобы UI не обещал режимы, которые транспорт не
+// сможет включить.
+export function isAndroidAudioPath(): boolean {
+  return Capacitor.getPlatform() === 'android'
+    || (typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent))
+}
+
+function normalizeAudioProcessing(processing: AudioProcessing): AudioProcessing {
+  if (!isAndroidAudioPath()) return processing
+  const normalized = androidAudioProcessing()
+  return (
+    processing.echoCancellation === normalized.echoCancellation
+    && processing.noiseSuppression === normalized.noiseSuppression
+    && processing.autoGainControl === normalized.autoGainControl
+  ) ? processing : normalized
+}
+
 // До версии с единым режимом настройка хранилась двумя флагами: noiseSuppression
 // (браузерный) и rnnoise (нейросетевой) — их можно было включить одновременно.
 // Разворачиваем старую пару в один режим, отдавая приоритет нейросетевому.
@@ -115,9 +136,10 @@ function migrateNoiseSuppression(stored: unknown, rnnoise: unknown): NoiseSuppre
 }
 
 function readAudioProcessing(): AudioProcessing {
+  let processing: AudioProcessing
   try {
     const s = JSON.parse(localStorage.getItem('audioProcessing') || '{}')
-    return {
+    processing = {
       echoCancellation: s.echoCancellation ?? true,
       noiseSuppression: migrateNoiseSuppression(s.noiseSuppression, s.rnnoise),
       autoGainControl: s.autoGainControl ?? true,
@@ -125,6 +147,17 @@ function readAudioProcessing(): AudioProcessing {
   } catch {
     return { ...DEFAULT_AUDIO_PROCESSING }
   }
+  const normalized = normalizeAudioProcessing(processing)
+  // Android-настройки нельзя оставлять расходящимися с прямым системным путём:
+  // транспорт всё равно требует AEC/NS/AGC, а UI иначе покажет неработающий выбор.
+  if (normalized !== processing) {
+    try {
+      localStorage.setItem('audioProcessing', JSON.stringify(normalized))
+    } catch {
+      /* приватный режим — оставим нормализованное состояние только в памяти */
+    }
+  }
+  return normalized
 }
 
 function readVoiceTuning(): VoiceTuning {
@@ -154,13 +187,11 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const [callSeconds, setCallSeconds] = useState(0)
   const [callExpanded, setCallExpanded] = useState(true)
 
-  // Только личный звонок переводит Android в разговорный аудиорежим. Голосовые
-  // каналы и пространственные комнаты продолжают работать как обычное медиа.
+  // Любая комната с живым микрофоном должна войти в Android voice-режим ДО
+  // захвата AudioRecord. Иначе WebRTC получает дорожку без аппаратного AEC.
   useEffect(() => {
-    // Для исходящего включаем режим уже во время дозвона: тогда WebRTC создаёт
-    // AudioTrack сразу в правильном системном потоке, а не после ответа собеседника.
-    void setNativeCallAudioActive(callStatus !== null)
-  }, [callStatus])
+    void setNativeCallAudioActive(hasActiveVoiceSession(voiceChannelId, callStatus))
+  }, [voiceChannelId, callStatus])
   useEffect(() => () => {
     void setNativeCallAudioActive(false)
   }, [])
@@ -171,9 +202,10 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const [camId, setCamIdState] = useState(() => localStorage.getItem('camId') || '')
   const [audioProcessing, setAudioProcessingState] = useState<AudioProcessing>(readAudioProcessing)
   const setAudioProcessing = (p: AudioProcessing) => {
-    setAudioProcessingState(p)
+    const normalized = normalizeAudioProcessing(p)
+    setAudioProcessingState(normalized)
     try {
-      localStorage.setItem('audioProcessing', JSON.stringify(p))
+      localStorage.setItem('audioProcessing', JSON.stringify(normalized))
     } catch {
       /* приватный режим — игнор */
     }

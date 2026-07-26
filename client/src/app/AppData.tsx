@@ -129,6 +129,7 @@ export interface Community {
   description?: string | null
   avatarUrl?: string | null
   bannerUrl?: string | null
+  bannerFit?: 'contain' | 'cover' | 'stretch'
   ownerId: string
   onboardingEnabled?: boolean
   rules?: string | null

@@ -2,15 +2,21 @@ import { createNoiseSuppressorNode } from './noiseSuppressor'
 import { createDeepFilterNode } from './deepFilterNet'
 import {
   asError,
+  audioLevelFromStats,
   cameraConstraints,
+  clampUserVolume,
+  configureVoiceLimiter,
   isNeuralMode,
   mediaConstraints,
   micGraphNeeded,
   sameSet,
   selfIsSpeaking,
+  speakingWithHold,
+  SPEAKING_HOLD_MS,
   SPEAKING_RMS,
   standardDeviation,
   transmitGateOpen,
+  type AudioEnergySnapshot,
   type AudioProcessingOptions,
   type TransmitMode,
 } from './audioTuning'
@@ -64,6 +70,10 @@ export interface TarnMediaTransportOptions {
   audioProcessing: AudioProcessingOptions
   // Усиление входа (%, 100 = без изменений) и режим передачи микрофона.
   micGain?: number
+  // These are deliberately constructor options: the initial capture starts
+  // before React has a chance to run the live-policy effect.
+  transmitMode?: TarnMediaTransmitMode
+  vadThreshold?: number
   webAudioMix: boolean
   // Android (и WebView, и мобильный браузер) требует прямых media-дорожек: любая
   // параллельная ветка Web Audio там доигрывается вторым, задержанным голосом и
@@ -123,6 +133,84 @@ interface RemoteAudio {
   analyser: AnalyserNode | null
   gain: GainNode | null
   silentGain: GainNode | null
+  previousAudioEnergy: AudioEnergySnapshot | null
+}
+
+interface AudioStatsLevel {
+  level: number | null
+  snapshot: AudioEnergySnapshot | null
+}
+
+function readAudioStatsLevel(
+  report: RTCStatsReport,
+  acceptedTypes: ReadonlySet<string>,
+  previous: AudioEnergySnapshot | null,
+): AudioStatsLevel {
+  let directLevel: number | null = null
+  let snapshot: AudioEnergySnapshot | null = null
+  report.forEach((stat) => {
+    const value = stat as RTCStats & {
+      type: string
+      kind?: string
+      mediaType?: string
+      audioLevel?: number
+      totalAudioEnergy?: number
+      totalSamplesDuration?: number
+    }
+    if (!acceptedTypes.has(value.type)) return
+    const kind = value.kind ?? value.mediaType
+    if (kind && kind !== 'audio') return
+
+    if (typeof value.audioLevel === 'number') {
+      directLevel = Math.max(directLevel ?? 0, value.audioLevel)
+    }
+    if (
+      typeof value.totalAudioEnergy === 'number'
+      && typeof value.totalSamplesDuration === 'number'
+      && (!snapshot || value.totalSamplesDuration >= snapshot.duration)
+    ) {
+      snapshot = {
+        energy: value.totalAudioEnergy,
+        duration: value.totalSamplesDuration,
+      }
+    }
+  })
+
+  if (directLevel === null && !snapshot) return { level: null, snapshot: null }
+  const current = snapshot ?? previous ?? { energy: 0, duration: 0 }
+  return {
+    level: audioLevelFromStats(directLevel, current, previous),
+    snapshot: current,
+  }
+}
+
+const REMOTE_SPEAKING_STATS = new Set(['inbound-rtp', 'track'])
+const LOCAL_SPEAKING_STATS = new Set(['media-source', 'audio-source', 'track', 'outbound-rtp'])
+
+interface MicrophoneCaptureRequest {
+  micId?: string
+  audioProcessing: AudioProcessingOptions
+  micGain: number
+  transmitMode: TarnMediaTransmitMode
+  vadThreshold: number
+}
+
+interface CapturedMicrophone {
+  track: MediaStreamTrack
+  rawTrack: MediaStreamTrack
+  denoiser: AudioWorkletNode | null
+  sourceNode: MediaStreamAudioSourceNode | null
+  gainNode: GainNode | null
+  limiter: DynamicsCompressorNode | null
+  analyser: AnalyserNode | null
+  destination: MediaStreamAudioDestinationNode | null
+  noiseSuppressor: boolean | null
+  connected: boolean
+}
+
+interface PreparedDenoiser {
+  node: AudioWorkletNode | null
+  active: boolean | null
 }
 
 const CONNECT_TIMEOUT_MS = 15_000
@@ -201,6 +289,7 @@ export class TarnMediaTransport {
   private trackAssignments = new Map<string, TrackAssignment>()
 
   private microphoneTrack: MediaStreamTrack | null = null
+  private microphoneCapture: CapturedMicrophone | null = null
   private cameraTrack: MediaStreamTrack | null = null
   private screenTrack: MediaStreamTrack | null = null
   private microphoneTransceiver: RTCRtpTransceiver | null = null
@@ -208,6 +297,12 @@ export class TarnMediaTransport {
   private screenTransceiver: RTCRtpTransceiver | null = null
   private publishSlotsInitialized = false
   private muted = false
+  // Restart requests may overlap while DeepFilter/WASM or a device prompt is
+  // pending. Every request gets a revision and runs through this queue so an
+  // older result can never replace (or tear down) the newer capture.
+  private microphoneRestartRevision = 0
+  private microphoneRestartChain: Promise<void> = Promise.resolve()
+  private microphoneRestartInFlight = false
 
   // Обработка микрофона: усиление входа + активация голосом/рация.
   // Граф source→gain→analyser→destination поднимаем только когда он нужен
@@ -223,6 +318,7 @@ export class TarnMediaTransport {
   private micRawTrack: MediaStreamTrack | null = null
   private micSourceNode: MediaStreamAudioSourceNode | null = null
   private micGainNode: GainNode | null = null
+  private micLimiter: DynamicsCompressorNode | null = null
   private micAnalyser: AnalyserNode | null = null
   private micDestination: MediaStreamAudioDestinationNode | null = null
 
@@ -249,6 +345,9 @@ export class TarnMediaTransport {
   private previousPackets: { received: number; lost: number } | null = null
   private pingSamples: number[] = []
   private lastSpeaking = new Set<string>()
+  private speakingUntil = new Map<string, number>()
+  private speakingSampleInFlight = false
+  private previousLocalSpeakingEnergy: AudioEnergySnapshot | null = null
 
   private feedbackTimer: ReturnType<typeof setInterval> | null = null
   private feedbackSamples: number[] = []
@@ -260,6 +359,9 @@ export class TarnMediaTransport {
     this.session = session
     this.options = options
     this.micGain = options.micGain ?? 100
+    this.transmitMode = options.androidAudioPath ? 'open' : options.transmitMode ?? 'open'
+    this.vadThreshold = Math.max(0, Math.min(1, options.vadThreshold ?? 0.06))
+    this.recomputeGate()
   }
 
   get participantId(): string {
@@ -272,7 +374,7 @@ export class TarnMediaTransport {
     if (this.session.protocolVersion !== 1) throw new Error(`Версия протокола TarnMedia ${this.session.protocolVersion} не поддерживается`)
 
     try {
-      await this.replaceMicrophoneTrack(await this.captureMicrophone())
+      await this.restartMicrophone(this.options.micId, this.options.audioProcessing)
     } catch (error) {
       this.options.onMicError(asError(error, 'Не удалось получить доступ к микрофону'))
     }
@@ -331,6 +433,8 @@ export class TarnMediaTransport {
   close() {
     if (this.closedByClient) return
     this.closedByClient = true
+    this.invalidatePendingMicrophoneRestart()
+    this.microphoneRestartInFlight = false
     this.clearTimers()
     this.connectReject?.(new Error('Подключение TarnMedia отменено'))
     this.connectResolve = null
@@ -365,18 +469,25 @@ export class TarnMediaTransport {
   // Усиление входа (%, 100 = без изменений). Если граф уже поднят — крутим GainNode
   // вживую; если нет и усиление отклонилось от 100% — пересобираем захват, чтобы граф появился.
   setMicGain(percent: number): void {
-    this.micGain = Math.max(0, Math.min(300, percent))
+    const nextGain = Math.max(0, Math.min(300, percent))
+    if (this.micGain === nextGain) return
+    this.micGain = nextGain
     // Passing an input track through Web Audio disables the Android WebRTC
     // echo canceller on a number of devices. During a native call the direct
     // capture path is more important than a software gain adjustment.
     if (this.options.androidAudioPath) return
+    const restartWasInFlight = this.microphoneRestartInFlight
+    this.invalidatePendingMicrophoneRestart()
+    let needsRestart = restartWasInFlight
     if (this.micGainNode && this.needsMicGraph()) {
       this.micGainNode.gain.value = this.micGain / 100
-    } else if (this.microphoneTrack && this.needsMicGraph() !== !!this.micDestination) {
+    }
+    if (this.microphoneTrack && this.needsMicGraph() !== !!this.micDestination) {
       // Усиление вернули на 100% и гейт не нужен — граф пора убрать: без него звук
       // идёт сырой дорожкой и не теряет браузерное шумоподавление.
-      void this.restartMicrophone(this.options.micId, this.options.audioProcessing)
+      needsRestart = true
     }
+    if (needsRestart) void this.restartMicrophone(this.options.micId, this.options.audioProcessing)
   }
 
   // Режим передачи: открытый микрофон, активация голосом (VAD, threshold — нормализованный
@@ -387,15 +498,28 @@ export class TarnMediaTransport {
     // Native Android calls keep a direct microphone path so the platform AEC
     // continues to work. Neither keyboard PTT nor Web Audio VAD is reliable
     // there, therefore never leave the microphone gated on a phone.
-    this.transmitMode = this.options.androidAudioPath ? 'open' : mode
-    this.vadThreshold = Math.max(0, Math.min(1, threshold))
+    const nextThreshold = Math.max(0, Math.min(1, threshold))
+    if (this.options.androidAudioPath) {
+      this.transmitMode = 'open'
+      this.vadThreshold = nextThreshold
+      this.recomputeGate()
+      return
+    }
+    const nextMode = mode
+    const changed = this.transmitMode !== nextMode || this.vadThreshold !== nextThreshold
+    const restartWasInFlight = this.microphoneRestartInFlight
+    if (changed) this.invalidatePendingMicrophoneRestart()
+    this.transmitMode = nextMode
+    this.vadThreshold = nextThreshold
+    // Close PTT/VAD immediately, even if rebuilding the Web Audio graph will
+    // take a while. This is also what makes a policy change safe during a
+    // pending filter/device restart.
+    this.recomputeGate()
     // Пересобираем дорожку в ОБЕ стороны: включили порог — нужен анализатор, вернули
     // на 0 — граф надо убрать, иначе шумоподавление так и останется ослабленным
     // до переподключения.
-    if (this.microphoneTrack && this.needsMicGraph() !== !!this.micDestination) {
+    if (changed && (restartWasInFlight || (this.microphoneTrack && this.needsMicGraph() !== !!this.micDestination))) {
       void this.restartMicrophone(this.options.micId, this.options.audioProcessing)
-    } else {
-      this.recomputeGate()
     }
   }
 
@@ -409,11 +533,21 @@ export class TarnMediaTransport {
   // neuralActive по умолчанию берём из живого узла, а не из настроек: выбранный, но
   // не поднявшийся шумодав не повод держать граф Web Audio в тракте.
   private needsMicGraph(neuralActive = !!this.micDenoiser): boolean {
+    return this.needsMicGraphFor({
+      micId: this.options.micId,
+      audioProcessing: this.options.audioProcessing,
+      micGain: this.micGain,
+      transmitMode: this.transmitMode,
+      vadThreshold: this.vadThreshold,
+    }, neuralActive)
+  }
+
+  private needsMicGraphFor(request: MicrophoneCaptureRequest, neuralActive: boolean): boolean {
     return micGraphNeeded(
       !!this.options.androidAudioPath,
-      this.micGain,
-      this.transmitMode,
-      this.vadThreshold,
+      request.micGain,
+      request.transmitMode,
+      request.vadThreshold,
       neuralActive,
     )
   }
@@ -425,8 +559,12 @@ export class TarnMediaTransport {
       this.vadThreshold,
       performance.now() < this.vadHangoverUntil,
     )
+    const changed = this.gateOpen !== open
     this.gateOpen = open
     this.applyMicEnabled()
+    // micMuted represents the user's manual mute, while micTransmitting
+    // represents the effective RTP path. Only the latter changes for PTT/VAD.
+    if (changed) this.sendMediaState()
   }
 
   // Дорожка реально передаёт, только когда пользователь не в mute И гейт открыт.
@@ -438,16 +576,69 @@ export class TarnMediaTransport {
     micId: string | undefined,
     audioProcessing: TarnMediaTransportOptions['audioProcessing']
   ): Promise<void> {
+    const revision = ++this.microphoneRestartRevision
+    this.microphoneRestartInFlight = true
     this.options.micId = micId
-    this.options.audioProcessing = audioProcessing
-    try {
-      const track = await this.captureMicrophone()
-      await this.replaceMicrophoneTrack(track)
-      this.options.onMicError(null)
-    } catch (error) {
-      this.options.onMicError(asError(error, 'Не удалось переключить микрофон'))
-      throw error
+    // A caller may reuse and mutate its settings object. Keep the exact
+    // request that was current at this point, not a live reference to it.
+    this.options.audioProcessing = { ...audioProcessing }
+    const request: MicrophoneCaptureRequest = {
+      micId,
+      audioProcessing: { ...audioProcessing },
+      micGain: this.micGain,
+      transmitMode: this.transmitMode,
+      vadThreshold: this.vadThreshold,
     }
+
+    return this.enqueueMicrophoneRestart(async () => {
+      try {
+        if (!this.isCurrentMicrophoneRestart(revision)) return
+        let capture: CapturedMicrophone
+        try {
+          capture = await this.captureMicrophone(request)
+        } catch (error) {
+          // A superseded request must not surface an error for the current
+          // device/filter choice.
+          if (this.isCurrentMicrophoneRestart(revision)) {
+            const normalized = asError(error, 'Не удалось переключить микрофон')
+            this.options.onMicError(normalized)
+            throw normalized
+          }
+          return
+        }
+
+        if (!this.isCurrentMicrophoneRestart(revision)) {
+          this.disposeCapturedMicrophone(capture)
+          return
+        }
+
+        try {
+          const installed = await this.replaceMicrophoneCapture(capture, revision)
+          if (installed) this.options.onMicError(null)
+        } catch (error) {
+          if (!this.isCurrentMicrophoneRestart(revision)) return
+          const normalized = asError(error, 'Не удалось переключить микрофон')
+          this.options.onMicError(normalized)
+          throw normalized
+        }
+      } finally {
+        if (revision === this.microphoneRestartRevision) this.microphoneRestartInFlight = false
+      }
+    })
+  }
+
+  private invalidatePendingMicrophoneRestart(): void {
+    this.microphoneRestartRevision += 1
+  }
+
+  private isCurrentMicrophoneRestart(revision: number): boolean {
+    return !this.closedByClient && revision === this.microphoneRestartRevision
+  }
+
+  private enqueueMicrophoneRestart<T>(task: () => Promise<T>): Promise<T> {
+    const queued = this.microphoneRestartChain.then(task, task)
+    this.microphoneRestartChain = queued.then(() => undefined, () => undefined)
+    return queued
   }
 
   async setCameraEnabled(enabled: boolean, cameraId?: string): Promise<void> {
@@ -544,26 +735,23 @@ export class TarnMediaTransport {
   // Поднимает нейросетевой шумодав, если он выбран в настройках. Возвращает узел или
   // null — «работаем без него». Заодно сообщает наверх честное состояние для настроек:
   // null — режим не выбран, false — выбран, но среда не потянула, true — работает.
-  private async prepareDenoiser(): Promise<AudioWorkletNode | null> {
-    const mode = this.options.audioProcessing.noiseSuppression
+  private async prepareDenoiser(processing: AudioProcessingOptions): Promise<PreparedDenoiser> {
+    const mode = processing.noiseSuppression
     // На Android граф Web Audio ломает аппаратный эходав — там только браузерный путь.
     if (!isNeuralMode(mode) || this.options.androidAudioPath) {
-      this.options.onNoiseSuppressor?.(null)
-      return null
+      return { node: null, active: null }
     }
     const ctx = this.getAudioContext()
     if (!ctx) {
-      this.options.onNoiseSuppressor?.(false)
-      return null
+      return { node: null, active: false }
     }
     const node = mode === 'deep'
       ? await createDeepFilterNode(ctx)
       : await createNoiseSuppressorNode(ctx)
-    this.options.onNoiseSuppressor?.(!!node)
-    return node
+    return { node, active: !!node }
   }
 
-  private async captureMicrophone(): Promise<MediaStreamTrack> {
+  private async captureMicrophone(request: MicrophoneCaptureRequest): Promise<CapturedMicrophone> {
     // Порядок важен: сначала система встаёт в разговорный режим, потом создаём
     // дорожку. Иначе Android отдаёт микрофон без аппаратного эходава и динамик
     // возвращается в него эхом.
@@ -571,11 +759,12 @@ export class TarnMediaTransport {
     // Нейросетевой шумодав поднимаем ДО захвата: только зная, что он реально завёлся,
     // можно погасить браузерный в constraints. Иначе при неподнявшемся wasm остались бы
     // вообще без шумоподавления. Узел от дорожки не зависит, так что порядок бесплатный.
-    const denoiser = await this.prepareDenoiser()
+    const preparedDenoiser = await this.prepareDenoiser(request.audioProcessing)
+    const denoiser = preparedDenoiser.node
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: mediaConstraints(
-        this.options.micId,
-        this.options.audioProcessing,
+        request.micId,
+        request.audioProcessing,
         this.options.androidAudioPath,
         !!denoiser,
       ),
@@ -583,110 +772,223 @@ export class TarnMediaTransport {
     })
     const raw = stream.getAudioTracks()[0]
     if (!raw) {
-      denoiser?.disconnect()
       throw new Error('Микрофон не выдал аудиодорожку')
     }
 
-    // Прошлый граф больше не нужен — гасим (заодно останавливает старую сырую дорожку).
-    // Строго после prepareDenoiser: teardown рвёт ПРОШЛЫЙ this.micDenoiser, а новый до
-    // этого момента лежит в локальной переменной и под раздачу не попадает.
-    this.teardownMicGraph()
-
+    try {
     // Без усиления, VAD и нейросети публикуем сырую дорожку: так сохраняются браузерные
     // эхо-/шумоподавление, которые ослабевают при прогоне через Web Audio.
-    if (!this.needsMicGraph(!!denoiser)) {
-      denoiser?.disconnect() // сюда с поднятым шумодавом не попасть, но узел за собой убираем
+    if (!this.needsMicGraphFor(request, !!denoiser)) {
       // Но уровень собственного микрофона нужен всегда — им питаются индикатор и
       // обводка говорящего. Вешаем анализатор ОТВОДОМ: он ничего не публикует и никуда
       // не играет, только читает, поэтому сама дорожка остаётся сырой и необработанной.
       // На Android не трогаем Web Audio вовсе — там любая ветка ломает аппаратный эходав.
+      let monitorSource: MediaStreamAudioSourceNode | null = null
+      let monitorAnalyser: AnalyserNode | null = null
       if (!this.options.androidAudioPath) {
         try {
           const monitorCtx = this.getAudioContext()
           if (monitorCtx) {
-            const monitorSource = monitorCtx.createMediaStreamSource(new MediaStream([raw]))
-            const monitorAnalyser = monitorCtx.createAnalyser()
+            monitorSource = monitorCtx.createMediaStreamSource(new MediaStream([raw]))
+            monitorAnalyser = monitorCtx.createAnalyser()
             monitorAnalyser.fftSize = 512
-            monitorSource.connect(monitorAnalyser)
-            this.micSourceNode = monitorSource
-            this.micAnalyser = monitorAnalyser
           }
         } catch {
           /* без индикатора уровня переживём — звук важнее */
         }
       }
-      return raw
+      return {
+        track: raw,
+        rawTrack: raw,
+        denoiser: null,
+        sourceNode: monitorSource,
+        gainNode: null,
+        limiter: null,
+        analyser: monitorAnalyser,
+        destination: null,
+        noiseSuppressor: preparedDenoiser.active,
+        connected: false,
+      }
     }
     const ctx = this.getAudioContext()
     if (!ctx) {
-      denoiser?.disconnect()
-      return raw // без Web Audio публикуем как есть — лучше сырой звук, чем никакого
+      return {
+        track: raw,
+        rawTrack: raw,
+        denoiser: null,
+        sourceNode: null,
+        gainNode: null,
+        limiter: null,
+        analyser: null,
+        destination: null,
+        noiseSuppressor: preparedDenoiser.active,
+        connected: false,
+      }
     }
 
-    this.micRawTrack = raw
     const source = ctx.createMediaStreamSource(new MediaStream([raw]))
     const gainNode = ctx.createGain()
-    gainNode.gain.value = this.micGain / 100
+    gainNode.gain.value = request.micGain / 100
+    // Manual gain is applied after denoising. A fast limiter keeps 150–200%
+    // from clipping the MediaStream/Opus input when a user suddenly speaks
+    // loudly, while leaving normal speech below -3 dB untouched.
+    const limiter = configureVoiceLimiter(ctx.createDynamicsCompressor())
     const analyser = ctx.createAnalyser()
     analyser.fftSize = 512
     const dest = ctx.createMediaStreamDestination()
     // Шумодав ставим ПЕРЕД усилением: RNNoise ждёт сигнал в исходном масштабе, а
     // усиливать уже вычищенный звук правильнее, чем поднимать шум вместе с голосом.
-    this.micDenoiser = denoiser
-    if (denoiser) {
-      source.connect(denoiser)
-      denoiser.connect(gainNode)
-    } else {
-      source.connect(gainNode)
+    return {
+      track: dest.stream.getAudioTracks()[0],
+      rawTrack: raw,
+      denoiser,
+      sourceNode: source,
+      gainNode,
+      limiter,
+      analyser,
+      destination: dest,
+      noiseSuppressor: preparedDenoiser.active,
+      connected: false,
     }
-    gainNode.connect(analyser)
-    analyser.connect(dest)
-    this.micSourceNode = source
-    this.micGainNode = gainNode
-    this.micAnalyser = analyser
-    this.micDestination = dest
-    return dest.stream.getAudioTracks()[0]
+    } catch (error) {
+      // None of these nodes is connected until the capture becomes current.
+      // Stopping the raw track releases the device if graph construction fails.
+      raw.stop()
+      throw error
+    }
   }
 
-  private teardownMicGraph(): void {
-    this.micDenoiser?.disconnect()
+  private applyMicrophoneTrackEnabled(track: MediaStreamTrack): void {
+    track.enabled = !this.muted && this.gateOpen
+  }
+
+  private connectCapturedMicrophone(capture: CapturedMicrophone): void {
+    const source = capture.sourceNode
+    const analyser = capture.analyser
+    if (!source || !analyser) {
+      capture.connected = true
+      return
+    }
+    if (capture.destination && capture.gainNode && capture.limiter) {
+      // DeepFilterNet reuses its heavy WASM node. Clear buffered audio before a
+      // new capture owns it; RNNoise ignores this message because every RNNoise
+      // capture already gets a fresh node.
+      capture.denoiser?.port.postMessage({ type: 'RESET' })
+      if (capture.denoiser) {
+        source.connect(capture.denoiser)
+        capture.denoiser.connect(capture.gainNode)
+      } else {
+        source.connect(capture.gainNode)
+      }
+      capture.gainNode.connect(capture.limiter)
+      capture.limiter.connect(analyser)
+      analyser.connect(capture.destination)
+    } else {
+      // Direct browser capture still needs a local analyser for the speaking
+      // indicator, but it must not be rendered back to an output device.
+      source.connect(analyser)
+    }
+    capture.connected = true
+  }
+
+  private setActiveMicrophoneCapture(capture: CapturedMicrophone): void {
+    this.microphoneCapture = capture
+    this.microphoneTrack = capture.track
+    this.micRawTrack = capture.rawTrack === capture.track ? null : capture.rawTrack
+    this.micDenoiser = capture.denoiser
+    this.micSourceNode = capture.sourceNode
+    this.micGainNode = capture.gainNode
+    this.micLimiter = capture.limiter
+    this.micAnalyser = capture.analyser
+    this.micDestination = capture.destination
+  }
+
+  private clearActiveMicrophoneCapture(): void {
+    this.microphoneCapture = null
+    this.microphoneTrack = null
+    this.micRawTrack = null
     this.micDenoiser = null
-    this.micSourceNode?.disconnect()
-    this.micGainNode?.disconnect()
-    this.micAnalyser?.disconnect()
-    this.micDestination?.disconnect()
     this.micSourceNode = null
     this.micGainNode = null
+    this.micLimiter = null
     this.micAnalyser = null
     this.micDestination = null
-    this.micRawTrack?.stop()
-    this.micRawTrack = null
   }
 
-  private async replaceMicrophoneTrack(track: MediaStreamTrack): Promise<void> {
-    const previous = this.microphoneTrack
-    this.microphoneTrack = track
+  private disposeCapturedMicrophone(capture: CapturedMicrophone): void {
+    capture.track.onended = null
+    // DeepFilterNet caches one worklet per AudioContext. A capture that was
+    // built but never connected may point at the active worklet, so only the
+    // owner that actually connected it is allowed to disconnect it.
+    if (capture.connected) capture.denoiser?.disconnect()
+    capture.sourceNode?.disconnect()
+    capture.gainNode?.disconnect()
+    capture.limiter?.disconnect()
+    capture.analyser?.disconnect()
+    capture.destination?.disconnect()
+    capture.connected = false
+    capture.track.stop()
+    if (capture.rawTrack !== capture.track) capture.rawTrack.stop()
+  }
+
+  private disposeActiveMicrophoneCapture(): void {
+    const capture = this.microphoneCapture
+    const fallbackTrack = this.microphoneTrack
+    this.clearActiveMicrophoneCapture()
+    if (capture) this.disposeCapturedMicrophone(capture)
+    else fallbackTrack?.stop()
+  }
+
+  private async replaceMicrophoneCapture(capture: CapturedMicrophone, revision: number): Promise<boolean> {
+    const previousCapture = this.microphoneCapture
+    const previousTrack = this.microphoneTrack
+    this.applyMicrophoneTrackEnabled(capture.track)
+    try {
+      await this.microphoneTransceiver?.sender.replaceTrack(capture.track)
+    } catch (error) {
+      this.disposeCapturedMicrophone(capture)
+      throw error
+    }
+
+    if (!this.isCurrentMicrophoneRestart(revision)) {
+      // This work runs in the same queue as all restart requests, so no newer
+      // capture can be touched while restoring the still-active sender track.
+      try {
+        await this.microphoneTransceiver?.sender.replaceTrack(previousTrack ?? null)
+      } catch {
+        // A newer queued restart will replace the sender again; a closing peer
+        // connection needs no further recovery here.
+      }
+      this.disposeCapturedMicrophone(capture)
+      return false
+    }
+
+    // Disconnect the previous owner before wiring the new graph. This matters
+    // for DeepFilterNet, whose worklet is cached per AudioContext.
+    this.clearActiveMicrophoneCapture()
+    if (previousCapture) this.disposeCapturedMicrophone(previousCapture)
+    else previousTrack?.stop()
+    this.setActiveMicrophoneCapture(capture)
+    try {
+      this.connectCapturedMicrophone(capture)
+    } catch (error) {
+      this.disposeActiveMicrophoneCapture()
+      throw error
+    }
     this.applyMicEnabled()
-    track.onended = () => {
+    capture.track.onended = () => {
+      if (this.microphoneCapture !== capture) return
       this.options.onMicError(new Error('Микрофон перестал передавать звук'))
       this.sendMediaState()
     }
-    try {
-      await this.microphoneTransceiver?.sender.replaceTrack(track)
-    } catch (error) {
-      this.microphoneTrack = previous
-      track.stop()
-      throw error
-    }
-    previous?.stop()
+    this.options.onNoiseSuppressor?.(capture.noiseSuppressor)
     this.sendMediaState()
+    return true
   }
 
   private stopLocalTrack(source: 'microphone' | TarnMediaVideoSource) {
     if (source === 'microphone') {
-      this.microphoneTrack?.stop()
-      this.microphoneTrack = null
-      this.teardownMicGraph()
+      this.disposeActiveMicrophoneCapture()
     } else if (source === 'camera') {
       this.cameraTrack?.stop()
       this.cameraTrack = null
@@ -789,7 +1091,13 @@ export class TarnMediaTransport {
     // the initial server recvonly offer the answer is still sendonly, while a
     // later sendrecv offer can turn the same m-line into a real downlink.
     for (const transceiver of [audio, video[0], video[1]]) transceiver.direction = 'sendrecv'
-    await audio.sender.replaceTrack(this.microphoneTrack)
+    await this.enqueueMicrophoneRestart(async () => {
+      if (this.closedByClient) return
+      // Use the same queue as capture replacement: an offer arriving while a
+      // device/filter restart is pending must attach whichever track is current
+      // at this point, never race its sender.replaceTrack call.
+      await audio.sender.replaceTrack(this.microphoneTrack)
+    })
     await video[0].sender.replaceTrack(this.cameraTrack)
     await video[1].sender.replaceTrack(this.screenTrack)
     this.publishSlotsInitialized = true
@@ -880,7 +1188,8 @@ export class TarnMediaTransport {
       sourceNode: null,
       analyser: null,
       gain: null,
-      silentGain: null
+      silentGain: null,
+      previousAudioEnergy: null,
     }
 
     // На Android приглушённая ветка Web Audio всё равно рендерится — и в WebView,
@@ -951,7 +1260,7 @@ export class TarnMediaTransport {
   private applyRemoteAudioVolume(entry: RemoteAudio) {
     const username = this.participants.get(entry.participantId)?.username ?? ''
     const duck = this.feedbackDucked ? FEEDBACK_DUCK_GAIN : 1
-    const volume = this.deafened ? 0 : Math.max(0, this.options.getParticipantVolume(username)) * duck
+    const volume = this.deafened ? 0 : clampUserVolume(this.options.getParticipantVolume(username)) * duck
     if (entry.element) {
       entry.element.muted = this.deafened || volume <= 0
       entry.element.volume = Math.min(1, volume)
@@ -981,8 +1290,18 @@ export class TarnMediaTransport {
   }
 
   private sendMediaState() {
+    const micTrack = this.microphoneTrack
     this.send('state', {
-      micMuted: this.muted || !this.microphoneTrack || this.microphoneTrack.readyState !== 'live',
+      // Keep the UI mute state tied to an explicit user mute or an unavailable
+      // microphone. PTT/VAD closing the gate is represented separately.
+      micMuted: this.muted || !micTrack || micTrack.readyState !== 'live',
+      micTransmitting: Boolean(
+        micTrack
+        && micTrack.readyState === 'live'
+        && micTrack.enabled
+        && !this.muted
+        && this.gateOpen,
+      ),
       cameraOn: Boolean(this.cameraTrack && this.cameraTrack.readyState === 'live'),
       screenOn: Boolean(this.screenTrack && this.screenTrack.readyState === 'live')
     })
@@ -1023,7 +1342,7 @@ export class TarnMediaTransport {
 
   private ensureMediaTimers() {
     if (!this.statsTimer) this.statsTimer = setInterval(() => { void this.collectStats() }, 2000)
-    if (!this.speakingTimer) this.speakingTimer = setInterval(() => this.collectSpeaking(), 100)
+    if (!this.speakingTimer) this.speakingTimer = setInterval(() => { void this.collectSpeaking() }, 120)
     // Уровень микрофона опрашиваем чаще, чем обводку: при 100 мс гейт активации голосом
     // открывался с задержкой до десятой доли секунды и срезал начало первого слова.
     if (!this.localLevelTimer) this.localLevelTimer = setInterval(() => this.collectLocalLevel(), 25)
@@ -1178,6 +1497,13 @@ export class TarnMediaTransport {
     const level = Math.sqrt(sum / samples.length)
     this.lastLocalLevel = level
     this.options.onLocalLevel?.(level)
+    const me = this.participants.get(this.selfParticipantId)?.username
+    if (me && selfIsSpeaking(level, this.muted, this.gateOpen)) {
+      // The mic meter runs four times more often than the React speaking
+      // update. Remember a short peak here so it cannot disappear between two
+      // UI samples.
+      this.speakingUntil.set(me, performance.now() + SPEAKING_HOLD_MS)
+    }
     if (this.transmitMode === 'vad') {
       // Порог с «хвостом» (hangover), чтобы гейт не дрожал в паузах между словами.
       if (level >= this.vadThreshold) this.vadHangoverUntil = performance.now() + 320
@@ -1185,28 +1511,131 @@ export class TarnMediaTransport {
     }
   }
 
-  private collectSpeaking() {
-    const speaking = new Set<string>()
-    // Себя в этот перебор добавляем отдельно: собственного голоса среди remoteAudioTracks
-    // нет по определению, поэтому раньше говорящий видел обводку у кого угодно, кроме себя.
-    const me = this.participants.get(this.selfParticipantId)?.username
-    if (me && selfIsSpeaking(this.lastLocalLevel, this.muted, this.gateOpen)) speaking.add(me)
-    for (const entry of this.remoteAudioTracks.values()) {
-      const analyser = entry.analyser
-      const username = this.participants.get(entry.participantId)?.username
-      if (!analyser || !username) continue
-      const samples = new Uint8Array(analyser.fftSize)
-      analyser.getByteTimeDomainData(samples)
-      let sum = 0
-      for (const sample of samples) {
-        const normalized = (sample - 128) / 128
-        sum += normalized * normalized
-      }
-      if (Math.sqrt(sum / samples.length) > SPEAKING_RMS) speaking.add(username)
+  private analyserLevel(analyser: AnalyserNode): number {
+    const samples = new Uint8Array(analyser.fftSize)
+    analyser.getByteTimeDomainData(samples)
+    let sum = 0
+    for (const sample of samples) {
+      const normalized = (sample - 128) / 128
+      sum += normalized * normalized
     }
-    if (!sameSet(speaking, this.lastSpeaking)) {
-      this.lastSpeaking = speaking
-      this.options.onSpeaking(speaking)
+    return Math.sqrt(sum / samples.length)
+  }
+
+  private async readLocalSpeakingLevel(): Promise<number | null> {
+    const pc = this.pc
+    if (!pc || pc.connectionState !== 'connected') return null
+    const sender = this.microphoneTransceiver?.sender
+      ?? pc.getSenders().find((candidate) => candidate.track === this.microphoneTrack)
+    if (!sender?.track) return null
+    const sample = readAudioStatsLevel(
+      await sender.getStats(),
+      LOCAL_SPEAKING_STATS,
+      this.previousLocalSpeakingEnergy,
+    )
+    if (sample.snapshot) this.previousLocalSpeakingEnergy = sample.snapshot
+    return sample.level
+  }
+
+  private async readRemoteSpeakingLevel(entry: RemoteAudio): Promise<number | null> {
+    const pc = this.pc
+    if (!pc || pc.connectionState !== 'connected') return null
+    const receiver = pc.getReceivers().find((candidate) => candidate.track === entry.mediaTrack)
+    if (!receiver) return null
+    const sample = readAudioStatsLevel(
+      await receiver.getStats(),
+      REMOTE_SPEAKING_STATS,
+      entry.previousAudioEnergy,
+    )
+    if (sample.snapshot) entry.previousAudioEnergy = sample.snapshot
+    return sample.level
+  }
+
+  private async collectSpeaking() {
+    if (this.speakingSampleInFlight) return
+    this.speakingSampleInFlight = true
+    try {
+      const detected = new Set<string>()
+      const remoteStats: Array<Promise<{
+        key: string
+        entry: RemoteAudio
+        username: string
+        level: number | null
+      }>> = []
+
+      for (const [key, entry] of this.remoteAudioTracks) {
+        const participant = this.participants.get(entry.participantId)
+        if (!participant || participant.micMuted) {
+          if (participant) this.speakingUntil.delete(participant.username)
+          continue
+        }
+        if (entry.analyser) {
+          if (this.analyserLevel(entry.analyser) > SPEAKING_RMS) detected.add(participant.username)
+          continue
+        }
+        // Android deliberately has no parallel Web Audio graph because it
+        // breaks the platform echo canceller. Receiver stats provide the same
+        // level without rendering or rerouting a second copy of the sound.
+        remoteStats.push(
+          this.readRemoteSpeakingLevel(entry)
+            .then((level) => ({ key, entry, username: participant.username, level }))
+            .catch(() => ({ key, entry, username: participant.username, level: null })),
+        )
+      }
+
+      const me = this.participants.get(this.selfParticipantId)?.username
+      const localStats = !this.micAnalyser && me && !this.muted && this.gateOpen
+        ? this.readLocalSpeakingLevel().catch(() => null)
+        : Promise.resolve<number | null>(null)
+      const [localStatsLevel, remoteStatsLevels] = await Promise.all([
+        localStats,
+        Promise.all(remoteStats),
+      ])
+      if (this.closedByClient) return
+
+      let localLevel = this.lastLocalLevel
+      if (localStatsLevel !== null) {
+        localLevel = localStatsLevel
+        this.lastLocalLevel = localStatsLevel
+        this.options.onLocalLevel?.(localStatsLevel)
+      }
+      // Себя добавляем отдельно: собственного голоса среди remoteAudioTracks
+      // нет по определению.
+      if (me && selfIsSpeaking(localLevel, this.muted, this.gateOpen)) detected.add(me)
+
+      for (const result of remoteStatsLevels) {
+        const currentEntry = this.remoteAudioTracks.get(result.key)
+        const participant = this.participants.get(result.entry.participantId)
+        if (
+          currentEntry !== result.entry
+          || !participant
+          || participant.username !== result.username
+          || participant.micMuted
+        ) {
+          continue
+        }
+        if (result.level !== null && result.level > SPEAKING_RMS) detected.add(result.username)
+      }
+
+      const currentUsernames = new Set<string>()
+      for (const participant of this.participants.values()) {
+        currentUsernames.add(participant.username)
+        if (participant.micMuted) this.speakingUntil.delete(participant.username)
+      }
+      for (const username of this.speakingUntil.keys()) {
+        if (!currentUsernames.has(username)) this.speakingUntil.delete(username)
+      }
+      // Mute/PTT must turn our own outline off immediately; the visual
+      // hangover is only for natural pauses in an audible phrase.
+      if (me && (this.muted || !this.gateOpen)) this.speakingUntil.delete(me)
+
+      const speaking = speakingWithHold(detected, this.speakingUntil, performance.now())
+      if (!sameSet(speaking, this.lastSpeaking)) {
+        this.lastSpeaking = speaking
+        this.options.onSpeaking(speaking)
+      }
+    } finally {
+      this.speakingSampleInFlight = false
     }
   }
 

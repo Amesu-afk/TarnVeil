@@ -138,6 +138,17 @@ ACODE=$(curl -s -o /dev/null -w '%{http_code}' "$SITE$ASSET")
 [ "$ACODE" = 200 ] || fail "бандл $ASSET отдаёт $ACODE (index.html ссылается на несуществующий файл?)"
 echo "-- статика: index.html -> $ASSET (200)"
 
+# DeepFilterNet загружается уже после входа в звонок, поэтому успешная сборка
+# клиента сама по себе не доказывает, что сильный фильтр не уйдёт в fallback.
+# Проверяем оба ассета отдельными HEAD-запросами, не скачивая 24 МБ при каждом deploy.
+for DFN_ASSET in \
+  '/dfn3/v3/pkg/df_bg.wasm' \
+  '/dfn3/v3/models/DeepFilterNet3_onnx.tar.gz'; do
+  DFN_CODE=$(curl -fsSI -o /dev/null -w '%{http_code}' "$SITE$DFN_ASSET" || true)
+  [ "$DFN_CODE" = 200 ] || fail "DeepFilter asset $DFN_ASSET returned $DFN_CODE, expected 200"
+  echo "-- DeepFilter: $DFN_ASSET (200)"
+done
+
 MECODE=$(curl -s -o /dev/null -w '%{http_code}' "$SITE/auth/me")
 [ "$MECODE" = 401 ] || fail "/auth/me без токена должен отдавать 401, получили $MECODE"
 echo "-- API: /auth/me без токена -> 401 (роуты живы)"

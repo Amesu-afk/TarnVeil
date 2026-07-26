@@ -6,7 +6,7 @@ import Modal from '../../components/ui/Modal'
 import { Icon } from '../../components/ui/Icon'
 import MobileHeader from '../../shell/MobileHeader'
 import { avatarColor, cx } from '../../lib/ui'
-import { api } from '../../lib/api'
+import { api, fileUrl } from '../../lib/api'
 import { useAppCtx } from '../../app/AppContext'
 import { useAppData, type Community } from '../../app/AppData'
 import './mobile-ui.css'
@@ -115,9 +115,10 @@ export default function MobileCommunities() {
     const owner = s.ownerId === meId
     const fav = favorites.has(s.id)
     const disc = discCounts[s.id] || 0
+    const themed = Boolean(s.bannerUrl)
+    const bannerFit = s.bannerFit || 'contain'
     return (
-      <div className="mc-card" key={s.id}>
-        <div className="mc-accent" style={{ background: avatarColor(s.name) }} />
+      <div className={cx('mc-card', themed && 'themed')} key={s.id}>
         <div
           className="mc-main"
           role="button"
@@ -130,24 +131,39 @@ export default function MobileCommunities() {
             }
           }}
         >
-          <div className="mc-top">
-            <Avatar name={s.name} size={52} />
-            <div className="mc-info">
-              <div className="mc-name">
-                {s.name}
-                {owner && <span className="mc-badge">управляю</span>}
+          {themed ? (
+            <div className="mc-cover" aria-hidden="true">
+              <div
+                className="mc-cover-backdrop"
+                style={{ backgroundImage: `url(${fileUrl(s.bannerUrl!)})` }}
+              />
+              <img className={cx('mc-cover-image', `fit-${bannerFit}`)} src={fileUrl(s.bannerUrl!)} alt="" />
+            </div>
+          ) : (
+            <div className="mc-accent" style={{ background: avatarColor(s.name) }} />
+          )}
+          <div className="mc-content">
+            <div className="mc-top">
+              <div className="mc-avatar-frame">
+                <Avatar name={s.name} url={s.avatarUrl} size={56} />
               </div>
-              <div className="mc-meta">
-                {s.members.length} {plural(s.members.length, 'участник', 'участника', 'участников')}
-                {disc > 0 && ` · ${disc} ${plural(disc, 'обсуждение', 'обсуждения', 'обсуждений')}`}
+              <div className="mc-info">
+                <div className="mc-name">
+                  {s.name}
+                  {owner && <span className="mc-badge">управляю</span>}
+                </div>
+                <div className="mc-meta">
+                  {s.members.length} {plural(s.members.length, 'участник', 'участника', 'участников')}
+                  {disc > 0 && ` · ${disc} ${plural(disc, 'обсуждение', 'обсуждения', 'обсуждений')}`}
+                </div>
               </div>
             </div>
-          </div>
-          <div className="mc-avatars">
-            {s.members.slice(0, 5).map((m) => (
-              <ProfileAvatar key={m.id} user={m} size={24} className="mc-mini" />
-            ))}
-            {s.members.length > 5 && <span className="mc-more">+{s.members.length - 5}</span>}
+            <div className="mc-avatars">
+              {s.members.slice(0, 5).map((m) => (
+                <ProfileAvatar key={m.id} user={m} size={24} className="mc-mini" />
+              ))}
+              {s.members.length > 5 && <span className="mc-more">+{s.members.length - 5}</span>}
+            </div>
           </div>
         </div>
         <button

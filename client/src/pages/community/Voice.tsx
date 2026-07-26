@@ -363,37 +363,98 @@ export default function Voice() {
                   </div>
                   {here && voice.participants.length > 0 && (
                     <div className="cmu-vparts">
-                      {voice.participants.map((p) => {
-                        const profile = community.members.find((member) => member.username === p.username)
-                          || (p.isLocal ? user : null)
-                        return (
-                        <div
-                          className={cx('cmu-vpart', voice.speaking.has(p.username) && 'speaking')}
-                          key={p.identity}
-                          role={profile ? 'button' : undefined}
-                          tabIndex={profile ? 0 : undefined}
-                          onClick={profile ? () => openUserProfile(profile) : undefined}
-                          onKeyDown={profile ? (event) => {
-                            if (event.key === 'Enter' || event.key === ' ') {
+                      <div className="cmu-vparts-head">
+                        <span>Люди в комнате</span>
+                        <b aria-label={`${voice.participants.length} участников`}>
+                          {voice.participants.length}
+                        </b>
+                      </div>
+                      <div className="cmu-vparts-list">
+                        {voice.participants.map((p) => {
+                          const profile = community.members.find((member) => member.username === p.username)
+                            || (p.isLocal ? user : null)
+                          const speaking = voice.speaking.has(p.username)
+                          const locallyMuted = !p.isLocal && voice.mutedUsers.has(p.username)
+                          const status = speaking
+                            ? 'Говорит'
+                            : locallyMuted
+                              ? 'Заглушён для вас'
+                              : p.micMuted
+                                ? 'Микрофон выключен'
+                                : 'Слушает'
+                          const stateIcon = locallyMuted ? 'deafen' : p.micMuted ? 'mic-off' : speaking ? 'eq' : 'mic'
+                          const isCommunityOwner = profile?.id === community.ownerId
+                          const participantSummary = (
+                            <>
+                              <span className="cmu-vpart-avatar">
+                                <Avatar name={p.name} url={p.avatarUrl} size={40} square={false} />
+                              </span>
+                              <span className="cmu-vpart-info">
+                                <span className="cmu-vpart-name">
+                                  {p.name}
+                                  {isCommunityOwner && <span className="cmu-vpart-owner" title="Владелец сообщества">★</span>}
+                                  {p.isLocal && <span className="cmu-vpart-you">Вы</span>}
+                                </span>
+                                <span className={cx('cmu-vpart-status', speaking && 'speaking')}>
+                                  {status}
+                                </span>
+                              </span>
+                              <span
+                                className={cx('cmu-vpart-state', speaking && 'speaking', locallyMuted && 'muted')}
+                                title={status}
+                              >
+                                <Icon name={stateIcon} size={18} />
+                              </span>
+                            </>
+                          )
+                          return (
+                          <div
+                            className={cx('cmu-vpart', speaking && 'speaking', locallyMuted && 'locally-muted')}
+                            key={p.identity}
+                            onContextMenu={(event) => {
+                              if (p.isLocal) return
                               event.preventDefault()
-                              openUserProfile(profile)
-                            }
-                          } : undefined}
-                          onContextMenu={(e) => {
-                            if (p.isLocal) return
-                            e.preventDefault()
-                            setAudioMenu({ username: p.username, name: p.name, x: e.clientX, y: e.clientY })
-                          }}
-                        >
-                          <Avatar name={p.name} url={p.avatarUrl} size={26} />
-                          <span>{p.name}</span>
-                          {p.micMuted && <Icon name="mic-off" size={14} className="cmu-vmute" />}
-                          {!p.isLocal && voice.mutedUsers.has(p.username) && (
-                            <Icon name="deafen" size={14} className="cmu-vdeafen" />
-                          )}
-                        </div>
-                        )
-                      })}
+                              setAudioMenu({ username: p.username, name: p.name, x: event.clientX, y: event.clientY })
+                            }}
+                          >
+                            {profile ? (
+                              <button
+                                type="button"
+                                className="cmu-vpart-profile"
+                                aria-label={`Открыть профиль ${p.name}`}
+                                onClick={() => openUserProfile(profile)}
+                              >
+                                {participantSummary}
+                              </button>
+                            ) : (
+                              <div className="cmu-vpart-profile">{participantSummary}</div>
+                            )}
+                            {!p.isLocal && (
+                              <button
+                                type="button"
+                                className="cmu-vpart-more"
+                                aria-label={`Настройки звука: ${p.name}`}
+                                title="Настройки звука"
+                                onKeyDown={(event) => event.stopPropagation()}
+                                onClick={(event) => {
+                                  event.stopPropagation()
+                                  const rect = event.currentTarget.getBoundingClientRect()
+                                  setAudioMenu({
+                                    username: p.username,
+                                    name: p.name,
+                                    x: rect.right,
+                                    y: rect.bottom + 6,
+                                  })
+                                }}
+                              >
+                                <Icon name="dots" size={18} />
+                              </button>
+                            )}
+                            {p.isLocal && <span className="cmu-vpart-more-spacer" aria-hidden="true" />}
+                          </div>
+                          )
+                        })}
+                      </div>
                     </div>
                   )}
                 </div>

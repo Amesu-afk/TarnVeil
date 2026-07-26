@@ -85,53 +85,56 @@ export default function Overview() {
       </div>
     </div>
   )
+  const bannerSrc = community.bannerUrl ? fileUrl(community.bannerUrl) : null
+  const bannerFit = community.bannerFit || 'contain'
 
   return (
     <CmSection right={right}>
-      <div
-        className="cmu-banner"
-        style={{
-          backgroundImage: community.bannerUrl
-            ? `linear-gradient(rgba(0,0,0,0.5), rgba(0,0,0,0.8)), url(${fileUrl(community.bannerUrl)})`
-            : undefined,
-          backgroundSize: 'cover',
-          backgroundPosition: 'center',
-          borderBottom: community.bannerUrl ? 'none' : undefined,
-          textShadow: community.bannerUrl ? '0 1px 2px rgba(0,0,0,0.8)' : undefined,
-        }}
-      >
-        <ExpandableAvatar name={community.name} url={community.avatarUrl} size={64} />
-        <div className="cmu-banner-info">
-          <h1>{community.name}</h1>
-          <div className="cmu-banner-stats">
-            <span>
-              <Icon name="friends" size={15} /> {community.members.length}{' '}
-              {plural(community.members.length, 'участник', 'участника', 'участников')}
-            </span>
-            <span>
-              <Icon name="chat" size={15} /> {community.channels.length}{' '}
-              {plural(community.channels.length, 'канал', 'канала', 'каналов')}
-            </span>
-            <span>
-              <span className="cmu-dot" /> {onlineMembers.length} в сети
-            </span>
+      <div className={bannerSrc ? `cmu-banner has-cover fit-${bannerFit}` : 'cmu-banner'}>
+        {bannerSrc && (
+          <div className="cmu-banner-media">
+            <div
+              className="cmu-banner-media-backdrop"
+              aria-hidden="true"
+              style={{ backgroundImage: `url(${bannerSrc})` }}
+            />
+            <img className={`cmu-banner-media-image fit-${bannerFit}`} src={bannerSrc} alt="" />
           </div>
-        </div>
-        <div className="cmu-banner-actions">
-          <button className="cmu-invite-btn" onClick={() => setInviteOpen(true)}>
-            <Icon name="user-plus" size={18} /> Пригласить
-          </button>
-          {!isMobile && (
-            <button
-              type="button"
-              className="cmu-right-toggle"
-              onClick={triggerToggle}
-              aria-label="Показать панель"
-            >
-              <Icon name="menu" size={18} />
-              <span>Панель</span>
+        )}
+        <div className="cmu-banner-content">
+          <ExpandableAvatar name={community.name} url={community.avatarUrl} size={64} />
+          <div className="cmu-banner-info">
+            <h1>{community.name}</h1>
+            <div className="cmu-banner-stats">
+              <span>
+                <Icon name="friends" size={15} /> {community.members.length}{' '}
+                {plural(community.members.length, 'участник', 'участника', 'участников')}
+              </span>
+              <span>
+                <Icon name="chat" size={15} /> {community.channels.length}{' '}
+                {plural(community.channels.length, 'канал', 'канала', 'каналов')}
+              </span>
+              <span>
+                <span className="cmu-dot" /> {onlineMembers.length} в сети
+              </span>
+            </div>
+          </div>
+          <div className="cmu-banner-actions">
+            <button className="cmu-invite-btn" onClick={() => setInviteOpen(true)}>
+              <Icon name="user-plus" size={18} /> Пригласить
             </button>
-          )}
+            {!isMobile && (
+              <button
+                type="button"
+                className="cmu-right-toggle"
+                onClick={triggerToggle}
+                aria-label="Показать панель"
+              >
+                <Icon name="menu" size={18} />
+                <span>Панель</span>
+              </button>
+            )}
+          </div>
         </div>
       </div>
 

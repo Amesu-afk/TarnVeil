@@ -46,21 +46,76 @@
 }
 .mc-card {
   position: relative;
+  isolation: isolate;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--r-lg);
   overflow: hidden;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.12);
+}
+.mc-card.themed {
+  border-color: rgba(255, 255, 255, 0.1);
 }
 .mc-accent {
   height: 4px;
   width: 100%;
 }
+.mc-cover {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 3 / 1;
+  overflow: hidden;
+  background-color: var(--surface-2);
+}
+.mc-cover-backdrop {
+  position: absolute;
+  inset: -18px;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: cover;
+  filter: blur(18px);
+  opacity: 0.42;
+  transform: scale(1.08);
+}
+.mc-cover::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(180deg, rgba(8, 9, 15, 0.04), rgba(8, 9, 15, 0.32));
+  pointer-events: none;
+}
+.mc-cover-image {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.mc-cover-image.fit-cover {
+  object-fit: cover;
+}
+.mc-cover-image.fit-stretch {
+  object-fit: fill;
+}
 .mc-main {
   width: 100%;
   display: block;
-  padding: var(--sp-4);
   text-align: left;
   cursor: pointer;
+}
+.mc-content {
+  position: relative;
+  z-index: 2;
+  padding: var(--sp-4);
+  background: var(--surface);
+}
+.mc-card.themed .mc-content {
+  padding-top: 0;
 }
 .mc-main:focus-visible {
   outline: 2px solid var(--brand);
@@ -73,6 +128,19 @@
   display: flex;
   align-items: center;
   gap: var(--sp-3);
+}
+.mc-avatar-frame {
+  position: relative;
+  z-index: 3;
+  flex: none;
+  display: flex;
+}
+.mc-card.themed .mc-avatar-frame {
+  margin-top: -30px;
+  padding: 3px;
+  border-radius: 21px;
+  background: var(--surface);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.32);
 }
 .mc-info {
   flex: 1;
@@ -148,6 +216,18 @@
 }
 .mc-star.on {
   color: #f0b232;
+}
+.mc-card.themed .mc-star {
+  top: 12px;
+  right: 12px;
+  color: rgba(255, 255, 255, 0.88);
+  background: rgba(8, 9, 15, 0.52);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.2);
+}
+.mc-card.themed .mc-star.on {
+  color: #ffd166;
 }
 
 /* Модалка «Создать или вступить» */

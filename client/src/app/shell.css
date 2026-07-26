@@ -1927,13 +1927,66 @@ button:is(
   gap: var(--sp-2);
 }
 
-/* Кадрирование аватара перед загрузкой. Предпросмотр один в один повторяет
-   квадратный crop 512×512; pointer events работают и мышью, и пальцем. */
+/* Редактор аватара и обложки перед загрузкой. */
 .avatar-crop-body {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: var(--sp-3);
+}
+.avatar-crop-modal.banner {
+  max-width: calc(100vw - 24px);
+}
+.avatar-crop-fit {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  width: 100%;
+  gap: 6px;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--surface-inset);
+}
+.avatar-crop-fit button {
+  display: grid;
+  gap: 2px;
+  min-height: 48px;
+  padding: 7px 12px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  font-weight: 750;
+  text-align: left;
+  transition: color 0.15s, background 0.15s, border-color 0.15s;
+}
+.avatar-crop-fit button small {
+  font-size: 11px;
+  font-weight: 550;
+  opacity: 0.75;
+}
+.avatar-crop-fit button:hover {
+  color: var(--text-bright);
+  background: rgba(255, 255, 255, 0.04);
+}
+.avatar-crop-fit button.active {
+  color: var(--brand);
+  background: var(--brand-soft);
+  border-color: var(--brand-ring, rgba(124, 92, 255, 0.4));
+}
+.avatar-crop-stage {
+  display: grid;
+  justify-items: center;
+  width: 100%;
+  gap: 8px;
+}
+.avatar-crop-result-label {
+  justify-self: start;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 750;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 .avatar-crop-preview {
   position: relative;
@@ -1948,21 +2001,57 @@ button:is(
   user-select: none;
   box-shadow: 0 0 0 1px var(--line-strong), 0 10px 30px rgba(0, 0, 0, 0.28);
 }
+.avatar-crop-preview.banner {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 3 / 1;
+  border-radius: 14px;
+  background: #0c0d14;
+}
 .avatar-crop-preview:active {
   cursor: grabbing;
 }
+.avatar-crop-preview:focus-visible {
+  outline: 3px solid var(--brand-ring, rgba(124, 92, 255, 0.45));
+  outline-offset: 3px;
+}
 .avatar-crop-preview img {
   position: absolute;
+  z-index: 1;
   max-width: none;
   pointer-events: none;
   user-select: none;
 }
+.avatar-crop-backdrop {
+  position: absolute;
+  inset: -22px;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: cover;
+  filter: blur(22px);
+  opacity: 0.5;
+  transform: scale(1.08);
+}
 .avatar-crop-ring {
   position: absolute;
+  z-index: 2;
   inset: 0;
   border: 2px solid rgba(255, 255, 255, 0.72);
   border-radius: 50%;
   pointer-events: none;
+}
+.avatar-crop-preview.banner .avatar-crop-ring {
+  border-radius: 14px;
+}
+.avatar-crop-grid {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  background:
+    linear-gradient(90deg, transparent 33.1%, rgba(255, 255, 255, 0.2) 33.33%, transparent 33.55%, transparent 66.45%, rgba(255, 255, 255, 0.2) 66.67%, transparent 66.9%),
+    linear-gradient(180deg, transparent 33.1%, rgba(255, 255, 255, 0.2) 33.33%, transparent 33.55%, transparent 66.45%, rgba(255, 255, 255, 0.2) 66.67%, transparent 66.9%);
+  pointer-events: none;
+  opacity: 0.65;
 }
 .avatar-crop-hint {
   margin: 0;
@@ -1973,7 +2062,7 @@ button:is(
 .avatar-crop-control {
   width: 100%;
   display: grid;
-  grid-template-columns: 76px 1fr;
+  grid-template-columns: 76px 1fr 48px;
   align-items: center;
   gap: var(--sp-3);
   color: var(--text);
@@ -1984,6 +2073,25 @@ button:is(
   width: 100%;
   accent-color: var(--brand);
 }
+.avatar-crop-control input[type='range']:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+.avatar-crop-control output {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.avatar-crop-error {
+  width: 100%;
+  padding: 9px 11px;
+  border: 1px solid rgba(239, 68, 68, 0.28);
+  border-radius: 9px;
+  color: var(--danger);
+  background: rgba(239, 68, 68, 0.08);
+  font-size: var(--fs-xs);
+}
 .avatar-crop-actions {
   width: 100%;
   display: grid;
@@ -1993,6 +2101,28 @@ button:is(
 }
 .avatar-crop-actions button {
   min-height: 40px;
+}
+@media (max-width: 600px) {
+  .avatar-crop-modal.banner {
+    width: calc(100vw - 16px) !important;
+    padding-inline: 16px;
+  }
+  .avatar-crop-preview.banner {
+    border-radius: 11px;
+  }
+  .avatar-crop-fit button {
+    min-height: 54px;
+    padding-inline: 8px;
+    font-size: var(--fs-xs);
+  }
+  .avatar-crop-fit button small {
+    font-size: 10px;
+    line-height: 1.2;
+  }
+  .avatar-crop-hint {
+    max-width: 320px;
+    font-size: var(--fs-xs);
+  }
 }
 .settings-panel .set-input {
   flex: 1;

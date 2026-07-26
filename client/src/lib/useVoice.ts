@@ -10,7 +10,7 @@ import {
   type TarnMediaTransmitMode,
   type TarnMediaVideo,
 } from './tarnMediaTransport'
-import type { NoiseSuppressionMode } from './audioTuning'
+import { clampUserVolume, type NoiseSuppressionMode } from './audioTuning'
 
 export type { NoiseSuppressionMode }
 
@@ -102,7 +102,13 @@ function useTarnMediaVoice(
   const [quality, setQuality] = useState<VoiceConnectionQuality | null>(null)
   const [volumes, setVolumes] = useState<Record<string, number>>(() => {
     try {
-      return JSON.parse(localStorage.getItem('userVolumes') || '{}')
+      const stored = JSON.parse(localStorage.getItem('userVolumes') || '{}') as Record<string, unknown>
+      return Object.fromEntries(
+        Object.entries(stored).map(([username, volume]) => [
+          username,
+          clampUserVolume(typeof volume === 'number' ? volume : 1),
+        ]),
+      )
     } catch {
       return {}
     }
@@ -160,8 +166,9 @@ function useTarnMediaVoice(
   }
 
   function setUserVolume(username: string, volume: number) {
+    const normalized = clampUserVolume(volume)
     setVolumes((previous) => {
-      const next = { ...previous, [username]: volume }
+      const next = { ...previous, [username]: normalized }
       volumesRef.current = next
       try {
         localStorage.setItem('userVolumes', JSON.stringify(next))
@@ -276,6 +283,7 @@ function useTarnMediaVoice(
     setParticipants([])
     setPing(null)
     setQuality(null)
+    setNoiseSuppressor(null)
     participantsRef.current = new Map()
 
     async function acquireWakeLock() {
@@ -327,6 +335,7 @@ function useTarnMediaVoice(
       if (cancelled) return
       const previous = transportRef.current
       previous?.close()
+      setNoiseSuppressor(null)
 
       let transport: TarnMediaTransport
       transport = new TarnMediaTransport(session, {
@@ -335,13 +344,20 @@ function useTarnMediaVoice(
         cameraId: camIdRef.current,
         audioProcessing: audioProcRef.current,
         micGain: micGainRef.current,
+        // Apply the gate before the very first capture, rather than waiting
+        // for RTCPeerConnection to reach "connected". This keeps PTT/VAD
+        // closed from the first RTP packet.
+        transmitMode: transmitModeRef.current,
+        vadThreshold: vadRmsRef.current,
         // Android WebView does not reliably render a remote TarnMedia track
         // connected only to an AudioContext destination. Keep its native
         // HTMLAudioElement playback path; it is also resumed on each tap.
         webAudioMix: false,
         androidAudioPath: ANDROID_AUDIO_PATH,
         awaitCallAudioRoute: whenNativeCallAudioReady,
-        onNoiseSuppressor: (active) => { if (!cancelled) setNoiseSuppressor(active) },
+        onNoiseSuppressor: (active) => {
+          if (!cancelled && transportRef.current === transport) setNoiseSuppressor(active)
+        },
         onFeedbackGuard: (active) => {
           if (cancelled || transportRef.current !== transport) return
           setFeedbackGuard(active)
@@ -369,6 +385,7 @@ function useTarnMediaVoice(
           setIsConnected(false)
           setPing(null)
           setQuality('lost')
+          setNoiseSuppressor(null)
           transport.close()
           transportRef.current = null
           scheduleReconnect(error)
@@ -443,6 +460,7 @@ function useTarnMediaVoice(
       setDeafened(false)
       setIsConnected(false)
       setFeedbackGuard(false)
+      setNoiseSuppressor(null)
       if (audioContainerRef.current) audioContainerRef.current.innerHTML = ''
     }
   }, [voiceChannelId, authToken, mediaSession])
