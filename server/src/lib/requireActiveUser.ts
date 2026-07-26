@@ -11,6 +11,7 @@ export interface ActiveUser {
   username: string
   isGlobalAdmin: boolean
   sessionVersion: number
+  mustChangePassword: boolean
   // id текущей сессии-устройства (null у токенов, выпущенных до появления сессий)
   sessionId: string | null
   bannedAt: Date | null
@@ -18,12 +19,20 @@ export interface ActiveUser {
   bannedReason: string | null
 }
 
+interface RequireActiveUserOptions {
+  allowPasswordChangeRequired?: boolean
+}
+
 // Единая замена для "getUserFromHeader + вручную вернуть 401" во всех роутах.
 // Помимо подписи токена проверяет в БД, что пользователь существует, его сессия
 // не отозвана (бан/смена пароля увеличивают sessionVersion) и бан не активен.
 // При неудаче сама отправляет ответ (401/403) и возвращает null — вызывающий
 // код должен просто сделать `if (!user) return`.
-export async function requireActiveUser(request: FastifyRequest, reply: FastifyReply): Promise<ActiveUser | null> {
+export async function requireActiveUser(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  options: RequireActiveUserOptions = {}
+): Promise<ActiveUser | null> {
   const payload = getUserFromHeader(request.headers.authorization)
   if (!payload) {
     reply.code(401).send({ error: 'Не авторизован' })
@@ -37,6 +46,7 @@ export async function requireActiveUser(request: FastifyRequest, reply: FastifyR
       username: true,
       isGlobalAdmin: true,
       sessionVersion: true,
+      mustChangePassword: true,
       bannedAt: true,
       bannedUntil: true,
       bannedReason: true,
@@ -73,11 +83,23 @@ export async function requireActiveUser(request: FastifyRequest, reply: FastifyR
   }
   if (session) touchSession(session.id, session.lastSeenAt)
 
+  // Временный пароль подтверждает личность только для завершения восстановления.
+  // Даже если клиентский интерфейс обойти, обычные роуты не дадут читать чаты или
+  // выполнять действия, пока пользователь не задаст собственный пароль.
+  if (user.mustChangePassword && !options.allowPasswordChangeRequired) {
+    reply.code(403).send({
+      error: 'Сначала установите новый пароль',
+      code: 'password_change_required'
+    })
+    return null
+  }
+
   const active: ActiveUser = {
     userId: user.id,
     username: user.username,
     isGlobalAdmin: user.isGlobalAdmin,
     sessionVersion: user.sessionVersion,
+    mustChangePassword: user.mustChangePassword,
     sessionId: session?.id ?? null,
     bannedAt: user.bannedAt,
     bannedUntil: user.bannedUntil,

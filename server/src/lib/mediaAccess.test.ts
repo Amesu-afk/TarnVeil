@@ -12,6 +12,7 @@ const user: ActiveUser = {
   username: 'amesu1',
   isGlobalAdmin: false,
   sessionVersion: 0,
+  mustChangePassword: false,
   sessionId: null,
   bannedAt: null,
   bannedUntil: null,

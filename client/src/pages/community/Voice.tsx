@@ -11,6 +11,7 @@ import { formatEventWhen } from '../../lib/format'
 import { useAppCtx } from '../../app/AppContext'
 import { useAppData, type Community } from '../../app/AppData'
 import { useVoiceCtx } from '../../app/VoiceProvider'
+import type { CallVideo } from '../../lib/useVoice'
 import CmSection from './CmSection'
 import SpatialRoom from './SpatialRoom'
 
@@ -33,6 +34,43 @@ function durLabel(min: number): string {
   return `${Number.isInteger(h) ? h : h.toFixed(1)} ч`
 }
 
+function VoiceScreenShare({ video, label }: { video: CallVideo; label: string }) {
+  const frameRef = useRef<HTMLDivElement>(null)
+  const videoRef = useRef<HTMLVideoElement>(null)
+
+  useEffect(() => {
+    const element = videoRef.current
+    if (!element) return
+    video.track.attach(element)
+    return () => {
+      video.track.detach(element)
+    }
+  }, [video])
+
+  return (
+    <div className="cmu-vscreen" ref={frameRef}>
+      <video ref={videoRef} autoPlay playsInline muted />
+      <span>{label}</span>
+      <button
+        type="button"
+        title="Во весь экран"
+        aria-label={`Открыть демонстрацию ${label} во весь экран`}
+        onClick={() => {
+          const frame = frameRef.current
+          if (frame?.requestFullscreen) {
+            frame.requestFullscreen().catch(() => {})
+            return
+          }
+          const mobileVideo = videoRef.current as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null
+          mobileVideo?.webkitEnterFullscreen?.()
+        }}
+      >
+        <Icon name="maximize" size={18} />
+      </button>
+    </div>
+  )
+}
+
 export default function Voice() {
   const pageRef = useRef<HTMLDivElement>(null)
   const community = useOutletContext<Community>()
@@ -46,6 +84,7 @@ export default function Voice() {
   const rooms = community.channels.filter((c) => c.type === 'voice')
   const spatialRoomId = `spatial:${community.id}`
   const inSpatial = voice.voiceChannelId === spatialRoomId
+  const screenShareSupported = typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getDisplayMedia
 
   const [events, setEvents] = useState<EventItem[]>([])
   const [roomOpen, setRoomOpen] = useState(false)
@@ -317,6 +356,7 @@ export default function Voice() {
           <div className="cmu-vlist">
             {rooms.map((c) => {
               const here = voice.voiceChannelId === c.id
+              const sharedScreens = here ? voice.videos.filter((video) => video.source === 'screen') : []
               return (
                 <div className={cx('cmu-vroom', here && 'active')} key={c.id}>
                   <div className="cmu-vroom-row">
@@ -361,6 +401,38 @@ export default function Voice() {
                       </div>
                     )}
                   </div>
+                  {here && (
+                    <div className="cmu-vroom-controls">
+                      <button
+                        type="button"
+                        className={cx(voice.muted && 'off')}
+                        onClick={voice.toggleMute}
+                        disabled={voice.micError}
+                      >
+                        <Icon name={voice.muted || voice.micError ? 'mic-off' : 'mic'} size={18} />
+                        <span>{voice.muted ? 'Включить микрофон' : 'Выключить микрофон'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className={cx(voice.screenOn && 'active')}
+                        onClick={voice.toggleScreen}
+                        disabled={!screenShareSupported}
+                        title={screenShareSupported ? undefined : 'Демонстрация экрана недоступна на этом устройстве'}
+                      >
+                        <Icon name="screen" size={18} />
+                        <span>{voice.screenOn ? 'Остановить демонстрацию' : 'Показать экран'}</span>
+                      </button>
+                    </div>
+                  )}
+                  {sharedScreens.length > 0 && (
+                    <div className="cmu-vscreens">
+                      {sharedScreens.map((video) => {
+                        const participant = voice.participants.find((item) => item.username === video.identity)
+                        const label = video.isLocal ? 'Ваш экран' : `Экран: ${participant?.name || video.identity}`
+                        return <VoiceScreenShare key={video.id} video={video} label={label} />
+                      })}
+                    </div>
+                  )}
                   {here && voice.participants.length > 0 && (
                     <div className="cmu-vparts">
                       <div className="cmu-vparts-head">

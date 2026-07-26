@@ -73,6 +73,11 @@ const ICONS: Record<string, ReactNode> = {
       <path d="M12 13.5V8m0 0-2.2 2.2M12 8l2.2 2.2" />
     </>
   ),
+  maximize: (
+    <>
+      <path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5" />
+    </>
+  ),
   speaker: (
     <>
       <path d="M4 9.5v5h3.5L13 19V5L7.5 9.5z" />

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import Avatar from '../components/ui/Avatar'
 import Modal from '../components/ui/Modal'
 import { Icon } from '../components/ui/Icon'
@@ -13,6 +13,7 @@ import { useVoiceCtx } from '../app/VoiceProvider'
 import { useIsMobile } from '../lib/useIsMobile'
 import { MAX_USER_VOLUME } from '../lib/audioTuning'
 import type { CallVideo, CallParticipant } from '../lib/useVoice'
+import CallChatPanel from './CallChatPanel'
 import './call.css'
 
 
@@ -74,8 +75,21 @@ function useDevices(active: boolean) {
 // пропорции видео — портрет с телефона / ландшафт с компьютера. Рамка = наибольший
 // прямоугольник этих пропорций, влезающий в доступную область (меряем ResizeObserver'ом);
 // видео заполняет её object-fit:cover (пропорции совпадают → ни обрезки, ни чёрных полей).
-function VideoTile({ video, mirror, children }: { video: CallVideo; mirror?: boolean; children?: ReactNode }) {
+function VideoTile({
+  video,
+  mirror,
+  fullscreen,
+  onFullscreenFallback,
+  children,
+}: {
+  video: CallVideo
+  mirror?: boolean
+  fullscreen?: boolean
+  onFullscreenFallback?: () => void
+  children?: ReactNode
+}) {
   const wrapRef = useRef<HTMLDivElement>(null)
+  const frameRef = useRef<HTMLDivElement>(null)
   const vidRef = useRef<HTMLVideoElement>(null)
   const [box, setBox] = useState<{ w: number; h: number } | null>(null)
   const availRef = useRef({ w: 0, h: 0 })
@@ -120,9 +134,30 @@ function VideoTile({ video, mirror, children }: { video: CallVideo; mirror?: boo
 
   return (
     <div className="cs-vfit" ref={wrapRef}>
-      <div className="cs-vframe" style={box ? { width: box.w, height: box.h } : undefined}>
+      <div className="cs-vframe" ref={frameRef} style={box ? { width: box.w, height: box.h } : undefined}>
         <video ref={vidRef} className={cx('cs-tile-video', mirror && 'mirror')} autoPlay playsInline muted />
         {children}
+        {fullscreen && (
+          <button
+            type="button"
+            className="cs-video-fullscreen"
+            aria-label="Открыть демонстрацию во весь экран"
+            title="Во весь экран"
+            onClick={(event) => {
+              event.stopPropagation()
+              const frame = frameRef.current
+              if (frame?.requestFullscreen) {
+                frame.requestFullscreen().catch(() => onFullscreenFallback?.())
+                return
+              }
+              const mobileVideo = vidRef.current as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null
+              if (mobileVideo?.webkitEnterFullscreen) mobileVideo.webkitEnterFullscreen()
+              else onFullscreenFallback?.()
+            }}
+          >
+            <Icon name="maximize" size={18} />
+          </button>
+        )}
       </div>
     </div>
   )
@@ -135,14 +170,26 @@ export default function CallScreen() {
   const { nameOf, conversations, online, lastSeenLabel } = data
   const isMobile = useIsMobile()
   const nav = useNavigate()
+  const location = useLocation()
+  const routeRef = useRef(location.pathname)
   const [addOpen, setAddOpen] = useState(false)
   const [deviceMenu, setDeviceMenu] = useState<null | 'mic' | 'cam'>(null)
   const [sheetOpen, setSheetOpen] = useState(false) // мобильная шторка устройств
-  const [quickOpen, setQuickOpen] = useState(true)
+  const [chatOpen, setChatOpen] = useState(false)
   const [focusKey, setFocusKey] = useState<string | null>(null) // раскрытый на весь экран участник
   const [paramsOpen, setParamsOpen] = useState(false) // выезжающие «Параметры звонка» на узком окне
   const [audioMenu, setAudioMenu] = useState<UserAudioMenuState | null>(null) // правый клик по участнику
   const devices = useDevices(!!v.callPeer)
+
+  // Звонок продолжает работать в фоне, но при переходе по верхней навигации
+  // полноэкранный слой сворачивается и больше не перекрывает выбранный раздел.
+  useEffect(() => {
+    const routeChanged = routeRef.current !== location.pathname
+    routeRef.current = location.pathname
+    if (!routeChanged || !v.callExpanded) return
+    setChatOpen(false)
+    v.setCallExpanded(false)
+  }, [location.pathname, v.callExpanded, v.setCallExpanded])
 
   // Когда окно снова широкое — правая панель видна сама, выезжающее окно закрываем
   useEffect(() => {
@@ -276,8 +323,10 @@ export default function CallScreen() {
       </span>
     )
     return (
-      <button
+      <div
         key={t.key}
+        role="button"
+        tabIndex={0}
         className={cx(
           'cs-tile',
           big && 'focus',
@@ -287,11 +336,22 @@ export default function CallScreen() {
           t.username && v.speaking.has(t.username) && 'speaking'
         )}
         onClick={() => setFocusKey(big ? null : t.key)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault()
+            setFocusKey(big ? null : t.key)
+          }
+        }}
         onContextMenu={(e) => openAudioMenu(e, t.username, t.name, t.isLocal)}
         title={big ? 'Свернуть' : 'Развернуть на весь экран'}
       >
         {vid ? (
-          <VideoTile video={vid} mirror={t.isLocal && vid.source === 'camera'}>
+          <VideoTile
+            video={vid}
+            mirror={t.isLocal && vid.source === 'camera'}
+            fullscreen={vid.source === 'screen'}
+            onFullscreenFallback={() => setFocusKey(t.key)}
+          >
             {bar}
           </VideoTile>
         ) : (
@@ -302,7 +362,7 @@ export default function CallScreen() {
             {bar}
           </>
         )}
-      </button>
+      </div>
     )
   }
 
@@ -411,7 +471,7 @@ export default function CallScreen() {
             </div>
           </div>
           <div className="cs-mhead-actions">
-            <button className="cs-iconbtn" onClick={() => minimizeTo(`/messages/${peer.id}`)} title="Чат">
+            <button className="cs-iconbtn" onClick={() => setChatOpen(true)} title="Чат">
               <Icon name="chat" size={18} />
             </button>
             <button className="cs-iconbtn" onClick={() => setSheetOpen(true)} title="Настройки звонка">
@@ -421,22 +481,6 @@ export default function CallScreen() {
         </header>
 
         {stage}
-
-        <div className="cs-quick">
-          <button className="cs-quick-head" onClick={() => setQuickOpen((o) => !o)}>
-            <span>Быстрые действия</span>
-            <Icon name="chevron" size={16} className={cx('cs-quick-chev', quickOpen && 'open')} />
-          </button>
-          {quickOpen && (
-            <button className={cx('cs-quick-item', v.screenOn && 'accent')} onClick={v.toggleScreen}>
-              <span className="cs-quick-ic">
-                <Icon name="screen" size={20} />
-              </span>
-              <span>{v.screenOn ? 'Остановить демонстрацию' : 'Выбрать окно для демонстрации'}</span>
-              <Icon name="chevron-right" size={16} />
-            </button>
-          )}
-        </div>
 
         <div className="cs-mctls">
           {ctlMic}
@@ -464,6 +508,7 @@ export default function CallScreen() {
         )}
 
         {addOpen && <AddToCall addable={addable} nameOf={nameOf} onPick={(f) => { v.inviteToCall(f); setAddOpen(false) }} onClose={() => setAddOpen(false)} />}
+        {chatOpen && <CallChatPanel peer={peer} onClose={() => setChatOpen(false)} />}
       </div>
     )
   }
@@ -526,17 +571,6 @@ export default function CallScreen() {
       <DeviceSelect label="Микрофон" icon="mic" devs={devices.mics} value={v.micId} onChange={v.setMicId} />
       <DeviceSelect label="Камера" icon="video" devs={devices.cams} value={v.camId} onChange={v.setCamId} />
 
-      <div className="cs-sec-h">Демонстрация экрана</div>
-      <div className="cs-share">
-        <span className="cs-share-ic">
-          <Icon name="screen" size={20} />
-        </span>
-        <span className="cs-share-txt">Покажите экран или окно</span>
-        <button className={cx('cs-share-btn', v.screenOn && 'on')} onClick={v.toggleScreen}>
-          {v.screenOn ? 'Остановить' : 'Выбрать окно'}
-        </button>
-      </div>
-
       <div className="cs-sec-h">Качество связи</div>
       <div className="cs-quality">
         <Icon name="signal" size={22} className={cx('cs-q-ic', q.cls)} />
@@ -593,7 +627,7 @@ export default function CallScreen() {
             </div>
           </div>
           <div className="cs-chead-actions">
-            <button className="cs-iconbtn" onClick={() => minimizeTo(`/messages/${peer.id}`)} title="Чат">
+            <button className="cs-iconbtn" onClick={() => setChatOpen(true)} title="Чат">
               <Icon name="chat" size={18} />
             </button>
             <button className="cs-iconbtn" onClick={() => setAddOpen(true)} title="Добавить в звонок">
@@ -616,7 +650,7 @@ export default function CallScreen() {
           {ctlCam}
           {ctlScreen}
           <div className="cs-ctl-wrap">
-            <button className="cs-ctl" onClick={() => minimizeTo(`/messages/${peer.id}`)}>
+            <button className="cs-ctl" onClick={() => setChatOpen(true)}>
               <Icon name="chat" size={22} />
             </button>
             <span className="cs-ctl-label">Чат</span>
@@ -647,6 +681,7 @@ export default function CallScreen() {
       )}
 
       {addOpen && <AddToCall addable={addable} nameOf={nameOf} onPick={(f) => { v.inviteToCall(f); setAddOpen(false) }} onClose={() => setAddOpen(false)} />}
+      {chatOpen && <CallChatPanel peer={peer} onClose={() => setChatOpen(false)} />}
     </div>
   )
 }

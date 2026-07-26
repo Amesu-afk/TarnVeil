@@ -7,6 +7,7 @@ export interface AppUser {
   avatarUrl?: string | null
   isAdmin?: boolean
   isGuest?: boolean
+  mustChangePassword?: boolean
   notifyDm?: boolean
   notifyMention?: boolean
   notifyCall?: boolean

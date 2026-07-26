@@ -1,10 +1,10 @@
 {
-  "version": "1.10.1",
-  "notes": "Сообщества получили крупные адаптивные обложки, корректные аватары, предпросмотр и редактор изображения без обязательной обрезки.\nКарточки сообществ раскрываются при наведении, а текстовые и голосовые комнаты теперь различаются визуально и открываются по клику.\nУчастники голосовой комнаты отображаются отдельным списком с состоянием микрофона и стабильной подсветкой активного говорящего.\nАудиотракт переработан: шумоподавление, эхоподавление и усиление больше не конфликтуют, нейросетевые фильтры подтверждают готовность, а лимитер защищает от перегрузки.",
-  "pub_date": "2026-07-26T12:00:00Z",
+  "version": "1.11.0",
+  "notes": "Навигация во время звонка больше не блокируется, а чат открывается снизу внутри экрана разговора без перехода на другую вкладку.\nДемонстрация экрана оставлена в одном месте, поддерживает полноэкранный просмотр и теперь доступна также в голосовых комнатах вместе с управлением микрофоном.\nГрупповые чаты, онлайн-статусы и индикатор говорящего обновляются в реальном времени без ручной перезагрузки.\nАдминистратор может выдать пользователю временный пароль с обязательной безопасной сменой сразу после входа.",
+  "pub_date": "2026-07-27T00:00:00Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSbE42b1dKeHljb0NLMy96dEJjeXlocEM3bmEzRWczYXlraHVtTk1XU0ZBUDlFS2NsTzl2cHJHZ1BIdFMrZlltVW9VRGRPdk5xSDJOYUxra3FPSEdDY3ptTHlSUk5oQ0FNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzg1MDY5NTEwCWZpbGU6VGFyblZlaWwgVGF1cmkgQmV0YV8xLjEwLjFfeDY0LXNldHVwLmV4ZQpOSVhDbDUvQ3ZJaEkvbXdVeDNabTliS2ZCaXo3bXJoajd5aEgreVAweTRUdTM5TXhpbzVCcHgyUTBtMWlicEgzcE1rZVdicTNQRW13Ly91TU4xNEFBQT09Cg==",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSbE42b1dKeHljb0JHcnpseUg4WTZUQlVBQkRLTTVJZ21ZMkd3cmNsWk5LMEpwbHJFeHZoaXJveUQ5NmtUUGJ0RHdHUWZvSElLQmhScS9CU2dUSFRsT215cHpKUjBYRHc0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzg1MTAwNDU3CWZpbGU6VGFyblZlaWwgVGF1cmkgQmV0YV8xLjExLjBfeDY0LXNldHVwLmV4ZQpVOThvZUZTVUd3MGFsTzBCbjZXZCtkYklod05ob0FWcjdSY2ZUOVlVaEkzU1NSYXZFY2pPamxvbkdPZUo3dlNpaTExMTlzcFhVQ0NWMTI4Q3dwUUhCdz09Cg==",
       "url": "https://tarnveil.ru/download/tarnveil-tauri-setup.exe"
     }
   }

@@ -10,6 +10,7 @@ interface User {
   displayName?: string | null
   isAdmin?: boolean
   isGuest?: boolean
+  mustChangePassword?: boolean
 }
 
 interface Props {

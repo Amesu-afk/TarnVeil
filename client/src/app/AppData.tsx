@@ -237,7 +237,7 @@ interface AppData {
   statusOf: (id: string) => string | null
   lastSeenLabel: (id: string, fallback?: string | null) => string
   setStatus: (text: string) => Promise<void>
-  reloadGroupDms: () => void
+  reloadGroupDms: () => Promise<void>
 }
 
 const Ctx = createContext<AppData | null>(null)
@@ -250,7 +250,7 @@ export function useAppData(): AppData {
 
 // Общий слой данных нового интерфейса: сокет (presence + личка), друзья, заявки, ники.
 export function AppDataProvider({ children }: { children: ReactNode }) {
-  const { token, user } = useAppCtx()
+  const { token, user, onLogout } = useAppCtx()
   const meId = user.id
   // Привязываем модуль E2EE к текущей сессии до того, как дочерние страницы начнут
   // расшифровывать (на перезагрузке приватный ключ поднимется с устройства из IndexedDB).
@@ -292,6 +292,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const typingSentRef = useRef(0)
   const groupTypingSentRef = useRef(0)
   const nickSaveTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
+  const onLogoutRef = useRef(onLogout)
+  onLogoutRef.current = onLogout
 
   // Относительные подписи «был 3 мин назад» должны идти сами, даже если в чате
   // больше ничего не происходит и React не получает других обновлений состояния.
@@ -563,8 +565,42 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       ))
     })
 
-    sock.on('group_dm_update', () => {
-      loadGroupDms()
+    sock.on('group_dm_update', (payload?: { groupId?: string; group?: Partial<GroupDm> }) => {
+      if (payload?.groupId && payload.group) {
+        setGroupDms((current) => {
+          const existing = current.find((group) => group.id === payload.groupId)
+          if (!existing) {
+            const snapshot: Partial<GroupDm> = payload.group!
+            if (
+              typeof snapshot.id !== 'string' ||
+              typeof snapshot.name !== 'string' ||
+              typeof snapshot.ownerId !== 'string' ||
+              typeof snapshot.createdAt !== 'string' ||
+              typeof snapshot.updatedAt !== 'string' ||
+              !Array.isArray(snapshot.members)
+            ) {
+              void loadGroupDms()
+              return current
+            }
+            return [{
+              ...snapshot,
+              id: snapshot.id,
+              name: snapshot.name,
+              ownerId: snapshot.ownerId,
+              createdAt: snapshot.createdAt,
+              updatedAt: snapshot.updatedAt,
+              members: snapshot.members,
+              unreadCount: 0,
+              lastMessage: null,
+            }, ...current]
+          }
+          const updated = { ...existing, ...payload.group, id: existing.id }
+          return [updated, ...current.filter((group) => group.id !== existing.id)]
+        })
+        return
+      }
+      // Старые события без снимка (переименование/удаление/выход) требуют сверки.
+      void loadGroupDms()
     })
 
     // активность в обсуждениях сообществ (новый пост/тема) — копим непрочитанное для
@@ -634,6 +670,11 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       setSecurityAlerts((prev) => [alert, ...prev].slice(0, 20))
     })
 
+    // Администратор сбросил пароль: не ждём disconnect/reconnect и следующего HTTP-
+    // запроса, а сразу очищаем локальную сессию. На следующем входе сервер вернёт флаг
+    // обязательной смены пароля, поэтому основное приложение больше не смонтируется.
+    sock.on('account_password_reset', () => onLogoutRef.current())
+
     // «событие начнётся через 15 минут» — приходит тем, кто идёт, и организатору.
     sock.on('event_reminder', (reminder: EventReminder) => {
       playNotification()
@@ -690,6 +731,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       sock.off('server_updated')
       sock.off('announcement_new')
       sock.off('security_alert')
+      sock.off('account_password_reset')
       sock.off('event_reminder')
       sock.off('favorites_update', refetchFavorites)
       sock.off('server_access_revoked', onServerAccessRevoked)

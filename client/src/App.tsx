@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api, ApiError, setAuthFailureHandler, setMediaToken } from './lib/api'
 import { initPush, stopPush } from './lib/push'
 import Login from './components/Login'
+import ForcedPasswordChange from './components/ForcedPasswordChange'
 import AppRoutes from './app/AppRoutes'
 
 interface User {
@@ -11,6 +12,7 @@ interface User {
   avatarUrl?: string | null
   isAdmin?: boolean
   isGuest?: boolean
+  mustChangePassword?: boolean
   notifyDm?: boolean
   notifyMention?: boolean
   notifyCall?: boolean
@@ -30,6 +32,10 @@ export default function App() {
   useEffect(() => {
     setAuthFailureHandler((failure) => {
       if (failure.kind === 'banned') setBanned(failure.message)
+      if (failure.kind === 'password_change_required') {
+        setUser((current) => current ? { ...current, mustChangePassword: true } : current)
+        return
+      }
       localStorage.removeItem('token')
       setToken(null)
       setUser(null)
@@ -175,6 +181,17 @@ export default function App() {
       </div>
     )
   if (!token || !user) return <Login onAuth={handleAuth} />
+  if (user.mustChangePassword) {
+    return (
+      <ForcedPasswordChange
+        token={token}
+        user={user}
+        onLogout={handleLogout}
+        onUserUpdate={setUser}
+        onTokenUpdate={handleTokenUpdate}
+      />
+    )
+  }
   return (
     <AppRoutes
       token={token}

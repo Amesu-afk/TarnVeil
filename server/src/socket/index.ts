@@ -43,7 +43,16 @@ export function setupSocket(io: Server) {
     if (!user) return next(new Error('unauthorized'))
     const db = await prisma.user.findUnique({
       where: { id: user.userId },
-      select: { displayName: true, avatarUrl: true, statusText: true, isGlobalAdmin: true, bannedAt: true, bannedUntil: true, sessionVersion: true }
+      select: {
+        displayName: true,
+        avatarUrl: true,
+        statusText: true,
+        isGlobalAdmin: true,
+        bannedAt: true,
+        bannedUntil: true,
+        sessionVersion: true,
+        mustChangePassword: true
+      }
     })
     if (!db) return next(new Error('unauthorized'))
     // Бан проверяем раньше sessionVersion — бан тоже увеличивает версию (admin.ts),
@@ -52,6 +61,7 @@ export function setupSocket(io: Server) {
     if (banActive(db)) return next(new Error('banned'))
     // Токен отозван (бан уже отловлен выше; тут — смена пароля после выпуска токена)
     if ((user.sessionVersion ?? 0) !== db.sessionVersion) return next(new Error('unauthorized'))
+    if (db.mustChangePassword) return next(new Error('password_change_required'))
     // Сессию этого устройства могли завершить из настроек на другом устройстве.
     // Токены без sid выпущены до появления сессий — их пропускаем как раньше.
     if (user.sid) {

@@ -141,6 +141,8 @@ describe('group DM membership', () => {
       payload: { memberIds: [friend.id] }
     })
     expect(response.statusCode).toBe(200)
+    const body = response.json() as { group: { members: { id: string }[] } }
+    expect(body.group.members.some((member) => member.id === friend.id)).toBe(true)
     const members = await prisma.groupDmMember.findMany({ where: { groupId } })
     expect(members.some((m) => m.userId === friend.id)).toBe(true)
   })

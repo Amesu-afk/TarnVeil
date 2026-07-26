@@ -249,11 +249,33 @@ export async function groupDmRoutes(app: FastifyInstance) {
       await prisma.groupDmMember.createMany({
         data: toAdd.map(id => ({ groupId, userId: id }))
       })
-      
-      const newMembers = await prisma.groupDmMember.findMany({ where: { groupId }})
-      for (const member of newMembers) emitToUser(member.userId, 'group_dm_update', { groupId })
     }
-    return reply.send({ ok: true })
+
+    // Возвращаем и рассылаем готовый снимок состава. Текущий клиент применяет его
+    // без ожидания повторного запроса, а остальные вкладки/устройства получают
+    // то же обновление через персональную socket-комнату.
+    const updatedGroup = await prisma.groupDm.update({
+      where: { id: groupId },
+      data: toAdd.length > 0 ? { updatedAt: new Date() } : {},
+      include: {
+        members: { orderBy: { joinedAt: 'asc' }, include: { user: { select: userCardSelect } } }
+      }
+    })
+    const realtimeGroup = {
+      id: updatedGroup.id,
+      name: updatedGroup.name,
+      avatarUrl: updatedGroup.avatarUrl,
+      ownerId: updatedGroup.ownerId,
+      createdAt: updatedGroup.createdAt,
+      updatedAt: updatedGroup.updatedAt,
+      members: updatedGroup.members.map((member) => member.user)
+    }
+    if (toAdd.length > 0) {
+      for (const member of updatedGroup.members) {
+        emitToUser(member.userId, 'group_dm_update', { groupId, group: realtimeGroup })
+      }
+    }
+    return reply.send({ ok: true, group: realtimeGroup })
   })
 
   app.delete('/group-dms/:groupId/members/:userId', async (request, reply) => {

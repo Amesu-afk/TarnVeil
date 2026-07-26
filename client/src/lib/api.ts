@@ -140,7 +140,10 @@ export class ApiError extends Error {
 // Глобальная реакция на "сессия больше не годится" — регистрируется один раз в App.tsx,
 // чтобы любой запрос (не только загрузочный /auth/me) мог мгновенно разлогинить или
 // показать экран блокировки, если пользователя забанили прямо во время сессии.
-export type AuthFailure = { kind: 'unauthorized' } | { kind: 'banned'; message: string }
+export type AuthFailure =
+  | { kind: 'unauthorized' }
+  | { kind: 'banned'; message: string }
+  | { kind: 'password_change_required' }
 let authFailureHandler: ((failure: AuthFailure) => void) | null = null
 export function setAuthFailureHandler(fn: ((failure: AuthFailure) => void) | null) {
   authFailureHandler = fn
@@ -172,6 +175,8 @@ async function request(path: string, options: RequestInit = {}, token: string | 
     if (res.status === 401) authFailureHandler?.({ kind: 'unauthorized' })
     else if (res.status === 403 && data.code === 'banned') {
       authFailureHandler?.({ kind: 'banned', message: data.error })
+    } else if (res.status === 403 && data.code === 'password_change_required') {
+      authFailureHandler?.({ kind: 'password_change_required' })
     }
     throw new ApiError(data.error || `Ошибка ${res.status}`, res.status, data)
   }
@@ -333,6 +338,12 @@ export const api = {
     request(`/admin/users/${userId}/ban`, { method: 'POST', body: JSON.stringify({ reason, days }) }, token),
   adminUnbanUser: (userId: string, token: string) =>
     request(`/admin/users/${userId}/unban`, { method: 'POST', body: JSON.stringify({}) }, token),
+  adminResetPassword: (userId: string, temporaryPassword: string, token: string) =>
+    request(
+      `/admin/users/${userId}/reset-password`,
+      { method: 'POST', body: JSON.stringify({ temporaryPassword }) },
+      token
+    ),
   adminAuditLog: (token: string) => request('/admin/audit', {}, token),
   adminStats: (token: string) => request('/admin/stats', {}, token),
   // Живые показатели сервера (CPU/ОЗУ/диск/онлайн) — карточка «Сервер» дашборда

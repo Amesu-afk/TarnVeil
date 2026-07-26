@@ -21,7 +21,9 @@ function looksBase64(s: unknown, maxLen: number): s is string {
 export async function keysRoutes(app: FastifyInstance) {
   // Мои ключи — фронт зовёт при входе, чтобы расшифровать (unlock) приватный ключ паролем.
   app.get('/keys/me', async (request, reply) => {
-    const user = await requireActiveUser(request, reply)
+    // После административного сброса bootstrap должен создать новую пару ещё до
+    // обязательной смены пароля. Это доступ только к собственному ключу, не к чатам.
+    const user = await requireActiveUser(request, reply, { allowPasswordChangeRequired: true })
     if (!user) return
     const u = await prisma.user.findUnique({
       where: { id: user.userId },
@@ -34,7 +36,7 @@ export async function keysRoutes(app: FastifyInstance) {
   // Первичная инициализация пары ключей. Ставим ТОЛЬКО если ключа ещё нет — повторная
   // отправка не перезатирает существующий (иначе ротация ключа осиротила бы старую переписку).
   app.post('/keys/init', async (request, reply) => {
-    const user = await requireActiveUser(request, reply)
+    const user = await requireActiveUser(request, reply, { allowPasswordChangeRequired: true })
     if (!user) return
     const { pubKey, encPrivKey } = (request.body ?? {}) as { pubKey?: string; encPrivKey?: string }
     if (!looksBase64(pubKey, 500) || !looksBase64(encPrivKey, 4000))

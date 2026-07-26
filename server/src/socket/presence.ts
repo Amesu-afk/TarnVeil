@@ -6,8 +6,9 @@ import type { SocketContext } from './context'
 type OnlineEntry = { username: string; displayName: string; statusText: string | null; count: number }
 type PresenceUser = Omit<OnlineEntry, 'count'>
 
-// Подключённые сокеты пользователя. Само соединение ещё не означает «в сети»:
-// Android WebView и скрытая браузерная вкладка могут долго держать сокет в фоне.
+// Подключённые сокеты пользователя. Пока хотя бы одно соединение живо, пользователь
+// остаётся «в сети» на всех клиентах. Видимость приложения учитывается отдельно —
+// она нужна для push-уведомлений, но не должна заставлять статус мигать.
 const online = new Map<string, OnlineEntry>()
 
 // Сколько «активных» (foreground) сокетов у пользователя. Клиент шлёт app_state при
@@ -49,7 +50,7 @@ function presenceUser(entry: OnlineEntry): PresenceUser {
 export function presenceList() {
   const result = new Map<string, PresenceUser>()
   for (const [id, entry] of online) {
-    if (hasForeground(id)) result.set(id, presenceUser(entry))
+    result.set(id, presenceUser(entry))
   }
   // Короткий grace-период не даёт статусу мигать при переключении приложения,
   // смене сети или быстрой перезагрузке страницы. Сокет уже может закрыться,
@@ -78,12 +79,12 @@ function touchLastSeen(userId: string, at = new Date()) {
 }
 
 function schedulePresenceOffline(io: Server, userId: string, user: PresenceUser) {
-  if (hasForeground(userId) || presenceOfflineTimers.has(userId)) return
+  if (isConnected(userId) || presenceOfflineTimers.has(userId)) return
   const timer = setTimeout(() => {
     const pending = presenceOfflineTimers.get(userId)
     if (!pending || pending.timer !== timer) return
     presenceOfflineTimers.delete(userId)
-    if (hasForeground(userId)) return
+    if (isConnected(userId)) return
 
     const lastSeenAt = new Date()
     touchLastSeen(userId, lastSeenAt)
@@ -141,7 +142,7 @@ export function enterPresence({ io, socket, user, displayName }: SocketContext) 
 }
 
 export function leavePresence({ io, socket, user }: SocketContext) {
-  const wasPresent = hasForeground(user.userId) || presenceOfflineTimers.has(user.userId)
+  const wasPresent = isConnected(user.userId) || presenceOfflineTimers.has(user.userId)
   const entryBeforeDisconnect = online.get(user.userId)
   const userForPresence = entryBeforeDisconnect ? presenceUser(entryBeforeDisconnect) : null
   if (socket.data.foreground) removeForeground(user.userId)
@@ -152,7 +153,7 @@ export function leavePresence({ io, socket, user }: SocketContext) {
   }
   // Если пользователь уже был признан офлайн (фоновый сокет отключился после
   // истечения grace), не возвращаем его ошибочно в online ещё на 25 секунд.
-  if (wasPresent && !hasForeground(user.userId) && userForPresence) {
+  if (wasPresent && !isConnected(user.userId) && userForPresence) {
     schedulePresenceOffline(io, user.userId, userForPresence)
   }
   io.emit('presence', presenceList())
@@ -169,18 +170,13 @@ export function registerPresenceHandlers(ctx: SocketContext, { onResume }: { onR
   on('app_state', ({ foreground: fg }: { foreground?: boolean }) => {
     const next = fg !== false
     if (socket.data.foreground === next) return
-    const wasPresent = hasForeground(user.userId) || presenceOfflineTimers.has(user.userId)
     socket.data.foreground = next
     if (next) {
-      cancelPresenceOffline(user.userId)
       addForeground(user.userId)
       touchLastSeen(user.userId)
       onResume()
-      if (!wasPresent) io.emit('presence', presenceList())
     } else {
       removeForeground(user.userId)
-      const current = online.get(user.userId)
-      if (current && !hasForeground(user.userId)) schedulePresenceOffline(io, user.userId, presenceUser(current))
     }
   })
 

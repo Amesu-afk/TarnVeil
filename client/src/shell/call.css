@@ -180,7 +180,7 @@
 .cs-tile.self {
   border-color: var(--brand-soft);
 }
-.cs-tile.speaking {
+.cs-tile.novideo.speaking {
   border-color: var(--online);
   box-shadow: 0 0 0 2px var(--online);
 }
@@ -265,6 +265,39 @@
 .cs-tile.hasvideo.speaking .cs-vframe {
   border-color: var(--online);
   box-shadow: 0 0 0 2px var(--online);
+}
+.cs-video-fullscreen {
+  position: absolute;
+  top: 9px;
+  right: 9px;
+  z-index: 4;
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-md);
+  background: rgba(8, 10, 15, 0.72);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  opacity: 0.82;
+  transition: opacity 0.14s, background 0.14s;
+}
+.cs-video-fullscreen:hover,
+.cs-video-fullscreen:focus-visible {
+  opacity: 1;
+  background: rgba(8, 10, 15, 0.92);
+}
+.cs-vframe:fullscreen {
+  width: 100vw !important;
+  height: 100vh !important;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+  background: #000;
+}
+.cs-vframe:fullscreen .cs-tile-video {
+  object-fit: contain;
 }
 .cs-tile-av {
   display: grid;
@@ -980,6 +1013,168 @@
   font-weight: 800;
   font-size: var(--fs-lg);
   margin-bottom: var(--sp-3);
+}
+
+/* Чат звонка остаётся поверх сцены и не уводит пользователя на другую страницу. */
+.cs-chat-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 85;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(0, 0, 0, 0.38);
+}
+.cs-chat-sheet {
+  width: min(620px, 100%);
+  height: min(500px, 58vh);
+  min-height: 320px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-lg);
+  background: var(--surface-pop);
+  box-shadow: var(--sh-lg);
+  animation: csSheetIn 0.2s ease;
+}
+.cs-chat-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.cs-chat-head > div {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.cs-chat-head b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cs-chat-head span {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+.cs-chat-head > button {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-md);
+  color: var(--text-muted);
+}
+.cs-chat-head > button:hover {
+  background: var(--surface-2);
+  color: var(--text-bright);
+}
+.cs-chat-messages {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  padding: 14px;
+}
+.cs-chat-state {
+  margin: auto;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+.cs-chat-message {
+  align-self: flex-start;
+  max-width: min(80%, 440px);
+}
+.cs-chat-message.mine {
+  align-self: flex-end;
+}
+.cs-chat-bubble {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 9px 12px;
+  border-radius: 14px 14px 14px 4px;
+  background: var(--surface-2);
+  color: var(--text-bright);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.cs-chat-message.mine .cs-chat-bubble {
+  border-radius: 14px 14px 4px 14px;
+  background: var(--brand);
+  color: #fff;
+}
+.cs-chat-bubble small,
+.cs-chat-bubble i {
+  opacity: 0.76;
+}
+.cs-chat-time {
+  display: block;
+  margin: 3px 3px 0;
+  color: var(--text-muted);
+  font-size: 10px;
+}
+.cs-chat-message.mine .cs-chat-time {
+  text-align: right;
+}
+.cs-chat-error {
+  flex: none;
+  padding: 7px 14px;
+  background: rgba(240, 67, 106, 0.12);
+  color: var(--danger);
+  font-size: var(--fs-xs);
+}
+.cs-chat-compose {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+}
+.cs-chat-compose input {
+  flex: 1;
+  min-width: 0;
+  height: 42px;
+  padding: 0 13px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--text-bright);
+}
+.cs-chat-compose input:focus {
+  border-color: var(--brand);
+  outline: none;
+}
+.cs-chat-compose button {
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-md);
+  background: var(--brand);
+  color: #fff;
+}
+.cs-chat-compose button:disabled {
+  opacity: 0.45;
+}
+@media (max-width: 640px) {
+  .cs-chat-overlay {
+    padding: 0;
+  }
+  .cs-chat-sheet {
+    width: 100%;
+    height: min(54vh, 520px);
+    min-height: 300px;
+    border-radius: var(--r-lg) var(--r-lg) 0 0;
+  }
 }
 
 /* Клик по свёрнутой плашке звонка — развернуть */

@@ -202,11 +202,86 @@
   background: rgba(148, 155, 164, 0.15);
   color: var(--text-muted);
 }
+.adm-badge.password {
+  background: rgba(230, 162, 60, 0.14);
+  color: #e6b86d;
+}
 
 .adm-actions {
   display: flex;
   gap: 6px;
   flex-shrink: 0;
+}
+
+.adm-resetform {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.adm-reset-lead {
+  margin: 0 0 2px;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  line-height: 1.55;
+}
+.adm-reset-password-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+.adm-reset-password {
+  flex: 1;
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  letter-spacing: 0.03em;
+}
+.adm-resetform .set-input {
+  width: 100%;
+  min-height: 42px;
+  box-sizing: border-box;
+  padding: 9px 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  outline: none;
+  color: var(--text-bright);
+  background: var(--surface-inset);
+  font-size: var(--fs-sm);
+}
+.adm-resetform .set-input:focus {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px var(--brand-soft);
+}
+.adm-reset-warning,
+.adm-reset-error,
+.adm-reset-success {
+  padding: 11px 12px;
+  border-radius: var(--r-md);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+}
+.adm-reset-warning {
+  border: 1px solid rgba(230, 162, 60, 0.25);
+  color: #e6b86d;
+  background: rgba(230, 162, 60, 0.08);
+}
+.adm-reset-error {
+  border: 1px solid rgba(237, 66, 69, 0.28);
+  color: var(--danger);
+  background: rgba(237, 66, 69, 0.08);
+}
+.adm-reset-success {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border: 1px solid rgba(42, 207, 155, 0.25);
+  color: var(--text);
+  background: rgba(42, 207, 155, 0.09);
+}
+.adm-reset-success b {
+  color: #6de0b9;
+}
+.adm-reset-success span {
+  color: var(--text-muted);
 }
 
 .adm-rep-ic {
@@ -535,6 +610,10 @@
   .adm-actions {
     width: 100%;
     justify-content: flex-end;
+    flex-wrap: wrap;
+  }
+  .adm-reset-password-row {
+    flex-direction: column;
   }
   .adm-dash-cols {
     grid-template-columns: 1fr;

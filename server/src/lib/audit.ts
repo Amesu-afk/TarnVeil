@@ -4,13 +4,13 @@ import { prisma } from './prisma'
 // поток — ошибки логирования глотаем (журнал не должен мешать самому действию).
 export async function logAdminAction(
   admin: { userId: string; username: string },
-  action: string, // ban | unban | delete_user | resolve_report
+  action: string, // ban | unban | delete_user | reset_password | resolve_report
   targetType: string, // user | report
   targetId: string,
   details = '',
   targetName?: string | null
-): Promise<void> {
-  await prisma.adminAction
+) {
+  return prisma.adminAction
     .create({
       data: {
         adminId: admin.userId,
@@ -22,5 +22,5 @@ export async function logAdminAction(
         details: details.slice(0, 500)
       }
     })
-    .catch(() => {})
+    .catch(() => null)
 }

@@ -3,9 +3,9 @@ import os from 'node:os'
 import { promises as fsp } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 import { prisma } from '../lib/prisma'
-import { isAdmin } from '../lib/auth'
+import { hashPassword, isAdmin, passwordError } from '../lib/auth'
 import { logAdminAction } from '../lib/audit'
-import { disconnectUser, getPresenceStats } from '../lib/realtime'
+import { disconnectUser, emitToUser, getPresenceStats } from '../lib/realtime'
 import { requireActiveUser } from '../lib/requireActiveUser'
 import { revokeTarnMediaUser } from '../lib/tarnmediaAdmin'
 import { UPLOAD_DIR } from './upload'
@@ -157,6 +157,7 @@ export async function adminRoutes(app: FastifyInstance) {
         avatarUrl: true,
         isGuest: true,
         isGlobalAdmin: true,
+        mustChangePassword: true,
         createdAt: true,
         lastSeenAt: true,
         bannedAt: true,
@@ -173,6 +174,84 @@ export async function adminRoutes(app: FastifyInstance) {
       }))
     })
   })
+
+  // Восстановление доступа: глобальный администратор сам задаёт временный пароль,
+  // который можно передать пользователю. Пароль никогда не возвращается и не попадает
+  // в аудит. Старые сессии и ключ E2EE отзываются, а следующий вход разрешает только
+  // обязательную установку собственного пароля.
+  app.post(
+    '/admin/users/:userId/reset-password',
+    { config: { rateLimit: { max: 10, timeWindow: '10 minutes' } } },
+    async (request, reply) => {
+      const admin = await requireActiveUser(request, reply)
+      if (!admin) return
+      if (!isAdmin(admin)) return reply.code(403).send({ error: 'Только для администратора' })
+
+      const { userId } = request.params as { userId: string }
+      const { temporaryPassword } = (request.body ?? {}) as { temporaryPassword?: string }
+      if (userId === admin.userId) {
+        return reply.code(400).send({ error: 'Свой пароль измените в настройках аккаунта' })
+      }
+      if (!temporaryPassword) return reply.code(400).send({ error: 'Укажите временный пароль' })
+      const validationError = passwordError(temporaryPassword)
+      if (validationError) return reply.code(400).send({ error: validationError })
+
+      const target = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { username: true, isGlobalAdmin: true }
+      })
+      if (!target) return reply.code(404).send({ error: 'Пользователь не найден' })
+      if (isAdmin(target)) {
+        return reply.code(400).send({ error: 'Нельзя сбросить пароль другого глобального администратора' })
+      }
+
+      const [updated] = await prisma.$transaction([
+        prisma.user.update({
+          where: { id: userId },
+          data: {
+            passwordHash: await hashPassword(temporaryPassword),
+            mustChangePassword: true,
+            sessionVersion: { increment: 1 },
+            // Без прежнего пароля сервер не может перешифровать E2EE-приватный ключ.
+            // Удаляем пару целиком, чтобы следующий вход честно создал новую.
+            pubKey: null,
+            encPrivKey: null
+          },
+          select: { id: true, sessionVersion: true }
+        }),
+        prisma.session.deleteMany({ where: { userId } })
+      ])
+
+      // Сначала даём живому клиенту мгновенно показать экран входа, затем рвём все
+      // подключения. Даже если событие не успело дойти, disconnect вызовет /auth/me,
+      // где отозванный sessionVersion вернёт 401 без ручного обновления страницы.
+      emitToUser(userId, 'account_password_reset', {})
+      disconnectUser(userId)
+
+      let mediaRevocationPending = false
+      try {
+        await revokeTarnMediaUser(userId, updated.sessionVersion)
+      } catch (error) {
+        mediaRevocationPending = true
+        request.log.error({ error, userId }, 'failed to revoke TarnMedia sessions after admin password reset')
+      }
+
+      const audit = await logAdminAction(
+        admin,
+        'reset_password',
+        'user',
+        userId,
+        'Установлен временный пароль; обязательная смена при следующем входе',
+        target.username
+      )
+      return reply.send({
+        ok: true,
+        mustChangePassword: true,
+        mediaRevocationPending,
+        audit
+      })
+    }
+  )
 
   // Забанить пользователя (обратимо). days: число дней или null/0 = бессрочно. Кикаем его сокеты.
   app.post('/admin/users/:userId/ban', async (request, reply) => {

@@ -16,7 +16,7 @@ describe('TarnMedia media sessions', () => {
     process.env.TARNMEDIA_PUBLIC_URL = 'ws://127.0.0.1:8088/v1/ws'
     process.env.NODE_ENV = 'test'
     const user: ActiveUser = {
-      userId: 'user-1', username: 'alice', isGlobalAdmin: false, sessionVersion: 0, sessionId: null,
+      userId: 'user-1', username: 'alice', isGlobalAdmin: false, sessionVersion: 0, mustChangePassword: false, sessionId: null,
       bannedAt: null, bannedUntil: null, bannedReason: null,
     }
     const session = createTarnMediaSession('room-1', user, { displayName: 'Alice', avatarUrl: null })
@@ -40,7 +40,7 @@ describe('TarnMedia media sessions', () => {
     process.env.TARNMEDIA_TURN_SECRET = 'turn-secret-that-is-long-enough-for-tests'
     process.env.NODE_ENV = 'test'
     const user: ActiveUser = {
-      userId: 'user-1', username: 'alice', isGlobalAdmin: false, sessionVersion: 0, sessionId: null,
+      userId: 'user-1', username: 'alice', isGlobalAdmin: false, sessionVersion: 0, mustChangePassword: false, sessionId: null,
       bannedAt: null, bannedUntil: null, bannedReason: null,
     }
     const session = createTarnMediaSession('room-1', user, { displayName: 'Alice', avatarUrl: null })
@@ -53,7 +53,7 @@ describe('TarnMedia media sessions', () => {
     process.env.TARNMEDIA_JWT_SECRET = 'test-secret-that-is-long-enough-for-hs256'
     process.env.TARNMEDIA_PUBLIC_URL = 'ws://127.0.0.1:8088/v1/ws'
     const user: ActiveUser = {
-      userId: 'user-1', username: 'alice', isGlobalAdmin: false, sessionVersion: 0, sessionId: null,
+      userId: 'user-1', username: 'alice', isGlobalAdmin: false, sessionVersion: 0, mustChangePassword: false, sessionId: null,
       bannedAt: null, bannedUntil: null, bannedReason: null,
     }
     expect(() => createTarnMediaSession('room-1', user, { displayName: 'Alice', avatarUrl: null }))

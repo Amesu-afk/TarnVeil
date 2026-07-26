@@ -23,6 +23,7 @@ interface AdminUser {
   bannedUntil?: string | null
   bannedReason?: string | null
   isAdmin?: boolean
+  mustChangePassword?: boolean
   _count?: { messages: number; ownedServers: number; memberships: number }
 }
 
@@ -107,7 +108,14 @@ const ACTION_LABELS: Record<string, string> = {
   ban: 'Бан',
   unban: 'Снятие бана',
   delete_user: 'Удаление пользователя',
+  reset_password: 'Сброс пароля',
   resolve_report: 'Закрытие жалобы'
+}
+
+function generateTemporaryPassword(): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%_-'
+  const random = crypto.getRandomValues(new Uint32Array(16))
+  return Array.from(random, (value) => alphabet[value % alphabet.length]).join('')
 }
 
 // Активен ли бан (срок не истёк или бессрочный) — то же правило, что на сервере.
@@ -204,6 +212,13 @@ export default function AdminPage() {
   const [banReason, setBanReason] = useState('')
   const [banDays, setBanDays] = useState('0') // '0' = бессрочно
   const [banBusy, setBanBusy] = useState(false)
+  const [resetTarget, setResetTarget] = useState<AdminUser | null>(null)
+  const [temporaryPassword, setTemporaryPassword] = useState('')
+  const [resetBusy, setResetBusy] = useState(false)
+  const [resetDone, setResetDone] = useState(false)
+  const [resetError, setResetError] = useState('')
+  const [resetCopied, setResetCopied] = useState(false)
+  const [resetMediaPending, setResetMediaPending] = useState(false)
 
   useEffect(() => {
     if (!user.isAdmin) return
@@ -283,6 +298,66 @@ export default function AdminPage() {
       )
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Не удалось снять бан')
+    }
+  }
+
+  function openPasswordReset(target: AdminUser) {
+    setResetTarget(target)
+    setTemporaryPassword(generateTemporaryPassword())
+    setResetDone(false)
+    setResetError('')
+    setResetCopied(false)
+    setResetMediaPending(false)
+  }
+
+  function closePasswordReset() {
+    if (resetBusy) return
+    setResetTarget(null)
+    setTemporaryPassword('')
+    setResetDone(false)
+    setResetError('')
+    setResetCopied(false)
+    setResetMediaPending(false)
+  }
+
+  async function doResetPassword() {
+    if (!resetTarget || resetBusy || resetDone) return
+    if (temporaryPassword.length < 6) {
+      setResetError('Временный пароль — минимум 6 символов')
+      return
+    }
+    if (new TextEncoder().encode(temporaryPassword).length > 72) {
+      setResetError('Временный пароль слишком длинный (максимум 72 байта)')
+      return
+    }
+
+    setResetBusy(true)
+    setResetError('')
+    try {
+      const result = await api.adminResetPassword(resetTarget.id, temporaryPassword, token)
+      setUsers(
+        (previous) =>
+          previous?.map((item) =>
+            item.id === resetTarget.id ? { ...item, mustChangePassword: true } : item
+          ) ?? null
+      )
+      if (result.audit) setAudit((previous) => [result.audit, ...(previous ?? [])])
+      setResetMediaPending(!!result.mediaRevocationPending)
+      setResetDone(true)
+    } catch (resetFailure) {
+      setResetError(resetFailure instanceof Error ? resetFailure.message : 'Не удалось сбросить пароль')
+    } finally {
+      setResetBusy(false)
+    }
+  }
+
+  async function copyTemporaryPassword() {
+    try {
+      await navigator.clipboard.writeText(temporaryPassword)
+      setResetCopied(true)
+      window.setTimeout(() => setResetCopied(false), 1800)
+    } catch {
+      setResetError('Не удалось скопировать. Выделите пароль и скопируйте вручную.')
     }
   }
 
@@ -610,6 +685,7 @@ export default function AdminPage() {
                           {u.displayName || u.username}
                           {u.isAdmin && <span className="adm-badge admin">админ</span>}
                           {u.isGuest && <span className="adm-badge guest">гость</span>}
+                          {u.mustChangePassword && <span className="adm-badge password">смена пароля</span>}
                           {banned && <span className="adm-badge ban">бан</span>}
                         </div>
                         <div className="adm-sub2">
@@ -630,6 +706,9 @@ export default function AdminPage() {
                       </div>
                       {!u.isAdmin && (
                         <div className="adm-actions">
+                          <button className="ghost-btn small" onClick={() => openPasswordReset(u)}>
+                            Сбросить пароль
+                          </button>
                           {banned ? (
                             <button className="ghost-btn small" onClick={() => doUnban(u)}>
                               Разбанить
@@ -810,6 +889,88 @@ export default function AdminPage() {
                 {banBusy ? 'Бан…' : 'Забанить'}
               </button>
             </div>
+          </div>
+        </Modal>
+      )}
+
+      {resetTarget && (
+        <Modal
+          title={`Временный пароль · ${resetTarget.displayName || resetTarget.username}`}
+          onClose={closePasswordReset}
+          width={470}
+        >
+          <div className="adm-resetform">
+            {!resetDone ? (
+              <>
+                <p className="adm-reset-lead">
+                  Введите или сгенерируйте временный пароль. Пользователь войдёт по нему один раз и сразу
+                  увидит обязательное окно установки собственного пароля.
+                </p>
+                <label className="adm-label">Временный пароль</label>
+                <div className="adm-reset-password-row">
+                  <input
+                    className="set-input adm-reset-password"
+                    type="text"
+                    value={temporaryPassword}
+                    onChange={(event) => setTemporaryPassword(event.target.value)}
+                    autoComplete="off"
+                    spellCheck={false}
+                    disabled={resetBusy}
+                    maxLength={72}
+                  />
+                  <button
+                    className="ghost-btn"
+                    type="button"
+                    onClick={() => setTemporaryPassword(generateTemporaryPassword())}
+                    disabled={resetBusy}
+                  >
+                    Новый
+                  </button>
+                </div>
+                <div className="adm-reset-warning">
+                  Сброс завершит все активные сессии и звонки пользователя. Старые E2EE-сообщения,
+                  защищённые забытым паролем, восстановить невозможно.
+                </div>
+                {resetError && <div className="adm-reset-error" role="alert">{resetError}</div>}
+                <div className="adm-banform-actions">
+                  <button className="ghost-btn" onClick={closePasswordReset} disabled={resetBusy}>
+                    Отмена
+                  </button>
+                  <button className="primary" onClick={doResetPassword} disabled={resetBusy || !temporaryPassword}>
+                    {resetBusy ? 'Сбрасываем…' : 'Установить временный пароль'}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="adm-reset-success">
+                  <b>Пароль установлен</b>
+                  <span>Передайте его пользователю безопасным способом. После закрытия окно его не сохранит.</span>
+                </div>
+                <label className="adm-label">Временный пароль</label>
+                <div className="adm-reset-password-row">
+                  <input
+                    className="set-input adm-reset-password"
+                    type="text"
+                    value={temporaryPassword}
+                    readOnly
+                    onFocus={(event) => event.currentTarget.select()}
+                  />
+                  <button className="primary" type="button" onClick={copyTemporaryPassword}>
+                    {resetCopied ? 'Скопировано ✓' : 'Копировать'}
+                  </button>
+                </div>
+                {resetMediaPending && (
+                  <div className="adm-reset-warning">
+                    Старые токены уже отозваны, но TarnMedia временно не подтвердил завершение активного звонка.
+                  </div>
+                )}
+                {resetError && <div className="adm-reset-error" role="alert">{resetError}</div>}
+                <div className="adm-banform-actions">
+                  <button className="primary" onClick={closePasswordReset}>Готово</button>
+                </div>
+              </>
+            )}
           </div>
         </Modal>
       )}

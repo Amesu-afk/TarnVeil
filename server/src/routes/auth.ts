@@ -36,6 +36,7 @@ const ME_SELECT = {
   avatarUrl: true,
   isGuest: true,
   isGlobalAdmin: true,
+  mustChangePassword: true,
   notifyDm: true,
   notifyMention: true,
   notifyCall: true,
@@ -107,6 +108,7 @@ export async function authRoutes(app: FastifyInstance) {
         displayName: user.displayName,
         avatarUrl: user.avatarUrl,
         isGuest: user.isGuest,
+        mustChangePassword: user.mustChangePassword,
         isAdmin: isAdmin(user)
       }
     })
@@ -144,6 +146,7 @@ export async function authRoutes(app: FastifyInstance) {
         displayName: user.displayName,
         avatarUrl: user.avatarUrl,
         isGuest: true,
+        mustChangePassword: user.mustChangePassword,
         isAdmin: isAdmin(user)
       }
     })
@@ -238,13 +241,16 @@ export async function authRoutes(app: FastifyInstance) {
     const token = signToken({ userId: user.id, username: user.username, sessionVersion: user.sessionVersion, sid })
     return reply.send({
       token,
-      mediaToken: issueMediaToken(user.id, user.sessionVersion),
+      // Временная recovery-сессия не получает даже подпись на /uploads/: до
+      // обязательной смены пароля доступны только собственные E2EE-ключи.
+      mediaToken: user.mustChangePassword ? null : issueMediaToken(user.id, user.sessionVersion),
       user: {
         id: user.id,
         username: user.username,
         displayName: user.displayName,
         avatarUrl: user.avatarUrl,
         isGuest: user.isGuest,
+        mustChangePassword: user.mustChangePassword,
         isAdmin: isAdmin(user)
       }
     })
@@ -252,7 +258,7 @@ export async function authRoutes(app: FastifyInstance) {
 
   // «Кто я» — фронт зовёт при старте, чтобы понять, авторизован ли пользователь
   app.get('/auth/me', async (request, reply) => {
-    const user = await requireActiveUser(request, reply)
+    const user = await requireActiveUser(request, reply, { allowPasswordChangeRequired: true })
     if (!user) return
     const u = await prisma.user.findUnique({
       where: { id: user.userId },
@@ -261,7 +267,7 @@ export async function authRoutes(app: FastifyInstance) {
     if (!u) return reply.code(401).send({ error: 'Не авторизован' })
     return reply.send({
       user: publicUser(u),
-      mediaToken: issueMediaToken(user.userId, user.sessionVersion)
+      mediaToken: u.mustChangePassword ? null : issueMediaToken(user.userId, user.sessionVersion)
     })
   })
 
@@ -275,7 +281,7 @@ export async function authRoutes(app: FastifyInstance) {
 
   // Смена своего пароля: нужен текущий пароль (подтверждение) + новый.
   app.post('/auth/change-password', { config: { rateLimit: { max: 10, timeWindow: '5 minutes' } } }, async (request, reply) => {
-    const active = await requireActiveUser(request, reply)
+    const active = await requireActiveUser(request, reply, { allowPasswordChangeRequired: true })
     if (!active) return
 
     const { currentPassword, newPassword, encPrivKey } = (request.body ?? {}) as {
@@ -295,6 +301,9 @@ export async function authRoutes(app: FastifyInstance) {
     if (!(await verifyPassword(currentPassword, user.passwordHash))) {
       return reply.code(400).send({ error: 'Неверный текущий пароль' })
     }
+    if (user.mustChangePassword && currentPassword === newPassword) {
+      return reply.code(400).send({ error: 'Новый пароль должен отличаться от временного' })
+    }
 
     // sessionVersion++ отзывает все прежде выданные токены (другие устройства); этому же
     // устройству сразу выдаём свежий токен, чтобы оно не разлогинило само себя.
@@ -303,8 +312,10 @@ export async function authRoutes(app: FastifyInstance) {
       data: {
         passwordHash: await hashPassword(newPassword),
         sessionVersion: { increment: 1 },
+        mustChangePassword: false,
         ...(encPrivKey ? { encPrivKey } : {})
-      }
+      },
+      select: { ...ME_SELECT, sessionVersion: true }
     })
     disconnectUserStaleSockets(updated.id, updated.sessionVersion)
     // First persist the new version: the SFU validation endpoint then rejects
@@ -333,7 +344,14 @@ export async function authRoutes(app: FastifyInstance) {
     })
     // Свежий медиа-токен: старый привязан к прежнему sessionVersion и картинки /uploads/
     // перестали бы открываться до следующего /auth/me
-    return reply.send({ ok: true, token, mediaToken: issueMediaToken(updated.id, updated.sessionVersion), mediaRevocationPending })
+    const { sessionVersion: _sv, ...me } = updated
+    return reply.send({
+      ok: true,
+      token,
+      mediaToken: issueMediaToken(updated.id, updated.sessionVersion),
+      user: publicUser(me),
+      mediaRevocationPending
+    })
   })
 
   // Сменить ник для отображения (логин не меняется)

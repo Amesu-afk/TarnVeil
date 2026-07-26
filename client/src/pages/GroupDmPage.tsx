@@ -530,9 +530,9 @@ export default function GroupDmPage() {
     setIsUpdating(true)
     try {
       await api.addGroupDmMembers(group.id, selectedFriends, token)
+      await reloadGroupDms()
       setAddMembersOpen(false)
       setSelectedFriends([])
-      reloadGroupDms()
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Ошибка')
     } finally {
