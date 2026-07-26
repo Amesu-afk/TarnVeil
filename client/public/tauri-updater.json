@@ -1,10 +1,10 @@
 {
-  "version": "1.11.0",
-  "notes": "Навигация во время звонка больше не блокируется, а чат открывается снизу внутри экрана разговора без перехода на другую вкладку.\nДемонстрация экрана оставлена в одном месте, поддерживает полноэкранный просмотр и теперь доступна также в голосовых комнатах вместе с управлением микрофоном.\nГрупповые чаты, онлайн-статусы и индикатор говорящего обновляются в реальном времени без ручной перезагрузки.\nАдминистратор может выдать пользователю временный пароль с обязательной безопасной сменой сразу после входа.",
+  "version": "1.11.1",
+  "notes": "Чат звонка теперь плавно выезжает снизу, оставаясь поверх разговора, а непрочитанные сообщения отмечаются счётчиком над кнопкой чата.\nГолосовые комнаты сообществ получили компактные кнопки управления, отдельные действия участника и заметный статус демонстрации экрана.",
   "pub_date": "2026-07-27T00:00:00Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSbE42b1dKeHljb0JHcnpseUg4WTZUQlVBQkRLTTVJZ21ZMkd3cmNsWk5LMEpwbHJFeHZoaXJveUQ5NmtUUGJ0RHdHUWZvSElLQmhScS9CU2dUSFRsT215cHpKUjBYRHc0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzg1MTAwNDU3CWZpbGU6VGFyblZlaWwgVGF1cmkgQmV0YV8xLjExLjBfeDY0LXNldHVwLmV4ZQpVOThvZUZTVUd3MGFsTzBCbjZXZCtkYklod05ob0FWcjdSY2ZUOVlVaEkzU1NSYXZFY2pPamxvbkdPZUo3dlNpaTExMTlzcFhVQ0NWMTI4Q3dwUUhCdz09Cg==",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSbE42b1dKeHljb0NaWDdSam9Id2svVHpRTzZ3YlZYWU01MUtFWjVGVEQwVWYrcnVCSzhmRWo1MmNqak9XUHNWc0hRZ3BUUnBybjJXLzlaZGhvYktpc2NPckp2clFLbHdVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzg1MTA0NzkxCWZpbGU6VGFyblZlaWwgVGF1cmkgQmV0YV8xLjExLjFfeDY0LXNldHVwLmV4ZQpoc3VVYjRWWlc1VjhBMlNGTHU0VklpRHdkQVhwQlBTSExFQVBLM1lQQzNINWM0bUNqWTFuNTJDUXUxQnNTSUwycjNveFRsS0lrY3ZqUE5GMzF0S1pDUT09Cg==",
       "url": "https://tarnveil.ru/download/tarnveil-tauri-setup.exe"
     }
   }

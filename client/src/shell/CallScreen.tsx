@@ -167,7 +167,7 @@ export default function CallScreen() {
   const v = useVoiceCtx()
   const { user } = useAppCtx()
   const data = useAppData()
-  const { nameOf, conversations, online, lastSeenLabel } = data
+  const { nameOf, conversations, online, lastSeenLabel, unreadDms } = data
   const isMobile = useIsMobile()
   const nav = useNavigate()
   const location = useLocation()
@@ -250,6 +250,13 @@ export default function CallScreen() {
     tiles.push({ key: 'peer', name: nameOf(peer), avatarUrl: peer.avatarUrl ?? null, isLocal: false, micMuted: false, username: null })
   }
   const callLabel = tiles.length > 2 ? `Групповой · ${tiles.length}` : 'Личный звонок'
+  const chatUnread = unreadDms[peer.id] || 0
+  const chatAriaLabel = chatUnread > 0
+    ? `Чат, ${chatUnread} непрочитанных сообщений`
+    : 'Чат'
+  const chatBadge = chatUnread > 0
+    ? <span className="cs-chat-badge" aria-hidden="true">{chatUnread > 99 ? '99+' : chatUnread}</span>
+    : null
 
   // Видео конкретного участника (по username; экран приоритетнее камеры)
   const videoForUser = (username: string | null): CallVideo | null => {
@@ -471,8 +478,15 @@ export default function CallScreen() {
             </div>
           </div>
           <div className="cs-mhead-actions">
-            <button className="cs-iconbtn" onClick={() => setChatOpen(true)} title="Чат">
+            <button
+              className={cx('cs-iconbtn cs-chat-trigger', chatOpen && 'active')}
+              onClick={() => setChatOpen((current) => !current)}
+              title={chatAriaLabel}
+              aria-label={chatAriaLabel}
+              aria-expanded={chatOpen}
+            >
               <Icon name="chat" size={18} />
+              {chatBadge}
             </button>
             <button className="cs-iconbtn" onClick={() => setSheetOpen(true)} title="Настройки звонка">
               <Icon name="gear" size={18} />
@@ -508,7 +522,7 @@ export default function CallScreen() {
         )}
 
         {addOpen && <AddToCall addable={addable} nameOf={nameOf} onPick={(f) => { v.inviteToCall(f); setAddOpen(false) }} onClose={() => setAddOpen(false)} />}
-        {chatOpen && <CallChatPanel peer={peer} onClose={() => setChatOpen(false)} />}
+        <CallChatPanel peer={peer} open={chatOpen} onClose={() => setChatOpen(false)} />
       </div>
     )
   }
@@ -627,8 +641,15 @@ export default function CallScreen() {
             </div>
           </div>
           <div className="cs-chead-actions">
-            <button className="cs-iconbtn" onClick={() => setChatOpen(true)} title="Чат">
+            <button
+              className={cx('cs-iconbtn cs-chat-trigger', chatOpen && 'active')}
+              onClick={() => setChatOpen((current) => !current)}
+              title={chatAriaLabel}
+              aria-label={chatAriaLabel}
+              aria-expanded={chatOpen}
+            >
               <Icon name="chat" size={18} />
+              {chatBadge}
             </button>
             <button className="cs-iconbtn" onClick={() => setAddOpen(true)} title="Добавить в звонок">
               <Icon name="user-plus" size={18} />
@@ -650,8 +671,14 @@ export default function CallScreen() {
           {ctlCam}
           {ctlScreen}
           <div className="cs-ctl-wrap">
-            <button className="cs-ctl" onClick={() => setChatOpen(true)}>
+            <button
+              className={cx('cs-ctl cs-chat-trigger', chatOpen && 'accent')}
+              onClick={() => setChatOpen((current) => !current)}
+              aria-label={chatAriaLabel}
+              aria-expanded={chatOpen}
+            >
               <Icon name="chat" size={22} />
+              {chatBadge}
             </button>
             <span className="cs-ctl-label">Чат</span>
           </div>
@@ -681,7 +708,7 @@ export default function CallScreen() {
       )}
 
       {addOpen && <AddToCall addable={addable} nameOf={nameOf} onPick={(f) => { v.inviteToCall(f); setAddOpen(false) }} onClose={() => setAddOpen(false)} />}
-      {chatOpen && <CallChatPanel peer={peer} onClose={() => setChatOpen(false)} />}
+      <CallChatPanel peer={peer} open={chatOpen} onClose={() => setChatOpen(false)} />
     </div>
   )
 }

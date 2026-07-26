@@ -607,6 +607,10 @@
   background: var(--surface-3);
   color: var(--text-bright);
 }
+.cs-iconbtn.active {
+  background: var(--brand);
+  color: #fff;
+}
 /* Рамку фокуса держим ВНУТРИ кнопки — иначе браузерная обводка вылезает на соседнюю */
 .cs-iconbtn:focus {
   outline: none;
@@ -1015,20 +1019,36 @@
   margin-bottom: var(--sp-3);
 }
 
-/* Чат звонка остаётся поверх сцены и не уводит пользователя на другую страницу. */
+/* Чат звонка — нижняя выезжающая панель поверх сцены. Компонент остаётся
+   смонтированным, поэтому transition работает и при открытии, и при закрытии. */
 .cs-chat-overlay {
   position: fixed;
-  inset: 0;
+  inset: var(--topnav-h) 0 0;
   z-index: 85;
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  padding: 20px;
-  background: rgba(0, 0, 0, 0.38);
+  padding: 18px calc(var(--rightpanel-w) + 18px) 18px calc(var(--sidebar-w) + 18px);
+  background: rgba(0, 0, 0, 0);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    background-color 220ms ease,
+    opacity 220ms ease,
+    visibility 0s linear 280ms;
+}
+.cs-chat-overlay.open {
+  background: rgba(0, 0, 0, 0.2);
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition-delay: 0s;
 }
 .cs-chat-sheet {
-  width: min(620px, 100%);
-  height: min(500px, 58vh);
+  position: relative;
+  width: min(1120px, 100%);
+  height: min(460px, 48vh);
   min-height: 320px;
   display: flex;
   flex-direction: column;
@@ -1037,14 +1057,35 @@
   border-radius: var(--r-lg);
   background: var(--surface-pop);
   box-shadow: var(--sh-lg);
-  animation: csSheetIn 0.2s ease;
+  opacity: 0;
+  transform: translateY(calc(100% + 28px)) scale(0.985);
+  transform-origin: center bottom;
+  transition:
+    transform 280ms cubic-bezier(0.22, 0.82, 0.28, 1),
+    opacity 180ms ease;
+  will-change: transform, opacity;
+}
+.cs-chat-overlay.open .cs-chat-sheet {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+.cs-chat-grab {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  z-index: 2;
+  width: 58px;
+  height: 5px;
+  border-radius: var(--r-pill);
+  background: var(--line-strong);
+  transform: translateX(-50%);
 }
 .cs-chat-head {
   flex: none;
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 12px 14px;
+  padding: 20px 14px 12px;
   border-bottom: 1px solid var(--line);
 }
 .cs-chat-head > div {
@@ -1165,13 +1206,58 @@
 .cs-chat-compose button:disabled {
   opacity: 0.45;
 }
+
+.cs-chat-trigger {
+  position: relative;
+}
+.cs-chat-badge {
+  position: absolute;
+  top: -6px;
+  right: -7px;
+  z-index: 3;
+  min-width: 19px;
+  height: 19px;
+  display: inline-grid;
+  place-items: center;
+  padding: 0 5px;
+  border: 2px solid var(--bg-app);
+  border-radius: var(--r-pill);
+  background: var(--danger);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 850;
+  line-height: 1;
+  box-shadow: 0 4px 12px rgba(240, 67, 106, 0.38);
+  animation: csChatBadgeIn 180ms ease-out;
+}
+@keyframes csChatBadgeIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.7);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.cs-mobile .cs-chat-overlay {
+  inset: 0;
+  padding: 0;
+}
+.cs-mobile .cs-chat-sheet {
+  width: 100%;
+  height: min(58dvh, 540px);
+  min-height: 300px;
+  border-radius: var(--r-lg) var(--r-lg) 0 0;
+}
 @media (max-width: 640px) {
   .cs-chat-overlay {
+    inset: 0;
     padding: 0;
   }
   .cs-chat-sheet {
     width: 100%;
-    height: min(54vh, 520px);
+    height: min(58dvh, 540px);
     min-height: 300px;
     border-radius: var(--r-lg) var(--r-lg) 0 0;
   }
@@ -1195,6 +1281,9 @@
   .cs-side {
     display: none;
   }
+  .cs-desktop .cs-chat-overlay {
+    padding-left: 18px;
+  }
 }
 @media (max-width: 900px) {
   .cs-desktop {
@@ -1202,6 +1291,9 @@
   }
   .cs-params {
     display: none;
+  }
+  .cs-desktop .cs-chat-overlay {
+    padding-right: 18px;
   }
 }
 

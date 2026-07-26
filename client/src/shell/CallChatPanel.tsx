@@ -11,10 +11,11 @@ import { cx } from '../lib/ui'
 
 interface Props {
   peer: PersonUser
+  open: boolean
   onClose: () => void
 }
 
-export default function CallChatPanel({ peer, onClose }: Props) {
+export default function CallChatPanel({ peer, open, onClose }: Props) {
   const { token, user } = useAppCtx()
   const { socket, sendDm, markDmRead, setActiveDm, nameOf } = useAppData()
   const [messages, setMessages] = useState<DMMessage[]>([])
@@ -24,6 +25,7 @@ export default function CallChatPanel({ peer, onClose }: Props) {
   const bottomRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
+    if (!open) return
     let cancelled = false
     setActiveDm(peer.id)
     markDmRead(peer.id)
@@ -47,10 +49,10 @@ export default function CallChatPanel({ peer, onClose }: Props) {
       cancelled = true
       setActiveDm(null)
     }
-  }, [peer.id, token, user.id, markDmRead, setActiveDm])
+  }, [open, peer.id, token, user.id, markDmRead, setActiveDm])
 
   useEffect(() => {
-    if (!socket) return
+    if (!open || !socket) return
     async function onMessage(message: DMMessage) {
       const otherId = message.senderId === user.id ? message.recipientId : message.senderId
       if (otherId !== peer.id) return
@@ -70,7 +72,7 @@ export default function CallChatPanel({ peer, onClose }: Props) {
       socket.off('dm_message', onMessage)
       socket.off('dm_message_updated', onUpdated)
     }
-  }, [socket, peer.id, user.id, markDmRead])
+  }, [open, socket, peer.id, user.id, markDmRead])
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ block: 'end' })
@@ -114,8 +116,19 @@ export default function CallChatPanel({ peer, onClose }: Props) {
   }
 
   return (
-    <div className="cs-chat-overlay" onClick={onClose}>
-      <section className="cs-chat-sheet" aria-label={`Чат с ${nameOf(peer)}`} onClick={(event) => event.stopPropagation()}>
+    <div
+      className={cx('cs-chat-overlay', open && 'open')}
+      aria-hidden={!open}
+      onClick={open ? onClose : undefined}
+    >
+      <section
+        className="cs-chat-sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Чат с ${nameOf(peer)}`}
+        onClick={(event) => event.stopPropagation()}
+      >
+        <span className="cs-chat-grab" aria-hidden="true" />
         <header className="cs-chat-head">
           <Avatar name={nameOf(peer)} url={peer.avatarUrl} size={36} />
           <div>
@@ -161,7 +174,7 @@ export default function CallChatPanel({ peer, onClose }: Props) {
             value={text}
             onChange={(event) => setText(event.target.value)}
             placeholder="Сообщение…"
-            autoFocus
+            autoFocus={open}
           />
           <button type="submit" disabled={!text.trim()} aria-label="Отправить">
             <Icon name="send" size={19} />

@@ -377,10 +377,10 @@ export default function Voice() {
                       </button>
                     )}
                     {canManage && (
-                      <div style={{ display: 'flex', gap: 'var(--sp-1)', marginLeft: 'var(--sp-2)' }}>
+                      <div className="cmu-vroom-manage">
                         <button
                           type="button"
-                          className="cmu-ev-del"
+                          className="cmu-vroom-icon"
                           onClick={() => {
                             setEditRoomId(c.id)
                             setEditRoomName(c.name)
@@ -392,7 +392,7 @@ export default function Voice() {
                         </button>
                         <button
                           type="button"
-                          className="cmu-ev-del"
+                          className="cmu-vroom-icon danger"
                           onClick={() => deleteRoom(c.id, c.name)}
                           title="Удалить комнату"
                         >
@@ -447,6 +447,7 @@ export default function Voice() {
                             || (p.isLocal ? user : null)
                           const speaking = voice.speaking.has(p.username)
                           const locallyMuted = !p.isLocal && voice.mutedUsers.has(p.username)
+                          const participantScreen = sharedScreens.some((video) => video.identity === p.username)
                           const status = speaking
                             ? 'Говорит'
                             : locallyMuted
@@ -470,12 +471,6 @@ export default function Voice() {
                                 <span className={cx('cmu-vpart-status', speaking && 'speaking')}>
                                   {status}
                                 </span>
-                              </span>
-                              <span
-                                className={cx('cmu-vpart-state', speaking && 'speaking', locallyMuted && 'muted')}
-                                title={status}
-                              >
-                                <Icon name={stateIcon} size={18} />
                               </span>
                             </>
                           )
@@ -501,28 +496,75 @@ export default function Voice() {
                             ) : (
                               <div className="cmu-vpart-profile">{participantSummary}</div>
                             )}
-                            {!p.isLocal && (
-                              <button
-                                type="button"
-                                className="cmu-vpart-more"
-                                aria-label={`Настройки звука: ${p.name}`}
-                                title="Настройки звука"
-                                onKeyDown={(event) => event.stopPropagation()}
-                                onClick={(event) => {
-                                  event.stopPropagation()
-                                  const rect = event.currentTarget.getBoundingClientRect()
-                                  setAudioMenu({
-                                    username: p.username,
-                                    name: p.name,
-                                    x: rect.right,
-                                    y: rect.bottom + 6,
-                                  })
-                                }}
-                              >
-                                <Icon name="dots" size={18} />
-                              </button>
-                            )}
-                            {p.isLocal && <span className="cmu-vpart-more-spacer" aria-hidden="true" />}
+                            <div className="cmu-vpart-tools">
+                              {participantScreen && (
+                                <span className="cmu-vpart-share" title={`${p.name} демонстрирует экран`}>
+                                  <Icon name="headphones" size={14} />
+                                  <span>Демонстрация</span>
+                                </span>
+                              )}
+                              {p.isLocal ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    className={cx('cmu-vpart-action', voice.muted && 'off')}
+                                    onClick={voice.toggleMute}
+                                    disabled={voice.micError}
+                                    aria-label={voice.muted ? 'Включить микрофон' : 'Выключить микрофон'}
+                                    title={voice.muted ? 'Включить микрофон' : 'Выключить микрофон'}
+                                  >
+                                    <Icon name={voice.muted || voice.micError ? 'mic-off' : 'mic'} size={18} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className={cx('cmu-vpart-action', voice.deafened && 'off')}
+                                    onClick={voice.toggleDeafen}
+                                    aria-label={voice.deafened ? 'Включить звук' : 'Отключить звук'}
+                                    title={voice.deafened ? 'Включить звук' : 'Отключить звук'}
+                                  >
+                                    <Icon name={voice.deafened ? 'deafen' : 'speaker'} size={18} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className={cx('cmu-vpart-action', voice.screenOn && 'active')}
+                                    onClick={voice.toggleScreen}
+                                    disabled={!screenShareSupported}
+                                    aria-label={voice.screenOn ? 'Остановить демонстрацию' : 'Показать экран'}
+                                    title={screenShareSupported ? (voice.screenOn ? 'Остановить демонстрацию' : 'Показать экран') : 'Демонстрация недоступна'}
+                                  >
+                                    <Icon name="screen" size={18} />
+                                  </button>
+                                </>
+                              ) : (
+                                <>
+                                  <span
+                                    className={cx('cmu-vpart-state', speaking && 'speaking', locallyMuted && 'muted')}
+                                    title={status}
+                                  >
+                                    <Icon name={stateIcon} size={18} />
+                                  </span>
+                                  <button
+                                    type="button"
+                                    className="cmu-vpart-more"
+                                    aria-label={`Настройки звука: ${p.name}`}
+                                    title="Настройки звука"
+                                    onKeyDown={(event) => event.stopPropagation()}
+                                    onClick={(event) => {
+                                      event.stopPropagation()
+                                      const rect = event.currentTarget.getBoundingClientRect()
+                                      setAudioMenu({
+                                        username: p.username,
+                                        name: p.name,
+                                        x: rect.right,
+                                        y: rect.bottom + 6,
+                                      })
+                                    }}
+                                  >
+                                    <Icon name="dots" size={18} />
+                                  </button>
+                                </>
+                              )}
+                            </div>
                           </div>
                           )
                         })}

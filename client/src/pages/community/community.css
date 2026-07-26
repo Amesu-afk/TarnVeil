@@ -874,13 +874,14 @@
   border-radius: var(--r-md);
 }
 .cmu-vic {
-  width: 40px;
-  height: 40px;
+  width: 48px;
+  height: 48px;
   flex: none;
   display: grid;
   place-items: center;
-  border-radius: var(--r-sm);
-  background: var(--brand-soft);
+  border: 1px solid rgba(124, 92, 255, 0.2);
+  border-radius: 13px;
+  background: linear-gradient(145deg, rgba(124, 92, 255, 0.2), rgba(124, 92, 255, 0.08));
   color: var(--brand);
 }
 .cmu-vrow-info {
@@ -888,7 +889,8 @@
   min-width: 0;
 }
 .cmu-vrow-name {
-  font-weight: 600;
+  font-size: var(--fs-md);
+  font-weight: 750;
   color: var(--text-bright);
 }
 .cmu-vrow-sub {
@@ -897,13 +899,18 @@
 }
 .cmu-vbtn {
   flex: none;
-  padding: 8px 18px;
-  border-radius: var(--r-sm);
+  min-height: 44px;
+  padding: 0 22px;
+  border: 1px solid transparent;
+  border-radius: 11px;
   background: var(--surface-2);
   color: var(--text-muted);
   font-size: var(--fs-sm);
   font-weight: 700;
-  transition: background 0.14s;
+  transition: background 0.14s, border-color 0.14s, color 0.14s, transform 0.08s;
+}
+.cmu-vbtn:active {
+  transform: scale(0.97);
 }
 .cmu-vbtn:disabled {
   cursor: default;
@@ -917,6 +924,7 @@
 }
 .cmu-vbtn.leave {
   background: rgba(240, 67, 106, 0.16);
+  border-color: rgba(240, 67, 106, 0.14);
   color: var(--danger);
 }
 .cmu-vbtn.leave:hover {
@@ -926,32 +934,63 @@
   overflow: hidden;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: var(--r-md);
+  border-radius: 16px;
+  transition: border-color 180ms ease, box-shadow 180ms ease;
 }
 .cmu-vroom.active {
   border-color: var(--brand-ring);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.18);
 }
 .cmu-vroom-row {
   display: flex;
   align-items: center;
   gap: var(--sp-3);
-  padding: var(--sp-3) var(--sp-4);
+  padding: 18px 20px 14px;
+}
+.cmu-vroom-manage {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 4px;
+}
+.cmu-vroom-icon {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  color: var(--text-muted);
+  transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease;
+}
+.cmu-vroom-icon:hover,
+.cmu-vroom-icon:focus-visible {
+  border-color: var(--line);
+  background: var(--surface-2);
+  color: var(--text-bright);
+}
+.cmu-vroom-icon.danger:hover,
+.cmu-vroom-icon.danger:focus-visible {
+  border-color: rgba(240, 67, 106, 0.24);
+  background: rgba(240, 67, 106, 0.12);
+  color: var(--danger);
 }
 .cmu-vroom-controls {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  padding: 0 16px 12px;
+  gap: 10px;
+  padding: 0 20px 18px;
 }
 .cmu-vroom-controls button {
-  min-height: 38px;
+  min-height: 44px;
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 12px;
+  padding: 9px 15px;
   border: 1px solid var(--line);
-  border-radius: var(--r-md);
-  background: var(--surface-2);
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.025);
   color: var(--text-bright);
   font-size: var(--fs-sm);
   font-weight: 650;
@@ -1035,7 +1074,7 @@
 }
 .cmu-vparts {
   display: block;
-  padding: 12px 16px 16px;
+  padding: 16px 20px 20px;
   border-top: 1px solid var(--line);
   background:
     radial-gradient(circle at 85% 0, rgba(124, 92, 255, 0.07), transparent 42%),
@@ -1046,7 +1085,7 @@
   align-items: center;
   gap: 8px;
   min-height: 28px;
-  padding: 0 4px 8px;
+  padding: 0 4px 10px;
   color: var(--text-bright);
   font-size: var(--fs-sm);
   font-weight: 750;
@@ -1067,9 +1106,9 @@
 .cmu-vparts-list {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  padding: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.045);
+  gap: 7px;
+  padding: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
   border-radius: 15px;
   background: rgba(255, 255, 255, 0.025);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.025);
@@ -1078,24 +1117,24 @@
   --dot-ring: var(--surface);
   width: 100%;
   min-width: 0;
-  min-height: 56px;
+  min-height: 68px;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 30px;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 2px;
-  padding: 4px 7px 4px 4px;
+  gap: 10px;
+  padding: 7px 9px 7px 7px;
   border-radius: 12px;
-  background: transparent;
-  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.018);
+  border: 1px solid rgba(255, 255, 255, 0.04);
   color: var(--text-bright);
   transition: border-color 140ms ease, box-shadow 140ms ease, background-color 140ms ease;
 }
 .cmu-vpart-profile {
   width: 100%;
   min-width: 0;
-  min-height: 46px;
+  min-height: 50px;
   display: grid;
-  grid-template-columns: 40px minmax(0, 1fr) 30px;
+  grid-template-columns: 40px minmax(0, 1fr);
   align-items: center;
   gap: 10px;
   padding: 3px;
@@ -1104,7 +1143,7 @@
 }
 .cmu-vpart:hover,
 .cmu-vpart:focus-within {
-  border-color: rgba(255, 255, 255, 0.07);
+  border-color: rgba(255, 255, 255, 0.1);
   background: rgba(255, 255, 255, 0.045);
 }
 .cmu-vpart-profile:focus-visible {
@@ -1176,28 +1215,80 @@
   color: var(--online);
 }
 .cmu-vpart-state {
-  width: 30px;
-  height: 30px;
+  width: 40px;
+  height: 40px;
   display: grid;
   place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 10px;
   color: var(--text-muted);
 }
 .cmu-vpart-state.muted {
   color: var(--danger);
 }
 .cmu-vpart-more {
-  width: 30px;
-  height: 30px;
+  width: 40px;
+  height: 40px;
   display: grid;
   place-items: center;
+  border: 1px solid var(--line);
   border-radius: 9px;
   color: var(--text-muted);
   opacity: 0.7;
   transition: opacity 140ms ease, color 140ms ease, background-color 140ms ease;
 }
-.cmu-vpart-more-spacer {
-  width: 30px;
-  height: 30px;
+.cmu-vpart-tools {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.cmu-vpart-share {
+  min-height: 34px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border: 1px solid rgba(124, 92, 255, 0.2);
+  border-radius: 10px;
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.cmu-vpart-action {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.02);
+  color: var(--text-bright);
+  transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease, transform 80ms ease;
+}
+.cmu-vpart-action:hover:not(:disabled),
+.cmu-vpart-action:focus-visible {
+  border-color: var(--brand-ring);
+  background: var(--surface-2);
+}
+.cmu-vpart-action:active:not(:disabled) {
+  transform: scale(0.95);
+}
+.cmu-vpart-action.off {
+  border-color: rgba(240, 67, 106, 0.28);
+  background: rgba(240, 67, 106, 0.12);
+  color: var(--danger);
+}
+.cmu-vpart-action.active {
+  border-color: var(--brand);
+  background: var(--brand);
+  color: #fff;
+}
+.cmu-vpart-action:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
 }
 .cmu-vpart:hover .cmu-vpart-more,
 .cmu-vpart-more:focus-visible {
@@ -1223,6 +1314,7 @@
 @media (max-width: 600px) {
   .cmu-vroom-row {
     flex-wrap: wrap;
+    padding: 14px 12px 12px;
   }
   .cmu-vrow-info {
     flex: 1;
@@ -1232,6 +1324,25 @@
     display: grid;
     grid-template-columns: 1fr 1fr;
     padding: 0 12px 12px;
+  }
+  .cmu-vroom-manage {
+    margin-left: auto;
+  }
+  .cmu-vparts {
+    padding: 14px 12px 12px;
+  }
+  .cmu-vpart {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cmu-vpart-tools {
+    justify-content: flex-start;
+    padding: 0 3px 3px 53px;
+  }
+  .cmu-vpart-action,
+  .cmu-vpart-state,
+  .cmu-vpart-more {
+    width: 40px;
+    height: 40px;
   }
   .cmu-vroom-controls button {
     justify-content: center;
@@ -1253,6 +1364,9 @@
 @media (max-width: 430px) {
   .cmu-vroom-controls {
     grid-template-columns: 1fr;
+  }
+  .cmu-vpart-share span {
+    display: none;
   }
 }
 
