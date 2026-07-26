@@ -62,10 +62,11 @@ sed -i 's/\r$//' "$APP"/deploy/*.sh
 
 # Орфаны: git archive не удаляет то, что убрали из git. Крупный файл, разбитый на папку,
 # оставляет старый файл рядом с новой директорией, и esbuild резолвит ./socket в ФАЙЛ
-# socket.ts раньше папки socket/ — собирается старый код. Зеркалим ТОЛЬКО src/ по списку
-# отслеживаемых файлов и лишь при непустом списке (пустой — ничего не трогаем).
+# socket.ts раньше папки socket/ — собирается старый код. Зеркалим исполняемые src/
+# и серверные тесты по списку отслеживаемых файлов и лишь при непустом списке
+# (пустой — ничего не трогаем).
 if [ -s "$APP/.tracked-files" ]; then
-  for tree in server/src client/src; do
+  for tree in server/src server/test client/src; do
     [ -d "$APP/$tree" ] || continue
     while IFS= read -r -d '' f; do
       rel="${f#"$APP"/}"
