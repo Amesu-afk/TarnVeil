@@ -195,16 +195,16 @@ export const api = {
   guest: (password: string) => request('/auth/guest', { method: 'POST', body: JSON.stringify({ password }) }),
 
   // «Закрепить аккаунт»: гость задаёт свои логин и пароль, флаг isGuest снимается
-  claimAccount: (username: string, password: string, token: string, encPrivKey?: string | null) =>
-    request('/auth/claim', { method: 'POST', body: JSON.stringify({ username, password, encPrivKey: encPrivKey ?? undefined }) }, token),
+  claimAccount: (username: string, password: string, token: string, encPrivKey?: string | null, pubKey?: string | null) =>
+    request('/auth/claim', { method: 'POST', body: JSON.stringify({ username, password, encPrivKey: encPrivKey ?? undefined, pubKey: pubKey ?? undefined }) }, token),
 
   me: (token: string) => request('/auth/me', {}, token),
 
   // Свежий медиа-токен для /uploads/ (см. setMediaToken) — обновляется в фоне
   mediaToken: (token: string) => request('/auth/media-token', {}, token),
 
-  changePassword: (currentPassword: string, newPassword: string, token: string, encPrivKey?: string | null) =>
-    request('/auth/change-password', { method: 'POST', body: JSON.stringify({ currentPassword, newPassword, encPrivKey: encPrivKey ?? undefined }) }, token),
+  changePassword: (currentPassword: string, newPassword: string, token: string, encPrivKey?: string | null, pubKey?: string | null) =>
+    request('/auth/change-password', { method: 'POST', body: JSON.stringify({ currentPassword, newPassword, encPrivKey: encPrivKey ?? undefined, pubKey: pubKey ?? undefined }) }, token),
 
   // Удалить свой аккаунт (с подтверждением паролем)
   deleteAccount: (password: string, token: string) =>

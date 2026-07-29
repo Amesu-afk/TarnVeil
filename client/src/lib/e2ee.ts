@@ -104,6 +104,25 @@ async function exportPubB64(pub: CryptoKey): Promise<string> {
 function importPubB64(b64: string): Promise<CryptoKey> {
   return subtle().importKey('spki', ab(b64decode(b64)), { name: 'ECDH', namedCurve: 'P-256' }, true, [])
 }
+async function exportPublicFromPrivateB64(priv: CryptoKey): Promise<string> {
+  const jwk = await subtle().exportKey('jwk', priv)
+  if (!jwk.kty || !jwk.crv || !jwk.x || !jwk.y) throw new Error('Приватный ключ не содержит открытой части')
+  const publicKey = await subtle().importKey(
+    'jwk',
+    { kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y, ext: true },
+    { name: 'ECDH', namedCurve: 'P-256' },
+    true,
+    []
+  )
+  return exportPubB64(publicKey)
+}
+export async function publicKeyMatchesPrivate(priv: CryptoKey, expectedPubB64: string): Promise<boolean> {
+  try {
+    return (await exportPublicFromPrivateB64(priv)) === expectedPubB64
+  } catch {
+    return false
+  }
+}
 async function deriveWrapKey(password: string, salt: Uint8Array): Promise<CryptoKey> {
   const base = await subtle().importKey('raw', ab(enc.encode(password)), 'PBKDF2', false, ['deriveKey'])
   return subtle().deriveKey(
@@ -288,50 +307,105 @@ export function activate(t: string, uid: string): void {
 
 // Вызывается из Login сразу после входа — единственное место, где доступен пароль.
 // Создаёт пару ключей (если её ещё нет) или расшифровывает приватный ключ паролём.
+// После административного сброса серверный бэкап всё ещё закрыт прежним паролем:
+// в этом случае сохраняем историю, поднимая совпадающий приватный ключ с устройства.
 export async function bootstrapWithPassword(t: string, uid: string, password: string): Promise<void> {
   activate(t, uid)
   try {
+    await ensureLoaded()
     const mine = await api.keysMe(token)
-    if (mine.pubKey && mine.encPrivKey) {
-      myPriv = await unwrapPriv(mine.encPrivKey, password)
+    if (mine.pubKey || mine.encPrivKey) {
+      if (!mine.pubKey || !mine.encPrivKey) {
+        myPriv = null
+        return
+      }
+      myPubB64 = mine.pubKey
+      try {
+        myPriv = await unwrapPriv(mine.encPrivKey, password)
+      } catch {
+        const localPrivateKey = myPriv
+        if (!localPrivateKey || !(await publicKeyMatchesPrivate(localPrivateKey, mine.pubKey))) {
+          myPriv = null
+          return
+        }
+        myPriv = localPrivateKey
+      }
     } else {
       const pair = await generatePair()
       myPriv = pair.privateKey
       const pubB64 = await exportPubB64(pair.publicKey)
+      myPubB64 = pubB64
       const encPriv = await wrapPriv(pair.privateKey, password)
       await api.keysInit(pubB64, encPriv, token)
     }
     await saveKeySecurely(meId, myPriv)
     await syncNativeKey()
   } catch {
-    /* не вышло — личка продолжит работать без E2E (как раньше) */
+    /* Ключ не меняем: ForcedPasswordChange либо перешифрует локальную пару,
+       либо явно создаст новую, если восстановление идёт на новом устройстве. */
   }
 }
 
+export interface RewrapResult {
+  encPrivKey: string | null
+  pubKey?: string | null
+}
+
+export interface RewrapOptions {
+  // Разрешить создать НОВУЮ пару взамен уже опубликованной. Это обрывает связь со всей
+  // прежней перепиской, поэтому согласие даёт только экран восстановления: там временный
+  // пароль администратора не открывает серверный бэкап, и без новой пары пользователь на
+  // новом устройстве вообще не смог бы задать себе пароль. Обычная смена пароля и
+  // закрепление гостя обязаны в этой ситуации отказать, а не молча ротировать ключ.
+  allowNewKeyPair?: boolean
+}
+
 // Пере-шифровать приватный ключ новым паролем (при смене пароля/закреплении гостя).
-// pubKey не меняется, поэтому вся прежняя переписка остаётся читаемой.
-// freshToken ОБЯЗАТЕЛЕН, если смена пароля подняла sessionVersion: токен в этом модуле
-// ещё старый (configure придёт только со следующим рендером), и запрос с ним получил бы
-// 401 → глобальный разлогин прямо посреди смены пароля.
-export async function prepareRewrapForNewPassword(newPassword: string): Promise<string | null> {
+// Пара НЕ меняется, если локальному ключу соответствует опубликованный открытый —
+// тогда прежняя переписка остаётся читаемой. Замена пары — только с allowNewKeyPair.
+export async function prepareRewrapForNewPassword(
+  newPassword: string,
+  options: RewrapOptions = {}
+): Promise<RewrapResult> {
   await ensureLoaded()
-  if (!myPriv) {
-    const mine = await api.keysMe(token)
-    if (mine.pubKey || mine.encPrivKey) {
-      throw new Error('Не удалось открыть ключ шифрования на этом устройстве. Смените пароль с устройства, где уже доступна личная переписка.')
+  const mine = await api.keysMe(token)
+  // Локальный ключ годится, только если ему соответствует опубликованный открытый:
+  // собеседники шифруют именно в него, так что авторитет здесь сервер, а не устройство.
+  if (myPriv && (!mine.pubKey || (await publicKeyMatchesPrivate(myPriv, mine.pubKey)))) {
+    const pubKey = mine.pubKey ?? myPubB64 ?? (await exportPublicFromPrivateB64(myPriv))
+    myPubB64 = pubKey
+    return {
+      encPrivKey: await wrapPriv(myPriv, newPassword),
+      ...(mine.pubKey ? {} : { pubKey })
     }
-    return null
   }
-  return wrapPriv(myPriv, newPassword)
+  // Дальше остаётся только новая пара. Если на сервере уже что-то лежит — это разрыв
+  // с прежней перепиской, и делать его без явного согласия нельзя (см. RewrapOptions).
+  if ((mine.pubKey || mine.encPrivKey) && !options.allowNewKeyPair) {
+    throw new Error(
+      myPriv
+        ? 'Ключ этого устройства не совпадает с ключом переписки. Смените пароль там, где личная переписка открывается.'
+        : 'Не удалось открыть ключ шифрования на этом устройстве. Смените пароль с устройства, где уже доступна личная переписка.'
+    )
+  }
+  const pair = await generatePair()
+  myPriv = pair.privateKey
+  const pubB64 = await exportPubB64(pair.publicKey)
+  myPubB64 = pubB64
+  sharedCache.clear()
+  const encPriv = await wrapPriv(pair.privateKey, newPassword)
+  await saveKeySecurely(meId, myPriv)
+  await syncNativeKey()
+  return { encPrivKey: encPriv, pubKey: pubB64 }
 }
 
 // Совместимость для старых потоков: новый путь передаёт результат
 // prepareRewrapForNewPassword вместе со сменой пароля одной транзакцией на API.
 export async function rewrapForNewPassword(newPassword: string, freshToken?: string): Promise<void> {
   if (freshToken) token = freshToken
-  const encPriv = await prepareRewrapForNewPassword(newPassword)
-  if (!encPriv) return
-  await api.keysRewrap(encPriv, token)
+  const res = await prepareRewrapForNewPassword(newPassword)
+  if (!res.encPrivKey) return
+  await api.keysRewrap(res.encPrivKey, token)
   const privateKey = myPriv
   if (!privateKey) throw new Error('Локальный ключ шифрования недоступен')
   await saveKeySecurely(meId, privateKey)

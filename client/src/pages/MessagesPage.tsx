@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import PageShell from '../components/ui/PageShell'
 import Avatar from '../components/ui/Avatar'
 import { Icon } from '../components/ui/Icon'
+import { useUserProfile } from '../components/ui/UserProfile'
 import { cx } from '../lib/ui'
 import { formatTime, renderPreview, convoTime } from '../lib/format'
 import { attachmentPreview } from '../lib/messagePreview'
@@ -30,7 +31,8 @@ function DesktopMessages() {
   const nav = useNavigate()
   const location = useLocation()
   const voice = useVoiceCtx()
-  const { conversations, unreadDms, groupDms, unreadGroupDms, online, nameOf } = data
+  const { openUserProfile } = useUserProfile()
+  const { conversations, unreadDms, groupDms, unreadGroupDms, online, nameOf, favorites, toggleFavorite } = data
 
   const [tab, setTab] = useState<Tab>(() => {
     const state = location.state as { tab?: unknown } | null
@@ -38,6 +40,7 @@ function DesktopMessages() {
   })
   const [q, setQ] = useState('')
   const [groupOpen, setGroupOpen] = useState(false) // создание группы из пустого состояния списка
+  const [moreFor, setMoreFor] = useState<string | null>(null)
   // «Убрать из списка» — локально (история на сервере не удаляется): прячем диалог,
   // пока в нём не появится новое сообщение (lastAt станет позже момента скрытия).
   // Храним {userId: когда скрыт} в localStorage — переживает перезагрузку.
@@ -79,6 +82,7 @@ function DesktopMessages() {
           <div className="ms-convo-info">
             <div className="ms-convo-top">
               <span className="ms-convo-name">{nameOf(c.user)}</span>
+              {favorites.has(id) && <Icon name="star" size={13} className="ms-convo-star" />}
               {unread ? <span className="ms-new-badge">новое</span> : null}
               <span className="ms-convo-time">{convoTime(c.lastAt)}</span>
             </div>
@@ -98,9 +102,57 @@ function DesktopMessages() {
           <button className="ms-act call" title={`Позвонить ${nameOf(c.user)}`} onClick={() => voice.startCall(c.user)}>
             <Icon name="phone" size={16} />
           </button>
-          <button className="ms-act danger" title="Убрать из списка" onClick={() => hideConvo(id)}>
-            <Icon name="trash" size={16} />
-          </button>
+          <div className="ms-more-wrap">
+            <button
+              type="button"
+              className={cx('ms-act', 'more', moreFor === id && 'active')}
+              title="Ещё"
+              aria-label={`Ещё действия с ${nameOf(c.user)}`}
+              aria-haspopup="menu"
+              aria-expanded={moreFor === id}
+              onClick={() => setMoreFor((current) => (current === id ? null : id))}
+            >
+              <Icon name="dots" size={16} />
+            </button>
+            {moreFor === id && (
+              <>
+                <div className="ms-header-menu-backdrop" onClick={() => setMoreFor(null)} />
+                <div className="ms-header-menu ms-convo-menu" role="menu" aria-label={`Действия с ${nameOf(c.user)}`}>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      openUserProfile(c.user)
+                      setMoreFor(null)
+                    }}
+                  >
+                    <Icon name="friends" size={16} /> Открыть профиль
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      toggleFavorite(id)
+                      setMoreFor(null)
+                    }}
+                  >
+                    <Icon name="star" size={16} className={favorites.has(id) ? 'ms-menu-star-pinned' : undefined} /> {favorites.has(id) ? 'Открепить' : 'Закрепить'}
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="ms-header-menu-danger"
+                    onClick={() => {
+                      hideConvo(id)
+                      setMoreFor(null)
+                    }}
+                  >
+                    <Icon name="trash" size={16} /> Удалить диалог
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
         </div>
       </div>
     )

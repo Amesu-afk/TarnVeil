@@ -5,13 +5,23 @@
   color: var(--text-bright);
 }
 
-/* Десктоп: оверлей под топбаром, 3 колонки (диалоги | сцена | параметры) */
+/* Узкий PageShell под полноэкранным звонком рисует собственный гамбургер правой
+   колонки с z-index выше звонка. Пока CallScreen открыт, этот чужой контрол и
+   возможный drawer полностью скрыты; после сворачивания звонка они возвращаются. */
+html.call-screen-open .page-right-toggle,
+html.call-screen-open .page-right-backdrop,
+html.call-screen-open .page-right.open {
+  display: none !important;
+}
+
+/* Десктоп: оверлей под топбаром, 2 колонки (диалоги | сцена).
+   Параметры звонка на любой ширине открываются отдельным drawer. */
 .cs-desktop {
   position: fixed;
   inset: var(--topnav-h) 0 0 0;
   z-index: 30;
   display: grid;
-  grid-template-columns: var(--sidebar-w) minmax(0, 1fr) var(--rightpanel-w);
+  grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
 }
 
 /* Мобилка: на весь экран */
@@ -33,9 +43,9 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: var(--sp-5);
-  padding: var(--sp-5);
+  justify-content: flex-start;
+  gap: var(--sp-3);
+  padding: 10px var(--sp-4);
   overflow: hidden;
 }
 
@@ -184,10 +194,27 @@
   border-color: var(--online);
   box-shadow: 0 0 0 2px var(--online);
 }
+.cs-gallery {
+  display: grid;
+  place-items: center;
+  gap: 16px;
+  width: 100%;
+  max-width: 100%;
+  margin: auto;
+}
+.cs-focus {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  height: 100%;
+  margin: auto;
+}
 .cs-gallery .cs-tile {
   width: 100%;
   height: 100%;
-  min-height: 110px;
+  min-height: 50px;
   animation: csTileIn 0.2s ease;
 }
 .cs-gallery .cs-tile:active {
@@ -535,14 +562,19 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
 }
 .cs-chead {
-  flex: none;
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   gap: var(--sp-3);
-  padding: var(--sp-4) var(--sp-5);
+  padding: 12px var(--sp-5);
   border-bottom: 1px solid var(--line);
+  background: var(--bg-app);
+  z-index: 5;
 }
 .cs-chead-meta {
   flex: 1;
@@ -620,24 +652,81 @@
   box-shadow: 0 0 0 2px var(--brand) inset;
 }
 .cs-dctls {
+  position: relative;
+  z-index: 90;
   flex: none;
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  gap: var(--sp-4);
-  padding: var(--sp-4) var(--sp-5) var(--sp-6);
+  gap: clamp(8px, 1.2vw, var(--sp-4));
+  padding: var(--sp-4) 12px var(--sp-6);
 }
 
 /* ===== Десктоп: правая панель «Параметры звонка» ===== */
 .cs-params {
+  position: fixed;
+  top: var(--topnav-h);
+  right: 0;
+  bottom: 0;
+  z-index: 105;
+  width: min(360px, calc(100vw - 56px));
   border-left: 1px solid var(--line);
   padding: var(--sp-5);
   overflow-y: auto;
+  background: var(--bg-app);
+  box-shadow: -18px 0 40px rgb(0 0 0 / 36%);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateX(100%);
+  transition:
+    transform 240ms cubic-bezier(0.22, 0.82, 0.28, 1),
+    opacity 180ms ease,
+    visibility 0s linear 240ms;
+}
+.cs-params.open {
+  opacity: 1;
+  visibility: visible;
+  transform: translateX(0);
+  transition-delay: 0s;
+}
+.cs-params-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  margin-bottom: var(--sp-4);
 }
 .cs-params-title {
   font-size: var(--fs-lg);
   font-weight: 800;
-  margin-bottom: var(--sp-4);
+  margin-bottom: 0;
+}
+.cs-params-toggle {
+  display: grid;
+}
+.cs-params-backdrop {
+  position: fixed;
+  inset: var(--topnav-h) 0 0;
+  z-index: 104;
+  display: block;
+  background: rgb(0 0 0 / 48%);
+  backdrop-filter: blur(2px);
+  animation: csParamsBackdropIn 180ms ease;
+}
+.cs-params-close {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  transition: background 140ms ease, color 140ms ease;
+}
+.cs-params-close:hover {
+  background: var(--surface-3);
+  color: var(--text-bright);
 }
 .cs-sec-h {
   font-size: var(--fs-sm);
@@ -973,242 +1062,926 @@
 }
 
 .cs-mctls {
+  position: relative;
+  z-index: 90;
   flex: none;
   display: flex;
   align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--sp-2);
-  padding: var(--sp-4) var(--sp-3) calc(var(--sp-5) + env(safe-area-inset-bottom));
+  justify-content: center;
+  gap: clamp(6px, 2vw, var(--sp-4));
+  padding: var(--sp-4) 8px calc(var(--sp-3) + env(safe-area-inset-bottom));
   border-top: 1px solid var(--line);
+  background: var(--bg-app);
 }
 
-/* Мобильная шторка устройств */
+/* Единая панель устройств и фильтров. Она всегда выше нижнего управления,
+   поэтому кнопки звонка больше не проступают поверх открытой шторки. */
 .cs-sheet-overlay {
   position: fixed;
   inset: 0;
-  z-index: 70;
-  background: rgba(0, 0, 0, 0.5);
+  z-index: 140;
   display: flex;
   align-items: flex-end;
+  justify-content: center;
+  padding: 12px max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  background: rgba(0, 0, 0, 0.58);
+  backdrop-filter: blur(3px);
+  animation: csSheetBackdropIn 0.18s ease;
+}
+@keyframes csSheetBackdropIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 .cs-sheet {
-  width: 100%;
+  width: min(560px, 100%);
+  max-height: calc(100dvh - 24px - env(safe-area-inset-top));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   background: var(--surface-pop);
-  border-radius: var(--r-lg) var(--r-lg) 0 0;
-  padding: var(--sp-3) var(--sp-4) calc(var(--sp-5) + env(safe-area-inset-bottom));
-  animation: csSheetIn 0.2s ease;
+  border: 1px solid var(--line-strong);
+  border-radius: 22px;
+  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.52);
+  animation: csSheetIn 0.26s cubic-bezier(0.22, 0.82, 0.28, 1);
 }
 @keyframes csSheetIn {
   from {
-    transform: translateY(100%);
+    opacity: 0;
+    transform: translateY(36px) scale(0.985);
   }
   to {
+    opacity: 1;
     transform: translateY(0);
   }
 }
 .cs-sheet-grab {
   width: 40px;
   height: 4px;
+  flex: none;
   border-radius: 2px;
   background: var(--line-strong);
-  margin: 0 auto var(--sp-3);
+  margin: 10px auto 4px;
+}
+.cs-sheet-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 18px 14px;
+  border-bottom: 1px solid var(--line);
 }
 .cs-sheet-title {
   font-weight: 800;
   font-size: var(--fs-lg);
-  margin-bottom: var(--sp-3);
+}
+.cs-sheet-subtitle {
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+.cs-sheet-close {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-md);
+  color: var(--text-muted);
+  background: var(--surface-2);
+  transition: color 0.14s, background 0.14s;
+}
+.cs-sheet-close:hover {
+  color: var(--text-bright);
+  background: var(--surface-3);
+}
+.cs-sheet-body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 18px 18px;
+  scrollbar-width: thin;
+}
+.cs-settings-section {
+  padding-top: 16px;
+}
+.cs-settings-section + .cs-settings-section {
+  margin-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.cs-settings-section-title {
+  margin-bottom: 10px;
+  color: var(--text-bright);
+  font-size: var(--fs-md);
+  font-weight: 800;
+}
+.cs-filter-label {
+  margin-bottom: 8px;
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+}
+.cs-filter-modes {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-inset);
+}
+.cs-filter-mode {
+  min-width: 0;
+  min-height: 34px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  transition: color 0.14s, background 0.14s, box-shadow 0.14s;
+}
+.cs-filter-mode:hover:not(:disabled) {
+  color: var(--text-bright);
+  background: var(--surface-2);
+}
+.cs-filter-mode.active {
+  color: var(--brand);
+  background: var(--brand-soft);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--brand) 45%, transparent);
+}
+.cs-filter-modes > .cs-filter-mode:only-child {
+  grid-column: 1 / -1;
+}
+.cs-filter-hint {
+  margin: 8px 2px 12px;
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+}
+.cs-filter-toggle {
+  width: 100%;
+  min-height: 58px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 10px 12px;
+  margin-top: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  text-align: left;
+  transition: border-color 0.14s, background 0.14s;
+}
+.cs-filter-toggle:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--brand) 55%, var(--line));
+  background: var(--surface-2);
+}
+.cs-filter-toggle > span:first-child {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.cs-filter-toggle strong {
+  color: var(--text-bright);
+  font-size: var(--fs-sm);
+}
+.cs-filter-toggle small {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  line-height: 1.35;
+}
+.cs-filter-toggle:disabled {
+  cursor: default;
+  opacity: 0.72;
+}
+.cs-filter-switch {
+  width: 38px;
+  height: 22px;
+  flex: none;
+  padding: 3px;
+  border-radius: var(--r-pill);
+  background: var(--surface-3);
+  transition: background 0.18s;
+}
+.cs-filter-switch i {
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  transition: transform 0.18s, background 0.18s;
+}
+.cs-filter-switch.on {
+  background: var(--brand);
+}
+.cs-filter-switch.on i {
+  background: #fff;
+  transform: translateX(16px);
 }
 
-/* Чат звонка — нижняя выезжающая панель поверх сцены. Компонент остаётся
-   смонтированным, поэтому transition работает и при открытии, и при закрытии. */
-.cs-chat-overlay {
-  position: fixed;
-  inset: var(--topnav-h) 0 0;
-  z-index: 85;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  padding: 18px calc(var(--rightpanel-w) + 18px) 18px calc(var(--sidebar-w) + 18px);
-  background: rgba(0, 0, 0, 0);
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-  transition:
-    background-color 220ms ease,
-    opacity 220ms ease,
-    visibility 0s linear 280ms;
+@media (max-width: 520px) {
+  .cs-mobile .cs-ctl-wrap {
+    width: clamp(44px, 11.5vw, 58px);
+    min-width: 0;
+  }
+  .cs-mobile .cs-ctl {
+    width: 100%;
+    height: clamp(46px, 11.5vw, 58px);
+  }
+  .cs-mobile .cs-ctl-label,
+  .cs-mobile .cs-ctl-caret {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 14px;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    font-size: 10px;
+    line-height: 14px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .cs-sheet-overlay {
+    padding-inline: 6px;
+    padding-bottom: max(6px, env(safe-area-inset-bottom));
+  }
+  .cs-sheet {
+    max-height: calc(100dvh - 12px - env(safe-area-inset-top));
+    border-radius: 20px;
+  }
+  .cs-sheet-head,
+  .cs-sheet-body {
+    padding-inline: 14px;
+  }
 }
-.cs-chat-overlay.open {
-  background: rgba(0, 0, 0, 0.2);
-  opacity: 1;
-  visibility: visible;
-  pointer-events: auto;
-  transition-delay: 0s;
+
+@media (max-width: 420px) {
+  .cs-mobile .cs-ctl-label,
+  .cs-mobile .cs-ctl-caret {
+    display: none;
+  }
+  .cs-mctls {
+    align-items: center;
+    padding-block: 10px calc(10px + env(safe-area-inset-bottom));
+  }
+  .cs-filter-modes {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
-.cs-chat-sheet {
+
+/* Чат звонка — красивая выезжающая карточка с закруглениями и рамкой под кнопками управления. */
+.cs-chat-inline {
   position: relative;
-  width: min(1120px, 100%);
-  height: min(460px, 48vh);
-  min-height: 320px;
+  container-name: call-chat;
+  container-type: inline-size;
+  flex: none;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-lg);
+  visibility: hidden;
+  pointer-events: none;
+  border: 1px solid transparent;
+  border-radius: 20px;
   background: var(--surface-pop);
-  box-shadow: var(--sh-lg);
+  margin: 0 16px;
+  max-height: 0;
   opacity: 0;
-  transform: translateY(calc(100% + 28px)) scale(0.985);
-  transform-origin: center bottom;
+  transform: translateY(-12px) scale(0.985);
+  transform-origin: top center;
   transition:
-    transform 280ms cubic-bezier(0.22, 0.82, 0.28, 1),
-    opacity 180ms ease;
-  will-change: transform, opacity;
+    max-height 360ms cubic-bezier(0.22, 0.82, 0.28, 1),
+    margin 320ms ease,
+    opacity 240ms ease,
+    transform 300ms cubic-bezier(0.22, 0.82, 0.28, 1),
+    border-color 220ms ease,
+    visibility 360ms ease;
+  will-change: max-height, opacity, transform;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
 }
-.cs-chat-overlay.open .cs-chat-sheet {
+.cs-chat-inline.open {
+  overflow: visible;
+  visibility: visible;
+  pointer-events: auto;
+  border-color: rgba(255, 255, 255, 0.12);
+  max-height: min(600px, 45dvh);
   opacity: 1;
-  transform: translateY(0) scale(1);
+  transform: none;
+  margin: 8px 16px 16px;
+  will-change: auto;
 }
+.cs-chat-inline.picker-open {
+  /* Управление звонком находится на z-index: 90. Поднимаем весь чат,
+     иначе вышедшая за его границы часть пикера оказывается под кнопками. */
+  z-index: 120;
+}
+.cs-chat-inline.picker-open .cs-chat-layout {
+  overflow: visible;
+}
+.cs-ctl.accent {
+  background: var(--brand);
+  color: #fff;
+}
+
+/* Стрелка-указатель над чатом, направленная к кнопке "Чат" */
+.cs-chat-arrow {
+  position: absolute;
+  top: -7px;
+  left: var(--chat-arrow-x, calc(50% + 74px));
+  transform: translateX(-50%) rotate(45deg);
+  width: 12px;
+  height: 12px;
+  background: var(--surface-pop);
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  border-left: 1px solid rgba(255, 255, 255, 0.14);
+  z-index: 5;
+  pointer-events: none;
+}
+
 .cs-chat-grab {
   position: absolute;
-  top: 8px;
+  top: 10px;
   left: 50%;
-  z-index: 2;
+  z-index: 6;
   width: 58px;
-  height: 5px;
+  height: 6px;
   border-radius: var(--r-pill);
-  background: var(--line-strong);
+  background: rgba(255, 255, 255, 0.25);
+  margin: 0;
   transform: translateX(-50%);
+  cursor: ns-resize;
+  touch-action: none;
+  transition: background 0.15s, transform 0.15s;
+}
+.cs-chat-grab:hover,
+.cs-chat-grab:active {
+  background: var(--brand);
+  transform: translateX(-50%) scaleY(1.4);
 }
 .cs-chat-head {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 20px 14px 12px;
+  min-height: 48px;
+  padding: 8px 18px 0;
   border-bottom: 1px solid var(--line);
 }
-.cs-chat-head > div {
+.cs-chat-nav {
+  align-self: stretch;
+  display: flex;
+  align-items: flex-end;
+  gap: 18px;
+}
+.cs-chat-nav-tab {
+  position: relative;
+  min-height: 40px;
+  padding: 8px 2px 11px;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  transition: color 180ms ease;
+}
+.cs-chat-nav-tab::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  height: 2px;
+  border-radius: var(--r-pill);
+  background: var(--brand);
+  opacity: 0;
+  transform: scaleX(0.35);
+  transition:
+    opacity 180ms ease,
+    transform 260ms cubic-bezier(0.22, 0.82, 0.28, 1);
+}
+.cs-chat-nav-tab:hover {
+  color: var(--text-bright);
+}
+.cs-chat-nav-tab.active {
+  color: var(--text-bright);
+}
+.cs-chat-nav-tab.active::after {
+  opacity: 1;
+  transform: scaleX(1);
+}
+.cs-chat-nav-tab:focus {
+  outline: none;
+}
+.cs-chat-nav-tab:focus-visible {
+  color: var(--brand);
+  box-shadow: 0 0 0 2px var(--brand) inset;
+  border-radius: 8px 8px 0 0;
+}
+.cs-chat-layout {
+  position: relative;
   flex: 1;
   min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow: hidden;
+  border-radius: 0 0 19px 19px;
+  opacity: 0;
+  transform: translateY(-8px);
+  transition:
+    opacity 180ms ease,
+    transform 260ms cubic-bezier(0.22, 0.82, 0.28, 1);
+}
+.cs-chat-inline.open .cs-chat-layout {
+  opacity: 1;
+  transform: none;
+  transition-delay: 55ms;
+}
+.cs-chat-conversation,
+.cs-chat-materials {
+  grid-area: 1 / 1;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 200ms ease,
+    transform 300ms cubic-bezier(0.22, 0.82, 0.28, 1);
+  will-change: opacity, transform;
+}
+.cs-chat-conversation {
+  position: relative;
   display: flex;
   flex-direction: column;
+  transform: translateX(-36px);
 }
-.cs-chat-head b {
+.cs-chat-materials {
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  border-radius: 0 0 19px 19px;
+  background: color-mix(in srgb, var(--surface-inset) 45%, transparent);
+  transform: translateX(36px);
 }
-.cs-chat-head span {
-  color: var(--text-muted);
-  font-size: var(--fs-xs);
+.cs-chat-layout[data-view='chat'] .cs-chat-conversation,
+.cs-chat-layout[data-view='materials'] .cs-chat-materials {
+  z-index: 1;
+  opacity: 1;
+  pointer-events: auto;
+  transform: none;
+  will-change: auto;
 }
-.cs-chat-head > button {
-  width: 36px;
-  height: 36px;
-  display: grid;
-  place-items: center;
-  border-radius: var(--r-md);
-  color: var(--text-muted);
+.cs-chat-materials-inner {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 18px 16px;
+  scrollbar-width: thin;
 }
-.cs-chat-head > button:hover {
-  background: var(--surface-2);
-  color: var(--text-bright);
+.cs-chat-materials .chat-media-tab {
+  gap: 4px;
+  padding-inline: 8px;
+}
+.cs-chat-materials .chat-media-tab b {
+  min-width: 15px;
+  padding-inline: 3px;
+}
+.cs-chat-materials .chat-media-list {
+  flex-flow: row wrap;
+  align-items: flex-start;
+  align-content: flex-start;
+}
+.cs-chat-materials .chat-media-list > * {
+  width: min(100%, 300px);
+}
+.cs-chat-materials .chat-media-grid {
+  width: 100%;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 180px));
+  align-content: flex-start;
+  justify-content: flex-start;
+}
+.cs-chat-materials .chat-media-tile {
+  aspect-ratio: 16 / 10;
+}
+.cs-chat-materials .chat-media-grid,
+.cs-chat-materials .chat-media-list,
+.cs-chat-materials .chat-media-empty,
+.cs-chat-materials .chat-media-state {
+  animation: csChatPaneIn 240ms cubic-bezier(0.22, 0.82, 0.28, 1);
+}
+@keyframes csChatPaneIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 .cs-chat-messages {
   flex: 1;
-  min-height: 0;
+  min-height: 96px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 12px;
   overflow-y: auto;
-  padding: 14px;
+  padding: 10px 18px;
 }
 .cs-chat-state {
   margin: auto;
   color: var(--text-muted);
   font-size: var(--fs-sm);
 }
-.cs-chat-message {
+
+/* Строка сообщения: Аватар + Колонка с именем/временем и бабблом */
+.cs-chat-msg-row {
+  display: flex;
+  align-items: flex-start;
   align-self: flex-start;
-  max-width: min(80%, 440px);
+  gap: 12px;
+  width: fit-content;
+  max-width: min(100%, 600px);
+  border-radius: 18px;
+  transition: background 160ms ease, box-shadow 160ms ease;
 }
-.cs-chat-message.mine {
-  align-self: flex-end;
+.cs-chat-msg-row.pinned {
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--brand) 70%, transparent);
 }
-.cs-chat-bubble {
+.cs-chat-msg-row.flash {
+  background: color-mix(in srgb, var(--brand) 16%, transparent);
+}
+.cs-chat-msg-av {
+  flex: none;
+  margin-top: 2px;
+}
+.cs-chat-msg-col {
+  flex: 0 1 auto;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 9px 12px;
-  border-radius: 14px 14px 14px 4px;
+}
+.cs-chat-msg-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.cs-chat-msg-author {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: var(--text-bright);
+}
+.cs-chat-msg-time {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.cs-chat-msg-meta > svg {
+  color: var(--brand);
+}
+.cs-chat-msg-status {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.cs-chat-msg-status.error {
+  color: var(--danger);
+}
+.cs-chat-bubble {
+  display: inline-block;
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 10px 16px;
+  border-radius: 16px;
   background: var(--surface-2);
   color: var(--text-bright);
+  font-size: var(--fs-md);
+  line-height: 1.4;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+  user-select: text;
+  -webkit-user-select: text;
 }
-.cs-chat-message.mine .cs-chat-bubble {
-  border-radius: 14px 14px 4px 14px;
-  background: var(--brand);
-  color: #fff;
+.cs-chat-bubble span,
+.cs-chat-bubble .msg-link {
+  user-select: text;
+  -webkit-user-select: text;
+}
+.cs-chat-bubble .ms-reply-quote {
+  margin: 0 0 7px;
+  border-left-color: var(--brand);
+}
+.cs-chat-bubble .ms-reply-quote strong {
+  color: var(--brand);
+}
+.cs-chat-edited {
+  margin-left: 7px;
+  color: var(--text-muted);
+  font-size: 10px;
+  font-style: normal;
+}
+.cs-chat-msg-row.mine .ms-reactions {
+  justify-content: flex-start;
+}
+.cs-chat-message-more {
+  align-self: flex-end;
+  margin-top: 0;
+  margin-bottom: 2px;
+}
+.cs-chat-msg-row:hover .cs-chat-message-more {
+  opacity: 1;
+}
+.cs-chat-actions-backdrop {
+  z-index: 160;
+}
+.cs-chat-actions-menu {
+  z-index: 161;
+}
+.cs-chat-copy-action {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 5px 9px;
+  border: 1px solid color-mix(in srgb, var(--brand) 45%, var(--line));
+  border-radius: var(--r-sm);
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: 11px;
+  font-weight: 700;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+.cs-chat-copy-action:hover {
+  border-color: var(--brand);
+  background: color-mix(in srgb, var(--brand) 22%, var(--surface-2));
+}
+.cs-chat-copy-action.copied {
+  border-color: color-mix(in srgb, var(--online) 55%, var(--line));
+  background: color-mix(in srgb, var(--online) 14%, var(--surface-2));
+  color: var(--online);
 }
 .cs-chat-bubble small,
 .cs-chat-bubble i {
   opacity: 0.76;
 }
-.cs-chat-time {
+.cs-chat-bubble > img {
   display: block;
-  margin: 3px 3px 0;
-  color: var(--text-muted);
-  font-size: 10px;
+  width: auto;
+  max-width: min(280px, 100%);
+  max-height: 220px;
+  margin-top: 6px;
+  border-radius: var(--r-md);
+  object-fit: contain;
+  cursor: zoom-in;
 }
-.cs-chat-message.mine .cs-chat-time {
-  text-align: right;
+.cs-chat-bubble .msg-gif-wrap,
+.cs-chat-bubble .ms-file,
+.cs-chat-bubble .ms-voice,
+.cs-chat-bubble .ms-attach-load,
+.cs-chat-bubble .ms-attach-err {
+  margin-top: 6px;
+}
+.cs-chat-bubble .msg-gif-wrap {
+  width: fit-content;
+  max-width: min(260px, 100%);
+  overflow: visible;
+  border-radius: var(--r-md);
+  line-height: 0;
+}
+.cs-chat-bubble img.msg-gif {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-width: 100%;
+  max-height: 220px;
+  object-fit: contain;
+  transform: translateZ(0);
+}
+.cs-chat-bubble .ms-file,
+.cs-chat-bubble .ms-voice {
+  max-width: 100%;
 }
 .cs-chat-error {
   flex: none;
-  padding: 7px 14px;
+  padding: 7px 18px;
   background: rgba(240, 67, 106, 0.12);
   color: var(--danger);
   font-size: var(--fs-xs);
 }
+/* Compose-бар чата в звонке */
 .cs-chat-compose {
+  position: static;
   flex: none;
   display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
-  border-top: 1px solid var(--line);
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: 10px 16px calc(12px + env(safe-area-inset-bottom));
 }
-.cs-chat-compose input {
-  flex: 1;
-  min-width: 0;
-  height: 42px;
-  padding: 0 13px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
-  background: var(--surface);
-  color: var(--text-bright);
+.cs-chat-compose .ms-replying {
+  flex: none;
 }
-.cs-chat-compose input:focus {
-  border-color: var(--brand);
-  outline: none;
-}
-.cs-chat-compose button {
-  width: 42px;
-  height: 42px;
+.cs-comp-attach {
+  width: 44px;
+  height: 44px;
+  flex: none;
   display: grid;
   place-items: center;
-  border-radius: var(--r-md);
+  border-radius: 50%;
+  color: var(--text-muted);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  transition: background 0.14s, color 0.14s;
+}
+.cs-comp-attach:hover {
+  background: var(--surface-3);
+  color: var(--text-bright);
+}
+
+/* Пикер занимает доступное место между верхом чата и композером.
+   Поэтому вкладки Эмодзи / GIF / Стикеры всегда остаются видны,
+   а на невысокой панели прокручивается только содержимое. */
+.cs-chat-compose .gif-picker {
+  position: absolute;
+  top: auto;
+  bottom: calc(60px + env(safe-area-inset-bottom));
+  right: 12px;
+  z-index: 120;
+  width: 420px;
+  height: min(420px, calc(100dvh - 84px - env(safe-area-inset-bottom)));
+  max-width: calc(100% - 24px);
+  max-height: calc(100dvh - 84px - env(safe-area-inset-bottom));
+  transform-origin: right bottom;
+  animation: csCallPickerIn 180ms cubic-bezier(0.22, 0.82, 0.28, 1);
+}
+.cs-chat-compose .gif-picker-tabs,
+.cs-chat-compose .gif-picker-search {
+  flex: none;
+}
+.cs-chat-compose .gif-picker-body {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+  overscroll-behavior: contain;
+}
+@keyframes csCallPickerIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Строка с кнопками и полем ввода */
+.cs-comp-row {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--sp-2);
+}
+
+/* Pill-поле: textarea + emoji-кнопка */
+.cs-comp-field {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: flex-end;
+  gap: var(--sp-2);
+  padding: 10px 14px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  transition: border-color 0.14s;
+}
+.cs-comp-field:focus-within {
+  border-color: var(--brand);
+}
+.cs-comp-field textarea {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: none;
+  outline: none;
+  color: var(--text-bright);
+  font-size: var(--fs-md);
+  font-family: inherit;
+  line-height: 1.4;
+  resize: none;
+  max-height: 120px;
+  padding: 0;
+  margin: 0;
+  display: block;
+}
+
+/* Emoji/GIF/стикеры — кнопка внутри поля */
+.cs-comp-emoji {
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+  transition: color 0.14s;
+}
+.cs-comp-emoji:hover {
+  color: var(--text-bright);
+}
+.cs-comp-emoji.active {
+  color: var(--brand);
+}
+
+/* Кнопка отправки / микрофона */
+.cs-comp-send {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
   background: var(--brand);
   color: #fff;
+  transition: background 0.14s, transform 0.08s;
 }
-.cs-chat-compose button:disabled {
-  opacity: 0.45;
+.cs-comp-send:hover {
+  background: var(--brand-hover);
 }
+.cs-comp-send:active {
+  transform: scale(0.94);
+}
+.cs-comp-send:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Бар записи голосового (заменяет cs-comp-row во время записи) */
+.cs-rec-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.cs-rec-cancel {
+  width: 42px;
+  height: 42px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--text-muted);
+  transition: background 0.14s, color 0.14s;
+}
+.cs-rec-cancel:hover {
+  background: var(--surface-2);
+  color: var(--danger);
+}
+.cs-rec-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  height: 44px;
+  padding: 0 16px;
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  color: var(--text-bright);
+  font-size: var(--fs-md);
+  font-variant-numeric: tabular-nums;
+}
+.cs-rec-dot {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--danger);
+  animation: csRecPulse 1.1s ease-in-out infinite;
+}
+@keyframes csRecPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.25; }
+}
+
+/* Индикатор «отправка голосового» */
+.cs-chat-voice-sending {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  padding: 6px 12px;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+
 
 .cs-chat-trigger {
   position: relative;
+}
+.cs-chat-author {
+  display: block;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: var(--text-muted);
+  margin-bottom: 3px;
 }
 .cs-chat-badge {
   position: absolute;
@@ -1240,28 +2013,6 @@
     transform: translateY(0) scale(1);
   }
 }
-.cs-mobile .cs-chat-overlay {
-  inset: 0;
-  padding: 0;
-}
-.cs-mobile .cs-chat-sheet {
-  width: 100%;
-  height: min(58dvh, 540px);
-  min-height: 300px;
-  border-radius: var(--r-lg) var(--r-lg) 0 0;
-}
-@media (max-width: 640px) {
-  .cs-chat-overlay {
-    inset: 0;
-    padding: 0;
-  }
-  .cs-chat-sheet {
-    width: 100%;
-    height: min(58dvh, 540px);
-    min-height: 300px;
-    border-radius: var(--r-lg) var(--r-lg) 0 0;
-  }
-}
 
 /* Клик по свёрнутой плашке звонка — развернуть */
 .voice-float-main {
@@ -1276,84 +2027,120 @@
 /* Узкий десктоп: прячем левую колонку диалогов (мало места под сцену) */
 @media (max-width: 1140px) {
   .cs-desktop {
-    grid-template-columns: minmax(0, 1fr) var(--rightpanel-w);
+    grid-template-columns: minmax(0, 1fr);
   }
   .cs-side {
     display: none;
   }
-  .cs-desktop .cs-chat-overlay {
-    padding-left: 18px;
-  }
 }
-@media (max-width: 900px) {
+
+/* На планшетах также убираем левый список диалогов, оставляя сцене всю ширину. */
+@media (min-width: 769px) and (max-width: 1180px) {
   .cs-desktop {
     grid-template-columns: minmax(0, 1fr);
   }
-  .cs-params {
-    display: none;
-  }
-  .cs-desktop .cs-chat-overlay {
-    padding-right: 18px;
-  }
-}
-
-/* Кнопка «Параметры звонка» в шапке — видна, когда правая панель скрыта (узкое окно).
-   По умолчанию показана; прячем только на широком окне (>900px), где панель и так есть. */
-.cs-params-toggle {
-  display: grid;
-}
-@media (min-width: 901px) {
-  .cs-params-toggle {
+  .cs-side {
     display: none;
   }
 }
 
-/* Выезжающее окно «Параметры звонка» (drawer) для узкого окна */
-.cs-pd-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  background: rgba(0, 0, 0, 0.5);
-  display: flex;
-  justify-content: flex-end;
+@keyframes csParamsBackdropIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
-.cs-pd {
-  width: min(360px, 88vw);
-  height: 100%;
-  overflow-y: auto;
-  background: var(--bg-app);
-  border-left: 1px solid var(--line-strong);
-  padding: var(--sp-5);
-  box-shadow: -12px 0 40px rgba(0, 0, 0, 0.45);
-  animation: csPdIn 0.2s ease;
-}
-@keyframes csPdIn {
-  from {
-    transform: translateX(100%);
+
+/* На узкой панели верхняя навигация и категории материалов остаются
+   в одну горизонтальную строку; категории можно листать свайпом. */
+@container call-chat (max-width: 620px) {
+  .cs-chat-head {
+    padding-inline: 14px;
   }
-  to {
-    transform: translateX(0);
+  .cs-chat-nav {
+    width: 100%;
+    gap: 0;
+  }
+  .cs-chat-nav-tab {
+    flex: 1;
+    justify-content: center;
+    padding-inline: 6px;
+  }
+  .cs-chat-materials-inner {
+    padding: 10px 12px 12px;
+  }
+  .cs-chat-materials .chat-media-list {
+    justify-content: center;
+  }
+  .cs-chat-materials .chat-media-list > * {
+    width: min(100%, 360px);
+  }
+  .cs-chat-materials .chat-media-grid {
+    width: 100%;
+    grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  }
+  .cs-chat-materials .chat-media-tab {
+    padding-inline: 8px;
   }
 }
-.cs-pd-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: var(--sp-2);
+
+@container call-chat (min-width: 621px) and (max-width: 820px) {
+  .cs-chat-materials .chat-media-grid {
+    width: 100%;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  }
 }
-.cs-pd-head .cs-params-title {
-  margin-bottom: 0;
+
+@container call-chat (max-width: 420px) {
+  .cs-chat-nav-tab {
+    padding-inline: 4px;
+    font-size: 11px;
+  }
 }
-.cs-pd-close {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: var(--r-sm);
-  color: var(--text-muted);
-  transition: background 0.14s, color 0.14s;
+
+@media (prefers-reduced-motion: reduce) {
+  .cs-chat-layout,
+  .cs-chat-conversation,
+  .cs-chat-materials,
+  .cs-chat-nav-tab::after {
+    transition-duration: 0.01ms;
+  }
+  .cs-chat-materials .chat-media-grid,
+  .cs-chat-materials .chat-media-list,
+  .cs-chat-materials .chat-media-empty,
+  .cs-chat-materials .chat-media-state,
+  .cs-chat-compose .gif-picker {
+    animation: none;
+  }
 }
-.cs-pd-close:hover {
-  background: var(--surface-2);
-  color: var(--text-bright);
+
+/* На очень узком телефоне оставляем в шапке один главный action. Кнопка добавления
+   доступна на более широких раскладках и больше не давит на кнопку настроек. */
+@media (max-width: 440px) {
+  .cs-mhead {
+    gap: 6px;
+    padding-inline: 8px;
+  }
+  .cs-mback {
+    width: 40px;
+    height: 40px;
+    justify-content: center;
+    padding: 0;
+  }
+  .cs-mback span {
+    display: none;
+  }
+  .cs-mhead-peer {
+    justify-content: flex-start;
+  }
+  .cs-mhead-meta {
+    min-width: 0;
+  }
+  .cs-mhead .cs-chead-name {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .cs-mhead-actions .cs-iconbtn:first-child {
+    display: none;
+  }
 }

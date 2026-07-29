@@ -4,6 +4,7 @@ import { AndroidUpdateProvider } from './components/AndroidUpdatePrompt'
 import { DesktopUpdateProvider } from './components/DesktopUpdatePrompt'
 import { initTheme } from './lib/theme'
 import { installTauriExternalLinks } from './lib/externalLinks'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import './index.css'
 import './design/tokens.css'
 import './design/motion.css'
@@ -16,9 +17,11 @@ initTheme()
 installTauriExternalLinks()
 
 ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
-  <AndroidUpdateProvider>
-    <DesktopUpdateProvider>
-      <App />
-    </DesktopUpdateProvider>
-  </AndroidUpdateProvider>,
+  <ErrorBoundary>
+    <AndroidUpdateProvider>
+      <DesktopUpdateProvider>
+        <App />
+      </DesktopUpdateProvider>
+    </AndroidUpdateProvider>
+  </ErrorBoundary>,
 )

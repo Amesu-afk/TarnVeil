@@ -1,0 +1,214 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, render, screen, fireEvent } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+import CallScreen from './CallScreen'
+
+let mobileLayout = false
+
+const mockUser = {
+  id: 'user-1',
+  username: 'alice',
+  displayName: 'Алиса',
+  avatarUrl: null,
+  isAdmin: false,
+}
+
+const mockPeer = {
+  id: 'user-2',
+  username: 'bob',
+  displayName: 'Боб',
+  avatarUrl: null,
+  lastSeenAt: null,
+}
+
+const mockVoice = {
+  callPeer: mockPeer,
+  callExpanded: true,
+  callStatus: 'active',
+  quality: 'excellent',
+  participants: [
+    { identity: 'user-1', username: 'alice', name: 'Алиса', avatarUrl: null, isLocal: true, micMuted: false },
+    { identity: 'user-2', username: 'bob', name: 'Боб', avatarUrl: null, isLocal: false, micMuted: false },
+  ],
+  muted: false,
+  cameraOn: false,
+  screenOn: false,
+  deafened: false,
+  micError: false,
+  callSeconds: 120,
+  ping: 15,
+  volumes: {},
+  speaking: new Set<string>(),
+  mutedUsers: new Set<string>(),
+  videos: [],
+  setCallExpanded: vi.fn(),
+  toggleMute: vi.fn(),
+  toggleCamera: vi.fn(),
+  toggleScreen: vi.fn(),
+  toggleDeafen: vi.fn(),
+  hangUp: vi.fn(),
+  inviteToCall: vi.fn(),
+  setUserVolume: vi.fn(),
+  micId: '',
+  spkId: '',
+  camId: '',
+  setMicId: vi.fn(),
+  setSpkId: vi.fn(),
+  setCamId: vi.fn(),
+  audioProcessing: {
+    echoCancellation: true,
+    noiseSuppression: 'browser',
+    autoGainControl: true,
+  },
+  setAudioProcessing: vi.fn(),
+  noiseSuppressor: null,
+}
+
+vi.mock('../app/AppContext', () => ({
+  useAppCtx: () => ({
+    token: 'test-token',
+    user: mockUser,
+  }),
+}))
+
+vi.mock('../app/AppData', () => ({
+  useAppData: () => ({
+    nameOf: (u: { displayName?: string; username: string }) => u.displayName || u.username,
+    conversations: [],
+    online: new Set(),
+    lastSeenLabel: () => 'онлайн',
+    unreadDms: { 'user-2': 3 },
+    friends: [],
+    socket: null,
+    sendDm: vi.fn(),
+    markDmRead: vi.fn(),
+    setActiveDm: vi.fn(),
+  }),
+}))
+
+vi.mock('../app/VoiceProvider', () => ({
+  useVoiceCtx: () => mockVoice,
+  isAndroidAudioPath: () => false,
+}))
+
+vi.mock('../lib/useIsMobile', () => ({
+  useIsMobile: () => mobileLayout,
+}))
+
+vi.mock('../lib/api', () => ({
+  api: {
+    getDmMessages: vi.fn().mockResolvedValue({ messages: [], peerReadAt: null }),
+  },
+}))
+
+vi.mock('../lib/e2ee', () => ({
+  decryptList: async (_peerId: string, list: unknown[]) => list,
+  getStatus: vi.fn().mockResolvedValue('unavailable'),
+  encryptFile: vi.fn().mockResolvedValue({ blob: new Blob(), keyB64: 'key' }),
+}))
+
+afterEach(() => {
+  cleanup()
+  mobileLayout = false
+  vi.clearAllMocks()
+})
+
+describe('CallScreen - кнопка открытия чата в личном звонке', () => {
+  it('отображает бейдж непрочитанных сообщений на кнопке чата', () => {
+    render(
+      <MemoryRouter>
+        <CallScreen />
+      </MemoryRouter>
+    )
+
+    const chatBtns = screen.getAllByRole('button', { name: /Чат/i })
+    expect(chatBtns.length).toBeGreaterThan(0)
+    // бейдж показывается как '3'
+    expect(screen.getAllByText('3').length).toBeGreaterThan(0)
+  })
+
+  it('при нажатии на кнопку чата переключает состояние и открывает чат-панель', () => {
+    const { container } = render(
+      <MemoryRouter>
+        <CallScreen />
+      </MemoryRouter>
+    )
+
+    const chatOverlay = container.querySelector('.cs-chat-inline')
+    expect(chatOverlay?.classList.contains('open')).toBe(false)
+
+    // Кликаем по кнопке вызова чата
+    const chatBtn = screen.getAllByRole('button', { name: /Чат/i })[0]
+    fireEvent.click(chatBtn)
+
+    expect(chatOverlay?.classList.contains('open')).toBe(true)
+
+    // Повторное нажатие закрывает чат
+    fireEvent.click(chatBtn)
+    expect(chatOverlay?.classList.contains('open')).toBe(false)
+  })
+
+  it('открывает настройки из нижней панели и применяет выбранный фильтр', () => {
+    render(
+      <MemoryRouter>
+        <CallScreen />
+      </MemoryRouter>
+    )
+
+    expect(screen.queryByText('Устройства')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть настройки звонка' }))
+    expect(screen.getByRole('dialog', { name: 'Настройки звонка' })).toBeTruthy()
+    expect(screen.getByText('Устройства')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Умное' }))
+    expect(mockVoice.setAudioProcessing).toHaveBeenCalledWith({
+      echoCancellation: true,
+      noiseSuppression: 'neural',
+      autoGainControl: true,
+    })
+  })
+
+  it('на узком экране показывает настройки только в нижней панели', () => {
+    mobileLayout = true
+    const { container } = render(
+      <MemoryRouter>
+        <CallScreen />
+      </MemoryRouter>
+    )
+
+    expect(container.querySelector('.cs-mhead-actions')?.querySelectorAll('button')).toHaveLength(1)
+    expect(screen.getAllByRole('button', { name: 'Открыть настройки звонка' })).toHaveLength(1)
+  })
+
+  it('помечает документ, чтобы скрыть гамбургер фоновой страницы', () => {
+    const { unmount } = render(
+      <MemoryRouter>
+        <CallScreen />
+      </MemoryRouter>
+    )
+
+    expect(document.documentElement.classList.contains('call-screen-open')).toBe(true)
+    unmount()
+    expect(document.documentElement.classList.contains('call-screen-open')).toBe(false)
+  })
+
+  it('открывает и закрывает планшетную панель параметров звонка', () => {
+    const { container } = render(
+      <MemoryRouter>
+        <CallScreen />
+      </MemoryRouter>
+    )
+
+    const panel = container.querySelector('#call-params-panel')
+    expect(panel?.classList.contains('open')).toBe(false)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть параметры звонка' }))
+    expect(panel?.classList.contains('open')).toBe(true)
+    expect(container.querySelector('.cs-params-backdrop')).toBeTruthy()
+
+    fireEvent.click(container.querySelector('.cs-params-close') as HTMLButtonElement)
+    expect(panel?.classList.contains('open')).toBe(false)
+    expect(container.querySelector('.cs-params-backdrop')).toBeNull()
+  })
+})

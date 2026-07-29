@@ -23,7 +23,7 @@ import MessageReactions from '../components/chat/MessageReactions'
 import MobileInfoSheet from '../components/chat/MobileInfoSheet'
 import ReplyQuote from '../components/chat/ReplyQuote'
 import { Icon } from '../components/ui/Icon'
-import { cx } from '../lib/ui'
+import { copyText, cx } from '../lib/ui'
 import { api, fileUrl } from '../lib/api'
 import { decryptList, getStatus, encryptFile, safetyCode } from '../lib/e2ee'
 import E2eeVerifyModal, { readSeenCode, readVerifiedCode, rememberSeenCode } from '../components/E2eeVerifyModal'
@@ -71,6 +71,7 @@ export default function DmPage() {
   const [replyTo, setReplyTo] = useState<DMMessage | null>(null)
   // Контекстное меню сообщения (действия по клику/правой кнопке/тапу) — позиция у курсора
   const [menuFor, setMenuFor] = useState<{ msg: DMMessage; x: number; y: number } | null>(null)
+  const [copyAction, setCopyAction] = useState<{ messageId: string; text: string; label: string; copied: boolean } | null>(null)
   const [editingMessage, setEditingMessage] = useState<DMMessage | null>(null)
   const [editingBusy, setEditingBusy] = useState(false)
   const [editError, setEditError] = useState('')
@@ -581,6 +582,33 @@ export default function DmPage() {
 
   // Один клик открывает меню с небольшой задержкой: так двойной клик успевает отменить меню
   // и сразу включает ответ на сообщение. Правая кнопка открывает меню без задержки.
+  function showCopyAction(e: MouseEvent<HTMLElement>, m: DMMessage) {
+    if (!m.content || m.deletedAt) return
+    const target = e.target as HTMLElement
+    if (target.closest('button, input, textarea, audio, video')) return
+    const link = target.closest<HTMLAnchorElement>('a[href]')
+    const selection = window.getSelection()?.toString().trim() || ''
+    if (selection) {
+      setCopyAction(null)
+      return
+    }
+    if (!link) return
+    clearTimeout(messageMenuTimerRef.current)
+    setMenuFor(null)
+    setCopyAction({
+      messageId: m.id,
+      text: link.href,
+      label: 'Копировать ссылку',
+      copied: false,
+    })
+  }
+
+  async function runCopyAction() {
+    if (!copyAction) return
+    const copied = await copyText(copyAction.text)
+    setCopyAction((current) => current ? { ...current, copied } : current)
+  }
+
   function canOpenMessageMenu(e: MouseEvent<HTMLDivElement>, m: DMMessage) {
     if (m.delivery === 'sending' || m.delivery === 'error' || m.deletedAt) return false
     // «Хвост» тапа по пикеру гифок (мобилка): после его закрытия клик долетает
@@ -592,9 +620,10 @@ export default function DmPage() {
 
   function showMessageMenu(m: DMMessage, clientX: number, clientY: number) {
     const MW = 238
-    const MH = 248
+    const MH = 288
     const x = Math.max(8, Math.min(clientX, window.innerWidth - MW))
     const y = Math.max(8, Math.min(clientY, window.innerHeight - MH))
+    setCopyAction(null)
     setMenuFor({ msg: m, x, y })
   }
 
@@ -1190,6 +1219,16 @@ export default function DmPage() {
           <button type="button" className="ms-message-more" aria-label="Действия сообщения" onClick={(event) => openMessageMenuFromButton(event, m)}>⋯</button>
         )}
         <div className="ms-message">
+          {copyAction?.messageId === m.id && (
+            <button
+              type="button"
+              className={cx('ms-copy-action', copyAction.copied && 'copied')}
+              onClick={() => void runCopyAction()}
+            >
+              <Icon name={copyAction.copied ? 'check' : 'copy'} size={14} />
+              {copyAction.copied ? 'Скопировано' : copyAction.label}
+            </button>
+          )}
           <div
             className={cx(
               'ms-bubble',
@@ -1202,6 +1241,7 @@ export default function DmPage() {
               !m.deletedAt && !m.attachmentUrl && !m.replyTo && !!m.content && isEmojiOnly(m.content) && 'emoji-only'
             )}
             onClick={(event) => scheduleMessageMenu(event, m)}
+            onMouseUp={(event) => showCopyAction(event, m)}
             onDoubleClick={(event) => replyOnDoubleClick(event, m)}
             onContextMenu={(event) => openMessageMenu(event, m)}
           >
@@ -1333,6 +1373,7 @@ export default function DmPage() {
         conversationKey={`dm:${userId}`}
         items={messages.filter(hasChatMedia)}
         loadAll={loadAllMedia}
+        token={token}
       />
     </div>
   )
@@ -1406,13 +1447,13 @@ export default function DmPage() {
               <Icon name="search" size={18} />
             </button>
             {isFriend && (
-              <button className="ms-icon-btn" title="Позвонить" onClick={() => voice.startCall(peer)}>
+              <button className="ms-icon-btn ms-action-call" title="Позвонить" onClick={() => voice.startCall(peer)}>
                 <Icon name="phone" size={18} />
               </button>
             )}
             <div className="ms-more-wrap">
               <button
-                className={cx('ms-icon-btn', moreOpen && 'active')}
+                className={cx('ms-icon-btn', 'ms-action-more', moreOpen && 'active')}
                 title="Ещё"
                 onClick={() => setMoreOpen((o) => !o)}
               >
@@ -1441,7 +1482,7 @@ export default function DmPage() {
                           setMoreOpen(false)
                         }}
                       >
-                        <Icon name="star" size={16} /> {favorites.has(userId) ? 'Убрать из избранного' : 'В избранное'}
+                        <Icon name="star" size={16} className={favorites.has(userId) ? 'ms-menu-star-pinned' : undefined} /> {favorites.has(userId) ? 'Открепить' : 'Закрепить'}
                       </button>
                     )}
                     <button type="button" role="menuitem" onClick={reportUser}>
@@ -1747,6 +1788,18 @@ export default function DmPage() {
               ))}
             </div>
             <div className="ms-ctx-divider" />
+            {!!menuFor.msg.content && (
+              <button
+                type="button"
+                onClick={() => {
+                  const content = menuFor.msg.content
+                  setMenuFor(null)
+                  void copyText(content)
+                }}
+              >
+                <Icon name="copy" size={16} /> Копировать
+              </button>
+            )}
             <button type="button" onClick={() => { beginReply(menuFor.msg); setMenuFor(null) }}>
               <Icon name="reply" size={16} /> Ответить
             </button>

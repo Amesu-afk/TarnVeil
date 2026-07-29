@@ -4,7 +4,7 @@ import { avatarColor, initial, cx } from '../../lib/ui'
 // Переиспользуемый аватар: цветная буква по хэшу имени или картинка,
 // со скруглением «как у Discord» (квадрат с большими углами) и опц. точкой онлайна.
 export default function Avatar({
-  name,
+  name = '?',
   url,
   size = 40,
   square = true,
@@ -12,7 +12,7 @@ export default function Avatar({
   className,
   style: extraStyle,
 }: {
-  name: string
+  name?: string | null
   url?: string | null
   size?: number
   square?: boolean
@@ -20,6 +20,7 @@ export default function Avatar({
   className?: string
   style?: React.CSSProperties
 }) {
+  const safeName = name || '?'
   const radius = square ? Math.round(size * 0.32) : Math.round(size / 2)
   return (
     <span
@@ -29,11 +30,11 @@ export default function Avatar({
         height: size,
         borderRadius: radius,
         fontSize: Math.round(size * 0.42),
-        background: url ? undefined : avatarColor(name),
+        background: url ? undefined : avatarColor(safeName),
         ...extraStyle,
       }}
     >
-      {url ? <img src={fileUrl(url)} alt="" /> : initial(name)}
+      {url ? <img src={fileUrl(url)} alt="" /> : initial(safeName)}
       {online !== undefined && <i className={cx('ui-av-dot', online ? 'on' : 'off')} />}
     </span>
   )

@@ -14,6 +14,7 @@ export interface UserAudioMenuState {
   name: string // отображаемое имя
   x: number
   y: number
+  volumeOnly?: boolean
 }
 
 export default function UserAudioMenu({ menu, onClose }: { menu: UserAudioMenuState; onClose: () => void }) {
@@ -61,6 +62,7 @@ export default function UserAudioMenu({ menu, onClose }: { menu: UserAudioMenuSt
           <Icon name="speaker" size={16} />
           <input
             type="range"
+            aria-label={`Громкость ${menu.name}`}
             min={0}
             max={MAX_USER_VOLUME * 100}
             step={5}
@@ -69,10 +71,12 @@ export default function UserAudioMenu({ menu, onClose }: { menu: UserAudioMenuSt
           />
           <b>{vol}%</b>
         </div>
-        <button type="button" className={cx('uam-mute', muted && 'on')} onClick={() => v.setUserMuted(menu.username, !muted)}>
-          <Icon name="deafen" size={16} />
-          {muted ? 'Включить звук' : 'Заглушить для меня'}
-        </button>
+        {!menu.volumeOnly && (
+          <button type="button" className={cx('uam-mute', muted && 'on')} onClick={() => v.setUserMuted(menu.username, !muted)}>
+            <Icon name="deafen" size={16} />
+            {muted ? 'Включить звук' : 'Заглушить для меня'}
+          </button>
+        )}
       </div>
     </>
   )

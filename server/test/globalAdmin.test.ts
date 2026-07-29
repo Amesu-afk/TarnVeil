@@ -45,9 +45,12 @@ describe('глобальная роль администратора', () => {
 
   it('задаёт временный пароль, отзывает сессии и требует немедленной замены', async () => {
     await promoteToGlobalAdmin(legacyNamedUser)
+    const oldPublicKey = 'b2xkLXB1YmxpYy1rZXk='
+    const oldEncryptedPrivateKey = 'b2xkLWVuY3J5cHRlZC1wcml2YXRlLWtleQ=='
+    const rewrappedPrivateKey = 'cmV3cmFwcGVkLXByaXZhdGUta2V5'
     await prisma.user.update({
       where: { id: resetTarget.id },
-      data: { pubKey: 'old-public-key', encPrivKey: 'old-encrypted-private-key' }
+      data: { pubKey: oldPublicKey, encPrivKey: oldEncryptedPrivateKey }
     })
     const temporaryPassword = 'Temporary-reset-42!'
     const nextPassword = 'New-private-password-77!'
@@ -63,8 +66,8 @@ describe('глобальная роль администратора', () => {
 
     const storedAfterReset = await prisma.user.findUnique({ where: { id: resetTarget.id } })
     expect(storedAfterReset?.mustChangePassword).toBe(true)
-    expect(storedAfterReset?.pubKey).toBeNull()
-    expect(storedAfterReset?.encPrivKey).toBeNull()
+    expect(storedAfterReset?.pubKey).toBe(oldPublicKey)
+    expect(storedAfterReset?.encPrivKey).toBe(oldEncryptedPrivateKey)
     expect(await prisma.session.count({ where: { userId: resetTarget.id } })).toBe(0)
 
     const audit = await prisma.adminAction.findFirst({
@@ -114,10 +117,17 @@ describe('глобальная роль администратора', () => {
       method: 'POST',
       url: '/auth/change-password',
       headers: { authorization: `Bearer ${temporaryBody.token}` },
-      payload: { currentPassword: temporaryPassword, newPassword: nextPassword }
+      payload: {
+        currentPassword: temporaryPassword,
+        newPassword: nextPassword,
+        encPrivKey: rewrappedPrivateKey
+      }
     })
     expect(changed.statusCode).toBe(200)
     expect(changed.json()).toMatchObject({ user: { mustChangePassword: false } })
+    const storedAfterChange = await prisma.user.findUnique({ where: { id: resetTarget.id } })
+    expect(storedAfterChange?.pubKey).toBe(oldPublicKey)
+    expect(storedAfterChange?.encPrivKey).toBe(rewrappedPrivateKey)
 
     const newLogin = await app.inject({
       method: 'POST',

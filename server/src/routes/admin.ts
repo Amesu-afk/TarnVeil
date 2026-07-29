@@ -177,8 +177,10 @@ export async function adminRoutes(app: FastifyInstance) {
 
   // Восстановление доступа: глобальный администратор сам задаёт временный пароль,
   // который можно передать пользователю. Пароль никогда не возвращается и не попадает
-  // в аудит. Старые сессии и ключ E2EE отзываются, а следующий вход разрешает только
-  // обязательную установку собственного пароля.
+  // в аудит. Старые сессии отзываются, а следующий вход разрешает только обязательную
+  // установку собственного пароля. E2EE-пару не удаляем: на прежнем устройстве клиент
+  // сможет взять локальный приватный ключ и перешифровать его новым паролем, сохранив
+  // доступ к уже существующей личной переписке.
   app.post(
     '/admin/users/:userId/reset-password',
     { config: { rateLimit: { max: 10, timeWindow: '10 minutes' } } },
@@ -211,11 +213,7 @@ export async function adminRoutes(app: FastifyInstance) {
           data: {
             passwordHash: await hashPassword(temporaryPassword),
             mustChangePassword: true,
-            sessionVersion: { increment: 1 },
-            // Без прежнего пароля сервер не может перешифровать E2EE-приватный ключ.
-            // Удаляем пару целиком, чтобы следующий вход честно создал новую.
-            pubKey: null,
-            encPrivKey: null
+            sessionVersion: { increment: 1 }
           },
           select: { id: true, sessionVersion: true }
         }),

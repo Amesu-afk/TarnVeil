@@ -62,8 +62,11 @@ export default function ForcedPasswordChange({
     setBusy(true)
     setError('')
     try {
-      const encPrivKey = await prepareRewrapForNewPassword(newPassword)
-      const result = await api.changePassword(temporaryPassword, newPassword, token, encPrivKey)
+      // Единственное место с allowNewKeyPair: если на этом устройстве нет подходящего
+      // ключа, создать новую пару — единственный способ вообще завершить восстановление.
+      // Что при этом теряется, сказано в предупреждении под формой.
+      const rewrap = await prepareRewrapForNewPassword(newPassword, { allowNewKeyPair: true })
+      const result = await api.changePassword(temporaryPassword, newPassword, token, rewrap.encPrivKey, rewrap.pubKey)
       if (result.mediaToken) setMediaToken(result.mediaToken)
       if (result.token) onTokenUpdate(result.token)
       onUserUpdate(result.user ?? { ...user, mustChangePassword: false })
@@ -134,8 +137,8 @@ export default function ForcedPasswordChange({
           {error && <div className="forced-password-error" role="alert">{error}</div>}
 
           <div className="forced-password-warning">
-            После административного сброса создаётся новый ключ личной переписки. Старые E2EE-сообщения,
-            зашифрованные утраченным паролем, восстановить невозможно.
+            На прежнем устройстве ключ личной переписки будет сохранён, и старые сообщения останутся
+            читаемыми. На новом устройстве без локального ключа прежнюю E2EE-историю восстановить невозможно.
           </div>
 
           <button className="forced-password-submit" type="submit" disabled={busy}>

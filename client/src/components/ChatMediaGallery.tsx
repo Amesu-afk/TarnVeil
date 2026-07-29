@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { PersonUser } from '../app/AppData'
 import { decryptFile } from '../lib/e2ee'
-import { fileUrl } from '../lib/api'
+import { api, fileUrl } from '../lib/api'
 import { formatSize, isGifOnly } from '../lib/format'
 import { cx } from '../lib/ui'
 import VoiceMessage from './VoiceMessage'
@@ -22,11 +22,13 @@ export interface ChatMediaItem {
   sender: PersonUser
 }
 
-type GalleryTab = 'media' | 'voice' | 'files' | 'links'
+export type GalleryTab = 'media' | 'voice' | 'files' | 'links'
 type Preview = { url: string; type: 'image' | 'video'; name: string }
 type AttachmentKind = 'image' | 'video' | 'voice' | 'file'
+type LinkPreviewMeta = { title?: string; site?: string }
 
 const URL_RE = /https?:\/\/[^\s<]+/gi
+const linkPreviewCache = new Map<string, Promise<LinkPreviewMeta>>()
 
 function cleanUrl(url: string): string {
   return url.replace(/[),.;!?]+$/, '')
@@ -34,6 +36,35 @@ function cleanUrl(url: string): string {
 
 function linksOf(content: string): string[] {
   return (content.match(URL_RE) || []).map(cleanUrl)
+}
+
+function fallbackLinkTitle(item: ChatMediaItem, url: string, host: string): string {
+  const messageLabel = item.content.replace(URL_RE, ' ').replace(/\s+/g, ' ').trim()
+  if (messageLabel) return messageLabel.slice(0, 160)
+
+  try {
+    const parsed = new URL(url)
+    const parts = parsed.pathname.split('/').filter(Boolean)
+    const raw = decodeURIComponent(parts[parts.length - 1] || '').replace(/\.[a-z0-9]{2,6}$/i, '').replace(/[-_]+/g, ' ').trim()
+    if (raw && !/^\d+$/.test(raw)) {
+      const label = raw.charAt(0).toLocaleUpperCase('ru-RU') + raw.slice(1)
+      return parsed.hostname.includes('wikipedia.org') ? `${label} — Википедия` : label
+    }
+  } catch {
+    /* ниже остаётся безопасный заголовок с доменом */
+  }
+
+  return `Ссылка на ${host}`
+}
+
+function getLinkPreview(url: string, token: string): Promise<LinkPreviewMeta> {
+  const cached = linkPreviewCache.get(url)
+  if (cached) return cached
+  const request = api.getLinkPreview(url, token)
+    .then((data) => ({ title: data?.title, site: data?.site }))
+    .catch(() => ({}))
+  linkPreviewCache.set(url, request)
+  return request
 }
 
 function attachmentKind(item: ChatMediaItem): AttachmentKind {
@@ -178,16 +209,63 @@ function FileMedia({ item }: { item: ChatMediaItem }) {
   )
 }
 
+function LinkMedia({ item, url, token }: { item: ChatMediaItem; url: string; token?: string | null }) {
+  const cardRef = useRef<HTMLAnchorElement | null>(null)
+  const [visible, setVisible] = useState(() => typeof IntersectionObserver === 'undefined')
+  const [previewMeta, setPreviewMeta] = useState<LinkPreviewMeta | null>(null)
+  let host = url
+  try { host = new URL(url).hostname.replace(/^www\./, '') } catch { /* оставляем адрес целиком */ }
+
+  useEffect(() => {
+    if (visible || typeof IntersectionObserver === 'undefined' || !cardRef.current) return
+    const observer = new IntersectionObserver((entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return
+      setVisible(true)
+      observer.disconnect()
+    }, { rootMargin: '180px' })
+    observer.observe(cardRef.current)
+    return () => observer.disconnect()
+  }, [visible])
+
+  useEffect(() => {
+    if (!visible || !token) return
+    let active = true
+    getLinkPreview(url, token).then((meta) => {
+      if (active) setPreviewMeta(meta)
+    })
+    return () => { active = false }
+  }, [token, url, visible])
+
+  const title = previewMeta?.title?.trim() || fallbackLinkTitle(item, url, host)
+  return (
+    <a ref={cardRef} className="chat-media-link-card" href={url} target="_blank" rel="noreferrer" title={url}>
+      <span className="chat-media-file-icon"><Icon name="link" size={19} /></span>
+      <span className="chat-media-file-body">
+        <b>{title}</b>
+        <small>{previewMeta?.site?.trim() || host}</small>
+        <small>{itemMeta(item)}</small>
+      </span>
+    </a>
+  )
+}
+
 export default function ChatMediaGallery({
   items,
   conversationKey,
   loadAll,
+  token,
+  activeTab,
+  onTabChange,
 }: {
   items: ChatMediaItem[]
   conversationKey: string
   loadAll: () => Promise<ChatMediaItem[]>
+  token?: string | null
+  activeTab?: GalleryTab
+  onTabChange?: (tab: GalleryTab) => void
 }) {
-  const [tab, setTab] = useState<GalleryTab>('media')
+  const [internalTab, setInternalTab] = useState<GalleryTab>('media')
+  const tab = activeTab ?? internalTab
   const [allItems, setAllItems] = useState<ChatMediaItem[]>(() => mergeItems(items))
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -236,7 +314,7 @@ export default function ChatMediaGallery({
 
   useEffect(() => {
     let cancelled = false
-    setTab('media')
+    setInternalTab('media')
     setAllItems(mergeItems(items))
     setLoading(true)
     setError('')
@@ -319,7 +397,8 @@ export default function ChatMediaGallery({
               className={cx('chat-media-tab', tab === item.id && 'active')}
               key={item.id}
               onClick={(event) => {
-                setTab(item.id)
+                if (activeTab === undefined) setInternalTab(item.id)
+                onTabChange?.(item.id)
                 event.currentTarget.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' })
               }}
             >
@@ -374,20 +453,7 @@ export default function ChatMediaGallery({
 
       {tab === 'links' && groups.links.length > 0 && (
         <div className="chat-media-list">
-          {groups.links.map(({ id, item, url }) => {
-            let host = url
-            try { host = new URL(url).hostname.replace(/^www\./, '') } catch { /* оставляем адрес целиком */ }
-            return (
-              <a className="chat-media-link-card" href={url} target="_blank" rel="noreferrer" key={id}>
-                <span className="chat-media-file-icon"><Icon name="link" size={19} /></span>
-                <span className="chat-media-file-body">
-                  <b>{host}</b>
-                  <small>{url}</small>
-                  <small>{itemMeta(item)}</small>
-                </span>
-              </a>
-            )
-          })}
+          {groups.links.map(({ id, item, url }) => <LinkMedia key={id} item={item} url={url} token={token} />)}
         </div>
       )}
 

@@ -19,7 +19,7 @@ import Modal from '../components/ui/Modal'
 import { api, fileUrl } from '../lib/api'
 import { downscaleImage } from '../lib/image'
 import { formatDayLabel, formatSize, formatTime, isGifOnly, isStickerOnly, isEmojiOnly, renderContent } from '../lib/format'
-import { cx } from '../lib/ui'
+import { copyText, cx } from '../lib/ui'
 import {
   applyGroupMessageUpdate,
   applyGroupReactionUpdate,
@@ -75,6 +75,7 @@ export default function GroupDmPage() {
   const [editingBusy, setEditingBusy] = useState(false)
   const [editError, setEditError] = useState('')
   const [menuFor, setMenuFor] = useState<{ msg: GroupDmMessage; x: number; y: number } | null>(null)
+  const [copyAction, setCopyAction] = useState<{ messageId: string; text: string; label: string; copied: boolean } | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const draftBeforeEditRef = useRef('')
@@ -373,7 +374,8 @@ export default function GroupDmPage() {
   function showMessageMenu(message: GroupDmMessage, clientX: number, clientY: number) {
     if (message.delivery === 'sending' || message.delivery === 'error' || message.deletedAt) return
     const width = 238
-    const height = 210
+    const height = 250
+    setCopyAction(null)
     setMenuFor({
       msg: message,
       x: Math.max(8, Math.min(clientX, window.innerWidth - width)),
@@ -385,8 +387,35 @@ export default function GroupDmPage() {
     // «Хвост» тапа по пикеру гифок (мобилка) — см. mediaPickerRecentlyUsed
     if (mediaPickerRecentlyUsed()) return
     if ((event.target as HTMLElement).closest('a, img, audio, button')) return
+    if (window.getSelection()?.toString()) return
     event.preventDefault()
     showMessageMenu(message, event.clientX, event.clientY)
+  }
+
+  function showCopyAction(event: MouseEvent<HTMLElement>, message: GroupDmMessage) {
+    if (!message.content || message.deletedAt) return
+    const target = event.target as HTMLElement
+    if (target.closest('button, input, textarea, audio, video')) return
+    const link = target.closest<HTMLAnchorElement>('a[href]')
+    const selection = window.getSelection()?.toString().trim() || ''
+    if (selection) {
+      setCopyAction(null)
+      return
+    }
+    if (!link) return
+    setMenuFor(null)
+    setCopyAction({
+      messageId: message.id,
+      text: link.href,
+      label: 'Копировать ссылку',
+      copied: false,
+    })
+  }
+
+  async function runCopyAction() {
+    if (!copyAction) return
+    const copied = await copyText(copyAction.text)
+    setCopyAction((current) => current ? { ...current, copied } : current)
   }
 
   function openSideMenu(event: MouseEvent<HTMLButtonElement>, message: GroupDmMessage) {
@@ -618,6 +647,16 @@ export default function GroupDmPage() {
         )}
         <div className="gdm-message">
           {!own && <ProfileName user={message.sender} className="gdm-author" />}
+          {copyAction?.messageId === message.id && (
+            <button
+              type="button"
+              className={cx('ms-copy-action', copyAction.copied && 'copied')}
+              onClick={() => void runCopyAction()}
+            >
+              <Icon name={copyAction.copied ? 'check' : 'copy'} size={14} />
+              {copyAction.copied ? 'Скопировано' : copyAction.label}
+            </button>
+          )}
           <div
             className={cx(
               'gdm-bubble',
@@ -628,7 +667,11 @@ export default function GroupDmPage() {
               !message.deletedAt && !message.attachmentUrl && !message.replyTo && !!message.content && isEmojiOnly(message.content) && 'emoji-only'
             )}
             onClick={(event) => openMessageMenu(event, message)}
-            onDoubleClick={() => beginReply(message)}
+            onMouseUp={(event) => showCopyAction(event, message)}
+            onDoubleClick={(event) => {
+              if (!window.getSelection()?.toString()) beginReply(message)
+              else event.preventDefault()
+            }}
             onContextMenu={(event) => openMessageMenu(event, message)}
           >
             {!message.deletedAt && message.replyTo && (
@@ -747,6 +790,7 @@ export default function GroupDmPage() {
         conversationKey={`group:${groupId}`}
         items={messages.filter(hasChatMedia)}
         loadAll={loadAllMedia}
+        token={token}
       />
     </div>
   ) : null
@@ -980,6 +1024,18 @@ export default function GroupDmPage() {
               ))}
             </div>
             <div className="ms-ctx-divider" />
+            {!!menuFor.msg.content && (
+              <button
+                type="button"
+                onClick={() => {
+                  const content = menuFor.msg.content
+                  setMenuFor(null)
+                  void copyText(content)
+                }}
+              >
+                <Icon name="copy" size={16} /> Копировать
+              </button>
+            )}
             <button type="button" onClick={() => beginReply(menuFor.msg)}>
               <Icon name="reply" size={16} /> Ответить
             </button>

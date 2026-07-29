@@ -7,11 +7,11 @@ import UserAudioMenu, { type UserAudioMenuState } from '../../components/ui/User
 import { useUserProfile } from '../../components/ui/UserProfile'
 import { cx } from '../../lib/ui'
 import { api } from '../../lib/api'
-import { formatEventWhen } from '../../lib/format'
+import { formatEventWhen, plural } from '../../lib/format'
 import { useAppCtx } from '../../app/AppContext'
 import { useAppData, type Community } from '../../app/AppData'
 import { useVoiceCtx } from '../../app/VoiceProvider'
-import type { CallVideo } from '../../lib/useVoice'
+import type { CallParticipant, CallVideo } from '../../lib/useVoice'
 import CmSection from './CmSection'
 import SpatialRoom from './SpatialRoom'
 
@@ -34,40 +34,228 @@ function durLabel(min: number): string {
   return `${Number.isInteger(h) ? h : h.toFixed(1)} ч`
 }
 
-function VoiceScreenShare({ video, label }: { video: CallVideo; label: string }) {
-  const frameRef = useRef<HTMLDivElement>(null)
+function useAttachedVideo(video: CallVideo) {
   const videoRef = useRef<HTMLVideoElement>(null)
+  const track = video.track
 
   useEffect(() => {
     const element = videoRef.current
     if (!element) return
-    video.track.attach(element)
+    track.attach(element)
     return () => {
-      video.track.detach(element)
+      track.detach(element)
     }
-  }, [video])
+  }, [track])
+
+  return videoRef
+}
+
+function VoiceScreenShare({ video, label }: { video: CallVideo; label: string }) {
+  const frameRef = useRef<HTMLDivElement>(null)
+  const videoRef = useAttachedVideo(video)
+  const [isFS, setIsFS] = useState(false)
+
+  useEffect(() => {
+    const onFSChange = () => {
+      const frame = frameRef.current
+      const fsEl = document.fullscreenElement
+      setIsFS(!!(fsEl && (fsEl === frame || frame?.contains(fsEl))))
+    }
+    document.addEventListener('fullscreenchange', onFSChange)
+    return () => document.removeEventListener('fullscreenchange', onFSChange)
+  }, [])
+
+  function toggleFullscreen() {
+    if (document.fullscreenElement) {
+      if (document.exitFullscreen) document.exitFullscreen().catch(() => {})
+      return
+    }
+    const frame = frameRef.current
+    if (frame?.requestFullscreen) {
+      frame.requestFullscreen().catch(() => {})
+      return
+    }
+    const mobileVideo = videoRef.current as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null
+    mobileVideo?.webkitEnterFullscreen?.()
+  }
 
   return (
     <div className="cmu-vscreen" ref={frameRef}>
       <video ref={videoRef} autoPlay playsInline muted />
       <span>{label}</span>
-      <button
-        type="button"
-        title="Во весь экран"
-        aria-label={`Открыть демонстрацию ${label} во весь экран`}
-        onClick={() => {
-          const frame = frameRef.current
-          if (frame?.requestFullscreen) {
-            frame.requestFullscreen().catch(() => {})
-            return
-          }
-          const mobileVideo = videoRef.current as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null
-          mobileVideo?.webkitEnterFullscreen?.()
-        }}
-      >
-        <Icon name="maximize" size={18} />
-      </button>
+      {!video.isLocal && (
+        <button
+          type="button"
+          title={isFS ? 'Выйти из полноэкранного режима' : 'Во весь экран'}
+          aria-label={isFS ? 'Свернуть полноэкранный режим' : `Открыть демонстрацию ${label} во весь экран`}
+          onClick={toggleFullscreen}
+        >
+          <Icon name={isFS ? 'minimize' : 'maximize'} size={18} />
+        </button>
+      )}
     </div>
+  )
+}
+
+function VoiceScreenPreview({ video }: { video: CallVideo }) {
+  const videoRef = useAttachedVideo(video)
+  return <video ref={videoRef} autoPlay playsInline muted aria-hidden="true" />
+}
+
+function screenPresenter(video: CallVideo, participants: CallParticipant[]): CallParticipant | undefined {
+  return participants.find((participant) => (
+    participant.username === video.identity || participant.identity === video.identity
+  ))
+}
+
+export function ParticipantMuteButton({
+  name,
+  muted,
+  onMutedChange,
+}: {
+  name: string
+  muted: boolean
+  onMutedChange: (muted: boolean) => void
+}) {
+  const label = muted ? `Включить звук ${name}` : `Заглушить ${name} для меня`
+
+  return (
+    <button
+      type="button"
+      className={cx('cmu-vpart-state', muted && 'muted')}
+      aria-label={label}
+      aria-pressed={muted}
+      title={muted ? 'Включить звук' : 'Заглушить для меня'}
+      onClick={() => onMutedChange(!muted)}
+    >
+      <Icon name={muted ? 'deafen' : 'headphones'} size={18} />
+    </button>
+  )
+}
+
+export function ParticipantVolumeButton({
+  name,
+  onOpen,
+}: {
+  name: string
+  onOpen: (x: number, y: number) => void
+}) {
+  return (
+    <button
+      type="button"
+      className="cmu-vpart-volume"
+      aria-label={`Настроить громкость ${name}`}
+      title="Громкость участника"
+      onKeyDown={(event) => event.stopPropagation()}
+      onClick={(event) => {
+        event.stopPropagation()
+        const rect = event.currentTarget.getBoundingClientRect()
+        onOpen(rect.right, rect.bottom + 6)
+      }}
+    >
+      <Icon name="speaker" size={18} />
+    </button>
+  )
+}
+
+export function VoiceScreenStage({
+  videos,
+  participants,
+  selectedVideoId,
+  onSelectVideo,
+  onLeave,
+}: {
+  videos: CallVideo[]
+  participants: CallParticipant[]
+  selectedVideoId?: string | null
+  onSelectVideo?: (videoId: string) => void
+  onLeave?: () => void
+}) {
+  const [internalSelectedId, setInternalSelectedId] = useState<string | null>(null)
+  const activeId = selectedVideoId ?? internalSelectedId
+  const activeVideo = videos.find((video) => video.id === activeId) || videos[0]
+
+  if (!activeVideo) return null
+
+  const activeParticipant = screenPresenter(activeVideo, participants)
+  const activeName = activeVideo.isLocal ? 'Вы' : activeParticipant?.name || activeVideo.identity
+  const activeLabel = activeVideo.isLocal ? 'Ваш экран' : `Экран: ${activeName}`
+  const multiple = videos.length > 1
+
+  return (
+    <section className="cmu-vshare-stage" aria-label="Демонстрации экрана">
+      <div className="cmu-vshare-status" aria-live="polite">
+        <Icon name="screen" size={16} />
+        <span>
+          {multiple ? 'Несколько демонстраций' : 'Демонстрация экрана'}
+          <i aria-hidden="true">·</i>
+          <b>Активная: {activeName}</b>
+        </span>
+        {onLeave && (
+          <button type="button" className="cmu-vshare-leave" onClick={onLeave}>
+            Закрыть просмотр
+          </button>
+        )}
+      </div>
+
+      {multiple && (
+        <div className="cmu-vscreens" role="tablist" aria-label="Выберите демонстрацию">
+          {videos.map((video, index) => {
+            const participant = screenPresenter(video, participants)
+            const name = video.isLocal ? 'Вы' : participant?.name || video.identity
+            const active = video.id === activeVideo.id
+            return (
+              <button
+                key={video.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                aria-label={`Открыть демонстрацию: ${name}`}
+                className={cx('cmu-vscreen-tab', active && 'active')}
+                onClick={() => {
+                  if (onSelectVideo) onSelectVideo(video.id)
+                  else setInternalSelectedId(video.id)
+                }}
+              >
+                <span className="cmu-vscreen-thumb">
+                  <VoiceScreenPreview video={video} />
+                </span>
+                <span className="cmu-vscreen-index">{index + 1}</span>
+                <span className="cmu-vscreen-name">{name}</span>
+              </button>
+            )
+          })}
+        </div>
+      )}
+
+      <VoiceScreenShare video={activeVideo} label={activeLabel} />
+    </section>
+  )
+}
+
+export function VoiceScreenViewer({
+  videos,
+  participants,
+  selectedVideoId,
+  onSelectVideo,
+  onClose,
+}: {
+  videos: CallVideo[]
+  participants: CallParticipant[]
+  selectedVideoId: string | null
+  onSelectVideo: (videoId: string) => void
+  onClose: () => void
+}) {
+  if (!selectedVideoId || !videos.some((video) => video.id === selectedVideoId)) return null
+
+  return (
+    <VoiceScreenStage
+      videos={videos}
+      participants={participants}
+      selectedVideoId={selectedVideoId}
+      onSelectVideo={onSelectVideo}
+      onLeave={onClose}
+    />
   )
 }
 
@@ -90,8 +278,20 @@ export default function Voice() {
   const [roomOpen, setRoomOpen] = useState(false)
   const [roomName, setRoomName] = useState('')
   const [busy, setBusy] = useState(false)
-  // Контекстное меню участника (правый клик): громкость + «заглушить для меня»
+  // Меню участника: динамик открывает громкость, правый клик — громкость и локальный mute.
   const [audioMenu, setAudioMenu] = useState<UserAudioMenuState | null>(null)
+  // Экран подключается только после клика по кнопке стримера в списке участников.
+  const [viewingScreenId, setViewingScreenId] = useState<string | null>(null)
+
+  useEffect(() => {
+    setViewingScreenId(null)
+  }, [voice.voiceChannelId])
+
+  useEffect(() => {
+    if (viewingScreenId && !voice.videos.some((video) => video.source === 'screen' && video.id === viewingScreenId)) {
+      setViewingScreenId(null)
+    }
+  }, [viewingScreenId, voice.videos])
 
   // Переименование комнат
   const [editRoomOpen, setEditRoomOpen] = useState(false)
@@ -356,16 +556,25 @@ export default function Voice() {
           <div className="cmu-vlist">
             {rooms.map((c) => {
               const here = voice.voiceChannelId === c.id
+              const stateMembers = data.voiceState?.[c.id] || []
+              const count = here ? voice.participants.length : stateMembers.length
               const sharedScreens = here ? voice.videos.filter((video) => video.source === 'screen') : []
+              const viewingScreen = sharedScreens.find((video) => video.id === viewingScreenId)
               return (
-                <div className={cx('cmu-vroom', here && 'active')} key={c.id}>
+                <div className={cx('cmu-vroom', (here || stateMembers.length > 0) && 'active')} key={c.id}>
                   <div className="cmu-vroom-row">
                     <span className="cmu-vic">
                       <Icon name="headphones" size={20} />
                     </span>
                     <div className="cmu-vrow-info">
                       <div className="cmu-vrow-name">{c.name}</div>
-                      <div className="cmu-vrow-sub">{here ? `Вы в комнате · ${voice.participants.length}` : 'Голосовая комната'}</div>
+                      <div className="cmu-vrow-sub">
+                        {here
+                          ? `Вы в комнате · ${count} ${plural(count, 'участник', 'участника', 'участников')}`
+                          : count > 0
+                            ? `В комнате: ${count} ${plural(count, 'участник', 'участника', 'участников')}`
+                            : 'Голосовая комната'}
+                      </div>
                     </div>
                     {here ? (
                       <button className="cmu-vbtn leave" onClick={voice.leave}>
@@ -401,75 +610,54 @@ export default function Voice() {
                       </div>
                     )}
                   </div>
-                  {here && (
-                    <div className="cmu-vroom-controls">
-                      <button
-                        type="button"
-                        className={cx(voice.muted && 'off')}
-                        onClick={voice.toggleMute}
-                        disabled={voice.micError}
-                      >
-                        <Icon name={voice.muted || voice.micError ? 'mic-off' : 'mic'} size={18} />
-                        <span>{voice.muted ? 'Включить микрофон' : 'Выключить микрофон'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        className={cx(voice.screenOn && 'active')}
-                        onClick={voice.toggleScreen}
-                        disabled={!screenShareSupported}
-                        title={screenShareSupported ? undefined : 'Демонстрация экрана недоступна на этом устройстве'}
-                      >
-                        <Icon name="screen" size={18} />
-                        <span>{voice.screenOn ? 'Остановить демонстрацию' : 'Показать экран'}</span>
-                      </button>
-                    </div>
-                  )}
-                  {sharedScreens.length > 0 && (
-                    <div className="cmu-vscreens">
-                      {sharedScreens.map((video) => {
-                        const participant = voice.participants.find((item) => item.username === video.identity)
-                        const label = video.isLocal ? 'Ваш экран' : `Экран: ${participant?.name || video.identity}`
-                        return <VoiceScreenShare key={video.id} video={video} label={label} />
-                      })}
-                    </div>
-                  )}
-                  {here && voice.participants.length > 0 && (
+
+                  {here && (sharedScreens.length > 0 || voice.participants.length > 0) && (
+                    <div className={cx('cmu-vroom-live', viewingScreen && 'sharing')}>
+                      {viewingScreen && (
+                        <VoiceScreenViewer
+                          videos={sharedScreens}
+                          participants={voice.participants}
+                          selectedVideoId={viewingScreen.id}
+                          onSelectVideo={setViewingScreenId}
+                          onClose={() => setViewingScreenId(null)}
+                        />
+                      )}
+                      {voice.participants.length > 0 && (
                     <div className="cmu-vparts">
                       <div className="cmu-vparts-head">
                         <span>Люди в комнате</span>
                         <b aria-label={`${voice.participants.length} участников`}>
                           {voice.participants.length}
                         </b>
+                        {sharedScreens.length > 0 && (
+                          <span className="cmu-vshare-count">
+                            <Icon name="screen" size={13} />
+                            {sharedScreens.length} {plural(sharedScreens.length, 'трансляция', 'трансляции', 'трансляций')}
+                          </span>
+                        )}
                       </div>
                       <div className="cmu-vparts-list">
                         {voice.participants.map((p) => {
                           const profile = community.members.find((member) => member.username === p.username)
                             || (p.isLocal ? user : null)
+                          const pName = p.name || (profile ? data.nameOf(profile) : p.username) || 'Участник'
                           const speaking = voice.speaking.has(p.username)
                           const locallyMuted = !p.isLocal && voice.mutedUsers.has(p.username)
-                          const participantScreen = sharedScreens.some((video) => video.identity === p.username)
-                          const status = speaking
-                            ? 'Говорит'
-                            : locallyMuted
-                              ? 'Заглушён для вас'
-                              : p.micMuted
-                                ? 'Микрофон выключен'
-                                : 'Слушает'
-                          const stateIcon = locallyMuted ? 'deafen' : p.micMuted ? 'mic-off' : speaking ? 'eq' : 'mic'
+                          const participantScreen = sharedScreens.find((video) => (
+                            video.identity === p.username || video.identity === p.identity
+                          ))
                           const isCommunityOwner = profile?.id === community.ownerId
                           const participantSummary = (
                             <>
                               <span className="cmu-vpart-avatar">
-                                <Avatar name={p.name} url={p.avatarUrl} size={40} square={false} />
+                                <Avatar name={pName} url={p.avatarUrl} size={40} square={false} />
                               </span>
                               <span className="cmu-vpart-info">
                                 <span className="cmu-vpart-name">
-                                  {p.name}
+                                  {pName}
                                   {isCommunityOwner && <span className="cmu-vpart-owner" title="Владелец сообщества">★</span>}
                                   {p.isLocal && <span className="cmu-vpart-you">Вы</span>}
-                                </span>
-                                <span className={cx('cmu-vpart-status', speaking && 'speaking')}>
-                                  {status}
+                                  {speaking && <span className="cmu-vpart-speaking-tag" style={{ color: 'var(--online)', fontSize: 11, fontWeight: 600 }}>Говорит</span>}
                                 </span>
                               </span>
                             </>
@@ -498,10 +686,17 @@ export default function Voice() {
                             )}
                             <div className="cmu-vpart-tools">
                               {participantScreen && (
-                                <span className="cmu-vpart-share" title={`${p.name} демонстрирует экран`}>
-                                  <Icon name="headphones" size={14} />
-                                  <span>Демонстрация</span>
-                                </span>
+                                <button
+                                  type="button"
+                                  className={cx('cmu-vpart-share', viewingScreenId === participantScreen.id && 'active')}
+                                  title={p.isLocal ? 'Открыть предпросмотр вашей демонстрации' : `Смотреть демонстрацию ${pName}`}
+                                  aria-label={p.isLocal ? 'Открыть предпросмотр демонстрации' : `Смотреть демонстрацию ${pName}`}
+                                  aria-pressed={viewingScreenId === participantScreen.id}
+                                  onClick={() => setViewingScreenId(participantScreen.id)}
+                                >
+                                  <Icon name="screen" size={14} />
+                                  <span>{p.isLocal ? 'Предпросмотр' : 'Смотреть'}</span>
+                                </button>
                               )}
                               {p.isLocal ? (
                                 <>
@@ -522,7 +717,7 @@ export default function Voice() {
                                     aria-label={voice.deafened ? 'Включить звук' : 'Отключить звук'}
                                     title={voice.deafened ? 'Включить звук' : 'Отключить звук'}
                                   >
-                                    <Icon name={voice.deafened ? 'deafen' : 'speaker'} size={18} />
+                                    <Icon name={voice.deafened ? 'deafen' : 'headphones'} size={18} />
                                   </button>
                                   <button
                                     type="button"
@@ -537,35 +732,80 @@ export default function Voice() {
                                 </>
                               ) : (
                                 <>
-                                  <span
-                                    className={cx('cmu-vpart-state', speaking && 'speaking', locallyMuted && 'muted')}
-                                    title={status}
-                                  >
-                                    <Icon name={stateIcon} size={18} />
-                                  </span>
-                                  <button
-                                    type="button"
-                                    className="cmu-vpart-more"
-                                    aria-label={`Настройки звука: ${p.name}`}
-                                    title="Настройки звука"
-                                    onKeyDown={(event) => event.stopPropagation()}
-                                    onClick={(event) => {
-                                      event.stopPropagation()
-                                      const rect = event.currentTarget.getBoundingClientRect()
+                                  <ParticipantMuteButton
+                                    name={pName}
+                                    muted={locallyMuted}
+                                    onMutedChange={(muted) => voice.setUserMuted(p.username, muted)}
+                                  />
+                                  <ParticipantVolumeButton
+                                    name={pName}
+                                    onOpen={(x, y) => {
                                       setAudioMenu({
                                         username: p.username,
-                                        name: p.name,
-                                        x: rect.right,
-                                        y: rect.bottom + 6,
+                                        name: pName,
+                                        x,
+                                        y,
+                                        volumeOnly: true,
                                       })
                                     }}
-                                  >
-                                    <Icon name="dots" size={18} />
-                                  </button>
+                                  />
                                 </>
                               )}
                             </div>
                           </div>
+                          )
+                        })}
+                      </div>
+                    </div>
+                      )}
+                    </div>
+                  )}
+
+                  {!here && stateMembers.length > 0 && (
+                    <div className="cmu-vparts">
+                      <div className="cmu-vparts-head">
+                        <span>Люди в комнате</span>
+                        <b aria-label={`${stateMembers.length} участников`}>
+                          {stateMembers.length}
+                        </b>
+                      </div>
+                      <div className="cmu-vparts-list">
+                        {stateMembers.map((m) => {
+                          const profile = community.members.find((member) => member.username === m.username || member.id === m.userId)
+                          const name = m.displayName || (profile ? data.nameOf(profile) : m.username) || 'Участник'
+                          const isCommunityOwner = profile?.id === community.ownerId
+                          const isYou = m.userId === user.id
+                          return (
+                            <div className="cmu-vpart" key={m.socketId || m.userId}>
+                              {profile ? (
+                                <button
+                                  type="button"
+                                  className="cmu-vpart-profile"
+                                  aria-label={`Открыть профиль ${name}`}
+                                  onClick={() => openUserProfile(profile)}
+                                >
+                                  <span className="cmu-vpart-avatar">
+                                    <Avatar name={name} url={profile?.avatarUrl} size={40} square={false} online />
+                                  </span>
+                                  <span className="cmu-vpart-info">
+                                    <span className="cmu-vpart-name">
+                                      {name}
+                                      {isCommunityOwner && <span className="cmu-vpart-owner" title="Владелец сообщества">★</span>}
+                                      {isYou && <span className="cmu-vpart-you">Вы</span>}
+                                    </span>
+                                  </span>
+                                </button>
+                              ) : (
+                                <div className="cmu-vpart-profile">
+                                  <span className="cmu-vpart-avatar">
+                                    <Avatar name={name} size={40} square={false} online />
+                                  </span>
+                                  <span className="cmu-vpart-info">
+                                    <span className="cmu-vpart-name">{name}</span>
+                                  </span>
+                                </div>
+                              )}
+                            </div>
                           )
                         })}
                       </div>

@@ -168,10 +168,18 @@ export interface EventReminder {
   startAt: string
 }
 
+export interface VoiceStateMember {
+  socketId: string
+  userId: string
+  username: string
+  displayName: string
+}
+
 interface AppData {
   // presence + друзья
   online: Set<string>
   voiceChannelOf: (id: string) => string | null
+  voiceState: Record<string, VoiceStateMember[]>
   friends: PersonUser[]
   servers: Community[]
   incoming: FriendRequest[]
@@ -263,7 +271,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const [onlineUsers, setOnlineUsers] = useState<PersonUser[]>([])
   const [lastSeenById, setLastSeenById] = useState<Record<string, string>>({})
   const [presenceNow, setPresenceNow] = useState(() => Date.now())
-  const [voiceState, setVoiceState] = useState<Record<string, { userId: string }[]>>({})
+  const [voiceState, setVoiceState] = useState<Record<string, VoiceStateMember[]>>({})
   const [friends, setFriends] = useState<PersonUser[]>([])
   const [servers, setServers] = useState<Community[]>([])
   const [incoming, setIncoming] = useState<FriendRequest[]>([])
@@ -459,7 +467,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       setPresenceNow(Date.now())
     }
     sock.on('presence_last_seen', onPresenceLastSeen)
-    sock.on('voice_state', (st: Record<string, { userId: string }[]>) => setVoiceState(st || {}))
+    sock.on('voice_state', (st: Record<string, VoiceStateMember[]>) => setVoiceState(st || {}))
 
     // Сообщаем серверу, активно ли приложение (видимо ли). На мобилке свёрнутый WebView ещё
     // висит подключённым, поэтому пуш сервер шлёт по «нет активного устройства», а не «оффлайн».
@@ -794,9 +802,10 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const voiceChannelOf = useCallback((id: string): string | null => voiceByUser.get(id) || null, [voiceByUser])
 
   const nameOf = useCallback(
-    (u: { id?: string; userId?: string; username: string; displayName?: string | null }): string => {
+    (u?: { id?: string; userId?: string; username?: string; displayName?: string | null } | null): string => {
+      if (!u) return 'Пользователь'
       const id = u.id ?? u.userId
-      return (id ? nicknames[id] : undefined) || u.displayName || u.username
+      return (id ? nicknames[id] : undefined) || u.displayName || u.username || 'Пользователь'
     },
     [nicknames]
   )
@@ -1251,6 +1260,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     statusOf,
     lastSeenLabel,
     setStatus,
+    voiceState,
     reloadGroupDms: loadGroupDms,
     reloadServers: loadServers,
   }

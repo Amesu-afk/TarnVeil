@@ -144,6 +144,7 @@ button:is(
   .fr-btn-primary,
   .ms-new-btn,
   .ms-send,
+  .cs-comp-send,
   .cm-open,
   .cm-rp-btn.primary,
   .ds-new,
@@ -179,6 +180,7 @@ button:is(
   .fr-btn-primary,
   .ms-new-btn,
   .ms-send,
+  .cs-comp-send,
   .cm-open,
   .cm-rp-btn.primary,
   .ds-new,
@@ -214,6 +216,7 @@ button:is(
   .fr-btn-primary,
   .ms-new-btn,
   .ms-send,
+  .cs-comp-send,
   .cm-open,
   .cm-rp-btn.primary,
   .ds-new,
@@ -470,6 +473,87 @@ button:is(
   gap: var(--sp-2);
 }
 
+.topnav-download {
+  position: relative;
+}
+.download-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 70;
+  width: 300px;
+  padding: var(--sp-2);
+  background: var(--surface-pop);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-lg);
+  box-shadow: var(--sh-lg);
+  animation: cmIn 0.14s ease;
+}
+.download-menu-title {
+  padding: 6px 8px 10px;
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.download-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 58px;
+  padding: 8px;
+  border-radius: var(--r-md);
+  color: var(--text);
+  text-decoration: none;
+  transition: background 0.14s, color 0.14s;
+}
+.download-menu-item:hover {
+  background: var(--surface-2);
+  color: var(--text-bright);
+}
+.download-menu-item + .download-menu-item {
+  margin-top: 2px;
+}
+.download-menu-icon {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-md);
+}
+.download-menu-icon.mobile {
+  color: #42c76f;
+  background: color-mix(in srgb, #23a55a 16%, var(--surface-2));
+}
+.download-menu-icon.desktop {
+  color: #73a9ff;
+  background: color-mix(in srgb, #4b8cff 16%, var(--surface-2));
+}
+.download-menu-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.download-menu-copy b {
+  overflow: hidden;
+  color: var(--text-bright);
+  font-size: var(--fs-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.download-menu-copy small {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+.download-menu-item > svg {
+  flex: none;
+  color: var(--text-muted);
+}
+
 /* ===== Выбор цвета оформления (ThemePicker) ===== */
 .theme-pick {
   position: relative;
@@ -590,6 +674,10 @@ button:is(
   text-decoration: none;
 }
 .icon-btn.download:hover {
+  color: #fff;
+  background: #1e9150;
+}
+.icon-btn.download.active {
   color: #fff;
   background: #1e9150;
 }
@@ -936,6 +1024,7 @@ button:is(
   }
 }
 .page-3col {
+  position: relative;
   display: grid;
   grid-template-columns: var(--sidebar-w) minmax(0, 1fr) var(--rightpanel-w);
   height: 100%;
@@ -993,8 +1082,8 @@ button:is(
   .page-right-toggle {
     display: grid;
     place-items: center;
-    position: fixed;
-    top: calc(var(--topnav-h) + var(--sp-8));
+    position: absolute;
+    top: var(--sp-8);
     right: calc(var(--sp-8) - 1px);
     z-index: 50;
     width: 38px;
@@ -1015,8 +1104,8 @@ button:is(
   /* Раскрытая панель — оверлей справа поверх контента (в сетке она display:none). */
   .page-right.open {
     display: block;
-    position: fixed;
-    top: var(--topnav-h);
+    position: absolute;
+    top: 0;
     right: 0;
     bottom: 0;
     width: min(var(--rightpanel-w), 86vw);
@@ -1028,8 +1117,8 @@ button:is(
   }
   .page-right-backdrop {
     display: block;
-    position: fixed;
-    inset: var(--topnav-h) 0 0 0;
+    position: absolute;
+    inset: 0;
     background: rgba(0, 0, 0, 0.5);
     z-index: 44;
     animation: backdropIn 0.18s ease;
@@ -2500,7 +2589,10 @@ button:is(
   width: fit-content;
   margin-top: 4px;
   max-width: min(320px, 100%);
-  overflow: hidden;
+  /* Скругление уже есть у самого изображения и у media-only пузыря.
+     Дополнительный clip на обёртке создавал вложенные compositor-слои и
+     мог разбивать GIF на горизонтальные полосы во время прокрутки. */
+  overflow: visible;
 }
 .msg-gif {
   display: block;
@@ -2512,6 +2604,10 @@ button:is(
   border-radius: var(--r-md);
   background: var(--surface-2);
   cursor: zoom-in;
+  image-rendering: auto;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+  transform: translateZ(0);
 }
 /* Стикер — компактнее гифки (как в Telegram); различаем по метке #sticker в URL */
 .msg-gif.msg-sticker {

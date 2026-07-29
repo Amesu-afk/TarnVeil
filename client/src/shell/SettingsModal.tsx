@@ -117,9 +117,13 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
   // Тонкая настройка микрофона + живой тест уровня
   const [micTestOn, setMicTestOn] = useState(false)
   const [micTestNoiseSuppressor, setMicTestNoiseSuppressor] = useState<boolean | null>(null)
+  const [micHearSelf, setMicHearSelf] = useState(false)
   const [capturingPtt, setCapturingPtt] = useState(false)
   const meterRef = useRef<HTMLDivElement>(null)
   const gainNodeRef = useRef<GainNode | null>(null)
+  const sinkNodeRef = useRef<GainNode | null>(null)
+  const micHearSelfRef = useRef(micHearSelf)
+  micHearSelfRef.current = micHearSelf
   const voiceRef = useRef(voice)
   voiceRef.current = voice
   const tuning = voice.voiceTuning
@@ -390,13 +394,12 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
         }
         gain.connect(limiter)
         limiter.connect(analyser)
-        // Keep AudioWorklet rendering even though the microphone test is
-        // intentionally silent. A zero-gain sink pulls the graph without
-        // feeding the microphone back into the speakers.
-        const silentSink = ctx.createGain()
-        silentSink.gain.value = 0
-        analyser.connect(silentSink)
-        silentSink.connect(ctx.destination)
+        // Прослушивание своего голоса: если включен micHearSelf, вывод пойдёт в динамики/наушники
+        const sink = ctx.createGain()
+        sink.gain.value = micHearSelfRef.current ? 1 : 0
+        sinkNodeRef.current = sink
+        analyser.connect(sink)
+        sink.connect(ctx.destination)
         const buf = new Uint8Array(analyser.fftSize)
         const tick = () => {
           analyser.getByteTimeDomainData(buf)
@@ -415,6 +418,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
       alive = false
       cancelAnimationFrame(raf)
       gainNodeRef.current = null
+      sinkNodeRef.current = null
       denoiser?.disconnect()
       stream?.getTracks().forEach((t) => t.stop())
       ctx?.close().catch(() => {})
@@ -422,10 +426,14 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
     }
   }, [tab, micTestOn, voice.micId, ap.echoCancellation, ap.noiseSuppression, ap.autoGainControl, androidAudioPath, voiceCallActive])
 
-  // Усиление применяем к живому тесту без пересоздания потока.
+  // Усиление и прослушивание применяем к живому тесту без пересоздания потока.
   useEffect(() => {
     if (gainNodeRef.current) gainNodeRef.current.gain.value = tuning.micGain / 100
   }, [tuning.micGain])
+
+  useEffect(() => {
+    if (sinkNodeRef.current) sinkNodeRef.current.gain.value = micHearSelf ? 1 : 0
+  }, [micHearSelf])
 
   // Захват клавиши рации: следующее нажатие становится клавишей.
   useEffect(() => {
@@ -472,8 +480,8 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
       // Готовим новый зашифрованный backup до запроса, но записываем его сервером
       // в той же БД-операции, что и новый passwordHash. Иначе сбой между двумя
       // запросами мог навсегда оставить backup зашифрованным старым паролем.
-      const encPrivKey = await prepareRewrapForNewPassword(pwNew)
-      const res = await api.changePassword(pwCur, pwNew, token, encPrivKey)
+      const rewrap = await prepareRewrapForNewPassword(pwNew)
+      const res = await api.changePassword(pwCur, pwNew, token, rewrap.encPrivKey, rewrap.pubKey)
       // Сервер увеличил sessionVersion (отзыв старых токенов на других устройствах) и
       // выдал новый — сохраняем его, иначе эта же сессия вылетит на следующем запросе.
       if (res?.token) onTokenUpdate(res.token)
@@ -502,8 +510,11 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
     setClaimMsg('')
     setClaimBusy(true)
     try {
-      const encPrivKey = await prepareRewrapForNewPassword(claimPw)
-      const res = await api.claimAccount(claimU.trim(), claimPw, token, encPrivKey)
+      const rewrap = await prepareRewrapForNewPassword(claimPw)
+      // pubKey едет вместе с encPrivKey: если пара родилась здесь (у гостя ключей ещё не
+      // было), сервер обязан записать ОБЕ половины. Иначе в него шифровали бы старым
+      // открытым ключом, к которому приватной части уже ни у кого нет.
+      const res = await api.claimAccount(claimU.trim(), claimPw, token, rewrap.encPrivKey, rewrap.pubKey)
       if (res?.token) onTokenUpdate(res.token)
       if (res?.mediaToken) setMediaToken(res.mediaToken)
       // isGuest в ответе уже false — форма закрепления сменится обычной сменой пароля
@@ -846,9 +857,22 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                   )}
                 </div>
               </div>
+              <label className="toggle-row" style={{ marginTop: '10px' }}>
+                <span className="toggle-text">
+                  <span className="toggle-title">Слышать свой голос</span>
+                  <span className="toggle-sub">Прослушивать свой микрофон в наушниках со всеми включёнными фильтрами</span>
+                </span>
+                <input
+                  type="checkbox"
+                  className="toggle-switch"
+                  checked={micHearSelf}
+                  onChange={(e) => setMicHearSelf(e.target.checked)}
+                />
+              </label>
               <div className="settings-hint">
                 Скажите что-нибудь — увидите уровень.
                 {tuning.inputMode === 'voice' && tuning.vadThreshold > 0 ? ' Метка — порог активации.' : ''}
+                {micHearSelf ? ' 🎧 Используйте наушники, чтобы избежать эха.' : ''}
                 {' '}Тонкая настройка работает на новом голосовом движке (TarnMedia).
                 {androidAudioPath && voiceCallActive ? ' Во время активного звонка тест отключён, чтобы не захватывать микрофон второй раз.' : ''}
               </div>

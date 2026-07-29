@@ -30,8 +30,8 @@
   transition: background 0.14s, color 0.14s;
 }
 .fr-filter:hover {
-  background: var(--surface-2);
-  color: var(--text-bright);
+  background: var(--brand-bg-tint);
+  color: var(--brand);
 }
 .fr-filter.active {
   background: var(--brand-soft);
@@ -54,6 +54,11 @@
 .fr-filter.active .fr-filter-count {
   background: var(--brand);
   color: #fff;
+}
+.fr-filter-star,
+.fr-filter.active .fr-filter-star {
+  fill: none;
+  color: var(--text-muted);
 }
 .fr-add-btn {
   margin-top: var(--sp-4);
@@ -161,10 +166,16 @@
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--r-lg);
-  transition: border-color 0.14s;
+  transition:
+    background-color 0.16s ease,
+    border-color 0.16s ease,
+    box-shadow 0.16s ease;
 }
 .fr-card:hover {
-  border-color: var(--line-strong);
+  --dot-ring: var(--brand-bg-tint);
+  border-color: var(--brand-ring);
+  background: var(--brand-bg-tint);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
 }
 .fr-card-top {
   display: flex;
@@ -175,8 +186,14 @@
   min-width: 0;
 }
 .fr-card-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   font-weight: 700;
   color: var(--text-bright);
+}
+.fr-card-name > span {
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -194,6 +211,9 @@
   margin-top: var(--sp-3);
   padding-top: var(--sp-3);
   border-top: 1px solid var(--line);
+}
+.fr-card-actions > .fr-row-actions {
+  width: 100%;
 }
 .fr-card-actions .fr-btn {
   flex: 1;
@@ -213,11 +233,14 @@
   gap: var(--sp-3);
   padding: 10px var(--sp-3);
   border-radius: var(--r-md);
-  transition: background 0.14s;
+  transition:
+    background-color 0.16s ease,
+    box-shadow 0.16s ease;
 }
 .fr-row:hover {
-  background: var(--surface);
-  --dot-ring: var(--surface);
+  background: var(--brand-bg-tint);
+  box-shadow: inset 0 0 0 1px var(--brand-bg-glow);
+  --dot-ring: var(--brand-bg-tint);
 }
 .fr-row-info {
   flex: 1;
@@ -231,7 +254,9 @@
   color: var(--text-bright);
 }
 .fr-star {
-  color: var(--idle);
+  flex: none;
+  color: var(--text-muted);
+  fill: none;
 }
 .fr-row-status {
   font-size: var(--fs-sm);
@@ -255,7 +280,7 @@
   padding: 8px 14px;
   border-radius: var(--r-sm);
   background: var(--surface-2);
-  color: var(--text-bright);
+  color: var(--text);
   font-size: var(--fs-sm);
   font-weight: 600;
   transition: background 0.14s;
@@ -269,23 +294,72 @@
   flex: none;
   display: grid;
   place-items: center;
+  border: 1px solid transparent;
   border-radius: var(--r-sm);
-  background: var(--surface-2);
-  color: var(--text);
-  transition: background 0.14s, color 0.14s;
-}
-.fr-icon-btn:hover {
-  background: var(--surface-3);
+  background: var(--brand-bg-tint);
   color: var(--text-bright);
+  transition:
+    background-color 0.14s ease,
+    border-color 0.14s ease,
+    box-shadow 0.14s ease,
+    color 0.14s ease,
+    transform 0.08s ease;
 }
-/* Избранный друг — звёздочка «горит» тем же цветом, что и метка у имени */
-.fr-icon-btn.fav-on {
-  color: var(--idle);
+.fr-icon-btn:hover,
+.fr-icon-btn:focus-visible {
+  border-color: var(--brand-ring);
+  background: var(--brand-soft);
+  color: var(--text);
+  box-shadow: 0 0 14px var(--brand-glow);
+  transform: translateY(-1px);
+}
+.fr-icon-btn:focus-visible {
+  outline: none;
+}
+.fr-icon-btn:active {
+  transform: scale(0.95);
+}
+.fr-action-write {
+  width: auto;
+  padding: 0 12px;
+  display: inline-flex;
+  gap: 7px;
+  border-color: var(--brand-ring);
+  background: var(--brand-bg-glow);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+}
+.fr-action-write,
+.fr-action-call {
+  color: color-mix(in srgb, var(--text) 96%, var(--text-muted));
+}
+.fr-action-call,
+.fr-action-more {
+  border-color: color-mix(in srgb, var(--brand-ring) 45%, transparent);
+}
+.fr-action-write:hover,
+.fr-action-write:focus-visible,
+.fr-action-call:hover,
+.fr-action-call:focus-visible {
+  color: var(--text);
+}
+.fr-action-call:hover > svg,
+.fr-action-call:focus-visible > svg {
+  filter: drop-shadow(0 0 5px var(--brand-glow));
+}
+.fr-icon-btn.active {
+  border-color: var(--brand-ring);
+  background: var(--brand-soft);
+  color: var(--text);
+  box-shadow: 0 0 14px var(--brand-glow);
 }
 /* Удаление из друзей — красная семантика на ховере */
-.fr-icon-btn.danger:hover {
+.fr-icon-btn.danger:hover,
+.fr-icon-btn.danger:focus-visible {
+  border-color: rgba(240, 67, 106, 0.58);
   color: #fff;
   background: var(--danger);
+  box-shadow: 0 0 0 2px rgba(240, 67, 106, 0.12);
 }
 
 /* Аватар+имя как кнопка профиля (кнопки «Профиль» и меню ⋯ убраны из ряда действий) */
@@ -323,13 +397,124 @@
   color: var(--text);
   font-size: var(--fs-sm);
   font-weight: 600;
-  transition: background 0.14s;
+  transition:
+    background-color 0.14s ease,
+    border-color 0.14s ease,
+    box-shadow 0.14s ease,
+    color 0.14s ease,
+    transform 0.08s ease;
 }
-.fr-btn-ghost:hover {
-  background: var(--surface-2);
+.fr-btn-ghost:hover,
+.fr-btn-ghost:focus-visible {
+  border-color: var(--brand-ring);
+  background: var(--brand-bg-glow);
+  color: var(--text-bright);
+  box-shadow: 0 0 0 2px var(--brand-bg-tint);
+  outline: none;
+  transform: translateY(-1px);
+}
+.fr-btn-ghost:active {
+  transform: scale(0.97);
+}
+.fr-btn-ghost.pinned > svg,
+.fr-menu-star-pinned {
+  color: var(--text-muted);
+  fill: none;
 }
 
 /* Меню «ещё» */
+.fr-more-wrap {
+  position: relative;
+}
+.fr-more-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: default;
+}
+.fr-more-menu {
+  position: absolute;
+  z-index: 81;
+  top: calc(100% + 8px);
+  right: 0;
+  width: min(230px, calc(100vw - 24px));
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  border: 1px solid var(--brand-ring);
+  border-radius: var(--r-md);
+  background: var(--surface-pop);
+  box-shadow: var(--sh-lg), 0 0 0 1px var(--brand-bg-tint);
+  animation: frMoreIn 0.14s ease-out;
+}
+.fr-more-menu::before {
+  content: '';
+  position: absolute;
+  top: -6px;
+  right: 13px;
+  width: 10px;
+  height: 10px;
+  border-top: 1px solid var(--brand-ring);
+  border-left: 1px solid var(--brand-ring);
+  background: var(--surface-pop);
+  transform: rotate(45deg);
+}
+.fr-more-menu > button {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: var(--r-sm);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  text-align: left;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+.fr-more-menu > button:hover,
+.fr-more-menu > button:focus-visible {
+  outline: none;
+  background: var(--brand-bg-glow);
+  color: var(--text-bright);
+}
+.fr-more-menu > button.danger {
+  color: var(--danger);
+}
+.fr-more-menu > button.danger:hover,
+.fr-more-menu > button.danger:focus-visible {
+  background: rgba(240, 67, 106, 0.12);
+  color: #ff6b86;
+}
+.fr-more-divider {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--line);
+}
+.fr-row:last-child .fr-more-menu {
+  top: auto;
+  bottom: calc(100% + 8px);
+}
+.fr-row:last-child .fr-more-menu::before {
+  top: auto;
+  bottom: -6px;
+  transform: rotate(225deg);
+}
+@keyframes frMoreIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
 
 /* Пусто */
 .fr-empty {
@@ -376,7 +561,8 @@
   color: var(--text-muted);
 }
 .fr-rp-head > svg {
-  color: var(--idle);
+  color: var(--text-muted);
+  fill: none;
 }
 .fr-rp-item {
   display: flex;
@@ -388,9 +574,15 @@
   min-width: 0;
 }
 .fr-rp-item-name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
   font-size: var(--fs-sm);
   font-weight: 600;
   color: var(--text-bright);
+}
+.fr-rp-item-name > span {
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -427,15 +619,29 @@
   align-items: center;
   gap: 6px;
   padding: 8px 14px;
+  border: 1px solid var(--line);
   border-radius: var(--r-sm);
-  background: var(--surface-2);
+  background: rgba(255, 255, 255, 0.02);
   color: var(--text-bright);
   font-size: var(--fs-sm);
   font-weight: 600;
-  transition: background 0.14s;
+  transition:
+    background-color 0.14s ease,
+    border-color 0.14s ease,
+    box-shadow 0.14s ease,
+    color 0.14s ease,
+    transform 0.08s ease;
 }
-.fr-rp-manage:hover {
-  background: var(--surface-3);
+.fr-rp-manage:hover,
+.fr-rp-manage:focus-visible {
+  border-color: var(--brand-ring);
+  background: var(--brand-bg-glow);
+  box-shadow: 0 0 0 2px var(--brand-bg-tint);
+  outline: none;
+  transform: translateY(-1px);
+}
+.fr-rp-manage:active {
+  transform: scale(0.97);
 }
 
 /* --- Форма добавления / профиль (в модалке) --- */

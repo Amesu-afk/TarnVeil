@@ -9,9 +9,9 @@ import { renderPreview, formatDuration } from '../lib/format'
 import { attachmentPreview } from '../lib/messagePreview'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData, type PersonUser } from '../app/AppData'
-import { useVoiceCtx } from '../app/VoiceProvider'
+import { isAndroidAudioPath, useVoiceCtx } from '../app/VoiceProvider'
 import { useIsMobile } from '../lib/useIsMobile'
-import { MAX_USER_VOLUME } from '../lib/audioTuning'
+import { MAX_USER_VOLUME, type NoiseSuppressionMode } from '../lib/audioTuning'
 import type { CallVideo, CallParticipant } from '../lib/useVoice'
 import CallChatPanel from './CallChatPanel'
 import './call.css'
@@ -24,6 +24,13 @@ function qualityInfo(q: string | null): { label: string; cls: string } {
   if (q === 'poor') return { label: 'Слабое', cls: 'bad' }
   return { label: '—', cls: 'ok' }
 }
+
+const CALL_NOISE_MODES: { value: NoiseSuppressionMode; label: string }[] = [
+  { value: 'off', label: 'Выкл' },
+  { value: 'browser', label: 'Обычное' },
+  { value: 'neural', label: 'Умное' },
+  { value: 'deep', label: 'Сильное' },
+]
 
 interface Dev {
   deviceId: string
@@ -92,6 +99,7 @@ function VideoTile({
   const frameRef = useRef<HTMLDivElement>(null)
   const vidRef = useRef<HTMLVideoElement>(null)
   const [box, setBox] = useState<{ w: number; h: number } | null>(null)
+  const [isFS, setIsFS] = useState(false)
   const availRef = useRef({ w: 0, h: 0 })
   const arRef = useRef(0)
 
@@ -132,6 +140,37 @@ function VideoTile({
     }
   }, [video])
 
+  useEffect(() => {
+    const onFSChange = () => {
+      const frame = frameRef.current
+      const fsEl = document.fullscreenElement
+      setIsFS(!!(fsEl && (fsEl === frame || frame?.contains(fsEl))))
+    }
+    document.addEventListener('fullscreenchange', onFSChange)
+    return () => document.removeEventListener('fullscreenchange', onFSChange)
+  }, [])
+
+  function toggleFullscreen(event: React.MouseEvent) {
+    event.stopPropagation()
+    if (document.fullscreenElement) {
+      if (document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {})
+      }
+      return
+    }
+    const frame = frameRef.current
+    if (frame?.requestFullscreen) {
+      frame.requestFullscreen().catch(() => onFullscreenFallback?.())
+      return
+    }
+    const mobileVideo = vidRef.current as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null
+    if (mobileVideo?.webkitEnterFullscreen) {
+      mobileVideo.webkitEnterFullscreen()
+      return
+    }
+    onFullscreenFallback?.()
+  }
+
   return (
     <div className="cs-vfit" ref={wrapRef}>
       <div className="cs-vframe" ref={frameRef} style={box ? { width: box.w, height: box.h } : undefined}>
@@ -141,21 +180,11 @@ function VideoTile({
           <button
             type="button"
             className="cs-video-fullscreen"
-            aria-label="Открыть демонстрацию во весь экран"
-            title="Во весь экран"
-            onClick={(event) => {
-              event.stopPropagation()
-              const frame = frameRef.current
-              if (frame?.requestFullscreen) {
-                frame.requestFullscreen().catch(() => onFullscreenFallback?.())
-                return
-              }
-              const mobileVideo = vidRef.current as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null
-              if (mobileVideo?.webkitEnterFullscreen) mobileVideo.webkitEnterFullscreen()
-              else onFullscreenFallback?.()
-            }}
+            aria-label={isFS ? 'Свернуть полноэкранный режим' : 'Открыть демонстрацию во весь экран'}
+            title={isFS ? 'Выйти из полноэкранного режима' : 'Во весь экран'}
+            onClick={toggleFullscreen}
           >
-            <Icon name="maximize" size={18} />
+            <Icon name={isFS ? 'minimize' : 'maximize'} size={18} />
           </button>
         )}
       </div>
@@ -176,10 +205,11 @@ export default function CallScreen() {
   const [deviceMenu, setDeviceMenu] = useState<null | 'mic' | 'cam'>(null)
   const [sheetOpen, setSheetOpen] = useState(false) // мобильная шторка устройств
   const [chatOpen, setChatOpen] = useState(false)
+  const [paramsOpen, setParamsOpen] = useState(false) // планшетный drawer параметров звонка
   const [focusKey, setFocusKey] = useState<string | null>(null) // раскрытый на весь экран участник
-  const [paramsOpen, setParamsOpen] = useState(false) // выезжающие «Параметры звонка» на узком окне
   const [audioMenu, setAudioMenu] = useState<UserAudioMenuState | null>(null) // правый клик по участнику
   const devices = useDevices(!!v.callPeer)
+  const androidAudioPath = isAndroidAudioPath()
 
   // Звонок продолжает работать в фоне, но при переходе по верхней навигации
   // полноэкранный слой сворачивается и больше не перекрывает выбранный раздел.
@@ -191,19 +221,25 @@ export default function CallScreen() {
     v.setCallExpanded(false)
   }, [location.pathname, v.callExpanded, v.setCallExpanded])
 
-  // Когда окно снова широкое — правая панель видна сама, выезжающее окно закрываем
+  const callScreenVisible = Boolean(v.callPeer && v.callExpanded)
   useEffect(() => {
-    if (!paramsOpen) return
-    const mq = window.matchMedia('(min-width: 901px)')
-    if (mq.matches) {
-      setParamsOpen(false)
+    if (typeof document === 'undefined') return
+    const root = document.documentElement
+    if (!callScreenVisible) {
+      root.classList.remove('call-screen-open')
       return
     }
-    const onChange = (e: MediaQueryListEvent) => {
-      if (e.matches) setParamsOpen(false)
+    root.classList.add('call-screen-open')
+    return () => root.classList.remove('call-screen-open')
+  }, [callScreenVisible])
+
+  useEffect(() => {
+    if (!paramsOpen) return
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setParamsOpen(false)
     }
-    mq.addEventListener('change', onChange)
-    return () => mq.removeEventListener('change', onChange)
+    window.addEventListener('keydown', closeOnEscape)
+    return () => window.removeEventListener('keydown', closeOnEscape)
   }, [paramsOpen])
 
   if (!v.callPeer || !v.callExpanded) return null
@@ -269,10 +305,11 @@ export default function CallScreen() {
   const n = tiles.length
   const cols = Math.min(4, Math.max(1, Math.ceil(Math.sqrt(n))))
   const rows = Math.ceil(n / cols)
-  const tileAvatar = Math.round((cols <= 1 ? 110 : cols === 2 ? 92 : cols === 3 ? 74 : 58) * (isMobile ? 0.8 : 1))
-  // Плитки ограничиваем по размеру и центрируем (не растягиваем на всю сцену), мельче с ростом числа
-  const tileMax = Math.round((n <= 2 ? 320 : n <= 4 ? 260 : n <= 6 ? 210 : n <= 9 ? 170 : 140) * (isMobile ? 0.82 : 1))
-  const tileH = Math.round(tileMax * 0.68)
+  const scaleFactor = chatOpen ? (isMobile ? 0.65 : 0.72) : (isMobile ? 0.85 : 1)
+  const baseMax = n <= 2 ? 380 : n <= 4 ? 290 : n <= 6 ? 230 : n <= 9 ? 180 : 140
+  const tileMax = Math.round(baseMax * scaleFactor)
+  const tileH = Math.round(tileMax * 0.62)
+  const tileAvatar = Math.round((cols <= 1 ? 116 : cols === 2 ? 100 : cols === 3 ? 76 : 58) * (chatOpen ? 0.72 : 1) * (isMobile ? 0.8 : 1))
 
   // Фокус: раскрытая на весь экран плитка (клик по участнику). Если её участник вышел —
   // focusedTile станет null и покажется сетка.
@@ -399,7 +436,8 @@ export default function CallScreen() {
           className="cs-gallery"
           style={{
             gridTemplateColumns: `repeat(${cols}, minmax(0, ${tileMax}px))`,
-            gridTemplateRows: `repeat(${rows}, minmax(0, ${tileH}px))`,
+            gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))`,
+            maxHeight: `${rows * tileH + 46}px`,
           }}
         >
           {tiles.map((t) => renderTile(t, 'grid'))}
@@ -460,6 +498,121 @@ export default function CallScreen() {
       <span className="cs-ctl-label">Завершить</span>
     </div>
   )
+  const ctlSettings = (
+    <div className="cs-ctl-wrap">
+      <button
+        className={cx('cs-ctl', sheetOpen && 'accent')}
+        onClick={() => setSheetOpen(true)}
+        aria-label="Открыть настройки звонка"
+        aria-expanded={sheetOpen}
+      >
+        <Icon name="gear" size={22} />
+      </button>
+      <span className="cs-ctl-label">Настройки</span>
+    </div>
+  )
+
+  const ap = v.audioProcessing
+  const noiseHint = (() => {
+    if (androidAudioPath) return 'На Android обработкой управляет система — она сохраняет аппаратное эхоподавление.'
+    if (ap.noiseSuppression === 'off') return 'Фоновый шум передаётся без дополнительной обработки.'
+    if (ap.noiseSuppression === 'browser') return 'Убирает ровный фон: гул, вентилятор и шипение.'
+    if (v.noiseSuppressor === false) return 'Нейрофильтр не запустился на этом устройстве — используется обычное шумоподавление.'
+    if (ap.noiseSuppression === 'deep') return v.noiseSuppressor
+      ? 'Сильный нейрофильтр работает и убирает стук и щелчки.'
+      : 'Максимальная очистка, но выше нагрузка на процессор и задержка.'
+    return v.noiseSuppressor
+      ? 'Умный нейрофильтр работает.'
+      : 'Умная очистка речи с умеренной нагрузкой на процессор.'
+  })()
+
+  const callSettingsPanel = sheetOpen && (
+    <div className="cs-sheet-overlay" onClick={() => setSheetOpen(false)}>
+      <div
+        className="cs-sheet cs-call-settings"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Настройки звонка"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="cs-sheet-grab" />
+        <div className="cs-sheet-head">
+          <div>
+            <div className="cs-sheet-title">Настройки звонка</div>
+            <div className="cs-sheet-subtitle">Устройства и обработка микрофона</div>
+          </div>
+          <button className="cs-sheet-close" onClick={() => setSheetOpen(false)} aria-label="Закрыть настройки звонка">
+            <Icon name="close" size={18} />
+          </button>
+        </div>
+
+        <div className="cs-sheet-body">
+          <section className="cs-settings-section" aria-labelledby="call-devices-title">
+            <div className="cs-settings-section-title" id="call-devices-title">Устройства</div>
+            <DeviceSelect label="Микрофон" icon="mic" devs={devices.mics} value={v.micId} onChange={v.setMicId} />
+            <DeviceSelect label="Динамик" icon="speaker" devs={devices.spks} value={v.spkId} onChange={v.setSpkId} />
+            <DeviceSelect label="Камера" icon="video" devs={devices.cams} value={v.camId} onChange={v.setCamId} />
+          </section>
+
+          <section className="cs-settings-section" aria-labelledby="call-filters-title">
+            <div className="cs-settings-section-title" id="call-filters-title">Фильтры микрофона</div>
+            <div className="cs-filter-label">Шумоподавление</div>
+            <div className="cs-filter-modes">
+              {androidAudioPath ? (
+                <button type="button" className="cs-filter-mode active" disabled>Системное</button>
+              ) : (
+                CALL_NOISE_MODES.map((mode) => (
+                  <button
+                    type="button"
+                    key={mode.value}
+                    className={cx('cs-filter-mode', ap.noiseSuppression === mode.value && 'active')}
+                    onClick={() => v.setAudioProcessing({ ...ap, noiseSuppression: mode.value })}
+                  >
+                    {mode.label}
+                  </button>
+                ))
+              )}
+            </div>
+            <div className="cs-filter-hint">{noiseHint}</div>
+
+            <button
+              type="button"
+              className="cs-filter-toggle"
+              aria-pressed={ap.echoCancellation}
+              disabled={androidAudioPath}
+              onClick={() => v.setAudioProcessing({ ...ap, echoCancellation: !ap.echoCancellation })}
+            >
+              <span>
+                <strong>Эхоподавление</strong>
+                <small>Убирает звук динамиков, попавший обратно в микрофон</small>
+              </span>
+              <span className={cx('cs-filter-switch', ap.echoCancellation && 'on')} aria-hidden><i /></span>
+            </button>
+
+            <button
+              type="button"
+              className="cs-filter-toggle"
+              aria-pressed={ap.autoGainControl}
+              disabled={androidAudioPath}
+              onClick={() => v.setAudioProcessing({ ...ap, autoGainControl: !ap.autoGainControl })}
+            >
+              <span>
+                <strong>Автоусиление</strong>
+                <small>Выравнивает громкость тихой и громкой речи</small>
+              </span>
+              <span className={cx('cs-filter-switch', ap.autoGainControl && 'on')} aria-hidden><i /></span>
+            </button>
+
+            <div className="cs-filter-hint">
+              {androidAudioPath
+                ? 'Системная обработка применяется во всех звонках и голосовых комнатах.'
+                : 'Изменения сохраняются сразу; микрофон может кратко перезапуститься.'}
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  )
 
   // ============ МОБИЛКА ============
   if (isMobile) {
@@ -473,23 +626,18 @@ export default function CallScreen() {
           <div className="cs-mhead-peer">
             <Avatar name={nameOf(peer)} url={peer.avatarUrl} size={36} online />
             <div className="cs-mhead-meta">
-              <span className="cs-badge">{callLabel}</span>
-              <span className="cs-mhead-time">{active ? formatDuration(v.callSeconds) : 'Звоним…'}</span>
+              <div className="cs-chead-top">
+                <span className="cs-chead-name">{nameOf(peer)}</span>
+                <span className="cs-badge">{callLabel}</span>
+              </div>
+              <span className="cs-mhead-time">
+                {active ? 'Созвон идёт' : 'Звоним…'} {active ? `• ${formatDuration(v.callSeconds)}` : ''}
+              </span>
             </div>
           </div>
           <div className="cs-mhead-actions">
-            <button
-              className={cx('cs-iconbtn cs-chat-trigger', chatOpen && 'active')}
-              onClick={() => setChatOpen((current) => !current)}
-              title={chatAriaLabel}
-              aria-label={chatAriaLabel}
-              aria-expanded={chatOpen}
-            >
-              <Icon name="chat" size={18} />
-              {chatBadge}
-            </button>
-            <button className="cs-iconbtn" onClick={() => setSheetOpen(true)} title="Настройки звонка">
-              <Icon name="gear" size={18} />
+            <button className="cs-iconbtn" onClick={() => setAddOpen(true)} title="Добавить в звонок">
+              <Icon name="user-plus" size={18} />
             </button>
           </div>
         </header>
@@ -501,28 +649,26 @@ export default function CallScreen() {
           {ctlCam}
           {ctlScreen}
           <div className="cs-ctl-wrap">
-            <button className={cx('cs-ctl', v.deafened && 'off')} onClick={v.toggleDeafen}>
-              <Icon name={v.deafened ? 'deafen' : 'speaker'} size={22} />
+            <button
+              className={cx('cs-ctl cs-chat-trigger', chatOpen && 'accent active')}
+              onClick={() => setChatOpen((current) => !current)}
+              aria-label={chatAriaLabel}
+              aria-expanded={chatOpen}
+            >
+              <Icon name="chat" size={22} />
+              {chatBadge}
             </button>
-            <span className="cs-ctl-label">Динамик</span>
+            <span className="cs-ctl-label">Чат</span>
           </div>
+          {ctlSettings}
           {ctlHangup}
         </div>
 
-        {sheetOpen && (
-          <div className="cs-sheet-overlay" onClick={() => setSheetOpen(false)}>
-            <div className="cs-sheet" onClick={(e) => e.stopPropagation()}>
-              <div className="cs-sheet-grab" />
-              <div className="cs-sheet-title">Устройства</div>
-              <DeviceSelect label="Микрофон" icon="mic" devs={devices.mics} value={v.micId} onChange={v.setMicId} />
-              <DeviceSelect label="Динамик" icon="speaker" devs={devices.spks} value={v.spkId} onChange={v.setSpkId} />
-              <DeviceSelect label="Камера" icon="video" devs={devices.cams} value={v.camId} onChange={v.setCamId} />
-            </div>
-          </div>
-        )}
+        <CallChatPanel peer={peer} open={chatOpen} />
+
+        {callSettingsPanel}
 
         {addOpen && <AddToCall addable={addable} nameOf={nameOf} onPick={(f) => { v.inviteToCall(f); setAddOpen(false) }} onClose={() => setAddOpen(false)} />}
-        <CallChatPanel peer={peer} open={chatOpen} onClose={() => setChatOpen(false)} />
       </div>
     )
   }
@@ -581,10 +727,6 @@ export default function CallScreen() {
         )}
       </div>
 
-      <div className="cs-sec-h">Устройства</div>
-      <DeviceSelect label="Микрофон" icon="mic" devs={devices.mics} value={v.micId} onChange={v.setMicId} />
-      <DeviceSelect label="Камера" icon="video" devs={devices.cams} value={v.camId} onChange={v.setCamId} />
-
       <div className="cs-sec-h">Качество связи</div>
       <div className="cs-quality">
         <Icon name="signal" size={22} className={cx('cs-q-ic', q.cls)} />
@@ -641,25 +783,17 @@ export default function CallScreen() {
             </div>
           </div>
           <div className="cs-chead-actions">
-            <button
-              className={cx('cs-iconbtn cs-chat-trigger', chatOpen && 'active')}
-              onClick={() => setChatOpen((current) => !current)}
-              title={chatAriaLabel}
-              aria-label={chatAriaLabel}
-              aria-expanded={chatOpen}
-            >
-              <Icon name="chat" size={18} />
-              {chatBadge}
-            </button>
             <button className="cs-iconbtn" onClick={() => setAddOpen(true)} title="Добавить в звонок">
               <Icon name="user-plus" size={18} />
             </button>
             <button
-              className="cs-iconbtn cs-params-toggle"
-              onClick={() => setParamsOpen(true)}
-              title="Параметры звонка"
+              className={cx('cs-iconbtn cs-params-toggle', paramsOpen && 'active')}
+              onClick={() => setParamsOpen((current) => !current)}
+              aria-label={paramsOpen ? 'Закрыть параметры звонка' : 'Открыть параметры звонка'}
+              aria-controls="call-params-panel"
+              aria-expanded={paramsOpen}
             >
-              <Icon name="sliders" size={18} />
+              <Icon name="menu" size={20} />
             </button>
           </div>
         </header>
@@ -672,7 +806,7 @@ export default function CallScreen() {
           {ctlScreen}
           <div className="cs-ctl-wrap">
             <button
-              className={cx('cs-ctl cs-chat-trigger', chatOpen && 'accent')}
+              className={cx('cs-ctl cs-chat-trigger', chatOpen && 'accent active')}
               onClick={() => setChatOpen((current) => !current)}
               aria-label={chatAriaLabel}
               aria-expanded={chatOpen}
@@ -682,38 +816,33 @@ export default function CallScreen() {
             </button>
             <span className="cs-ctl-label">Чат</span>
           </div>
+          {ctlSettings}
           {ctlHangup}
         </div>
+
+        <CallChatPanel peer={peer} open={chatOpen} />
+        {callSettingsPanel}
       </main>
 
-      {/* правая панель — параметры звонка (на узком окне прячется, открывается кнопкой ниже) */}
-      <aside className="cs-params">
-        <div className="cs-params-title">Параметры звонка</div>
+      {paramsOpen && <button className="cs-params-backdrop" onClick={() => setParamsOpen(false)} aria-label="Закрыть параметры звонка" />}
+
+      {/* На всех десктопных и планшетных ширинах параметры открываются выезжающим drawer. */}
+      <aside id="call-params-panel" className={cx('cs-params', paramsOpen && 'open')}>
+        <div className="cs-params-head">
+          <div className="cs-params-title">Параметры звонка</div>
+          <button className="cs-params-close" onClick={() => setParamsOpen(false)} aria-label="Закрыть параметры звонка">
+            <Icon name="close" size={18} />
+          </button>
+        </div>
         {paramsContent}
       </aside>
 
-      {/* Выезжающее окно параметров — для узкого окна, где правая панель скрыта */}
-      {paramsOpen && (
-        <div className="cs-pd-overlay" onClick={() => setParamsOpen(false)}>
-          <aside className="cs-pd" onClick={(e) => e.stopPropagation()}>
-            <div className="cs-pd-head">
-              <span className="cs-params-title">Параметры звонка</span>
-              <button className="cs-pd-close" onClick={() => setParamsOpen(false)} aria-label="Закрыть">
-                <Icon name="close" size={18} />
-              </button>
-            </div>
-            {paramsContent}
-          </aside>
-        </div>
-      )}
-
       {addOpen && <AddToCall addable={addable} nameOf={nameOf} onPick={(f) => { v.inviteToCall(f); setAddOpen(false) }} onClose={() => setAddOpen(false)} />}
-      <CallChatPanel peer={peer} open={chatOpen} onClose={() => setChatOpen(false)} />
     </div>
   )
 }
 
-// Выпадающий выбор устройства (правая панель / мобильная шторка) — кастомный дропдаун
+// Выпадающий выбор устройства в панели настроек звонка — кастомный дропдаун
 // в стиле дизайна: нативный <select> рисуется ОС, не вписывается и без анимации.
 // Меню раскрывается В ПОТОКЕ (толкает контент вниз) — надёжно в прокручиваемой
 // панели (overflow:auto обрезал бы абсолютную выпадашку) и в нижней шторке.

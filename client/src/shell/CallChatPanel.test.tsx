@@ -1,0 +1,449 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react'
+import CallChatPanel, { CALL_CHAT_MIN_HEIGHT, clampCallChatPanelHeight } from './CallChatPanel'
+import type { PersonUser, DMMessage } from '../app/AppData'
+
+const mockUser = {
+  id: 'user-1',
+  username: 'alice',
+  displayName: 'Алиса',
+  avatarUrl: null,
+}
+
+const mockPeer: PersonUser = {
+  id: 'user-2',
+  username: 'bob',
+  displayName: 'Боб',
+  avatarUrl: null,
+}
+
+const mockSocket = {
+  connected: true,
+  on: vi.fn(),
+  off: vi.fn(),
+  timeout: vi.fn(),
+}
+
+const mockSendDm = vi.fn()
+const mockEditDm = vi.fn()
+const mockDeleteDm = vi.fn()
+const mockMarkDmRead = vi.fn()
+const mockSetActiveDm = vi.fn()
+const mockSocketEmit = vi.fn()
+
+vi.mock('../app/AppContext', () => ({
+  useAppCtx: () => ({
+    token: 'test-token',
+    user: mockUser,
+  }),
+}))
+
+vi.mock('../app/AppData', () => ({
+  useAppData: () => ({
+    socket: mockSocket,
+    sendDm: mockSendDm,
+    editDm: mockEditDm,
+    deleteDm: mockDeleteDm,
+    markDmRead: mockMarkDmRead,
+    setActiveDm: mockSetActiveDm,
+    nameOf: (u: PersonUser) => u.displayName || u.username,
+  }),
+}))
+
+const mockGetDmMessages = vi.fn()
+const mockGetLinkPreview = vi.fn()
+const mockTogglePinDm = vi.fn()
+const mockWriteText = vi.fn()
+vi.mock('../lib/api', () => ({
+  api: {
+    getDmMessages: (...args: unknown[]) => mockGetDmMessages(...args),
+    getLinkPreview: (...args: unknown[]) => mockGetLinkPreview(...args),
+    togglePinDm: (...args: unknown[]) => mockTogglePinDm(...args),
+    searchGifs: vi.fn().mockResolvedValue({ items: [], hasNext: false }),
+  },
+  fileUrl: (url: string) => url,
+}))
+
+vi.mock('../lib/e2ee', () => ({
+  decryptList: async (_peerId: string, list: DMMessage[]) => list,
+  decryptFile: vi.fn(),
+  getStatus: vi.fn().mockResolvedValue('unavailable'),
+  encryptFile: vi.fn().mockResolvedValue({ blob: new Blob(), keyB64: 'key' }),
+}))
+
+beforeEach(() => {
+  mockGetLinkPreview.mockResolvedValue({})
+  mockTogglePinDm.mockResolvedValue({ pinned: true })
+  mockSocket.timeout.mockReturnValue({ emit: mockSocketEmit })
+  mockSocketEmit.mockImplementation(
+    (_event: string, payload: { messageId: string; emoji: string }, callback: (error: Error | null, response: unknown) => void) =>
+      callback(null, {
+        ok: true,
+        messageId: payload.messageId,
+        reactions: [{ emoji: payload.emoji, count: 1, mine: true }],
+      })
+  )
+  mockWriteText.mockResolvedValue(undefined)
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText: mockWriteText },
+  })
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    value: vi.fn(() => ({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })),
+  })
+})
+
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
+
+describe('CallChatPanel (чат в звонке)', () => {
+  it('не позволяет сжать панель ниже области, в которой видны сообщения', () => {
+    expect(clampCallChatPanelHeight(120, 900)).toBe(CALL_CHAT_MIN_HEIGHT)
+  })
+
+  it('оставляет больше половины окна под сцену и элементы звонка', () => {
+    expect(clampCallChatPanelHeight(600, 800)).toBe(360)
+  })
+
+  it('когда open=false, панель скрыта', () => {
+    const { container } = render(<CallChatPanel peer={mockPeer} open={false} />)
+    const panel = container.querySelector('.cs-chat-inline')
+    expect(panel?.classList.contains('open')).toBe(false)
+    expect(panel?.getAttribute('aria-hidden')).toBe('true')
+    expect(mockGetDmMessages).not.toHaveBeenCalled()
+  })
+
+  it('когда open=true, загружает сообщения и подписывается на socket', async () => {
+    mockGetDmMessages.mockResolvedValue({
+      messages: [
+        {
+          id: 'msg-1',
+          content: 'Привет в звонке!',
+          createdAt: new Date().toISOString(),
+          senderId: mockPeer.id,
+          recipientId: mockUser.id,
+        },
+      ],
+      peerReadAt: null,
+    })
+
+    render(<CallChatPanel peer={mockPeer} open={true} />)
+
+    expect(mockSetActiveDm).toHaveBeenCalledWith(mockPeer.id)
+    expect(mockMarkDmRead).toHaveBeenCalledWith(mockPeer.id)
+    expect(mockGetDmMessages).toHaveBeenCalledWith(mockPeer.id, 'test-token', undefined, 50)
+
+    await waitFor(() => {
+      expect(screen.getByText('Привет в звонке!')).toBeTruthy()
+    })
+
+    expect(mockSocket.on).toHaveBeenCalledWith('dm_message', expect.any(Function))
+    expect(mockSocket.on).toHaveBeenCalledWith('dm_message_updated', expect.any(Function))
+  })
+
+  it('показывает кнопку копирования для текста и ссылки сообщения', async () => {
+    mockGetDmMessages.mockResolvedValue({
+      messages: [
+        {
+          id: 'msg-text',
+          content: 'Текст для копирования',
+          createdAt: new Date().toISOString(),
+          senderId: mockPeer.id,
+          recipientId: mockUser.id,
+        },
+        {
+          id: 'msg-link',
+          content: 'https://example.com/article',
+          createdAt: new Date().toISOString(),
+          senderId: mockPeer.id,
+          recipientId: mockUser.id,
+        },
+      ],
+      peerReadAt: null,
+    })
+
+    const { container } = render(<CallChatPanel peer={mockPeer} open={true} />)
+    await screen.findByText('Текст для копирования')
+
+    const textBubble = screen.getByText('Текст для копирования').closest('.cs-chat-bubble') as HTMLElement
+    fireEvent.click(textBubble)
+    fireEvent.click(screen.getByRole('button', { name: /Копировать текст/ }))
+    await waitFor(() => expect(mockWriteText).toHaveBeenCalledWith('Текст для копирования'))
+
+    const getSelection = vi.spyOn(window, 'getSelection').mockReturnValue({
+      toString: () => 'для копирования',
+    } as Selection)
+    fireEvent.click(textBubble)
+    expect(container.querySelector('.cs-chat-copy-action')).toBeNull()
+    getSelection.mockRestore()
+
+    const link = container.querySelector('.cs-chat-bubble .msg-link') as HTMLAnchorElement
+    fireEvent.click(link)
+    fireEvent.click(screen.getByRole('button', { name: /Копировать ссылку/ }))
+    await waitFor(() => expect(mockWriteText).toHaveBeenCalledWith('https://example.com/article'))
+  })
+
+  it('загружает заголовок страницы для карточки ссылки в материалах', async () => {
+    const url = 'https://3dnews.ru/1145893/germaniya-zapustit-proekt'
+    mockGetLinkPreview.mockResolvedValue({ title: 'Германия запустит новый проект', site: '3DNews' })
+    mockGetDmMessages.mockResolvedValue({
+      messages: [
+        {
+          id: 'link-title',
+          content: url,
+          createdAt: new Date().toISOString(),
+          senderId: mockPeer.id,
+          recipientId: mockUser.id,
+          sender: mockPeer,
+        },
+      ],
+      peerReadAt: null,
+      hasMore: false,
+      nextCursor: null,
+    })
+
+    const { container } = render(<CallChatPanel peer={mockPeer} open={true} />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Материалы' }))
+    const linksTab = await screen.findByRole('tab', { name: /Ссылки/ })
+    Object.defineProperty(linksTab, 'scrollIntoView', { value: vi.fn() })
+    fireEvent.click(linksTab)
+
+    await waitFor(() => {
+      expect(container.querySelector('.chat-media-link-card b')?.textContent).toBe('Германия запустит новый проект')
+    })
+    expect(mockGetLinkPreview).toHaveBeenCalledWith(url, 'test-token')
+  })
+
+  it('показывает материалы переписки отдельной вкладкой и рендерит голосовое сообщение плеером', async () => {
+    const voiceMessage: DMMessage = {
+      id: 'voice-1',
+      content: '',
+      createdAt: new Date().toISOString(),
+      senderId: mockPeer.id,
+      recipientId: mockUser.id,
+      attachmentUrl: '/uploads/voice.webm',
+      attachmentName: 'Голосовое сообщение.webm',
+      attachmentType: 'audio/webm',
+      attachmentSize: 4096,
+      sender: mockPeer,
+    }
+    mockGetDmMessages.mockResolvedValue({
+      messages: [voiceMessage],
+      peerReadAt: null,
+      hasMore: false,
+      nextCursor: null,
+    })
+
+    render(<CallChatPanel peer={mockPeer} open={true} />)
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Материалы' }))
+    const materials = await screen.findByRole('complementary', { name: 'Материалы чата' })
+    const voiceTab = await screen.findByRole('tab', { name: /Голосовые/ })
+    expect(screen.getByRole('tab', { name: 'Материалы' }).getAttribute('aria-selected')).toBe('true')
+    Object.defineProperty(voiceTab, 'scrollIntoView', { value: vi.fn() })
+    fireEvent.click(voiceTab)
+
+    expect(materials.textContent).toContain('Голосовое сообщение')
+    expect(screen.getAllByRole('button', { name: 'Воспроизвести' })).toHaveLength(1)
+  })
+
+  it('оставляет сверху только чат и материалы, а ссылки открывает внутри материалов', async () => {
+    mockGetDmMessages.mockResolvedValue({
+      messages: [],
+      peerReadAt: null,
+      hasMore: false,
+      nextCursor: null,
+    })
+
+    const { container } = render(<CallChatPanel peer={mockPeer} open={true} />)
+    const layout = container.querySelector('.cs-chat-layout')
+    const materials = container.querySelector('.cs-chat-materials')
+    const chatTab = screen.getByRole('tab', { name: 'Чат' })
+    const materialsTab = screen.getByRole('tab', { name: 'Материалы' })
+    const topTabs = container.querySelector('.cs-chat-nav')?.querySelectorAll('[role="tab"]')
+
+    expect(layout?.getAttribute('data-view')).toBe('chat')
+    expect(materials?.getAttribute('aria-hidden')).toBe('true')
+    expect(topTabs).toHaveLength(2)
+    expect(Array.from(topTabs || []).map((tab) => tab.textContent)).toEqual(['Чат', 'Материалы'])
+
+    fireEvent.click(materialsTab)
+
+    expect(layout?.getAttribute('data-view')).toBe('materials')
+    expect(materialsTab.getAttribute('aria-selected')).toBe('true')
+    expect(materials?.getAttribute('aria-hidden')).toBe('false')
+
+    fireEvent.click(chatTab)
+
+    expect(layout?.getAttribute('data-view')).toBe('chat')
+    expect(materials?.getAttribute('aria-hidden')).toBe('true')
+
+    fireEvent.click(materialsTab)
+    const linksTab = await screen.findByRole('tab', { name: /Ссылки/ })
+    Object.defineProperty(linksTab, 'scrollIntoView', { value: vi.fn() })
+    fireEvent.click(linksTab)
+
+    expect(layout?.getAttribute('data-view')).toBe('materials')
+    expect(linksTab.getAttribute('aria-selected')).toBe('true')
+    expect(materials?.querySelector('.chat-media-tab.active')?.textContent).toContain('Ссылки')
+    expect(screen.queryByLabelText('Показать материалы чата')).toBeNull()
+  })
+
+  it('не показывает отдельный крестик закрытия — чат переключается основной кнопкой звонка', () => {
+    render(<CallChatPanel peer={mockPeer} open={true} />)
+    expect(screen.queryByLabelText('Закрыть чат')).toBeNull()
+  })
+
+  it('открывает большой пикер поверх чата и оставляет доступными GIF и стикеры', () => {
+    mockGetDmMessages.mockResolvedValue({ messages: [], peerReadAt: null })
+    const { container } = render(<CallChatPanel peer={mockPeer} open={true} />)
+    const panel = container.querySelector('.cs-chat-inline')
+
+    fireEvent.click(screen.getByTitle('Эмодзи, GIF и стикеры'))
+
+    expect(panel?.classList.contains('picker-open')).toBe(true)
+    expect(screen.getByRole('button', { name: 'GIF' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Стикеры' })).toBeTruthy()
+  })
+
+  it('ограничивает высоту при перетаскивании панели вниз', () => {
+    mockGetDmMessages.mockResolvedValue({ messages: [], peerReadAt: null })
+    const { container } = render(<CallChatPanel peer={mockPeer} open={true} />)
+    const panel = container.querySelector<HTMLElement>('.cs-chat-inline')
+    const grab = screen.getByTitle('Потяните вверх или вниз для изменения размера чата')
+
+    fireEvent.mouseDown(grab, { clientY: 200 })
+    fireEvent.mouseMove(window, { clientY: 1000 })
+    fireEvent.mouseUp(window)
+
+    expect(panel?.style.height).toBe(`${CALL_CHAT_MIN_HEIGHT}px`)
+  })
+
+  it('отправка сообщения вызывает sendDm', async () => {
+    mockGetDmMessages.mockResolvedValue({ messages: [], peerReadAt: null })
+    mockSendDm.mockResolvedValue({
+      id: 'msg-sent',
+      content: 'Тестовое сообщение',
+      createdAt: new Date().toISOString(),
+      senderId: mockUser.id,
+      recipientId: mockPeer.id,
+      delivery: 'sent',
+    })
+
+    render(<CallChatPanel peer={mockPeer} open={true} />)
+
+    await waitFor(() => {
+      expect(screen.getByText('Сообщений пока нет')).toBeTruthy()
+    })
+
+    const input = screen.getByPlaceholderText('Написать сообщение…')
+    fireEvent.change(input, { target: { value: 'Тестовое сообщение' } })
+
+    const sendBtn = screen.getByTitle('Отправить')
+    fireEvent.click(sendBtn)
+
+    expect(mockSendDm).toHaveBeenCalledWith(
+      mockPeer,
+      'Тестовое сообщение',
+      undefined,
+      undefined,
+      expect.any(String),
+      undefined
+    )
+    await waitFor(() => {
+      expect(screen.getByText('Тестовое сообщение')).toBeTruthy()
+    })
+  })
+
+  it('позволяет ответить на сообщение и сохраняет связь с оригиналом', async () => {
+    const source: DMMessage = {
+      id: 'reply-source',
+      content: 'Исходное сообщение',
+      createdAt: new Date().toISOString(),
+      senderId: mockPeer.id,
+      recipientId: mockUser.id,
+      sender: mockPeer,
+    }
+    mockGetDmMessages.mockResolvedValue({ messages: [source], peerReadAt: null })
+    mockSendDm.mockResolvedValue({
+      id: 'reply-result',
+      content: 'Мой ответ',
+      createdAt: new Date().toISOString(),
+      senderId: mockUser.id,
+      recipientId: mockPeer.id,
+      sender: mockUser,
+      replyToId: source.id,
+      replyTo: source,
+      delivery: 'sent',
+    })
+
+    render(<CallChatPanel peer={mockPeer} open={true} />)
+    await screen.findByText('Исходное сообщение')
+    fireEvent.click(screen.getByRole('button', { name: 'Действия сообщения' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Ответить' }))
+
+    expect(screen.getByText('Ответ для Боб')).toBeTruthy()
+    fireEvent.change(screen.getByPlaceholderText('Написать сообщение…'), { target: { value: 'Мой ответ' } })
+    fireEvent.click(screen.getByTitle('Отправить'))
+
+    expect(mockSendDm).toHaveBeenCalledWith(
+      mockPeer,
+      'Мой ответ',
+      undefined,
+      undefined,
+      expect.any(String),
+      source.id
+    )
+  })
+
+  it('поддерживает реакции, редактирование, закрепление и удаление как обычный чат', async () => {
+    const ownMessage: DMMessage = {
+      id: 'own-actions',
+      content: 'Сообщение с действиями',
+      createdAt: new Date().toISOString(),
+      senderId: mockUser.id,
+      recipientId: mockPeer.id,
+      sender: mockUser,
+    }
+    mockGetDmMessages.mockResolvedValue({ messages: [ownMessage], peerReadAt: null })
+    mockEditDm.mockResolvedValue({ ...ownMessage, content: 'Изменённый текст', editedAt: new Date().toISOString() })
+    mockDeleteDm.mockResolvedValue({ ...ownMessage, content: '', deletedAt: new Date().toISOString() })
+    Object.defineProperty(window, 'confirm', { configurable: true, value: vi.fn(() => true) })
+
+    render(<CallChatPanel peer={mockPeer} open={true} />)
+    await screen.findByText('Сообщение с действиями')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Действия сообщения' }))
+    fireEvent.click(screen.getByTitle('Реакция 👍'))
+    await waitFor(() =>
+      expect(mockSocketEmit).toHaveBeenCalledWith(
+        'dm_reaction_toggle',
+        { messageId: ownMessage.id, emoji: '👍' },
+        expect.any(Function)
+      )
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Действия сообщения' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Изменить' }))
+    const editor = screen.getByPlaceholderText('Измените сообщение…')
+    fireEvent.change(editor, { target: { value: 'Изменённый текст' } })
+    fireEvent.click(screen.getByTitle('Сохранить изменения'))
+    await waitFor(() => expect(mockEditDm).toHaveBeenCalledWith(mockPeer, ownMessage.id, 'Изменённый текст'))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Действия сообщения' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Закрепить' }))
+    await waitFor(() => expect(mockTogglePinDm).toHaveBeenCalledWith(ownMessage.id, 'test-token'))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Действия сообщения' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Удалить' }))
+    await waitFor(() => expect(mockDeleteDm).toHaveBeenCalledWith(mockPeer, ownMessage.id))
+  })
+})

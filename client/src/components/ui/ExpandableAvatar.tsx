@@ -35,7 +35,7 @@ export default function ExpandableAvatar(props: Props) {
       )}
 
       {open && props.url
-        ? createPortal(<AvatarViewer name={props.name} url={props.url} onClose={() => setOpen(false)} />, document.body)
+        ? createPortal(<AvatarViewer name={props.name || '?'} url={props.url} onClose={() => setOpen(false)} />, document.body)
         : null}
     </>
   )

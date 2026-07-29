@@ -22,6 +22,7 @@ interface AuthBody {
   password?: string
   displayName?: string
   encPrivKey?: string
+  pubKey?: string
 }
 
 // Общий select для "текущий пользователь" — используется во всех эндпоинтах, которые
@@ -160,7 +161,7 @@ export async function authRoutes(app: FastifyInstance) {
     const active = await requireActiveUser(request, reply)
     if (!active) return
 
-    const { username, password, encPrivKey } = (request.body ?? {}) as AuthBody
+    const { username, password, encPrivKey, pubKey } = (request.body ?? {}) as AuthBody
     if (!username || !password) return reply.code(400).send({ error: 'Укажи имя и пароль' })
     const uErr = usernameError(username)
     if (uErr) return reply.code(400).send({ error: uErr })
@@ -168,6 +169,11 @@ export async function authRoutes(app: FastifyInstance) {
     if (pErr) return reply.code(400).send({ error: pErr })
     if (encPrivKey !== undefined && !validEncryptedPrivateKey(encPrivKey)) {
       return reply.code(400).send({ error: 'Некорректный зашифрованный ключ' })
+    }
+    // Как в /auth/change-password: если клиент завёл пару прямо здесь, обе её половины
+    // обязаны лечь в одной операции — иначе останется открытый ключ без приватного.
+    if (pubKey !== undefined && !validEncryptedPrivateKey(pubKey)) {
+      return reply.code(400).send({ error: 'Некорректный открытый ключ' })
     }
     const cleanUsername = username.trim()
 
@@ -189,7 +195,8 @@ export async function authRoutes(app: FastifyInstance) {
         passwordHash: await hashPassword(password),
         isGuest: false,
         sessionVersion: { increment: 1 },
-        ...(encPrivKey ? { encPrivKey } : {})
+        ...(encPrivKey ? { encPrivKey } : {}),
+        ...(pubKey ? { pubKey } : {})
       },
       select: { ...ME_SELECT, sessionVersion: true }
     })
@@ -284,16 +291,20 @@ export async function authRoutes(app: FastifyInstance) {
     const active = await requireActiveUser(request, reply, { allowPasswordChangeRequired: true })
     if (!active) return
 
-    const { currentPassword, newPassword, encPrivKey } = (request.body ?? {}) as {
+    const { currentPassword, newPassword, encPrivKey, pubKey } = (request.body ?? {}) as {
       currentPassword?: string
       newPassword?: string
       encPrivKey?: string
+      pubKey?: string
     }
     if (!currentPassword || !newPassword) return reply.code(400).send({ error: 'Укажи текущий и новый пароль' })
     const npErr = passwordError(newPassword)
     if (npErr) return reply.code(400).send({ error: npErr })
     if (encPrivKey !== undefined && !validEncryptedPrivateKey(encPrivKey)) {
       return reply.code(400).send({ error: 'Некорректный зашифрованный ключ' })
+    }
+    if (pubKey !== undefined && !validEncryptedPrivateKey(pubKey)) {
+      return reply.code(400).send({ error: 'Некорректный открытый ключ' })
     }
 
     const user = await prisma.user.findUnique({ where: { id: active.userId } })
@@ -313,7 +324,8 @@ export async function authRoutes(app: FastifyInstance) {
         passwordHash: await hashPassword(newPassword),
         sessionVersion: { increment: 1 },
         mustChangePassword: false,
-        ...(encPrivKey ? { encPrivKey } : {})
+        ...(encPrivKey ? { encPrivKey } : {}),
+        ...(pubKey ? { pubKey } : {})
       },
       select: { ...ME_SELECT, sessionVersion: true }
     })

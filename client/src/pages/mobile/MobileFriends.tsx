@@ -6,6 +6,7 @@ import Modal from '../../components/ui/Modal'
 import { Icon } from '../../components/ui/Icon'
 import MobileHeader from '../../shell/MobileHeader'
 import { cx } from '../../lib/ui'
+import { sortFriendsPinnedFirst } from '../../lib/friendSort'
 import { useAppData, type FriendRequest, type PersonUser } from '../../app/AppData'
 import { useVoiceCtx } from '../../app/VoiceProvider'
 import './mobile-ui.css'
@@ -15,7 +16,7 @@ type Tab = 'all' | 'online' | 'favorites' | 'requests'
 const TILES: { key: Tab; label: string; icon: string }[] = [
   { key: 'all', label: 'Все друзья', icon: 'friends' },
   { key: 'online', label: 'В сети', icon: 'friends' },
-  { key: 'favorites', label: 'Избранные', icon: 'star' },
+  { key: 'favorites', label: 'Закреплённые', icon: 'star' },
   { key: 'requests', label: 'Заявки', icon: 'user-plus' },
 ]
 
@@ -35,9 +36,8 @@ export default function MobileFriends() {
   const [profile, setProfile] = useState<PersonUser | null>(null)
 
   const query = q.trim().toLowerCase()
-  const byName = (a: PersonUser, b: PersonUser) => nameOf(a).localeCompare(nameOf(b), 'ru')
   const match = (f: PersonUser) => !query || nameOf(f).toLowerCase().includes(query)
-  const allFriends = friends.filter(match).sort(byName)
+  const allFriends = sortFriendsPinnedFirst(friends.filter(match), favorites, nameOf)
   const onlineFriends = allFriends.filter((f) => online.has(f.id))
   const favFriends = allFriends.filter((f) => favorites.has(f.id))
   const list = tab === 'online' ? onlineFriends : tab === 'favorites' ? favFriends : allFriends
@@ -52,7 +52,7 @@ export default function MobileFriends() {
   const emptyText = query
     ? 'Никого не нашлось'
     : tab === 'favorites'
-      ? 'Пока нет избранных — отмечайте друзей звёздочкой'
+      ? 'Пока нет закреплённых — закрепляйте друзей звёздочкой'
       : tab === 'online'
         ? 'Сейчас никого нет в сети'
         : 'Пока нет друзей — добавьте кого-нибудь по логину'
@@ -75,10 +75,11 @@ export default function MobileFriends() {
     setAddOpen(true)
   }
 
-  // Меню ⋯ убрано: тап по другу и так открывает профиль (там избранное и удаление),
+  // Меню ⋯ убрано: тап по другу и так открывает профиль (там закрепление и удаление),
   // а в ряду остаются два прямых действия — написать и позвонить. Иконки в едином
   // оформлении (.mf-ic) и в строках, и в карточках «Сейчас в сети».
   function onlineCard(f: PersonUser) {
+    const pinned = favorites.has(f.id)
     return (
       <div className="mf-oc" key={f.id}>
         <button
@@ -89,7 +90,10 @@ export default function MobileFriends() {
         >
           <Avatar name={nameOf(f)} url={f.avatarUrl} size={48} online />
         </button>
-        <div className="mf-oc-name">{nameOf(f)}</div>
+        <div className="mf-oc-name">
+          <span>{nameOf(f)}</span>
+          {pinned && <Icon name="star" size={12} className="mf-star" />}
+        </div>
         <div className="mf-oc-status">{statusOf(f.id) || 'в сети'}</div>
         <div className="mf-oc-actions">
           <button className="mf-ic" aria-label="Написать" onClick={() => nav(`/messages/${f.id}`)}>
@@ -97,6 +101,9 @@ export default function MobileFriends() {
           </button>
           <button className="mf-ic" aria-label="Позвонить" onClick={() => voice.startCall(f)}>
             <Icon name="phone" size={18} />
+          </button>
+          <button className="mf-ic" aria-label={`Ещё действия с ${nameOf(f)}`} onClick={() => setProfile(f)}>
+            <Icon name="dots" size={18} />
           </button>
         </div>
       </div>
@@ -125,6 +132,9 @@ export default function MobileFriends() {
         </button>
         <button className="mf-ic" aria-label="Позвонить" onClick={() => voice.startCall(f)}>
           <Icon name="phone" size={18} />
+        </button>
+        <button className="mf-ic" aria-label={`Ещё действия с ${nameOf(f)}`} onClick={() => setProfile(f)}>
+          <Icon name="dots" size={18} />
         </button>
       </div>
     )
@@ -240,7 +250,7 @@ export default function MobileFriends() {
           )}
 
           <div className="m-sec-head">
-            <h2>{tab === 'online' ? 'В сети' : tab === 'favorites' ? 'Избранные' : 'Все друзья'}</h2>
+            <h2>{tab === 'online' ? 'В сети' : tab === 'favorites' ? 'Закреплённые' : 'Все друзья'}</h2>
             <span className="m-sec-link">{list.length}</span>
           </div>
           {list.length ? <div className="mf-list">{list.map(row)}</div> : <div className="m-empty">{emptyText}</div>}
@@ -305,11 +315,14 @@ export default function MobileFriends() {
               >
                 <Icon name="phone" size={16} /> Позвонить
               </button>
-              {/* Избранное живёт здесь: из строк списка меню ⋯ убрано, а профиль — и есть
+              {/* Закрепление живёт здесь: из строк списка меню ⋯ убрано, а профиль — и есть
                   «карточка действий» по тапу на друга. Подпись обновляется без закрытия. */}
-              <button className="mf-btn-ghost" onClick={() => data.toggleFavorite(profile.id)}>
+              <button
+                className={cx('mf-btn-ghost', favorites.has(profile.id) && 'pinned')}
+                onClick={() => data.toggleFavorite(profile.id)}
+              >
                 <Icon name="star" size={16} />{' '}
-                {favorites.has(profile.id) ? 'Убрать из избранного' : 'В избранное'}
+                {favorites.has(profile.id) ? 'Открепить' : 'Закрепить'}
               </button>
               <button className="mf-btn-ghost" onClick={() => handleRemove(profile)}>
                 Удалить

@@ -1,5 +1,17 @@
-import { describe, expect, it } from 'vitest'
-import { decryptFile, encryptFile, isEncrypted, safetyCodeFor } from './e2ee'
+import { describe, expect, it, vi } from 'vitest'
+import { api } from './api'
+import {
+  decryptFile,
+  encryptFile,
+  isEncrypted,
+  prepareRewrapForNewPassword,
+  publicKeyMatchesPrivate,
+  safetyCodeFor
+} from './e2ee'
+
+// Единственная зависимость e2ee от сети — «мои ключи». Подменяем её, чтобы проверить
+// решение о судьбе пары; всё остальное в модуле — чистая криптография.
+vi.mock('./api', () => ({ api: { keysMe: vi.fn() } }))
 
 // Покрыто ровно то, что самодостаточно: шифрование вложений личных сообщений
 // (ключ отдаётся и принимается напрямую) и предикат уже зашифрованной строки.
@@ -9,6 +21,26 @@ import { decryptFile, encryptFile, isEncrypted, safetyCodeFor } from './e2ee'
 // вариант с ArrayBufferLike, куда TypeScript включает и SharedArrayBuffer.
 const fileOf = (bytes: Uint8Array<ArrayBuffer>, type = 'image/png') =>
   new File([bytes], 'attachment.bin', { type })
+
+describe('соответствие пары E2EE-ключей', () => {
+  it('узнаёт публичный ключ, соответствующий сохранённому приватному ключу', async () => {
+    const pair = await crypto.subtle.generateKey(
+      { name: 'ECDH', namedCurve: 'P-256' },
+      true,
+      ['deriveKey', 'deriveBits']
+    )
+    const otherPair = await crypto.subtle.generateKey(
+      { name: 'ECDH', namedCurve: 'P-256' },
+      true,
+      ['deriveKey', 'deriveBits']
+    )
+    const publicKey = Buffer.from(await crypto.subtle.exportKey('spki', pair.publicKey)).toString('base64')
+    const otherPublicKey = Buffer.from(await crypto.subtle.exportKey('spki', otherPair.publicKey)).toString('base64')
+
+    await expect(publicKeyMatchesPrivate(pair.privateKey, publicKey)).resolves.toBe(true)
+    await expect(publicKeyMatchesPrivate(pair.privateKey, otherPublicKey)).resolves.toBe(false)
+  })
+})
 
 const bytesOf = async (blob: Blob) => new Uint8Array(await blob.arrayBuffer())
 
@@ -106,5 +138,28 @@ describe('код безопасности пары', () => {
 
   it('устойчив между вызовами (можно сверять в разное время)', async () => {
     expect(await safetyCodeFor(PUB_A, PUB_B)).toBe(await safetyCodeFor(PUB_A, PUB_B))
+  })
+})
+
+// В среде тестов (как и в браузере, где ключ не поднялся) приватного ключа на устройстве
+// нет — остаётся только создать новую пару. Для уже опубликованной пары это обрывает связь
+// со всей прежней перепиской, поэтому по умолчанию такой обмен обязан быть отказом:
+// молча ротировать ключ при обычной смене пароля нельзя, согласие даёт только
+// восстановление доступа (ForcedPasswordChange с allowNewKeyPair).
+describe('перешифровка приватного ключа под новый пароль', () => {
+  const PUB = 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEaGVsbG8td29ybGQtYQ=='
+
+  it('без явного согласия не подменяет уже опубликованную пару', async () => {
+    vi.mocked(api.keysMe).mockResolvedValue({ pubKey: PUB, encPrivKey: 'ZW5jcnlwdGVkLXByaXY=' })
+    await expect(prepareRewrapForNewPassword('my-new-password')).rejects.toThrow(
+      /Не удалось открыть ключ шифрования/
+    )
+  })
+
+  it('не подменяет пару и при половинчатом состоянии ключей на сервере', async () => {
+    vi.mocked(api.keysMe).mockResolvedValue({ pubKey: null, encPrivKey: 'ZW5jcnlwdGVkLXByaXY=' })
+    await expect(prepareRewrapForNewPassword('my-new-password')).rejects.toThrow(
+      /Не удалось открыть ключ шифрования/
+    )
   })
 })

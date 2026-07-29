@@ -6,6 +6,7 @@ import ExpandableAvatar from '../components/ui/ExpandableAvatar'
 import Modal from '../components/ui/Modal'
 import { Icon } from '../components/ui/Icon'
 import { cx } from '../lib/ui'
+import { sortFriendsPinnedFirst } from '../lib/friendSort'
 import { useAppData, type FriendRequest, type PersonUser } from '../app/AppData'
 import { useVoiceCtx } from '../app/VoiceProvider'
 import { useIsMobile } from '../lib/useIsMobile'
@@ -17,14 +18,14 @@ type Tab = 'all' | 'online' | 'favorites' | 'requests'
 const FILTERS: { key: Tab; label: string; icon: string }[] = [
   { key: 'all', label: 'Все друзья', icon: 'friends' },
   { key: 'online', label: 'В сети', icon: 'friends' },
-  { key: 'favorites', label: 'Избранные', icon: 'star' },
+  { key: 'favorites', label: 'Закреплённые', icon: 'star' },
   { key: 'requests', label: 'Заявки', icon: 'user-plus' },
 ]
 
 const TAB_TITLE: Record<Exclude<Tab, 'requests'>, string> = {
   all: 'Все друзья',
   online: 'В сети',
-  favorites: 'Избранные',
+  favorites: 'Закреплённые',
 }
 
 function isFriendsTab(v: unknown): v is Tab {
@@ -47,12 +48,12 @@ function DesktopFriends() {
   const [addName, setAddName] = useState('')
   const [addMsg, setAddMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [profile, setProfile] = useState<PersonUser | null>(null)
+  const [moreFor, setMoreFor] = useState<string | null>(null)
 
   const query = q.trim().toLowerCase()
-  const byName = (a: PersonUser, b: PersonUser) => nameOf(a).localeCompare(nameOf(b), 'ru')
   const match = (f: PersonUser) => !query || nameOf(f).toLowerCase().includes(query)
 
-  const allFriends = friends.filter(match).sort(byName)
+  const allFriends = sortFriendsPinnedFirst(friends.filter(match), favorites, nameOf)
   const onlineFriends = allFriends.filter((f) => online.has(f.id))
   const favFriends = allFriends.filter((f) => favorites.has(f.id))
   const list = tab === 'online' ? onlineFriends : tab === 'favorites' ? favFriends : allFriends
@@ -86,10 +87,78 @@ function DesktopFriends() {
   }
 
   // --- рендер-хелперы ---
-  // Кнопки «Профиль» и меню ⋯ убраны: профиль открывается кликом по самому другу
-  // (аватар+имя), а звонок/избранное/удаление — сразу иконками в ряду действий.
+  function renderFriendActions(f: PersonUser, instanceKey: string) {
+    const pinned = favorites.has(f.id)
+    const menuOpen = moreFor === instanceKey
+
+    return (
+      <div className="fr-row-actions">
+        <button type="button" className="fr-icon-btn fr-action-write" title="Написать" aria-label={`Написать ${nameOf(f)}`} onClick={() => openChat(f)}>
+          <Icon name="chat" size={18} />
+          <span>Написать</span>
+        </button>
+        <button type="button" className="fr-icon-btn fr-action-call" title="Позвонить" aria-label={`Позвонить ${nameOf(f)}`} onClick={() => voice.startCall(f)}>
+          <Icon name="phone" size={18} />
+        </button>
+        <div className="fr-more-wrap">
+          <button
+            type="button"
+            className={cx('fr-icon-btn', 'fr-action-more', menuOpen && 'active')}
+            title="Ещё"
+            aria-label={`Ещё действия с ${nameOf(f)}`}
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            onClick={() => setMoreFor((current) => (current === instanceKey ? null : instanceKey))}
+          >
+            <Icon name="dots" size={18} />
+          </button>
+          {menuOpen && (
+            <>
+              <button type="button" className="fr-more-backdrop" aria-label="Закрыть меню" onClick={() => setMoreFor(null)} />
+              <div className="fr-more-menu" role="menu" aria-label={`Действия с ${nameOf(f)}`}>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setProfile(f)
+                    setMoreFor(null)
+                  }}
+                >
+                  <Icon name="friends" size={16} /> Открыть профиль
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    data.toggleFavorite(f.id)
+                    setMoreFor(null)
+                  }}
+                >
+                  <Icon name="star" size={16} className={pinned ? 'fr-menu-star-pinned' : undefined} /> {pinned ? 'Открепить' : 'Закрепить'}
+                </button>
+                <div className="fr-more-divider" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="danger"
+                  onClick={() => {
+                    setMoreFor(null)
+                    void handleRemove(f)
+                  }}
+                >
+                  <Icon name="close" size={16} /> Удалить из друзей
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    )
+  }
+
   function renderCard(f: PersonUser) {
     const on = online.has(f.id)
+    const pinned = favorites.has(f.id)
     return (
       <div className="fr-card" key={f.id}>
         <button
@@ -101,21 +170,15 @@ function DesktopFriends() {
           <Avatar name={nameOf(f)} url={f.avatarUrl} size={52} online={on} />
           <div className="fr-card-meta">
             <div className="fr-card-name" title={nameOf(f)}>
-              {nameOf(f)}
+              <span>{nameOf(f)}</span>
+              {pinned && <Icon name="star" size={13} className="fr-star" />}
             </div>
             <div className={cx('fr-card-status', on && 'online')}>
               {on ? data.statusOf(f.id) || 'в сети' : data.lastSeenLabel(f.id, f.lastSeenAt)}
             </div>
           </div>
         </button>
-        <div className="fr-card-actions">
-          <button className="fr-icon-btn" title="Написать" onClick={() => openChat(f)}>
-            <Icon name="chat" size={18} />
-          </button>
-          <button className="fr-icon-btn" title="Позвонить" onClick={() => voice.startCall(f)}>
-            <Icon name="phone" size={18} />
-          </button>
-        </div>
+        <div className="fr-card-actions">{renderFriendActions(f, `online:${f.id}`)}</div>
       </div>
     )
   }
@@ -142,24 +205,7 @@ function DesktopFriends() {
             </div>
           </div>
         </button>
-        <div className="fr-row-actions">
-          <button className="fr-icon-btn" title="Написать" onClick={() => openChat(f)}>
-            <Icon name="chat" size={18} />
-          </button>
-          <button className="fr-icon-btn" title="Позвонить" onClick={() => voice.startCall(f)}>
-            <Icon name="phone" size={18} />
-          </button>
-          <button
-            className={cx('fr-icon-btn', fav && 'fav-on')}
-            title={fav ? 'Убрать из избранного' : 'В избранное'}
-            onClick={() => data.toggleFavorite(f.id)}
-          >
-            <Icon name="star" size={18} />
-          </button>
-          <button className="fr-icon-btn danger" title="Удалить из друзей" onClick={() => handleRemove(f)}>
-            <Icon name="close" size={18} />
-          </button>
-        </div>
+        {renderFriendActions(f, `list:${f.id}`)}
       </div>
     )
   }
@@ -208,7 +254,7 @@ function DesktopFriends() {
 
   function emptyText(): string {
     if (query) return 'Никого не нашлось'
-    if (tab === 'favorites') return 'Пока нет избранных. Отмечайте друзей звёздочкой.'
+    if (tab === 'favorites') return 'Пока нет закреплённых. Закрепляйте друзей звёздочкой.'
     if (tab === 'online') return 'Сейчас никого нет в сети'
     return 'Пока нет друзей. Добавьте кого-нибудь по логину.'
   }
@@ -219,7 +265,11 @@ function DesktopFriends() {
       <nav className="fr-filters">
         {FILTERS.map((f) => (
           <button key={f.key} className={cx('fr-filter', tab === f.key && 'active')} onClick={() => setTab(f.key)}>
-            {f.key === 'online' ? <span className="fr-dot" /> : <Icon name={f.icon} size={18} />}
+            {f.key === 'online' ? (
+              <span className="fr-dot" />
+            ) : (
+              <Icon name={f.icon} size={18} className={f.key === 'favorites' ? 'fr-filter-star' : undefined} />
+            )}
             <span className="fr-filter-label">{f.label}</span>
             <span className="fr-filter-count">{counts[f.key]}</span>
           </button>
@@ -249,7 +299,10 @@ function DesktopFriends() {
           <div className="fr-rp-item" key={f.id}>
             <Avatar name={nameOf(f)} url={f.avatarUrl} size={34} online />
             <div className="fr-rp-item-info">
-              <div className="fr-rp-item-name">{nameOf(f)}</div>
+              <div className="fr-rp-item-name">
+                <span>{nameOf(f)}</span>
+                {favorites.has(f.id) && <Icon name="star" size={12} className="fr-star" />}
+              </div>
               <div className="fr-rp-item-sub online">{data.statusOf(f.id) || 'в сети'}</div>
             </div>
           </div>
@@ -262,9 +315,9 @@ function DesktopFriends() {
       </div>
       <div className="fr-rp-card">
         <div className="fr-rp-head">
-          <Icon name="star" size={16} /> Избранные
+          <Icon name="star" size={16} /> Закреплённые
         </div>
-        <p className="fr-rp-text">Отмечайте друзей звёздочкой, чтобы держать их под рукой.</p>
+        <p className="fr-rp-text">Закрепляйте друзей звёздочкой, чтобы держать их выше остальных.</p>
         <button className="fr-rp-manage" onClick={() => setTab('favorites')}>
           <Icon name="sliders" size={16} /> Управление
         </button>
@@ -365,6 +418,12 @@ function DesktopFriends() {
                 }}
               >
                 <Icon name="phone" size={16} /> Позвонить
+              </button>
+              <button
+                className={cx('fr-btn-ghost', favorites.has(profile.id) && 'pinned')}
+                onClick={() => data.toggleFavorite(profile.id)}
+              >
+                <Icon name="star" size={16} /> {favorites.has(profile.id) ? 'Открепить' : 'Закрепить'}
               </button>
               <button className="fr-btn-ghost" onClick={() => handleRemove(profile)}>
                 Удалить из друзей

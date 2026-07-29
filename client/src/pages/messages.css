@@ -7,18 +7,31 @@
   flex: none;
   display: grid;
   place-items: center;
+  border: 1px solid transparent;
   border-radius: var(--r-sm);
-  background: var(--surface-2);
-  color: var(--text);
-  transition: background 0.14s, color 0.14s;
+  background: var(--brand-bg-tint);
+  color: color-mix(in srgb, var(--text) 96%, var(--text-muted));
+  transition:
+    background-color 0.14s ease,
+    border-color 0.14s ease,
+    box-shadow 0.14s ease,
+    color 0.14s ease,
+    transform 0.08s ease;
 }
-.ms-icon-btn:hover {
-  background: var(--surface-3);
-  color: var(--text-bright);
+.ms-icon-btn:hover,
+.ms-icon-btn:focus-visible {
+  border-color: var(--brand-ring);
+  background: var(--brand-soft);
+  color: var(--text);
+  box-shadow: 0 0 14px var(--brand-glow);
+  outline: none;
+  transform: translateY(-1px);
 }
 .ms-icon-btn.active {
-  background: var(--surface-3);
-  color: var(--brand);
+  border-color: var(--brand-ring);
+  background: var(--brand-soft);
+  color: var(--text);
+  box-shadow: 0 0 14px var(--brand-glow);
 }
 .ms-more-wrap {
   position: relative;
@@ -38,10 +51,10 @@
   gap: 2px;
   width: min(250px, calc(100vw - 24px));
   padding: 6px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--brand-ring);
   border-radius: var(--r-md);
   background: var(--surface-pop);
-  box-shadow: var(--sh-lg);
+  box-shadow: var(--sh-lg), 0 0 18px var(--brand-bg-tint);
   animation: msCtxPop 0.12s ease;
 }
 .ms-header-menu button {
@@ -63,8 +76,8 @@
 }
 .ms-header-menu button:hover,
 .ms-header-menu button:focus-visible {
-  background: var(--surface-2);
-  color: var(--text-bright);
+  background: var(--brand-bg-glow);
+  color: var(--brand);
   outline: none;
 }
 .ms-header-menu .ms-header-menu-danger {
@@ -74,6 +87,10 @@
 .ms-header-menu .ms-header-menu-danger:focus-visible {
   background: rgba(240, 67, 106, 0.12);
   color: var(--danger);
+}
+.ms-menu-star-pinned {
+  color: var(--text-muted);
+  fill: none;
 }
 .ms-common-server {
   display: flex;
@@ -533,7 +550,7 @@
 }
 @media (min-width: 769px) and (max-width: 1080px) {
   .ms-list-shell .page-right-toggle {
-    top: calc(var(--topnav-h) + var(--sp-5));
+    top: var(--sp-5);
   }
 }
 .ms-section {
@@ -569,11 +586,16 @@
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--r-lg);
+  transition:
+    background-color 0.16s ease,
+    border-color 0.16s ease,
+    box-shadow 0.16s ease;
 }
 .ms-convo:hover {
-  background: var(--surface-2);
-  border-color: var(--line-strong);
-  --dot-ring: var(--surface-2);
+  background: var(--brand-bg-tint);
+  border-color: var(--brand-ring);
+  box-shadow: inset 0 0 0 1px var(--brand-bg-glow);
+  --dot-ring: var(--brand-bg-tint);
 }
 /* Подсветка диалога с непрочитанными: брендовый левый кант + лёгкая заливка */
 .ms-convo.unread {
@@ -583,7 +605,7 @@
   box-shadow: inset 3px 0 0 var(--brand);
 }
 .ms-convo.unread:hover {
-  background: linear-gradient(90deg, var(--brand-soft), var(--surface-2));
+  background: linear-gradient(90deg, var(--brand-soft), var(--brand-bg-tint));
 }
 .ms-convo-main {
   flex: 1;
@@ -611,6 +633,11 @@
 }
 .ms-convo.unread .ms-convo-name {
   font-weight: 700;
+}
+.ms-convo-star {
+  flex: none;
+  color: var(--text-muted);
+  fill: none;
 }
 .ms-new-badge {
   flex: none;
@@ -671,34 +698,74 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 36px;
+  height: 38px;
   padding: 0 12px;
-  border-radius: var(--r-md);
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
   font-size: var(--fs-sm);
   font-weight: 600;
+  transition:
+    background-color 0.14s ease,
+    border-color 0.14s ease,
+    box-shadow 0.14s ease,
+    color 0.14s ease,
+    transform 0.08s ease;
 }
 .ms-act.write {
-  color: var(--brand);
-  background: var(--brand-soft);
+  color: color-mix(in srgb, var(--text) 96%, var(--text-muted));
+  border-color: var(--brand-ring);
+  background: var(--brand-bg-glow);
+  font-weight: 500;
 }
-.ms-act.write:hover {
+.ms-act.write:hover,
+.ms-act.write:focus-visible {
+  border-color: var(--brand-ring);
   background: var(--brand-soft);
-  filter: brightness(1.35);
+  color: var(--text);
+  box-shadow: 0 0 14px var(--brand-glow);
+  outline: none;
+  transform: translateY(-1px);
 }
 .ms-act.call,
-.ms-act.danger {
-  width: 36px;
+.ms-act.danger,
+.ms-act.more {
+  width: 38px;
   padding: 0;
 }
 /* Звонок — в том же оформлении, что и «Написать» (мягкая брендовая заливка);
    раньше был ярким градиентным пузырём из общего списка shell.css и выбивался из ряда */
 .ms-act.call {
-  color: var(--brand);
-  background: var(--brand-soft);
+  color: color-mix(in srgb, var(--text) 96%, var(--text-muted));
+  background: var(--brand-bg-tint);
+  border-color: color-mix(in srgb, var(--brand-ring) 45%, transparent);
 }
-.ms-act.call:hover {
+.ms-act.call:hover,
+.ms-act.call:focus-visible,
+.ms-act.more:hover,
+.ms-act.more:focus-visible,
+.ms-act.more.active {
+  border-color: var(--brand-ring);
   background: var(--brand-soft);
-  filter: brightness(1.35);
+  color: var(--text);
+  box-shadow: 0 0 14px var(--brand-glow);
+  outline: none;
+  transform: translateY(-1px);
+}
+.ms-act.more {
+  color: color-mix(in srgb, var(--text) 96%, var(--text-muted));
+  background: var(--brand-bg-tint);
+  border-color: color-mix(in srgb, var(--brand-ring) 45%, transparent);
+}
+.ms-icon-btn.ms-action-call,
+.ms-icon-btn.ms-action-more {
+  border-color: color-mix(in srgb, var(--brand-ring) 45%, transparent);
+}
+.ms-icon-btn.ms-action-call:hover,
+.ms-icon-btn.ms-action-call:focus-visible,
+.ms-icon-btn.ms-action-more:hover,
+.ms-icon-btn.ms-action-more:focus-visible,
+.ms-icon-btn.ms-action-more.active {
+  border-color: var(--brand-ring);
 }
 .ms-act.danger {
   color: var(--danger);
@@ -708,6 +775,31 @@
   color: #fff;
   background: var(--danger);
 }
+.ms-convo-menu {
+  top: calc(100% + 8px);
+  right: 0;
+}
+.ms-convo-menu::before {
+  content: '';
+  position: absolute;
+  top: -6px;
+  right: 12px;
+  width: 10px;
+  height: 10px;
+  border-top: 1px solid var(--brand-ring);
+  border-left: 1px solid var(--brand-ring);
+  background: var(--surface-pop);
+  transform: rotate(45deg);
+}
+.ms-convo:last-child .ms-convo-menu {
+  top: auto;
+  bottom: calc(100% + 8px);
+}
+.ms-convo:last-child .ms-convo-menu::before {
+  top: auto;
+  bottom: -6px;
+  transform: rotate(225deg);
+}
 /* Узкая центральная колонка (планшет/узкое окно): прячем подпись «Написать»,
    оставляем иконку — три кнопки в ряд не выдавливают текст диалога. */
 @media (max-width: 1240px) {
@@ -715,7 +807,7 @@
     display: none;
   }
   .ms-act.write {
-    width: 36px;
+    width: 38px;
     padding: 0;
   }
 }
@@ -1029,9 +1121,9 @@ button.ms-e2e:hover {
     padding-right: calc(var(--sp-8) - 1px + 38px + var(--sp-2));
   }
   /* Гамбургер — по вертикальному центру шапки диалога (шапка 64px, кнопка 38px),
-     иначе он с дефолтным top (topnav + sp-8) провисает ниже шапки, поверх ленты. */
+     позиция считается от начала содержимого PageShell, уже ниже верхней панели и баннера. */
   .ms-dlg-shell .page-right-toggle {
-    top: calc(var(--topnav-h) + 13px);
+    top: 13px;
   }
 }
 .ms-msgs {
@@ -1084,6 +1176,35 @@ button.ms-e2e:hover {
 .ms-row.own .ms-message {
   align-items: flex-end;
 }
+.ms-copy-action {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  margin-bottom: 4px;
+  padding: 5px 9px;
+  border: 1px solid color-mix(in srgb, var(--brand) 45%, var(--line));
+  border-radius: var(--r-sm);
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: 11px;
+  font-weight: 700;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+.ms-row.own .ms-copy-action,
+.gdm-row.own .ms-copy-action {
+  align-self: flex-end;
+}
+.ms-copy-action:hover {
+  border-color: var(--brand);
+  background: color-mix(in srgb, var(--brand) 22%, var(--surface-2));
+}
+.ms-copy-action.copied {
+  border-color: color-mix(in srgb, var(--online) 55%, var(--line));
+  background: color-mix(in srgb, var(--online) 14%, var(--surface-2));
+  color: var(--online);
+}
 .ms-message-more {
   display: grid;
   place-items: center;
@@ -1122,6 +1243,12 @@ button.ms-e2e:hover {
   font-size: var(--fs-md);
   line-height: 1.45;
   word-break: break-word;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.gdm-bubble {
+  user-select: text;
+  -webkit-user-select: text;
 }
 .ms-row.own .ms-bubble {
   border-bottom-left-radius: 14px;
@@ -1253,7 +1380,7 @@ button.ms-e2e:hover {
 .gdm-row.own .gdm-bubble.media-only {
   position: relative;
   max-width: 100%;
-  overflow: hidden;
+  overflow: clip;
   padding: 0;
   background: transparent;
 }
@@ -2291,6 +2418,9 @@ button.ms-e2e:hover {
 .chat-media-file-body b {
   color: var(--text-bright);
   font-size: var(--fs-sm);
+}
+.chat-media-link-card .chat-media-file-body b {
+  line-height: 1.25;
 }
 .chat-media-file-card > svg {
   flex: none;

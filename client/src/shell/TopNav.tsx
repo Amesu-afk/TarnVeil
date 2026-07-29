@@ -33,6 +33,8 @@ export default function TopNav() {
   const [createOpen, setCreateOpen] = useState(false)
   const [createFlow, setCreateFlow] = useState<CreateFlow | null>(null)
   const createWrap = useRef<HTMLDivElement>(null)
+  const [downloadOpen, setDownloadOpen] = useState(false)
+  const downloadWrap = useRef<HTMLDivElement>(null)
   const [userOpen, setUserOpen] = useState(false)
   const [statusDraft, setStatusDraft] = useState('')
   const userWrap = useRef<HTMLDivElement>(null)
@@ -58,6 +60,23 @@ export default function TopNav() {
     document.addEventListener('mousedown', onDoc)
     return () => document.removeEventListener('mousedown', onDoc)
   }, [createOpen])
+
+  // Выбор сборки приложения закрывается кликом вне меню или клавишей Escape.
+  useEffect(() => {
+    if (!downloadOpen) return
+    function onDoc(e: MouseEvent) {
+      if (downloadWrap.current && !downloadWrap.current.contains(e.target as Node)) setDownloadOpen(false)
+    }
+    function onKey(e: KeyboardEvent) {
+      if (e.key === 'Escape') setDownloadOpen(false)
+    }
+    document.addEventListener('mousedown', onDoc)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDoc)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [downloadOpen])
 
   // Закрытие меню пользователя по клику вне него
   useEffect(() => {
@@ -260,15 +279,57 @@ export default function TopNav() {
 
       <div className="topnav-actions">
         {!Capacitor.isNativePlatform() && (
-          <a
-            className="icon-btn download"
-            href={fileUrl('/download/tarnveil.apk')}
-            download
-            title="Скачать приложение для Android"
-            aria-label="Скачать приложение для Android"
-          >
-            <Icon name="download" />
-          </a>
+          <div className="topnav-download" ref={downloadWrap}>
+            <button
+              type="button"
+              className={cx('icon-btn download', downloadOpen && 'active')}
+              title="Скачать приложение"
+              aria-label="Выбрать версию приложения"
+              aria-haspopup="menu"
+              aria-expanded={downloadOpen}
+              onClick={() => {
+                setDownloadOpen((open) => !open)
+                setCreateOpen(false)
+                setNotifOpen(false)
+                setUserOpen(false)
+              }}
+            >
+              <Icon name="download" />
+            </button>
+            {downloadOpen && (
+              <div className="download-menu" role="menu" aria-label="Версии приложения">
+                <div className="download-menu-title">Скачать TarnVeil</div>
+                <a
+                  className="download-menu-item"
+                  href={fileUrl('/download/tarnveil.apk')}
+                  download
+                  role="menuitem"
+                  onClick={() => setDownloadOpen(false)}
+                >
+                  <span className="download-menu-icon mobile"><Icon name="smartphone" size={20} /></span>
+                  <span className="download-menu-copy">
+                    <b>Мобильная версия</b>
+                    <small>Android · APK</small>
+                  </span>
+                  <Icon name="download" size={17} />
+                </a>
+                <a
+                  className="download-menu-item"
+                  href={fileUrl('/download/tarnveil-tauri-setup.exe')}
+                  download
+                  role="menuitem"
+                  onClick={() => setDownloadOpen(false)}
+                >
+                  <span className="download-menu-icon desktop"><Icon name="monitor" size={20} /></span>
+                  <span className="download-menu-copy">
+                    <b>Версия для компьютера</b>
+                    <small>Windows · установщик</small>
+                  </span>
+                  <Icon name="download" size={17} />
+                </a>
+              </div>
+            )}
+          </div>
         )}
         <ThemePicker />
         <div className="topnav-notif" ref={notifWrap}>
