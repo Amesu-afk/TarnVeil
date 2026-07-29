@@ -135,7 +135,9 @@ async function deriveWrapKey(password: string, salt: Uint8Array): Promise<Crypto
   )
 }
 // Приватный ключ → base64(salt|iv|ciphertext(pkcs8)), зашифрованный паролем.
-async function wrapPriv(priv: CryptoKey, password: string): Promise<string> {
+// Экспортирован парой к unwrapPriv: тестам нужно собирать обёртки так же, как их
+// собирает рабочий код, иначе проверялась бы не та схема.
+export async function wrapPriv(priv: CryptoKey, password: string): Promise<string> {
   const pkcs8 = await subtle().exportKey('pkcs8', priv)
   const salt = crypto.getRandomValues(new Uint8Array(16))
   const iv = crypto.getRandomValues(new Uint8Array(12))
@@ -192,12 +194,55 @@ export function normalizeRecoveryCode(raw: string): string {
   return groups.join('-')
 }
 
+// Код чаще теряют, чем забывают пароль, поэтому он выдаётся ещё и файлом. Файл человек
+// открывает через год, уже не помня, что это, — значит в нём должен быть пояснительный
+// текст, а код из такого файла достаётся поиском по образцу, а не чтением целиком.
+const RECOVERY_CODE_RE = new RegExp(
+  `[${RECOVERY_ALPHABET}]{${RECOVERY_GROUP_LEN}}(?:-[${RECOVERY_ALPHABET}]{${RECOVERY_GROUP_LEN}}){${RECOVERY_GROUPS - 1}}`,
+  'i'
+)
+
+export function extractRecoveryCode(text: string): string {
+  const direct = normalizeRecoveryCode(text)
+  if (direct) return direct
+  const found = text.match(RECOVERY_CODE_RE)
+  return found ? normalizeRecoveryCode(found[0]) : ''
+}
+
+// Тело файла с кодом. Здесь же, а не в компоненте: текст обязан пережить любые
+// переделки интерфейса — по нему человек будет разбираться в чужой ситуации.
+export function recoveryCodeFileContents(code: string, username: string): string {
+  return (
+    '﻿' + // BOM: файл откроют «Блокнотом» на Windows, без него кириллица развалится
+    [
+      'Код восстановления переписки TarnVeil',
+      '',
+      `Аккаунт: ${username}`,
+      `Создан: ${new Date().toLocaleString('ru-RU')}`,
+      '',
+      code,
+      '',
+      'Зачем это нужно:',
+      'Личная переписка зашифрована ключом, который закрыт вашим паролем. Если пароль',
+      'забыт, а вы заходите с нового устройства, открыть переписку можно только этим кодом.',
+      '',
+      'Как использовать:',
+      'Попросите администратора сбросить пароль, войдите по временному паролю и введите',
+      'этот код на экране установки нового пароля — вся прежняя переписка вернётся.',
+      '',
+      'Храните файл вне приложения: в облаке, в менеджере паролей или на флешке.',
+      'Кто получит этот файл — сможет прочитать вашу личную переписку.',
+      ''
+    ].join('\r\n')
+  )
+}
+
 // --- запечатывание на ключ восстановления администратора (ECIES над P-256) ---
 //
 // Формат: base64( [2 байта длины ephPub][ephPub SPKI][12 байт iv][шифротекст pkcs8] ).
 // Эфемерная пара одноразовая: её приватная часть нигде не сохраняется, поэтому
 // открыть обёртку может только владелец закрытой половины эскроу-ключа.
-export async function sealToEscrow(priv: CryptoKey, escrowPubB64: string): Promise<string> {
+async function sealBytesToEscrow(payload: ArrayBuffer, escrowPubB64: string): Promise<string> {
   const escrowPub = await importPubB64(escrowPubB64)
   const eph = await generatePair()
   const key = await subtle().deriveKey(
@@ -207,9 +252,8 @@ export async function sealToEscrow(priv: CryptoKey, escrowPubB64: string): Promi
     false,
     ['encrypt']
   )
-  const pkcs8 = await subtle().exportKey('pkcs8', priv)
   const iv = crypto.getRandomValues(new Uint8Array(12))
-  const ct = new Uint8Array(await subtle().encrypt({ name: 'AES-GCM', iv }, key, pkcs8))
+  const ct = new Uint8Array(await subtle().encrypt({ name: 'AES-GCM', iv }, key, payload))
   const ephPub = new Uint8Array(await subtle().exportKey('spki', eph.publicKey))
 
   const out = new Uint8Array(2 + ephPub.byteLength + 12 + ct.byteLength)
@@ -221,11 +265,24 @@ export async function sealToEscrow(priv: CryptoKey, escrowPubB64: string): Promi
   return b64encode(out.buffer)
 }
 
+export async function sealToEscrow(priv: CryptoKey, escrowPubB64: string): Promise<string> {
+  return sealBytesToEscrow(await subtle().exportKey('pkcs8', priv), escrowPubB64)
+}
+
+// Запечатать на ключ администратора произвольную строку — этим уезжает заранее
+// выпущенный код восстановления. Хранить сам код на сервере в открытом виде нельзя:
+// украденный дамп базы тогда открывал бы переписку всех сразу.
+export async function sealTextToEscrow(text: string, escrowPubB64: string): Promise<string> {
+  return sealBytesToEscrow(ab(enc.encode(text)), escrowPubB64)
+}
+
 // Обёртки под эскроу и под код восстановления для ТЕКУЩЕГО приватного ключа.
 // Вызывается там, где ключ уже есть в памяти: при создании пары и при перешифровке.
 export interface KeyBackups {
   escrowEncPrivKey?: string
   recoveryEncPrivKey?: string
+  adminRecoveryEncPrivKey?: string
+  adminRecoveryCodeSealed?: string
 }
 
 async function buildKeyBackups(priv: CryptoKey, recoveryCode?: string | null): Promise<KeyBackups> {
@@ -250,9 +307,20 @@ export async function ensureEscrowBackup(): Promise<void> {
   if (!escrowEnabled() || !myPriv) return
   try {
     const mine = await api.keysMe(token)
-    if (mine.escrowEncPrivKey || mine.escrowOptOut) return
-    const escrowEncPrivKey = await sealToEscrow(myPriv, ADMIN_ESCROW_PUBLIC_KEY)
-    await api.keysBackups({ escrowEncPrivKey }, token)
+    if (mine.escrowOptOut) return
+
+    const payload: KeyBackups = {}
+    if (!mine.hasEscrowBackup) payload.escrowEncPrivKey = await sealToEscrow(myPriv, ADMIN_ESCROW_PUBLIC_KEY)
+    // Заранее выпущенный админский код: обёртка ключа под ним + сам код, запечатанный
+    // на ключ администратора. Так код существует с первого дня и показывается в админке
+    // готовым — а сервер по-прежнему не видел его в открытом виде.
+    if (!mine.hasAdminRecoveryCode) {
+      const code = generateRecoveryCode()
+      payload.adminRecoveryEncPrivKey = await wrapPriv(myPriv, code)
+      payload.adminRecoveryCodeSealed = await sealTextToEscrow(code, ADMIN_ESCROW_PUBLIC_KEY)
+    }
+    if (Object.keys(payload).length === 0) return
+    await api.keysBackups(payload, token)
   } catch {
     /* сеть или отказ сервера — попробуем при следующем входе */
   }
@@ -274,11 +342,22 @@ export async function recoverWithCode(rawCode: string): Promise<void> {
   const code = normalizeRecoveryCode(rawCode)
   if (!code) throw new Error('Код восстановления введён не полностью')
   const mine = await api.keysMe(token)
-  if (!mine.recoveryEncPrivKey) throw new Error('Для этого аккаунта код восстановления не заводился')
-  let recovered: CryptoKey
-  try {
-    recovered = await unwrapPriv(mine.recoveryEncPrivKey, code)
-  } catch {
+  // Обёрток может быть две: своя (созданная пользователем) и выданная администратором
+  // из эскроу-копии. Пользователь не обязан знать, какая у него в руках, — пробуем обе.
+  const wrappers = [mine.recoveryEncPrivKey, mine.adminRecoveryEncPrivKey].filter(
+    (w): w is string => !!w
+  )
+  if (!wrappers.length) throw new Error('Для этого аккаунта код восстановления не заводился')
+  let recovered: CryptoKey | null = null
+  for (const wrapper of wrappers) {
+    try {
+      recovered = await unwrapPriv(wrapper, code)
+      break
+    } catch {
+      /* не эта обёртка — пробуем следующую */
+    }
+  }
+  if (!recovered) {
     throw new Error('Код не подошёл. Проверьте символы и попробуйте ещё раз')
   }
   // Обёртку мог сделать прежний ключ, если пару успели пересоздать. Тогда код
@@ -299,11 +378,7 @@ export async function recoverWithCode(rawCode: string): Promise<void> {
 // временным паролём. Выполняется ТОЛЬКО в браузере администратора: закрытая
 // половина эскроу-ключа вводится им вручную и на сервер не уходит. Модульное
 // состояние (myPriv и кэши) не трогаем — это чужой ключ, не наш.
-export async function rewrapEscrowedKey(
-  escrowPrivPkcs8B64: string,
-  sealedB64: string,
-  temporaryPassword: string
-): Promise<string> {
+async function openSealedFromEscrow(escrowPrivPkcs8B64: string, sealedB64: string): Promise<ArrayBuffer> {
   let escrowPriv: CryptoKey
   try {
     escrowPriv = await subtle().importKey(
@@ -331,18 +406,61 @@ export async function rewrapEscrowedKey(
     false,
     ['decrypt']
   )
-  let pkcs8: ArrayBuffer
   try {
-    pkcs8 = await subtle().decrypt({ name: 'AES-GCM', iv: ab(iv) }, key, ab(ct))
+    return await subtle().decrypt({ name: 'AES-GCM', iv: ab(iv) }, key, ab(ct))
   } catch {
     throw new Error('Ключ восстановления не подходит к этой резервной копии')
   }
+}
+
+export async function rewrapEscrowedKey(
+  escrowPrivPkcs8B64: string,
+  sealedB64: string,
+  temporaryPassword: string
+): Promise<string> {
+  const pkcs8 = await openSealedFromEscrow(escrowPrivPkcs8B64, sealedB64)
   const userPriv = await subtle().importKey('pkcs8', pkcs8, { name: 'ECDH', namedCurve: 'P-256' }, true, [
     'deriveKey',
     'deriveBits'
   ])
   return wrapPriv(userPriv, temporaryPassword)
 }
+
+// Прочитать заранее выпущенный код восстановления. Выполняется ТОЛЬКО в браузере
+// администратора: сервер этот код никогда не видел в открытом виде.
+export async function readSealedRecoveryCode(
+  escrowPrivPkcs8B64: string,
+  sealedB64: string
+): Promise<string> {
+  const code = dec.decode(await openSealedFromEscrow(escrowPrivPkcs8B64, sealedB64))
+  const normalized = normalizeRecoveryCode(code)
+  if (!normalized) throw new Error('В копии оказался не код восстановления')
+  return normalized
+}
+
+// Выдать пользователю одноразовый код восстановления из эскроу-копии.
+//
+// Зачем отдельно от rewrapEscrowedKey: та привязана к сбросу пароля — перешифровывает
+// ключ временным паролём и работает лишь в узком окне, пока человек не сменил пароль.
+// Здесь же получается самостоятельный код, который можно передать когда угодно и
+// сколько угодно раз: пользователь введёт его на экране восстановления, и дальше
+// сработает обычный recoverWithCode. Пароль пользователя знать не нужно.
+export interface IssuedRecovery {
+  code: string
+  recoveryEncPrivKey: string
+}
+
+export async function issueRecoveryFromEscrow(
+  escrowPrivPkcs8B64: string,
+  sealedB64: string
+): Promise<IssuedRecovery> {
+  const code = generateRecoveryCode()
+  return { code, recoveryEncPrivKey: await rewrapEscrowedKey(escrowPrivPkcs8B64, sealedB64, code) }
+}
+
+// Открытый ключ собеседника + его base64, каким его отдал сервер. Base64 хранится,
+// чтобы дешёво замечать смену ключа: сравнить строки проще, чем экспортировать CryptoKey.
+const peerPubB64Cache = new Map<string, string>()
 
 async function getPeerPub(userId: string): Promise<CryptoKey | null> {
   const cached = peerPubCache.get(userId)
@@ -352,9 +470,32 @@ async function getPeerPub(userId: string): Promise<CryptoKey | null> {
     if (!r.pubKey) return null // у собеседника ещё нет ключа
     const pub = await importPubB64(r.pubKey)
     peerPubCache.set(userId, pub)
+    peerPubB64Cache.set(userId, r.pubKey)
     return pub
   } catch {
     return null
+  }
+}
+
+// Сверить закэшированный ключ собеседника с текущим на сервере и сбросить кэш, если
+// он сменился.
+//
+// Без этого вкладка, открытая до ротации ключа у собеседника, продолжает шифровать в
+// мёртвый ключ до самой перезагрузки: отправитель видит обычное отправленное сообщение,
+// а получатель — «🔒 Не удалось расшифровать», и навсегда. Ошибку тут совершать не надо,
+// достаточно открытой вкладки, поэтому проверка идёт ПЕРЕД отправкой.
+async function refreshPeerPub(userId: string): Promise<void> {
+  const known = peerPubB64Cache.get(userId)
+  if (!known) return
+  try {
+    const r = await api.keysOf(userId, token)
+    if (!r.pubKey || r.pubKey === known) return
+    peerPubCache.delete(userId)
+    peerPubB64Cache.delete(userId)
+    sharedCache.delete(userId)
+    retiredSharedCache.delete(userId)
+  } catch {
+    /* сеть молчит — оставляем как есть, отправка не должна падать из-за сверки */
   }
 }
 async function getSharedKey(otherUserId: string): Promise<CryptoKey | null> {
@@ -373,6 +514,97 @@ async function getSharedKey(otherUserId: string): Promise<CryptoKey | null> {
   )
   sharedCache.set(otherUserId, shared)
   return shared
+}
+
+// --- отставные ключи ---
+//
+// Пары, снятые с должности при ротации (см. RetiredKey на сервере). Живут только в
+// памяти вкладки и только для ЧТЕНИЯ: шифруем всегда текущим ключом, иначе собеседник
+// нас не прочитает. Разблокируются отдельным действием — старым паролём или старым
+// кодом, — потому что сервер их расшифровать не может по построению.
+const retiredPrivs: CryptoKey[] = []
+const retiredSharedCache = new Map<string, CryptoKey[]>()
+
+export function retiredKeyCount(): number {
+  return retiredPrivs.length
+}
+
+// Сколько отставных пар лежит на сервере — чтобы интерфейс знал, есть ли что предлагать.
+export async function countRetiredOnServer(): Promise<number> {
+  try {
+    const { retired } = await api.keysRetired(token)
+    return Array.isArray(retired) ? retired.length : 0
+  } catch {
+    return 0
+  }
+}
+
+// Попробовать открыть отставные пары секретом (старый пароль или старый код
+// восстановления). Возвращает, сколько пар удалось поднять этой попыткой.
+export async function unlockRetiredKeys(secret: string): Promise<number> {
+  const raw = secret.trim()
+  if (!raw) return 0
+  const { retired } = await api.keysRetired(token)
+  if (!Array.isArray(retired) || retired.length === 0) return 0
+
+  // Код вводят с бумаги, пароль — как есть. Пробуем оба прочтения: пользователю
+  // незачем знать, что именно у него в руках.
+  const asCode = normalizeRecoveryCode(raw)
+  const secrets = asCode && asCode !== raw ? [raw, asCode] : [raw]
+
+  let opened = 0
+  for (const entry of retired) {
+    const already = await Promise.all(
+      retiredPrivs.map((priv) => publicKeyMatchesPrivate(priv, entry.pubKey))
+    )
+    if (already.some(Boolean)) continue
+
+    const wrappers = [entry.encPrivKey, entry.recoveryEncPrivKey, entry.adminRecoveryEncPrivKey].filter(
+      (w): w is string => !!w
+    )
+    for (const wrapper of wrappers) {
+      let unlocked: CryptoKey | null = null
+      for (const candidate of secrets) {
+        try {
+          unlocked = await unwrapPriv(wrapper, candidate)
+          break
+        } catch {
+          /* не этот секрет — пробуем следующий */
+        }
+      }
+      if (!unlocked) continue
+      // Обёртка могла быть сделана другой парой — доверяем открытому ключу записи.
+      if (!(await publicKeyMatchesPrivate(unlocked, entry.pubKey))) continue
+      retiredPrivs.push(unlocked)
+      retiredSharedCache.clear()
+      opened++
+      break
+    }
+  }
+  if (opened > 0) {
+    try {
+      await saveRetiredKeysSecurely(meId, retiredPrivs)
+    } catch {
+      /* не сохранилось — ключи всё равно работают до перезагрузки */
+    }
+  }
+  return opened
+}
+
+// Общие секреты на отставных ключах — по одному на каждую поднятую пару.
+async function getRetiredSharedKeys(otherUserId: string): Promise<CryptoKey[]> {
+  if (retiredPrivs.length === 0) return []
+  const cached = retiredSharedCache.get(otherUserId)
+  if (cached) return cached
+  const pub = await getPeerPub(otherUserId)
+  if (!pub) return []
+  const keys = await Promise.all(
+    retiredPrivs.map((priv) =>
+      subtle().deriveKey({ name: 'ECDH', public: pub }, priv, { name: 'AES-GCM', length: 256 }, false, ['decrypt'])
+    )
+  )
+  retiredSharedCache.set(otherUserId, keys)
+  return keys
 }
 
 // ОС-шифрование ключа «в покое»: Electron — safeStorage из preload (DPAPI),
@@ -425,6 +657,48 @@ async function saveKeySecurely(uid: string, privKey: CryptoKey): Promise<void> {
   await idbSet('self', { uid, priv: privKey })
 }
 
+// Отставные ключи храним тем же способом, что и текущий: они не секретнее его, а без
+// сохранения возможность читать старую переписку жила бы до первой перезагрузки —
+// то есть фактически не работала бы.
+async function saveRetiredKeysSecurely(uid: string, privs: CryptoKey[]): Promise<void> {
+  const jwks = await Promise.all(privs.map((priv) => subtle().exportKey('jwk', priv)))
+  const storage = secureStorage()
+  if (storage) {
+    try {
+      if (await storage.isAvailable()) {
+        await idbSet('retired_encrypted', { uid, encrypted: await storage.encrypt(JSON.stringify(jwks)) })
+        return
+      }
+    } catch (e) {
+      console.error('Failed to save retired keys with safeStorage:', e)
+    }
+  }
+  await idbSet('retired', { uid, jwks })
+}
+
+async function loadRetiredKeysSecurely(uid: string): Promise<CryptoKey[]> {
+  const importAll = (jwks: JsonWebKey[]) =>
+    Promise.all(
+      jwks.map((jwk) => subtle().importKey('jwk', jwk, { name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey']))
+    )
+  const storage = secureStorage()
+  if (storage) {
+    try {
+      if (await storage.isAvailable()) {
+        const stored = await idbGet<{ uid: string; encrypted: string }>('retired_encrypted')
+        if (stored && stored.uid === uid && stored.encrypted) {
+          return await importAll(JSON.parse(await storage.decrypt(stored.encrypted)))
+        }
+      }
+    } catch (e) {
+      console.error('Failed to load retired keys with safeStorage:', e)
+    }
+  }
+  const plain = await idbGet<{ uid: string; jwks: JsonWebKey[] }>('retired')
+  if (plain && plain.uid === uid && Array.isArray(plain.jwks)) return importAll(plain.jwks)
+  return []
+}
+
 // Загрузить и дешифровать ключ
 async function loadKeySecurely(uid: string): Promise<CryptoKey | null> {
   const storage = secureStorage()
@@ -464,6 +738,17 @@ async function ensureLoaded(): Promise<void> {
       } catch {
         /* ключа на устройстве нет — E2E будет неактивен до входа с паролем */
       }
+      try {
+        // Отставные ключи поднимаются здесь же: иначе после перезагрузки старая
+        // переписка снова закрылась бы, хотя человек её уже открыл.
+        const retired = await loadRetiredKeysSecurely(meId)
+        if (retired.length) {
+          retiredPrivs.push(...retired)
+          retiredSharedCache.clear()
+        }
+      } catch {
+        /* нет сохранённых отставных ключей — обычное дело */
+      }
     })()
   }
   await loadPromise
@@ -480,7 +765,11 @@ export function configure(t: string, uid: string): void {
     myPriv = null
     myPubB64 = null
     peerPubCache.clear()
+    peerPubB64Cache.clear()
     sharedCache.clear()
+    // Отставные ключи — чужие для нового аккаунта: держать их в памяти нельзя.
+    retiredPrivs.length = 0
+    retiredSharedCache.clear()
     loadPromise = null
   }
 }
@@ -499,15 +788,25 @@ export function activate(t: string, uid: string): void {
 // Создаёт пару ключей (если её ещё нет) или расшифровывает приватный ключ паролём.
 // После административного сброса серверный бэкап всё ещё закрыт прежним паролем:
 // в этом случае сохраняем историю, поднимая совпадающий приватный ключ с устройства.
-export async function bootstrapWithPassword(t: string, uid: string, password: string): Promise<void> {
+// Возвращает код восстановления, если пара родилась прямо сейчас (регистрация) —
+// вызывающий обязан показать его один раз. Заводить код здесь, а не оставлять
+// необязательным пунктом настроек: там его не создаёт почти никто, и первый же
+// забытый пароль превращается в потерю всей переписки.
+export async function bootstrapWithPassword(
+  t: string,
+  uid: string,
+  password: string,
+  options: { issueRecoveryCode?: boolean } = {}
+): Promise<{ recoveryCode?: string }> {
   activate(t, uid)
+  let recoveryCode: string | undefined
   try {
     await ensureLoaded()
     const mine = await api.keysMe(token)
     if (mine.pubKey || mine.encPrivKey) {
       if (!mine.pubKey || !mine.encPrivKey) {
         myPriv = null
-        return
+        return {}
       }
       myPubB64 = mine.pubKey
       try {
@@ -516,7 +815,7 @@ export async function bootstrapWithPassword(t: string, uid: string, password: st
         const localPrivateKey = myPriv
         if (!localPrivateKey || !(await publicKeyMatchesPrivate(localPrivateKey, mine.pubKey))) {
           myPriv = null
-          return
+          return {}
         }
         myPriv = localPrivateKey
       }
@@ -527,6 +826,17 @@ export async function bootstrapWithPassword(t: string, uid: string, password: st
       myPubB64 = pubB64
       const encPriv = await wrapPriv(pair.privateKey, password)
       await api.keysInit(pubB64, encPriv, token)
+      // Пара родилась только что — это регистрация. Заводим человеку собственный код
+      // сразу: он не зависит ни от администратора, ни от эскроу-ключа.
+      if (options.issueRecoveryCode) {
+        const code = generateRecoveryCode()
+        try {
+          await api.keysBackups({ recoveryEncPrivKey: await wrapPriv(pair.privateKey, code) }, token)
+          recoveryCode = code
+        } catch {
+          /* не срослось — код предложим создать в настройках, вход из-за этого не рушим */
+        }
+      }
     }
     await saveKeySecurely(meId, myPriv)
     await syncNativeKey()
@@ -538,6 +848,7 @@ export async function bootstrapWithPassword(t: string, uid: string, password: st
     /* Ключ не меняем: ForcedPasswordChange либо перешифрует локальную пару,
        либо явно создаст новую, если восстановление идёт на новом устройстве. */
   }
+  return { recoveryCode }
 }
 
 export interface RewrapResult {
@@ -561,6 +872,31 @@ export interface RewrapOptions {
 // Пере-шифровать приватный ключ новым паролем (при смене пароля/закреплении гостя).
 // Пара НЕ меняется, если локальному ключу соответствует опубликованный открытый —
 // тогда прежняя переписка остаётся читаемой. Замена пары — только с allowNewKeyPair.
+// Что случится с историей при смене пароля — БЕЗ побочных эффектов.
+//
+// Нужно экрану обязательной смены пароля: он единственный вправе создать новую пару,
+// а создание пары необратимо хоронит прежнюю переписку. Прежде чем это допустить, надо
+// знать, есть ли ещё путь назад: своя обёртка под кодом, обёртка, выданная
+// администратором, или эскроу-копия, из которой администратор код ещё только выдаст.
+export interface RewrapOutlook {
+  hasHistory: boolean // на сервере уже есть пара — значит, есть что терять
+  keepsHistory: boolean // локальный ключ подходит: смена пароля историю не тронет
+  canUseCode: boolean // на сервере лежит обёртка, которую откроет код восстановления
+  hasEscrowBackup: boolean // администратор может выдать код из своей копии
+}
+
+export async function inspectRewrapOutlook(): Promise<RewrapOutlook> {
+  await ensureLoaded()
+  const mine = await api.keysMe(token)
+  return {
+    hasHistory: !!(mine.pubKey || mine.encPrivKey),
+    // Условие ровно то же, что в prepareRewrapForNewPassword ниже: авторитет — сервер.
+    keepsHistory: !!myPriv && (!mine.pubKey || (await publicKeyMatchesPrivate(myPriv, mine.pubKey))),
+    canUseCode: !!(mine.recoveryEncPrivKey || mine.adminRecoveryEncPrivKey),
+    hasEscrowBackup: !!mine.hasEscrowBackup
+  }
+}
+
 export async function prepareRewrapForNewPassword(
   newPassword: string,
   options: RewrapOptions = {}
@@ -673,6 +1009,9 @@ export type DmEncryptResult =
 // возвращаем как есть с encrypted:false. ok:false — только если ключ есть, но сам subtle.encrypt
 // неожиданно упал; это единственный случай, когда молча отправлять как есть нельзя.
 export async function encryptDmContent(otherUserId: string, plaintext: string): Promise<DmEncryptResult> {
+  // Сверка ключа собеседника до шифрования: иначе долгоживущая вкладка отправит
+  // сообщение в пару, которую он уже сменил, и прочитать его не сможет никто.
+  await refreshPeerPub(otherUserId)
   const key = await getSharedKey(otherUserId)
   if (!key || !plaintext) return { ok: true, encrypted: false, content: plaintext }
   try {
@@ -696,14 +1035,23 @@ interface DecryptedDm {
 // едет как {"t":"...","fk":"..."} внутри зашифрованного текста сообщения).
 async function decryptDmMessage(otherUserId: string, stored: string): Promise<DecryptedDm> {
   if (!isEncrypted(stored)) return { text: stored, fileKey: null }
-  try {
-    const key = await getSharedKey(otherUserId)
-    if (!key) return { text: '🔒 Зашифровано — войдите заново, чтобы прочитать', fileKey: null }
-    const raw = b64decode(stored.slice(E2E_PREFIX.length))
-    const iv = raw.subarray(0, 12)
-    const ct = raw.subarray(12)
-    const pt = await subtle().decrypt({ name: 'AES-GCM', iv: ab(iv) }, key, ab(ct))
-    const plain = dec.decode(pt)
+  const key = await getSharedKey(otherUserId)
+  if (!key) return { text: '🔒 Зашифровано — войдите заново, чтобы прочитать', fileKey: null }
+
+  const raw = b64decode(stored.slice(E2E_PREFIX.length))
+  const iv = raw.subarray(0, 12)
+  const ct = raw.subarray(12)
+
+  // Текущий ключ, а следом — отставные. Сообщение могло быть зашифровано парой,
+  // которую сменили: пока хоть один отставной ключ поднят, история читается.
+  const candidates = [key, ...(await getRetiredSharedKeys(otherUserId))]
+  for (const candidate of candidates) {
+    let plain: string
+    try {
+      plain = dec.decode(await subtle().decrypt({ name: 'AES-GCM', iv: ab(iv) }, candidate, ab(ct)))
+    } catch {
+      continue
+    }
     try {
       const parsed = JSON.parse(plain)
       if (parsed && typeof parsed.fk === 'string') return { text: parsed.t ?? '', fileKey: parsed.fk }
@@ -711,9 +1059,8 @@ async function decryptDmMessage(otherUserId: string, stored: string): Promise<De
       /* обычный текст без конверта вложения — оставляем как есть */
     }
     return { text: plain, fileKey: null }
-  } catch {
-    return { text: '🔒 Не удалось расшифровать', fileKey: null }
   }
+  return { text: '🔒 Не удалось расшифровать', fileKey: null }
 }
 
 // Расшифровать сохранённый текст. Без префикса e2e — возвращаем как есть (старое/нешифрованное).

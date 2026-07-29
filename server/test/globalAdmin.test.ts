@@ -137,4 +137,94 @@ describe('глобальная роль администратора', () => {
     expect(newLogin.statusCode).toBe(200)
     expect(newLogin.json()).toMatchObject({ user: { mustChangePassword: false } })
   })
+
+  // Выдача кода восстановления — отдельное действие, не привязанное к сбросу пароля.
+  // Смысл именно в этом: администратор может вернуть человеку переписку и через неделю
+  // после сброса, а не только в те секунды, пока стоит mustChangePassword.
+  describe('выдача кода восстановления из эскроу-копии', () => {
+    let codeTarget: TestUser
+
+    beforeAll(async () => {
+      await promoteToGlobalAdmin(legacyNamedUser)
+      codeTarget = await registerUser(app)
+      await prisma.user.update({
+        where: { id: codeTarget.id },
+        data: {
+          pubKey: 'cHVibGljLWtleQ==',
+          encPrivKey: 'ZW5jcnlwdGVkLXByaXZhdGUta2V5',
+          escrowEncPrivKey: 'ZXNjcm93LWNvcHk=',
+          recoveryEncPrivKey: 'b3duLWNvZGUtd3JhcHBlcg=='
+        }
+      })
+    })
+
+    it('отдаёт администратору эскроу-копию для расшифровки в его браузере', async () => {
+      const res = await app.inject({
+        method: 'GET',
+        url: `/admin/users/${codeTarget.id}/key-backup`,
+        headers: authHeader(legacyNamedUser)
+      })
+      expect(res.statusCode).toBe(200)
+      expect(res.json()).toMatchObject({
+        escrowEncPrivKey: 'ZXNjcm93LWNvcHk=',
+        hasKeyPair: true,
+        hasOwnRecoveryCode: true
+      })
+    })
+
+    it('не отдаёт копию ключа обычному пользователю', async () => {
+      const res = await app.inject({
+        method: 'GET',
+        url: `/admin/users/${codeTarget.id}/key-backup`,
+        headers: authHeader(codeTarget)
+      })
+      expect(res.statusCode).toBe(403)
+    })
+
+    // Собственный код пользователя мог остаться цел — выдача не вправе его гасить,
+    // иначе «восстановление на всякий случай» отбирало бы работающий путь назад.
+    it('кладёт выданную обёртку рядом, не трогая собственный код пользователя', async () => {
+      const res = await app.inject({
+        method: 'POST',
+        url: `/admin/users/${codeTarget.id}/issue-recovery`,
+        headers: authHeader(legacyNamedUser),
+        payload: { recoveryEncPrivKey: 'aXNzdWVkLXdyYXBwZXI=' }
+      })
+      expect(res.statusCode).toBe(200)
+
+      const stored = await prisma.user.findUnique({ where: { id: codeTarget.id } })
+      expect(stored?.adminRecoveryEncPrivKey).toBe('aXNzdWVkLXdyYXBwZXI=')
+      expect(stored?.recoveryEncPrivKey).toBe('b3duLWNvZGUtd3JhcHBlcg==')
+      expect(stored?.adminRecoveryIssuedAt).toBeTruthy()
+      // Ключ переписки не трогаем: пользователь продолжает работать как ни в чём не бывало,
+      // пока сам не введёт код.
+      expect(stored?.encPrivKey).toBe('ZW5jcnlwdGVkLXByaXZhdGUta2V5')
+      expect(stored?.pubKey).toBe('cHVibGljLWtleQ==')
+
+      const audit = await prisma.adminAction.findFirst({
+        where: { action: 'issue_recovery', targetId: codeTarget.id }
+      })
+      expect(audit).toBeTruthy()
+    })
+
+    it('отдаёт обе обёртки владельцу — он не знает, какой код у него в руках', async () => {
+      const res = await app.inject({ method: 'GET', url: '/keys/me', headers: authHeader(codeTarget) })
+      expect(res.statusCode).toBe(200)
+      expect(res.json()).toMatchObject({
+        recoveryEncPrivKey: 'b3duLWNvZGUtd3JhcHBlcg==',
+        adminRecoveryEncPrivKey: 'aXNzdWVkLXdyYXBwZXI=',
+        hasEscrowBackup: true
+      })
+    })
+
+    it('не даёт выдать код обычному пользователю', async () => {
+      const res = await app.inject({
+        method: 'POST',
+        url: `/admin/users/${codeTarget.id}/issue-recovery`,
+        headers: authHeader(codeTarget),
+        payload: { recoveryEncPrivKey: 'c25lYWt5' }
+      })
+      expect(res.statusCode).toBe(403)
+    })
+  })
 })

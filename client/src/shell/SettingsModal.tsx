@@ -8,7 +8,14 @@ import AvatarCropModal from '../components/AvatarCropModal'
 import { Icon } from '../components/ui/Icon'
 import { api, appOrigin, setMediaToken, IS_DESKTOP, IS_ELECTRON, IS_TAURI } from '../lib/api'
 import { formatAgo } from '../lib/format'
-import { createRecoveryCode, prepareRewrapForNewPassword } from '../lib/e2ee'
+import {
+  countRetiredOnServer,
+  createRecoveryCode,
+  prepareRewrapForNewPassword,
+  recoveryCodeFileContents,
+  retiredKeyCount,
+  unlockRetiredKeys
+} from '../lib/e2ee'
 import GuestLogoutConfirm from '../components/GuestLogoutConfirm'
 import { useDesktopUpdate } from '../components/DesktopUpdatePrompt'
 import { copyText, cx } from '../lib/ui'
@@ -140,6 +147,15 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
   const [recoveryBusy, setRecoveryBusy] = useState(false)
   const [recoveryMsg, setRecoveryMsg] = useState('')
   const [recoveryCopied, setRecoveryCopied] = useState(false)
+
+  // Отставные пары: сколько лежит на сервере и сколько удалось поднять в этой вкладке.
+  // Поднятые ключи живут только в памяти — на диск их не кладём, это ключи от переписки,
+  // к которой человек уже потерял обычный доступ.
+  const [retiredCount, setRetiredCount] = useState(0)
+  const [retiredOpened, setRetiredOpened] = useState(() => retiredKeyCount())
+  const [retiredSecret, setRetiredSecret] = useState('')
+  const [retiredBusy, setRetiredBusy] = useState(false)
+  const [retiredMsg, setRetiredMsg] = useState('')
 
   // «Закрепить аккаунт» (только для гостя): свои логин + пароль вместо сгенерированных
   const [claimU, setClaimU] = useState('')
@@ -500,6 +516,55 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
     } finally {
       setRecoveryBusy(false)
     }
+  }
+
+  useEffect(() => {
+    if (tab !== 'account') return
+    let cancelled = false
+    countRetiredOnServer().then((n) => { if (!cancelled) setRetiredCount(n) })
+    return () => { cancelled = true }
+  }, [tab])
+
+  async function submitRetiredUnlock(e: FormEvent) {
+    e.preventDefault()
+    if (retiredBusy) return
+    setRetiredBusy(true)
+    setRetiredMsg('')
+    try {
+      const opened = await unlockRetiredKeys(retiredSecret)
+      if (opened === 0) {
+        setRetiredMsg('Не подошло. Это должен быть пароль, который стоял до смены ключа, или прежний код.')
+        return
+      }
+      setRetiredSecret('')
+      setRetiredOpened(retiredKeyCount())
+      setRetiredMsg(`Открыто прежних ключей: ${opened}. Обновляем — сейчас старая переписка откроется.`)
+      // Уже загруженные сообщения расшифровываются один раз при построении списка,
+      // поэтому сами по себе они не перечитаются. Ключи сохранены в защищённом
+      // хранилище и переживут перезагрузку — она и есть самый надёжный способ
+      // перечитать сразу все открытые диалоги.
+      window.setTimeout(() => window.location.reload(), 1200)
+    } catch (err) {
+      setRetiredMsg(err instanceof Error ? err.message : 'Не удалось открыть прежний ключ')
+    } finally {
+      setRetiredBusy(false)
+    }
+  }
+
+  function downloadRecoveryCode() {
+    if (!freshRecoveryCode) return
+    const blob = new Blob([recoveryCodeFileContents(freshRecoveryCode, user.username)], {
+      type: 'text/plain;charset=utf-8'
+    })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `tarnveil-recovery-${user.username}.txt`
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    // Отзываем не сразу: часть оболочек (Electron/WebView) читает поток уже после клика.
+    window.setTimeout(() => URL.revokeObjectURL(url), 10_000)
   }
 
   async function submitPw(e: FormEvent) {
@@ -1131,6 +1196,11 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                   {freshRecoveryCode ? (
                     <div className="set-recovery-code">
                       <code>{freshRecoveryCode}</code>
+                      {/* Файл первым и основной кнопкой: скопированный в буфер код теряется
+                          при следующем копировании, а файл доживает до нужного момента. */}
+                      <button type="button" className="primary small" onClick={downloadRecoveryCode}>
+                        Скачать файлом
+                      </button>
                       <button
                         type="button"
                         className="ghost-btn"
@@ -1140,7 +1210,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                       >
                         {recoveryCopied ? 'Скопировано ✓' : 'Копировать'}
                       </button>
-                      <button type="button" className="primary small" onClick={() => setFreshRecoveryCode('')}>
+                      <button type="button" className="ghost-btn" onClick={() => setFreshRecoveryCode('')}>
                         Я сохранил
                       </button>
                     </div>
@@ -1154,6 +1224,36 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                     </button>
                   )}
                   {recoveryMsg && <div className="add-friend-msg">{recoveryMsg}</div>}
+
+                  {/* Блок появляется, только если на сервере есть отставные пары: у
+                      большинства их нет никогда, и место занимать незачем. */}
+                  {retiredCount > 0 && (
+                    <>
+                      <label className="settings-label">Переписка под прежним ключом</label>
+                      <div className="settings-hint">
+                        {retiredOpened > 0
+                          ? 'Прежний ключ поднят — старые сообщения читаются. До перезагрузки приложения.'
+                          : `У вас ${retiredCount === 1 ? 'есть переписка' : 'есть переписки'}, зашифрованная ключом, который сменился. Введите пароль, который был у вас тогда, или прежний код восстановления — старые сообщения откроются.`}
+                      </div>
+                      {retiredOpened === 0 && (
+                        <form className="set-pw-form" onSubmit={submitRetiredUnlock}>
+                          <input
+                            type="password"
+                            className="set-input"
+                            placeholder="Прежний пароль или код восстановления"
+                            value={retiredSecret}
+                            onChange={(e) => setRetiredSecret(e.target.value)}
+                            autoComplete="off"
+                            spellCheck={false}
+                          />
+                          <button type="submit" className="ghost-btn" disabled={retiredBusy || !retiredSecret.trim()}>
+                            {retiredBusy ? 'Открываем…' : 'Открыть старую переписку'}
+                          </button>
+                        </form>
+                      )}
+                      {retiredMsg && <div className="add-friend-msg">{retiredMsg}</div>}
+                    </>
+                  )}
 
                   <label className="settings-label">Смена пароля</label>
                   <form className="set-pw-form" onSubmit={submitPw}>

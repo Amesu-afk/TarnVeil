@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Icon } from './ui/Icon'
 import SettingsModal from '../shell/SettingsModal'
+import { api } from '../lib/api'
 import { cx } from '../lib/ui'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData } from '../app/AppData'
@@ -15,10 +16,28 @@ const HIDDEN_KEY = 'tv:onboarding:hidden'
 
 export default function OnboardingChecklist() {
   const nav = useNavigate()
-  const { user } = useAppCtx()
+  const { user, token } = useAppCtx()
   const { friends, servers, conversations } = useAppData()
   const [hidden, setHidden] = useState(() => localStorage.getItem(HIDDEN_KEY) === '1')
   const [profileOpen, setProfileOpen] = useState(false)
+  const [settingsTab, setSettingsTab] = useState<'profile' | 'account'>('profile')
+  // null — ещё не знаем. Пока не знаем, шаг считаем сделанным: мигнуть «сохраните код»
+  // тому, у кого код давно есть, хуже, чем показать этот шаг на полсекунды позже.
+  const [hasRecoveryCode, setHasRecoveryCode] = useState<boolean | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    api
+      .keysMe(token)
+      .then((keys) => { if (!cancelled) setHasRecoveryCode(!!keys.recoveryEncPrivKey) })
+      .catch(() => { if (!cancelled) setHasRecoveryCode(null) })
+    return () => { cancelled = true }
+  }, [token])
+
+  function openSettings(tab: 'profile' | 'account') {
+    setSettingsTab(tab)
+    setProfileOpen(true)
+  }
 
   const steps = [
     {
@@ -26,8 +45,18 @@ export default function OnboardingChecklist() {
       title: 'Поставьте аватар',
       hint: 'Так вас узнают в чатах и звонках',
       done: !!user.avatarUrl,
-      action: () => setProfileOpen(true),
+      action: () => openSettings('profile'),
       cta: 'Открыть профиль'
+    },
+    {
+      // Единственный шаг, который нельзя доделать задним числом: код заводится, только
+      // пока ключ переписки открыт. Забыл пароль без кода — прежней лички больше нет.
+      id: 'recovery',
+      title: 'Сохраните код восстановления',
+      hint: 'Вернёт переписку, если забудете пароль и зайдёте с другого устройства',
+      done: hasRecoveryCode !== false,
+      action: () => openSettings('account'),
+      cta: 'Создать код'
     },
     {
       id: 'friend',
@@ -105,7 +134,7 @@ export default function OnboardingChecklist() {
         </ul>
       </section>
 
-      {profileOpen && <SettingsModal onClose={() => setProfileOpen(false)} />}
+      {profileOpen && <SettingsModal initialTab={settingsTab} onClose={() => setProfileOpen(false)} />}
     </>
   )
 }

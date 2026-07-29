@@ -5,6 +5,7 @@ import { isAbsolute, join } from 'node:path'
 import { prisma } from '../lib/prisma'
 import { hashPassword, isAdmin, passwordError } from '../lib/auth'
 import { logAdminAction } from '../lib/audit'
+import { hasEncryptedHistory } from '../lib/keyRotation'
 import { disconnectUser, emitToUser, getPresenceStats } from '../lib/realtime'
 import { requireActiveUser } from '../lib/requireActiveUser'
 import { revokeTarnMediaUser } from '../lib/tarnmediaAdmin'
@@ -163,14 +164,20 @@ export async function adminRoutes(app: FastifyInstance) {
         bannedAt: true,
         bannedUntil: true,
         bannedReason: true,
+        // Только признаки, не ключевой материал: администратору надо ЗАРАНЕЕ видеть,
+        // чем кончится сброс пароля, а не узнавать об отсутствии копии постфактум.
+        escrowEncPrivKey: true,
+        recoveryEncPrivKey: true,
         _count: { select: { messages: true, ownedServers: true, memberships: true } }
       }
     })
     // Флаг админа считается на сервере по БД — клиенту, чтобы прятать опасные действия.
     return reply.send({
-      users: users.map(({ isGlobalAdmin, ...publicUser }) => ({
+      users: users.map(({ isGlobalAdmin, escrowEncPrivKey, recoveryEncPrivKey, ...publicUser }) => ({
         ...publicUser,
-        isAdmin: isAdmin({ isGlobalAdmin })
+        isAdmin: isAdmin({ isGlobalAdmin }),
+        hasEscrowBackup: !!escrowEncPrivKey,
+        hasRecoveryCode: !!recoveryEncPrivKey
       }))
     })
   })
@@ -190,7 +197,10 @@ export async function adminRoutes(app: FastifyInstance) {
       if (!isAdmin(admin)) return reply.code(403).send({ error: 'Только для администратора' })
 
       const { userId } = request.params as { userId: string }
-      const { temporaryPassword } = (request.body ?? {}) as { temporaryPassword?: string }
+      const { temporaryPassword, confirmHistoryLoss } = (request.body ?? {}) as {
+        temporaryPassword?: string
+        confirmHistoryLoss?: boolean
+      }
       if (userId === admin.userId) {
         return reply.code(400).send({ error: 'Свой пароль измените в настройках аккаунта' })
       }
@@ -200,11 +210,35 @@ export async function adminRoutes(app: FastifyInstance) {
 
       const target = await prisma.user.findUnique({
         where: { id: userId },
-        select: { username: true, isGlobalAdmin: true, escrowEncPrivKey: true }
+        select: {
+          username: true,
+          isGlobalAdmin: true,
+          escrowEncPrivKey: true,
+          recoveryEncPrivKey: true,
+          adminRecoveryEncPrivKey: true
+        }
       })
       if (!target) return reply.code(404).send({ error: 'Пользователь не найден' })
       if (isAdmin(target)) {
         return reply.code(400).send({ error: 'Нельзя сбросить пароль другого глобального администратора' })
+      }
+
+      // Сброс пароля человеку, у которого нет НИ ОДНОЙ копии ключа, — почти гарантированная
+      // потеря переписки: войти он сможет только по временному паролю, а тот прежний ключ не
+      // открывает, и на новом устройстве клиенту останется лишь создать новую пару.
+      //
+      // Правильное действие тут — не сбрасывать, а попросить человека просто зайти в
+      // приложение: копия ключа создастся сама при первом же входе, и после этого сброс
+      // становится безопасным. Поэтому отказываем по умолчанию, а не предупреждаем: 2026-07-29
+      // предупреждение в интерфейсе уже было и не спасло.
+      const noBackup =
+        !target.escrowEncPrivKey && !target.recoveryEncPrivKey && !target.adminRecoveryEncPrivKey
+      if (noBackup && !confirmHistoryLoss && (await hasEncryptedHistory(userId))) {
+        return reply.code(400).send({
+          error:
+            'У этого пользователя нет ни копии ключа, ни кода восстановления. Сброс сейчас лишит его всей личной переписки. Попросите его сначала войти в приложение — копия ключа создастся сама.',
+          code: 'no_key_backup'
+        })
       }
 
       const [updated] = await prisma.$transaction([
@@ -254,6 +288,137 @@ export async function adminRoutes(app: FastifyInstance) {
         // прежнюю переписку с любого устройства, ничего не помня.
         escrowEncPrivKey: target.escrowEncPrivKey
       })
+    }
+  )
+
+  // Эскроу-копия ключа отдельно от сброса пароля — исходник для выдачи кода
+  // восстановления (см. issue-recovery ниже). Отдаём только шифротекст: открыть его
+  // может лишь браузер администратора, у которого есть закрытая половина офлайн-ключа.
+  app.get('/admin/users/:userId/key-backup', async (request, reply) => {
+    const admin = await requireActiveUser(request, reply)
+    if (!admin) return
+    if (!isAdmin(admin)) return reply.code(403).send({ error: 'Только для администратора' })
+
+    const { userId } = request.params as { userId: string }
+    const target = await prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        isGlobalAdmin: true,
+        pubKey: true,
+        escrowEncPrivKey: true,
+        recoveryEncPrivKey: true,
+        adminRecoveryCodeSealed: true,
+        adminRecoveryIssuedAt: true
+      }
+    })
+    if (!target) return reply.code(404).send({ error: 'Пользователь не найден' })
+    if (isAdmin(target)) {
+      return reply.code(400).send({ error: 'Ключ другого глобального администратора недоступен' })
+    }
+    // Отставные пары с эскроу-копией — это переписка, зашифрованная ДО смены ключа.
+    // Без них восстановление обрывалось бы на последней ротации, хотя ключи лежат целыми.
+    const retired = await prisma.retiredKey.findMany({
+      where: { userId, escrowEncPrivKey: { not: null } },
+      orderBy: { retiredAt: 'desc' },
+      select: {
+        id: true,
+        escrowEncPrivKey: true,
+        retiredAt: true,
+        adminRecoveryEncPrivKey: true,
+        adminRecoveryCodeSealed: true
+      }
+    })
+    return reply.send({
+      escrowEncPrivKey: target.escrowEncPrivKey,
+      hasKeyPair: !!target.pubKey,
+      hasOwnRecoveryCode: !!target.recoveryEncPrivKey,
+      adminRecoveryIssuedAt: target.adminRecoveryIssuedAt,
+      // Заранее выпущенный код: браузер администратора распечатает его своим ключом
+      // и покажет готовым, без шага «выдать». Сервер открытого кода не видел.
+      adminRecoveryCodeSealed: target.adminRecoveryCodeSealed,
+      retired: retired.map((entry) => ({
+        id: entry.id,
+        escrowEncPrivKey: entry.escrowEncPrivKey as string,
+        retiredAt: entry.retiredAt,
+        alreadyIssued: !!entry.adminRecoveryEncPrivKey,
+        adminRecoveryCodeSealed: entry.adminRecoveryCodeSealed
+      }))
+    })
+  })
+
+  // Выдать пользователю одноразовый код восстановления, распечатав эскроу-копию.
+  // Расшифровка и перешифровка идут в браузере администратора — сюда приходит готовая
+  // обёртка. В ОТДЕЛЬНОЕ поле, а не в recoveryEncPrivKey: собственный код пользователя
+  // (если он его завёл и не потерял) обязан продолжить работать.
+  //
+  // В отличие от restore-key это действие не привязано к сбросу пароля и не
+  // перезаписывает encPrivKey: подсунуть чужой ключ им нельзя, потому что обёртку
+  // всё равно открывает только сам пользователь введённым кодом, а recoverWithCode
+  // на клиенте сверяет полученный приватный ключ с открытым ключом аккаунта.
+  app.post(
+    '/admin/users/:userId/issue-recovery',
+    { config: { rateLimit: { max: 20, timeWindow: '10 minutes' } } },
+    async (request, reply) => {
+      const admin = await requireActiveUser(request, reply)
+      if (!admin) return
+      if (!isAdmin(admin)) return reply.code(403).send({ error: 'Только для администратора' })
+
+      const { userId } = request.params as { userId: string }
+      // retiredKeyId — код для АРХИВНОЙ пары: открывает переписку, зашифрованную до
+      // очередной смены ключа. Без него код выдаётся для текущей пары.
+      const { recoveryEncPrivKey, retiredKeyId } = (request.body ?? {}) as {
+        recoveryEncPrivKey?: string
+        retiredKeyId?: string
+      }
+      if (
+        typeof recoveryEncPrivKey !== 'string' ||
+        !recoveryEncPrivKey ||
+        recoveryEncPrivKey.length > 4000 ||
+        !/^[A-Za-z0-9+/=]+$/.test(recoveryEncPrivKey)
+      ) {
+        return reply.code(400).send({ error: 'Некорректный ключ' })
+      }
+
+      const target = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { username: true, isGlobalAdmin: true, pubKey: true }
+      })
+      if (!target) return reply.code(404).send({ error: 'Пользователь не найден' })
+      if (isAdmin(target)) {
+        return reply.code(400).send({ error: 'Нельзя выдавать код другому глобальному администратору' })
+      }
+
+      if (retiredKeyId) {
+        // Проверяем принадлежность: идентификатор пришёл из браузера, и чужая архивная
+        // пара по нему открываться не должна.
+        const retired = await prisma.retiredKey.findFirst({
+          where: { id: retiredKeyId, userId },
+          select: { id: true }
+        })
+        if (!retired) return reply.code(404).send({ error: 'Архивная пара не найдена' })
+        await prisma.retiredKey.update({
+          where: { id: retired.id },
+          data: { adminRecoveryEncPrivKey: recoveryEncPrivKey }
+        })
+      } else {
+        if (!target.pubKey) return reply.code(400).send({ error: 'У пользователя нет пары ключей' })
+        await prisma.user.update({
+          where: { id: userId },
+          data: { adminRecoveryEncPrivKey: recoveryEncPrivKey, adminRecoveryIssuedAt: new Date() }
+        })
+      }
+
+      const audit = await logAdminAction(
+        admin,
+        'issue_recovery',
+        'user',
+        userId,
+        retiredKeyId
+          ? 'Выдан код восстановления для архивной пары ключей'
+          : 'Выдан код восстановления переписки из резервной копии',
+        target.username
+      )
+      return reply.send({ ok: true, audit })
     }
   )
 

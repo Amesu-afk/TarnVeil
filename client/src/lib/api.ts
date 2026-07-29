@@ -229,7 +229,10 @@ export const api = {
     token: string,
     encPrivKey?: string | null,
     pubKey?: string | null,
-    escrowEncPrivKey?: string | null
+    escrowEncPrivKey?: string | null,
+    // Явное согласие на смену пары ключей. Сервер без него ротацию для аккаунта
+    // с перепиской не выполняет — гвард стоит там, а не здесь.
+    confirmKeyLoss?: boolean
   ) =>
     request(
       '/auth/change-password',
@@ -240,7 +243,8 @@ export const api = {
           newPassword,
           encPrivKey: encPrivKey ?? undefined,
           pubKey: pubKey ?? undefined,
-          escrowEncPrivKey: escrowEncPrivKey ?? undefined
+          escrowEncPrivKey: escrowEncPrivKey ?? undefined,
+          confirmKeyLoss: confirmKeyLoss || undefined
         })
       },
       token
@@ -378,10 +382,18 @@ export const api = {
     request(`/admin/users/${userId}/ban`, { method: 'POST', body: JSON.stringify({ reason, days }) }, token),
   adminUnbanUser: (userId: string, token: string) =>
     request(`/admin/users/${userId}/unban`, { method: 'POST', body: JSON.stringify({}) }, token),
-  adminResetPassword: (userId: string, temporaryPassword: string, token: string) =>
+  // confirmHistoryLoss — обход отказа «у пользователя нет ни одной копии ключа».
+  // Сервер без него такой сброс не выполняет: он почти гарантированно стоит человеку
+  // всей личной переписки.
+  adminResetPassword: (
+    userId: string,
+    temporaryPassword: string,
+    token: string,
+    confirmHistoryLoss?: boolean
+  ) =>
     request(
       `/admin/users/${userId}/reset-password`,
-      { method: 'POST', body: JSON.stringify({ temporaryPassword }) },
+      { method: 'POST', body: JSON.stringify({ temporaryPassword, confirmHistoryLoss: confirmHistoryLoss || undefined }) },
       token
     ),
   // Вернуть пользователю прежний ключ переписки после сброса: администратор
@@ -390,6 +402,38 @@ export const api = {
     request(
       `/admin/users/${userId}/restore-key`,
       { method: 'POST', body: JSON.stringify({ encPrivKey }) },
+      token
+    ),
+  // Эскроу-копия ключа отдельно от сброса — исходник для выдачи кода восстановления.
+  adminKeyBackup: (userId: string, token: string) =>
+    request(`/admin/users/${userId}/key-backup`, {}, token) as Promise<{
+      escrowEncPrivKey: string | null
+      hasKeyPair: boolean
+      hasOwnRecoveryCode: boolean
+      adminRecoveryIssuedAt: string | null
+      // Заранее выпущенный код, запечатанный на ключ администратора: открывается
+      // только в его браузере, сервер открытого кода никогда не видел
+      adminRecoveryCodeSealed: string | null
+      // Архивные пары с эскроу-копией: переписка, зашифрованная до смены ключа
+      retired: {
+        id: string
+        escrowEncPrivKey: string
+        retiredAt: string
+        alreadyIssued: boolean
+        adminRecoveryCodeSealed: string | null
+      }[]
+    }>,
+  // Выдать одноразовый код восстановления: обёртку сделал браузер администратора.
+  // retiredKeyId — код для архивной пары вместо текущей.
+  adminIssueRecovery: (
+    userId: string,
+    recoveryEncPrivKey: string,
+    token: string,
+    retiredKeyId?: string
+  ) =>
+    request(
+      `/admin/users/${userId}/issue-recovery`,
+      { method: 'POST', body: JSON.stringify({ recoveryEncPrivKey, retiredKeyId }) },
       token
     ),
   adminAuditLog: (token: string) => request('/admin/audit', {}, token),
@@ -426,8 +470,27 @@ export const api = {
   keysInit: (pubKey: string, encPrivKey: string, token: string) =>
     request('/keys/init', { method: 'POST', body: JSON.stringify({ pubKey, encPrivKey }) }, token),
   // Резервные копии приватного ключа (эскроу и/или код восстановления)
-  keysBackups: (backups: { escrowEncPrivKey?: string; recoveryEncPrivKey?: string }, token: string) =>
-    request('/keys/backups', { method: 'POST', body: JSON.stringify(backups) }, token),
+  keysBackups: (
+    backups: {
+      escrowEncPrivKey?: string
+      recoveryEncPrivKey?: string
+      adminRecoveryEncPrivKey?: string
+      adminRecoveryCodeSealed?: string
+    },
+    token: string
+  ) => request('/keys/backups', { method: 'POST', body: JSON.stringify(backups) }, token),
+  // Отставные пары — всё, чем ещё можно открыть переписку до ротации ключа
+  keysRetired: (token: string) =>
+    request('/keys/retired', {}, token) as Promise<{
+      retired: {
+        id: string
+        pubKey: string
+        encPrivKey: string
+        recoveryEncPrivKey: string | null
+        adminRecoveryEncPrivKey: string | null
+        retiredAt: string
+      }[]
+    }>,
   keysEscrowOptOut: (token: string) =>
     request('/keys/escrow-opt-out', { method: 'POST', body: JSON.stringify({}) }, token),
   keysRewrap: (encPrivKey: string, token: string) =>

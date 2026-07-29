@@ -1,0 +1,104 @@
+import { prisma } from './prisma'
+
+// Ротация пары ключей E2EE — единственная необратимая операция в проекте.
+//
+// Сообщения шифруются общим секретом ECDH(мой приватный, открытый собеседника).
+// Стоит заменить пару — и весь прежний шифротекст перестаёт открываться: сами
+// сообщения в базе целы, но ключа к ним больше нет нигде. 2026-07-29 это стоило
+// живому аккаунту 128 сообщений (см. RetiredKey в schema.prisma).
+//
+// Отсюда два правила, которые держит СЕРВЕР, а не интерфейс:
+//  1. Прежняя пара архивируется в той же транзакции, где записывается новая.
+//  2. Ротация для аккаунта с перепиской требует явного согласия в запросе.
+// Клиенту это доверять нельзя: он может потерять сеть между двумя запросами,
+// закрыть вкладку или просто не успеть — а на кону единственная копия ключа.
+
+export interface KeyState {
+  pubKey: string | null
+  encPrivKey: string | null
+  escrowEncPrivKey: string | null
+  recoveryEncPrivKey: string | null
+  adminRecoveryEncPrivKey: string | null
+  adminRecoveryCodeSealed: string | null
+}
+
+export const KEY_STATE_SELECT = {
+  pubKey: true,
+  encPrivKey: true,
+  escrowEncPrivKey: true,
+  recoveryEncPrivKey: true,
+  adminRecoveryEncPrivKey: true,
+  adminRecoveryCodeSealed: true
+} as const
+
+// Меняет ли запрос пару. Присланный тот же самый ключ ротацией не считается:
+// клиент повторяет pubKey и при обычной перешифровке под новый пароль.
+export function isRotation(current: KeyState, nextPubKey?: string): boolean {
+  return !!nextPubKey && !!current.pubKey && nextPubKey !== current.pubKey
+}
+
+// Что дописать в data при смене пары: архивная копия прежней + обнуление обёрток,
+// которые к новой паре отношения не имеют.
+//
+// Коды восстановления обязаны уехать в архив вместе с парой: они закрывают ПРЕЖНИЙ
+// приватный ключ. Оставить их на аккаунте — значит обещать пользователю возврат
+// доступа кодом, который к новому ключу не подойдёт (клиент это ловит сверкой
+// с открытым ключом, но обещание в интерфейсе уже прозвучало бы).
+export function retirementData(current: KeyState) {
+  const archivable = current.pubKey && current.encPrivKey
+  return {
+    ...(archivable
+      ? {
+          retiredKeys: {
+            create: {
+              pubKey: current.pubKey as string,
+              encPrivKey: current.encPrivKey as string,
+              escrowEncPrivKey: current.escrowEncPrivKey,
+              recoveryEncPrivKey: current.recoveryEncPrivKey,
+              adminRecoveryEncPrivKey: current.adminRecoveryEncPrivKey,
+              adminRecoveryCodeSealed: current.adminRecoveryCodeSealed
+            }
+          }
+        }
+      : {}),
+    recoveryEncPrivKey: null,
+    recoveryCreatedAt: null,
+    adminRecoveryEncPrivKey: null,
+    adminRecoveryCodeSealed: null,
+    adminRecoveryIssuedAt: null
+  }
+}
+
+// Есть ли что терять. Групповая личка и сообщества не E2EE — они от пары не зависят,
+// поэтому смотрим только на личные сообщения.
+export async function hasEncryptedHistory(userId: string): Promise<boolean> {
+  const found = await prisma.directMessage.findFirst({
+    where: {
+      content: { startsWith: 'e2e:' },
+      OR: [{ senderId: userId }, { recipientId: userId }]
+    },
+    select: { id: true }
+  })
+  return !!found
+}
+
+export interface RotationRefusal {
+  error: string
+  code: 'key_loss_confirmation_required'
+  rescue: { hasEscrowBackup: boolean; hasRecoveryCode: boolean }
+}
+
+// Отказ с описанием того, чем ещё можно спастись. Решение принимает сервер, а не
+// браузер: у него полное состояние ключей и нет гонки с сетью, из-за которой
+// клиентская проверка может не успеть до отправки формы.
+export function rotationRefusal(current: KeyState): RotationRefusal {
+  return {
+    error:
+      'Смена ключа переписки оборвёт доступ к прежней личной переписке. Подтвердите явно, если это действительно нужно.',
+    code: 'key_loss_confirmation_required',
+    rescue: {
+      hasEscrowBackup: !!current.escrowEncPrivKey,
+      hasRecoveryCode: !!(current.recoveryEncPrivKey || current.adminRecoveryEncPrivKey)
+    }
+  }
+}

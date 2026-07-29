@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { api, fileUrl, setMediaToken, appOrigin, IS_DESKTOP } from '../lib/api'
 import logoUrl from '../assets/logo-ghost.svg'
-import { bootstrapWithPassword } from '../lib/e2ee'
+import { bootstrapWithPassword, recoveryCodeFileContents } from '../lib/e2ee'
 import { Capacitor } from '@capacitor/core'
 
 interface User {
@@ -48,8 +48,28 @@ export default function Login({ onAuth }: Props) {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  // Свежий код восстановления после регистрации + вход, отложенный до момента,
+  // когда человек подтвердит, что код сохранил.
+  const [freshCode, setFreshCode] = useState<{ code: string; username: string } | null>(null)
+  const [pendingAuth, setPendingAuth] = useState<{ token: string; user: User } | null>(null)
+  const [codeCopied, setCodeCopied] = useState(false)
   const isNative = Capacitor.isNativePlatform()
   const isInstalledApp = isNative || IS_DESKTOP
+
+  function downloadFreshCode() {
+    if (!freshCode) return
+    const blob = new Blob([recoveryCodeFileContents(freshCode.code, freshCode.username)], {
+      type: 'text/plain;charset=utf-8'
+    })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `tarnveil-recovery-${freshCode.username}.txt`
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    window.setTimeout(() => URL.revokeObjectURL(url), 10_000)
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -73,10 +93,19 @@ export default function Login({ onAuth }: Props) {
       // Подготовить ключи E2EE лички ДО входа в приложение (пароль доступен только тут):
       // создаём пару при регистрации / расшифровываем приватный ключ при входе. Не критично —
       // если не выйдет, личка просто будет работать без сквозного шифрования.
-      await bootstrapWithPassword(data.token, data.user.id, password)
+      const { recoveryCode } = await bootstrapWithPassword(data.token, data.user.id, password, {
+        issueRecoveryCode: mode === 'register'
+      })
       // Медиа-токен для картинок /uploads/ — ДО onAuth, чтобы первый рендер
       // приложения сразу строил адреса с подписью (иначе 401 до следующего /auth/me)
       setMediaToken(data.mediaToken)
+      // Код показываем ровно один раз и до входа в приложение: на сервере лежит только
+      // обёртка, второй раз показать его будет неоткуда.
+      if (recoveryCode) {
+        setFreshCode({ code: recoveryCode, username: data.user.username })
+        setPendingAuth({ token: data.token, user: data.user })
+        return
+      }
       onAuth(data.token, data.user)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Что-то пошло не так')
@@ -100,6 +129,55 @@ export default function Login({ onAuth }: Props) {
     } finally {
       setBusy(false)
     }
+  }
+
+  // Экран кода восстановления перекрывает форму целиком: пропустить его нельзя, иначе
+  // человек уйдёт в приложение и никогда сюда не вернётся — а повторно показать код
+  // неоткуда, на сервере лежит только обёртка.
+  if (freshCode) {
+    return (
+      <main className="auth-page auth-page--compact">
+        <section className="auth-card auth-recovery" aria-labelledby="auth-recovery-title">
+          <img className="auth-intro-logo" src={logoUrl} alt="" width={64} height={64} />
+          <h1 id="auth-recovery-title">Сохраните код восстановления</h1>
+          <p className="auth-recovery-lead">
+            Личная переписка зашифрована ключом, который закрыт вашим паролем. Если пароль
+            забудется, а вы зайдёте с другого устройства, открыть переписку можно будет
+            только этим кодом. Он показывается один раз.
+          </p>
+          <code className="auth-recovery-code">{freshCode.code}</code>
+          <div className="auth-recovery-actions">
+            <button type="button" className="primary" onClick={downloadFreshCode}>
+              Скачать файлом
+            </button>
+            <button
+              type="button"
+              className="auth-guest-btn"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(freshCode.code)
+                  setCodeCopied(true)
+                } catch {
+                  setError('Не удалось скопировать — сохраните код вручную')
+                }
+              }}
+            >
+              {codeCopied ? 'Скопировано ✓' : 'Копировать'}
+            </button>
+          </div>
+          <button
+            type="button"
+            className="link"
+            onClick={() => {
+              if (pendingAuth) onAuth(pendingAuth.token, pendingAuth.user)
+            }}
+          >
+            Я сохранил код — продолжить
+          </button>
+          {error && <div className="error" role="alert">{error}</div>}
+        </section>
+      </main>
+    )
   }
 
   return (

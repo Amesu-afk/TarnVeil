@@ -206,6 +206,14 @@
   background: rgba(230, 162, 60, 0.14);
   color: #e6b86d;
 }
+/* Ни копии ключа, ни своего кода: восстанавливать будет нечем. Предупреждение, не ошибка. */
+.adm-badge.nokey {
+  background: rgba(237, 66, 69, 0.12);
+  color: #e07b7e;
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 600;
+}
 
 .adm-actions {
   display: flex;
@@ -644,4 +652,36 @@
   font-size: 13px;
   color: var(--text-2, #b9bbbe);
   cursor: pointer;
+}
+
+/* Подсказка к фильтру «без копии ключа»: объясняет, что с этими людьми делать. */
+.adm-keyless-hint {
+  margin: 0 0 10px;
+  padding: 9px 12px;
+  border-radius: var(--r-md, 8px);
+  background: rgba(230, 162, 60, 0.09);
+  border: 1px solid rgba(230, 162, 60, 0.24);
+  color: #e6b86d;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+/* Выданный код читают вслух и переписывают — крупный моноширинный, с переносом. */
+.adm-issued-code {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 10px 0;
+}
+.adm-issued-code code {
+  flex: 1 1 240px;
+  padding: 10px 12px;
+  border-radius: var(--r-md, 8px);
+  background: var(--bg-3, #202225);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 16px;
+  letter-spacing: 0.06em;
+  word-break: break-all;
+  user-select: all;
 }

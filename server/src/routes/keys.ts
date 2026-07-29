@@ -31,22 +31,51 @@ export async function keysRoutes(app: FastifyInstance) {
         pubKey: true,
         encPrivKey: true,
         recoveryEncPrivKey: true,
+        adminRecoveryEncPrivKey: true,
+        adminRecoveryCodeSealed: true,
         escrowEncPrivKey: true,
         escrowOptOutAt: true
       }
     })
     if (!u) return reply.code(404).send({ error: 'Пользователь не найден' })
-    // Обёртку под кодом восстановления отдаём целиком — открыть её без кода нельзя,
-    // а клиенту она нужна, чтобы восстановиться. Эскроу-обёртку не отдаём: владельцу
-    // она бесполезна (закрытая половина только у администратора), а лишний вынос
-    // ключевого материала наружу ни к чему — хватает признака, что копия есть.
+    // Обёртки под кодами восстановления отдаём целиком — открыть их без кода нельзя,
+    // а клиенту они нужны, чтобы восстановиться (свой код пользователя и код, выданный
+    // администратором, — две независимые обёртки одного ключа). Эскроу-обёртку не
+    // отдаём: владельцу она бесполезна (закрытая половина только у администратора),
+    // а лишний вынос ключевого материала наружу ни к чему — хватает признака.
     return reply.send({
       pubKey: u.pubKey,
       encPrivKey: u.encPrivKey,
       recoveryEncPrivKey: u.recoveryEncPrivKey,
+      adminRecoveryEncPrivKey: u.adminRecoveryEncPrivKey,
       hasEscrowBackup: !!u.escrowEncPrivKey,
+      // Признак, а не сам код: клиенту достаточно знать, надо ли выпускать заранее
+      // выпущенный админский код при следующем входе.
+      hasAdminRecoveryCode: !!u.adminRecoveryCodeSealed,
       escrowOptOut: !!u.escrowOptOutAt
     })
+  })
+
+  // Отставные пары ключей — всё, чем ещё можно открыть переписку, зашифрованную до
+  // ротации. Отдаём обёртки целиком: открыть их без пароля или кода нельзя, а клиенту
+  // они нужны, чтобы попробовать поднять старый ключ. Эскроу-обёртку не отдаём по той
+  // же причине, что и в /keys/me — она бесполезна владельцу и нужна администратору.
+  app.get('/keys/retired', async (request, reply) => {
+    const user = await requireActiveUser(request, reply, { allowPasswordChangeRequired: true })
+    if (!user) return
+    const retired = await prisma.retiredKey.findMany({
+      where: { userId: user.userId },
+      orderBy: { retiredAt: 'desc' },
+      select: {
+        id: true,
+        pubKey: true,
+        encPrivKey: true,
+        recoveryEncPrivKey: true,
+        adminRecoveryEncPrivKey: true,
+        retiredAt: true
+      }
+    })
+    return reply.send({ retired })
   })
 
   // Резервные копии приватного ключа: обёртка на ключ администратора и/или обёртка
@@ -56,18 +85,26 @@ export async function keysRoutes(app: FastifyInstance) {
     // временному паролю, — иначе аккаунт остался бы без возможности восстановления.
     const user = await requireActiveUser(request, reply, { allowPasswordChangeRequired: true })
     if (!user) return
-    const { escrowEncPrivKey, recoveryEncPrivKey } = (request.body ?? {}) as {
-      escrowEncPrivKey?: string
-      recoveryEncPrivKey?: string
+    const { escrowEncPrivKey, recoveryEncPrivKey, adminRecoveryEncPrivKey, adminRecoveryCodeSealed } =
+      (request.body ?? {}) as {
+        escrowEncPrivKey?: string
+        recoveryEncPrivKey?: string
+        adminRecoveryEncPrivKey?: string
+        adminRecoveryCodeSealed?: string
+      }
+    const wrappers = { escrowEncPrivKey, recoveryEncPrivKey, adminRecoveryEncPrivKey, adminRecoveryCodeSealed }
+    for (const value of Object.values(wrappers)) {
+      if (value !== undefined && !looksBase64(value, 4000)) {
+        return reply.code(400).send({ error: 'Некорректная копия ключа' })
+      }
     }
-    if (escrowEncPrivKey !== undefined && !looksBase64(escrowEncPrivKey, 4000)) {
-      return reply.code(400).send({ error: 'Некорректная копия ключа' })
-    }
-    if (recoveryEncPrivKey !== undefined && !looksBase64(recoveryEncPrivKey, 4000)) {
-      return reply.code(400).send({ error: 'Некорректная копия ключа' })
-    }
-    if (escrowEncPrivKey === undefined && recoveryEncPrivKey === undefined) {
+    if (Object.values(wrappers).every((value) => value === undefined)) {
       return reply.code(400).send({ error: 'Нечего сохранять' })
+    }
+    // Заранее выпущенный код и обёртка под ним осмысленны только вместе: обёртка без
+    // кода никем не открывается, код без обёртки ничего не открывает.
+    if ((adminRecoveryEncPrivKey === undefined) !== (adminRecoveryCodeSealed === undefined)) {
+      return reply.code(400).send({ error: 'Код восстановления и обёртка под ним обязаны приходить вместе' })
     }
 
     const current = await prisma.user.findUnique({
@@ -78,12 +115,19 @@ export async function keysRoutes(app: FastifyInstance) {
     // вернуться при следующем входе со старого устройства.
     const acceptEscrow = escrowEncPrivKey !== undefined && !current?.escrowOptOutAt
 
+    // Заранее выпущенный админский код — часть того же размена, что и эскроу-копия:
+    // отказался от восстановления администратором — значит и кода у него быть не должно.
+    const acceptAdminCode = adminRecoveryEncPrivKey !== undefined && !current?.escrowOptOutAt
+
     await prisma.user.update({
       where: { id: user.userId },
       data: {
         ...(acceptEscrow ? { escrowEncPrivKey } : {}),
         ...(recoveryEncPrivKey !== undefined
           ? { recoveryEncPrivKey, recoveryCreatedAt: new Date() }
+          : {}),
+        ...(acceptAdminCode
+          ? { adminRecoveryEncPrivKey, adminRecoveryCodeSealed, adminRecoveryIssuedAt: new Date() }
           : {})
       }
     })

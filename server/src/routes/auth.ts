@@ -13,6 +13,7 @@ import {
 import { acceptUploadUrl } from '../lib/attachment'
 import { banActive, banMessage } from '../lib/ban'
 import { requireActiveUser } from '../lib/requireActiveUser'
+import { hasEncryptedHistory, isRotation, retirementData, rotationRefusal } from '../lib/keyRotation'
 import { createSession, describeDevice, reportNewLogin } from '../lib/sessions'
 import { disconnectSessionSockets, disconnectUserStaleSockets } from '../lib/realtime'
 import { revokeTarnMediaUser } from '../lib/tarnmediaAdmin'
@@ -192,6 +193,9 @@ export async function authRoutes(app: FastifyInstance) {
 
     // sessionVersion++ как при смене пароля; плюс в токене лежит username — он изменился,
     // поэтому свежий токен обязателен в любом случае.
+    // Закрепление гостя парой не ротирует — но если клиент всё же прислал другой
+    // открытый ключ, прежняя пара обязана уехать в архив, а не исчезнуть.
+    const claimRotating = isRotation(user, pubKey)
     const updated = await prisma.user.update({
       where: { id: user.id },
       data: {
@@ -201,7 +205,8 @@ export async function authRoutes(app: FastifyInstance) {
         sessionVersion: { increment: 1 },
         ...(encPrivKey ? { encPrivKey } : {}),
         ...(pubKey ? { pubKey } : {}),
-        ...(escrowEncPrivKey ? { escrowEncPrivKey } : {})
+        ...(escrowEncPrivKey ? { escrowEncPrivKey } : {}),
+        ...(claimRotating ? retirementData(user) : {})
       },
       select: { ...ME_SELECT, sessionVersion: true }
     })
@@ -296,12 +301,14 @@ export async function authRoutes(app: FastifyInstance) {
     const active = await requireActiveUser(request, reply, { allowPasswordChangeRequired: true })
     if (!active) return
 
-    const { currentPassword, newPassword, encPrivKey, pubKey, escrowEncPrivKey } = (request.body ?? {}) as {
+    const { currentPassword, newPassword, encPrivKey, pubKey, escrowEncPrivKey, confirmKeyLoss } = (request.body ??
+      {}) as {
       currentPassword?: string
       newPassword?: string
       encPrivKey?: string
       pubKey?: string
       escrowEncPrivKey?: string
+      confirmKeyLoss?: boolean
     }
     if (!currentPassword || !newPassword) return reply.code(400).send({ error: 'Укажи текущий и новый пароль' })
     const npErr = passwordError(newPassword)
@@ -327,6 +334,13 @@ export async function authRoutes(app: FastifyInstance) {
       return reply.code(400).send({ error: 'Новый пароль должен отличаться от временного' })
     }
 
+    // Смена пары ключей — необратимая для прежней переписки операция. Требуем явного
+    // согласия и архивируем отставную пару, чтобы ротация перестала быть уничтожением.
+    const rotating = isRotation(user, pubKey)
+    if (rotating && !confirmKeyLoss && (await hasEncryptedHistory(user.id))) {
+      return reply.code(400).send(rotationRefusal(user))
+    }
+
     // sessionVersion++ отзывает все прежде выданные токены (другие устройства); этому же
     // устройству сразу выдаём свежий токен, чтобы оно не разлогинило само себя.
     const updated = await prisma.user.update({
@@ -337,7 +351,8 @@ export async function authRoutes(app: FastifyInstance) {
         mustChangePassword: false,
         ...(encPrivKey ? { encPrivKey } : {}),
         ...(pubKey ? { pubKey } : {}),
-        ...(escrowEncPrivKey ? { escrowEncPrivKey } : {})
+        ...(escrowEncPrivKey ? { escrowEncPrivKey } : {}),
+        ...(rotating ? retirementData(user) : {})
       },
       select: { ...ME_SELECT, sessionVersion: true }
     })

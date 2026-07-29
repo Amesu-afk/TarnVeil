@@ -6,8 +6,8 @@ import PageShell from '../components/ui/PageShell'
 import Modal from '../components/ui/Modal'
 import Avatar from '../components/ui/Avatar'
 import { Icon } from '../components/ui/Icon'
-import { api } from '../lib/api'
-import { rewrapEscrowedKey } from '../lib/e2ee'
+import { api, ApiError } from '../lib/api'
+import { issueRecoveryFromEscrow, readSealedRecoveryCode, rewrapEscrowedKey } from '../lib/e2ee'
 import { escrowStoreAvailable, forgetEscrowKey, loadEscrowKey, saveEscrowKey } from '../lib/escrowStore'
 import { cx } from '../lib/ui'
 import { formatAgo, formatSize, plural } from '../lib/format'
@@ -26,6 +26,9 @@ interface AdminUser {
   bannedReason?: string | null
   isAdmin?: boolean
   mustChangePassword?: boolean
+  // Признаки резервных копий ключа переписки: видно ДО сброса пароля, чем он кончится.
+  hasEscrowBackup?: boolean
+  hasRecoveryCode?: boolean
   _count?: { messages: number; ownedServers: number; memberships: number }
 }
 
@@ -208,6 +211,7 @@ export default function AdminPage() {
   const [annBody, setAnnBody] = useState('')
   const [annBusy, setAnnBusy] = useState(false)
   const [q, setQ] = useState('')
+  const [onlyKeyless, setOnlyKeyless] = useState(false)
   const [err, setErr] = useState('')
 
   // Цель бана для модалки + её параметры
@@ -233,7 +237,27 @@ export default function AdminPage() {
   const [escrowRemember, setEscrowRemember] = useState(false)
   const [escrowStored, setEscrowStored] = useState(false)
   const [escrowFileName, setEscrowFileName] = useState('')
+  const [escrowError, setEscrowError] = useState('')
+  // Сервер отказывает в сбросе, если у человека нет ни одной копии ключа. Обходить
+  // этот отказ можно, но только руками и осознанно — галочка появляется после отказа.
+  const [resetBlocked, setResetBlocked] = useState(false)
+  const [confirmHistoryLoss, setConfirmHistoryLoss] = useState(false)
   const escrowFileInput = useRef<HTMLInputElement>(null)
+  const recoverFileInput = useRef<HTMLInputElement>(null)
+
+  // Выдача кода восстановления — отдельное действие, НЕ привязанное к сбросу пароля.
+  // Смысл: эскроу-копия открывается ключом администратора когда угодно, а результат —
+  // самостоятельный код, который человек введёт сам. Пароль пользователя знать не нужно,
+  // окно «пока стоит mustChangePassword» не действует, попыток сколько угодно.
+  const [recoverTarget, setRecoverTarget] = useState<AdminUser | null>(null)
+  const [recoverBusy, setRecoverBusy] = useState(false)
+  const [recoverError, setRecoverError] = useState('')
+  const [recoverBackup, setRecoverBackup] = useState<Awaited<
+    ReturnType<typeof api.adminKeyBackup>
+  > | null>(null)
+  const [issuedCode, setIssuedCode] = useState('')
+  const [issuedCopied, setIssuedCopied] = useState(false)
+  const [issuedForRetired, setIssuedForRetired] = useState(false)
 
   useEffect(() => {
     if (!user.isAdmin) return
@@ -321,14 +345,17 @@ export default function AdminPage() {
     setTemporaryPassword(generateTemporaryPassword())
     setResetDone(false)
     setResetError('')
+    setEscrowError('')
     setResetCopied(false)
     setResetMediaPending(false)
+    setResetBlocked(false)
+    setConfirmHistoryLoss(false)
   }
 
   // Ключ подставляется сам, если он сохранён на этом устройстве: администратор
   // выбирает файл один раз, а не на каждый сброс.
   useEffect(() => {
-    if (!resetTarget) return
+    if (!resetTarget && !recoverTarget) return
     let cancelled = false
     ;(async () => {
       const canStore = await escrowStoreAvailable()
@@ -342,18 +369,108 @@ export default function AdminPage() {
       setEscrowFileName('сохранён на этом устройстве')
     })()
     return () => { cancelled = true }
-  }, [resetTarget])
+  }, [resetTarget, recoverTarget])
 
   async function pickEscrowFile(file: File | null) {
     if (!file) return
     const text = (await file.text()).trim()
     if (!text || !/^[A-Za-z0-9+/=s]+$/.test(text)) {
-      setResetError('Это не похоже на файл ключа восстановления')
+      setEscrowError('Это не похоже на файл ключа восстановления')
       return
     }
-    setResetError('')
+    setEscrowError('')
     setEscrowKey(text)
     setEscrowFileName(file.name)
+  }
+
+  // Запоминаем ключ на устройстве только после успешной операции: до неё неизвестно,
+  // тот ли это файл, а сохранять заведомо негодный ключ — вредная услуга.
+  async function rememberEscrowKeyIfAsked() {
+    if (!escrowRemember || escrowStored) return
+    const saved = await saveEscrowKey(escrowKey.trim())
+    setEscrowStored(saved)
+    if (saved) setEscrowFileName('сохранён на этом устройстве')
+  }
+
+  // Заранее выпущенный код распечатывается сразу, как только есть и копия, и файл
+  // ключа: выдавать новый в этом случае незачем — рабочий уже существует.
+  useEffect(() => {
+    const sealed = recoverBackup?.adminRecoveryCodeSealed
+    if (!sealed || !escrowKey.trim() || issuedCode) return
+    let cancelled = false
+    readSealedRecoveryCode(escrowKey.trim(), sealed)
+      .then((code) => {
+        if (!cancelled) setIssuedCode(code)
+      })
+      .catch((e) => {
+        if (!cancelled) setEscrowError(e instanceof Error ? e.message : 'Не удалось прочитать код')
+      })
+    return () => { cancelled = true }
+  }, [recoverBackup, escrowKey, issuedCode])
+
+  async function openRecovery(target: AdminUser) {
+    setRecoverTarget(target)
+    setRecoverBusy(false)
+    setRecoverError('')
+    setRecoverBackup(null)
+    setIssuedCode('')
+    setIssuedCopied(false)
+    setIssuedForRetired(false)
+    setEscrowError('')
+    try {
+      setRecoverBackup(await api.adminKeyBackup(target.id, token))
+    } catch (e) {
+      setRecoverError(e instanceof Error ? e.message : 'Не удалось получить резервную копию ключа')
+    }
+  }
+
+  function closeRecovery() {
+    if (recoverBusy) return
+    setRecoverTarget(null)
+    setRecoverBackup(null)
+    setRecoverError('')
+    setIssuedCode('')
+    setIssuedCopied(false)
+    setEscrowError('')
+    if (!escrowStored) {
+      setEscrowKey('')
+      setEscrowFileName('')
+    }
+  }
+
+  // retiredKeyId — код для АРХИВНОЙ пары: открывает переписку, зашифрованную до
+  // очередной смены ключа. Без него код выдаётся для текущей пары.
+  async function doIssueRecovery(retiredKeyId?: string) {
+    if (!recoverTarget || recoverBusy) return
+    const sealed = retiredKeyId
+      ? recoverBackup?.retired.find((entry) => entry.id === retiredKeyId)?.escrowEncPrivKey
+      : recoverBackup?.escrowEncPrivKey
+    if (!sealed) return
+    if (!escrowKey.trim()) {
+      setEscrowError('Выберите файл ключа восстановления')
+      return
+    }
+    setRecoverBusy(true)
+    setRecoverError('')
+    try {
+      // Распечатывание и перешифровка идут ЗДЕСЬ, в браузере: закрытая половина
+      // эскроу-ключа на сервер не уходит — туда попадает только готовая обёртка.
+      const issued = await issueRecoveryFromEscrow(escrowKey.trim(), sealed)
+      const result = await api.adminIssueRecovery(
+        recoverTarget.id,
+        issued.recoveryEncPrivKey,
+        token,
+        retiredKeyId
+      )
+      if (result.audit) setAudit((previous) => [result.audit, ...(previous ?? [])])
+      setIssuedCode(issued.code)
+      setIssuedForRetired(!!retiredKeyId)
+      await rememberEscrowKeyIfAsked()
+    } catch (e) {
+      setRecoverError(e instanceof Error ? e.message : 'Не удалось выдать код восстановления')
+    } finally {
+      setRecoverBusy(false)
+    }
   }
 
   async function dropStoredEscrowKey() {
@@ -370,8 +487,11 @@ export default function AdminPage() {
     setTemporaryPassword('')
     setResetDone(false)
     setResetError('')
+    setEscrowError('')
     setResetCopied(false)
     setResetMediaPending(false)
+    setResetBlocked(false)
+    setConfirmHistoryLoss(false)
     // Ключ не оставляем в памяти дольше одного сброса — кроме случая, когда он
     // сохранён на устройстве: там он и так лежит под шифрованием ОС.
     if (!escrowStored) {
@@ -396,7 +516,12 @@ export default function AdminPage() {
     setResetBusy(true)
     setResetError('')
     try {
-      const result = await api.adminResetPassword(resetTarget.id, temporaryPassword, token)
+      const result = await api.adminResetPassword(
+        resetTarget.id,
+        temporaryPassword,
+        token,
+        confirmHistoryLoss
+      )
       setUsers(
         (previous) =>
           previous?.map((item) =>
@@ -422,17 +547,18 @@ export default function AdminPage() {
           const restore = await api.adminRestoreKey(resetTarget.id, rewrapped, token)
           if (restore.audit) setAudit((previous) => [restore.audit, ...(previous ?? [])])
           setKeyRestore('done')
-          if (escrowRemember && !escrowStored) {
-            const saved = await saveEscrowKey(escrowKey.trim())
-            setEscrowStored(saved)
-            if (saved) setEscrowFileName('сохранён на этом устройстве')
-          }
+          await rememberEscrowKeyIfAsked()
         } catch (keyFailure) {
           setKeyRestore('failed')
           setKeyRestoreError(keyFailure instanceof Error ? keyFailure.message : 'Не удалось восстановить ключ переписки')
         }
       }
     } catch (resetFailure) {
+      // Сервер отказал: копий ключа нет вообще. Это не ошибка ввода, а предложение
+      // сделать по-другому — поэтому показываем не только текст, но и выход из ситуации.
+      if (resetFailure instanceof ApiError && resetFailure.data?.code === 'no_key_backup') {
+        setResetBlocked(true)
+      }
       setResetError(resetFailure instanceof Error ? resetFailure.message : 'Не удалось сбросить пароль')
     } finally {
       setResetBusy(false)
@@ -498,9 +624,14 @@ export default function AdminPage() {
   }
 
   const ql = q.trim().toLowerCase()
-  const shownUsers = (users ?? []).filter(
-    (u) => !ql || u.username.toLowerCase().includes(ql) || (u.displayName ?? '').toLowerCase().includes(ql)
-  )
+  // Аккаунты без единой копии ключа. Пока такой человек не зашёл в приложение хотя бы
+  // раз, первый же забытый им пароль стоит ему всей личной переписки — и сделать с этим
+  // задним числом будет нельзя ничего. Их надо видеть списком и звать зайти.
+  const keyless = (users ?? []).filter((u) => !u.isAdmin && !u.hasEscrowBackup && !u.hasRecoveryCode)
+  const shownUsers = (users ?? []).filter((u) => {
+    if (onlyKeyless && !(!u.isAdmin && !u.hasEscrowBackup && !u.hasRecoveryCode)) return false
+    return !ql || u.username.toLowerCase().includes(ql) || (u.displayName ?? '').toLowerCase().includes(ql)
+  })
   const bannedCount = (users ?? []).filter(banActive).length
   const openReports = reports?.length ?? 0
 
@@ -756,7 +887,23 @@ export default function AdminPage() {
                 <Icon name="search" size={18} />
                 <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Поиск по имени или логину" />
               </div>
+              {keyless.length > 0 && (
+                <button
+                  type="button"
+                  className={cx('ghost-btn small', onlyKeyless && 'active')}
+                  onClick={() => setOnlyKeyless((v) => !v)}
+                  title="Ни копии ключа у администратора, ни своего кода: забудут пароль — переписка пропадёт безвозвратно. Попросите их зайти в приложение."
+                >
+                  Без копии ключа: {keyless.length}
+                </button>
+              )}
             </div>
+            {onlyKeyless && (
+              <div className="adm-keyless-hint">
+                Этим людям нечем вернуть переписку, если они забудут пароль. Достаточно, чтобы
+                каждый из них один раз вошёл в приложение — копия ключа создастся сама.
+              </div>
+            )}
             {users === null ? (
               <div className="adm-empty">Загрузка…</div>
             ) : shownUsers.length === 0 ? (
@@ -775,6 +922,11 @@ export default function AdminPage() {
                           {u.isGuest && <span className="adm-badge guest">гость</span>}
                           {u.mustChangePassword && <span className="adm-badge password">смена пароля</span>}
                           {banned && <span className="adm-badge ban">бан</span>}
+                          {!u.isAdmin && !u.hasEscrowBackup && !u.hasRecoveryCode && (
+                            <span className="adm-badge nokey" title="Ни копии ключа у администратора, ни своего кода: если этот человек забудет пароль, прежнюю переписку не вернуть ничем">
+                              без копии ключа
+                            </span>
+                          )}
                         </div>
                         <div className="adm-sub2">
                           @{u.username} · {u._count?.messages ?? 0}{' '}
@@ -797,6 +949,11 @@ export default function AdminPage() {
                           <button className="ghost-btn small" onClick={() => openPasswordReset(u)}>
                             Сбросить пароль
                           </button>
+                          {u.hasEscrowBackup && (
+                            <button className="ghost-btn small" onClick={() => openRecovery(u)}>
+                              Восстановить переписку
+                            </button>
+                          )}
                           {banned ? (
                             <button className="ghost-btn small" onClick={() => doUnban(u)}>
                               Разбанить
@@ -1079,7 +1236,35 @@ export default function AdminPage() {
                   прежняя переписка откроется у пользователя на любом устройстве. Без него — только
                   на том, где он уже пользовался приложением, или по его коду восстановления.
                 </div>
-                {resetError && <div className="adm-reset-error" role="alert">{resetError}</div>}
+                {(escrowError || resetError) && (
+                  <div className="adm-reset-error" role="alert">{escrowError || resetError}</div>
+                )}
+                {resetBlocked && (
+                  // Отказ сервера: копий ключа нет ни одной. Правильный выход — не
+                  // обходить запрет, а попросить человека зайти в приложение, поэтому
+                  // рекомендация идёт первой, а галочка обхода — последней.
+                  <div className="adm-reset-warning">
+                    <b>Что делать вместо сброса</b>
+                    <p>
+                      Попросите человека просто открыть приложение и войти под своим паролем —
+                      копия ключа создастся автоматически при первом же входе. После этого сброс
+                      станет безопасным, и переписка переживёт его целиком.
+                    </p>
+                    <p>
+                      Если войти он уже не может и переписку всё равно не спасти — сброс можно
+                      выполнить принудительно.
+                    </p>
+                    <label className="adm-escrow-remember">
+                      <input
+                        type="checkbox"
+                        checked={confirmHistoryLoss}
+                        onChange={(event) => setConfirmHistoryLoss(event.target.checked)}
+                        disabled={resetBusy}
+                      />
+                      <span>Сбросить всё равно — понимаю, что личная переписка будет потеряна</span>
+                    </label>
+                  </div>
+                )}
                 <div className="adm-banform-actions">
                   <button className="ghost-btn" onClick={closePasswordReset} disabled={resetBusy}>
                     Отмена
@@ -1131,6 +1316,171 @@ export default function AdminPage() {
                 {resetError && <div className="adm-reset-error" role="alert">{resetError}</div>}
                 <div className="adm-banform-actions">
                   <button className="primary" onClick={closePasswordReset}>Готово</button>
+                </div>
+              </>
+            )}
+          </div>
+        </Modal>
+      )}
+
+      {recoverTarget && (
+        <Modal
+          title={`Восстановить переписку · ${recoverTarget.displayName || recoverTarget.username}`}
+          onClose={closeRecovery}
+          width={470}
+        >
+          <div className="adm-resetform">
+            {issuedCode ? (
+              <>
+                <div className="adm-reset-success">
+                  <b>{recoverBackup?.adminRecoveryCodeSealed && !issuedForRetired ? 'Код восстановления' : 'Код восстановления выдан'}</b>
+                  <span>
+                    {issuedForRetired
+                      ? 'Передайте его пользователю. Он вводит код в настройках, в разделе «Переписка под прежним ключом», — и сообщения, зашифрованные до смены ключа, открываются. Сброс пароля для этого не нужен.'
+                      : 'Передайте его пользователю. Он вводит код на экране входа в поле «Код восстановления» — и вся прежняя переписка открывается на любом устройстве. Код показывается один раз, но выдать новый можно в любой момент.'}
+                  </span>
+                </div>
+                <div className="adm-issued-code">
+                  <code>{issuedCode}</code>
+                  <button
+                    className="primary"
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(issuedCode)
+                        setIssuedCopied(true)
+                        window.setTimeout(() => setIssuedCopied(false), 1800)
+                      } catch {
+                        setRecoverError('Не удалось скопировать. Выделите код и скопируйте вручную.')
+                      }
+                    }}
+                  >
+                    {issuedCopied ? 'Скопировано ✓' : 'Копировать'}
+                  </button>
+                </div>
+                <div className="adm-reset-warning">
+                  Пароль этим кодом не меняется. Если человек забыл и пароль тоже, сначала сбросьте
+                  пароль, а код он введёт на экране установки нового.
+                </div>
+                {recoverError && <div className="adm-reset-error" role="alert">{recoverError}</div>}
+                <div className="adm-banform-actions">
+                  <button className="primary" onClick={closeRecovery}>Готово</button>
+                </div>
+              </>
+            ) : (
+              <>
+                <p className="adm-reset-lead">
+                  Ваш ключ восстановления открывает резервную копию ключа переписки этого пользователя
+                  и превращает её в одноразовый код. Код можно выдать когда угодно и сколько угодно раз —
+                  сброс пароля для этого не нужен.
+                </p>
+                {recoverBackup && !recoverBackup.escrowEncPrivKey && (
+                  <div className="adm-reset-warning">
+                    У пользователя нет резервной копии ключа — восстановить переписку нечем. Копия
+                    появляется при первом входе в свежую версию приложения.
+                  </div>
+                )}
+                {recoverBackup?.adminRecoveryIssuedAt && (
+                  <div className="adm-reset-hint">
+                    Код уже выдавался {formatAgo(recoverBackup.adminRecoveryIssuedAt)}. Новый код заменит прежний.
+                  </div>
+                )}
+                <label className="adm-label">Ключ восстановления администратора</label>
+                <input
+                  ref={recoverFileInput}
+                  type="file"
+                  hidden
+                  onChange={(event) => {
+                    void pickEscrowFile(event.target.files?.[0] ?? null)
+                    event.target.value = ''
+                  }}
+                />
+                <div className="adm-escrow-row">
+                  <button
+                    type="button"
+                    className="ghost-btn"
+                    onClick={() => recoverFileInput.current?.click()}
+                    disabled={recoverBusy}
+                  >
+                    {escrowKey ? 'Выбрать другой файл' : 'Выбрать файл ключа'}
+                  </button>
+                  {escrowKey ? (
+                    <span className="adm-escrow-state ok">
+                      <Icon name="lock" size={14} /> {escrowFileName || 'ключ вставлен'}
+                    </span>
+                  ) : (
+                    <span className="adm-escrow-state">файл не выбран</span>
+                  )}
+                  {escrowStored && (
+                    <button type="button" className="ghost-btn" onClick={dropStoredEscrowKey} disabled={recoverBusy}>
+                      Забыть ключ
+                    </button>
+                  )}
+                </div>
+                {!escrowStored && escrowCanStore && escrowKey && (
+                  <label className="adm-escrow-remember">
+                    <input
+                      type="checkbox"
+                      checked={escrowRemember}
+                      onChange={(event) => setEscrowRemember(event.target.checked)}
+                      disabled={recoverBusy}
+                    />
+                    <span>Запомнить на этом устройстве — больше выбирать файл не придётся</span>
+                  </label>
+                )}
+                <div className="adm-reset-hint">
+                  Копия расшифровывается здесь, в вашем браузере: закрытая половина ключа на сервер
+                  не отправляется — туда уходит только обёртка, закрытая выданным кодом.
+                </div>
+                {recoverBackup?.hasOwnRecoveryCode && (
+                  <div className="adm-reset-hint">
+                    У пользователя есть и собственный код восстановления — он продолжит работать,
+                    выданный код его не отменяет.
+                  </div>
+                )}
+
+                {/* Архивные пары: переписка, зашифрованная до очередной смены ключа.
+                    Код для них — отдельный, потому что и ключи там другие. */}
+                {!!recoverBackup?.retired.length && (
+                  <>
+                    <label className="adm-label">Переписка под прежними ключами</label>
+                    <div className="adm-reset-hint">
+                      Ключ у этого человека менялся. Сообщения, зашифрованные до смены, откроются
+                      отдельным кодом — он вводит его в настройках, в разделе «Переписка под
+                      прежним ключом».
+                    </div>
+                    {recoverBackup.retired.map((entry) => (
+                      <div className="adm-escrow-row" key={entry.id}>
+                        <span className="adm-escrow-state">
+                          сменён {formatAgo(entry.retiredAt)}
+                          {entry.alreadyIssued ? ' · код уже выдавался' : ''}
+                        </span>
+                        <button
+                          type="button"
+                          className="ghost-btn"
+                          onClick={() => doIssueRecovery(entry.id)}
+                          disabled={recoverBusy || !escrowKey.trim()}
+                        >
+                          Выдать код для этой пары
+                        </button>
+                      </div>
+                    ))}
+                  </>
+                )}
+                {(escrowError || recoverError) && (
+                  <div className="adm-reset-error" role="alert">{escrowError || recoverError}</div>
+                )}
+                <div className="adm-banform-actions">
+                  <button className="ghost-btn" onClick={closeRecovery} disabled={recoverBusy}>
+                    Отмена
+                  </button>
+                  <button
+                    className="primary"
+                    onClick={() => doIssueRecovery()}
+                    disabled={recoverBusy || !recoverBackup?.escrowEncPrivKey || !escrowKey.trim()}
+                  >
+                    {recoverBusy ? 'Выдаём…' : 'Выдать код восстановления'}
+                  </button>
                 </div>
               </>
             )}

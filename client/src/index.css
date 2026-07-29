@@ -247,6 +247,51 @@ summary,
   flex-direction: column;
 }
 
+/* Экран кода восстановления после регистрации: показывается один раз и перекрывает
+   форму целиком, поэтому оформлен как самостоятельная карточка. */
+.auth-recovery {
+  gap: 14px;
+  align-items: stretch;
+  text-align: center;
+}
+
+.auth-recovery h1 {
+  font-size: 21px;
+  margin: 0;
+}
+
+.auth-recovery-lead {
+  color: var(--text-muted);
+  font-size: 14px;
+  line-height: 1.5;
+  margin: 0;
+  text-align: left;
+}
+
+.auth-recovery-code {
+  display: block;
+  padding: 14px 12px;
+  border-radius: 10px;
+  background: #1e1f22;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 15px;
+  letter-spacing: 0.04em;
+  /* Переносим по дефисам между группами, а не посреди группы: код читают вслух
+     и переписывают с экрана, разрезанная пятёрка сбивает. */
+  word-break: normal;
+  overflow-wrap: break-word;
+  user-select: all;
+}
+
+.auth-recovery-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.auth-recovery-actions > * {
+  flex: 1;
+}
+
 .auth-mobile-heading {
   display: none;
 }

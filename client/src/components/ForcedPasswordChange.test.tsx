@@ -8,17 +8,30 @@ const recoverWithCode = vi.fn()
 const changePassword = vi.fn()
 const onUserUpdate = vi.fn()
 const onTokenUpdate = vi.fn()
+// По умолчанию — ключ на устройстве есть: обычная смена пароля без потери истории.
+const inspectRewrapOutlook = vi.fn(async () => ({
+  hasHistory: true,
+  keepsHistory: true,
+  canUseCode: false,
+  hasEscrowBackup: false,
+}))
 
 vi.mock('../lib/e2ee', () => ({
   activate: vi.fn(),
   prepareRewrapForNewPassword: (...args: unknown[]) => prepareRewrap(...args),
   recoverWithCode: (...args: unknown[]) => recoverWithCode(...args),
+  inspectRewrapOutlook: () => inspectRewrapOutlook(),
 }))
 
-vi.mock('../lib/api', () => ({
-  api: { changePassword: (...args: unknown[]) => changePassword(...args) },
-  setMediaToken: vi.fn(),
-}))
+vi.mock('../lib/api', async () => {
+  // ApiError берём настоящий: компонент отличает по нему отказ сервера от прочих сбоев.
+  const actual = await vi.importActual<typeof import('../lib/api')>('../lib/api')
+  return {
+    ApiError: actual.ApiError,
+    api: { changePassword: (...args: unknown[]) => changePassword(...args) },
+    setMediaToken: vi.fn(),
+  }
+})
 
 describe('обязательная смена временного пароля', () => {
   it('требует все три поля', () => {
@@ -49,6 +62,14 @@ describe('восстановление доступа: ключ личной п�
   afterEach(() => {
     cleanup()
     vi.clearAllMocks()
+    // clearAllMocks стирает вызовы, но не реализации: без явного возврата к «ключ на
+    // месте» следующий тест унаследовал бы чужой прогноз и упёрся в гвард.
+    inspectRewrapOutlook.mockResolvedValue({
+      hasHistory: true,
+      keepsHistory: true,
+      canUseCode: false,
+      hasEscrowBackup: false,
+    })
   })
 
   function fillAndSubmit() {
@@ -94,7 +115,9 @@ describe('восстановление доступа: ключ личной п�
         'cHVi',
         // Копия для восстановления администратором обязана уехать той же операцией,
         // иначе новая пара осталась бы без пути назад.
-        'ZXNjcm93'
+        'ZXNjcm93',
+        // Ключ на устройстве в порядке — ротации нет, и согласие на потерю не шлём.
+        false
       )
     )
     await waitFor(() => expect(onTokenUpdate).toHaveBeenCalledWith('fresh-token'))
@@ -155,6 +178,54 @@ describe('восстановление доступа: ключ личной п�
     expect((await screen.findByRole('alert')).textContent).toMatch(/Код не подошёл/)
     expect(prepareRewrap).not.toHaveBeenCalled()
     expect(changePassword).not.toHaveBeenCalled()
+  })
+
+  // Самая дорогая ошибка во всей схеме: человек получил временный пароль, зашёл с нового
+  // устройства и, не зная про код, за десять секунд обнулил себе всю переписку — при том
+  // что копия ключа у администратора лежала целая. Пока путь назад есть, экран обязан
+  // остановиться и потребовать явного согласия.
+  it('не даёт создать новую пару, пока восстановление ещё возможно', async () => {
+    inspectRewrapOutlook.mockResolvedValue({
+      hasHistory: true,
+      keepsHistory: false,
+      canUseCode: false,
+      hasEscrowBackup: true,
+    })
+
+    fillAndSubmit()
+
+    expect((await screen.findByRole('alert')).textContent).toMatch(/подтвердите, что продолжаете без него/)
+    expect(prepareRewrap).not.toHaveBeenCalled()
+    expect(changePassword).not.toHaveBeenCalled()
+  })
+
+  it('пропускает после явного согласия потерять прежнюю переписку', async () => {
+    inspectRewrapOutlook.mockResolvedValue({
+      hasHistory: true,
+      keepsHistory: false,
+      canUseCode: true,
+      hasEscrowBackup: true,
+    })
+    prepareRewrap.mockResolvedValue({ encPrivKey: 'ZW5j', pubKey: 'cHVi' })
+    changePassword.mockResolvedValue({ user: { id: 'user-1', username: 'alice', mustChangePassword: false } })
+
+    render(
+      <ForcedPasswordChange
+        token="temporary-token"
+        user={{ id: 'user-1', username: 'alice', mustChangePassword: true }}
+        onLogout={vi.fn()}
+        onUserUpdate={onUserUpdate}
+        onTokenUpdate={onTokenUpdate}
+      />
+    )
+    const accept = await screen.findByLabelText('Продолжить без кода, прежнюю переписку не возвращать')
+    fireEvent.change(screen.getByLabelText('Временный пароль'), { target: { value: 'temporary-42' } })
+    fireEvent.change(screen.getByLabelText('Новый пароль'), { target: { value: 'my-new-password' } })
+    fireEvent.change(screen.getByLabelText('Повторите новый пароль'), { target: { value: 'my-new-password' } })
+    fireEvent.click(accept)
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить новый пароль' }))
+
+    await waitFor(() => expect(changePassword).toHaveBeenCalled())
   })
 
   // Ключ подготовить не удалось — пароль менять нельзя: иначе серверный бэкап остался бы

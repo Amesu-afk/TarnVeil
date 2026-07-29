@@ -3,12 +3,20 @@ import { api } from './api'
 import {
   decryptFile,
   encryptFile,
+  extractRecoveryCode,
   generateRecoveryCode,
   isEncrypted,
+  issueRecoveryFromEscrow,
   normalizeRecoveryCode,
+  recoveryCodeFileContents,
   prepareRewrapForNewPassword,
   publicKeyMatchesPrivate,
+  readSealedRecoveryCode,
+  retiredKeyCount,
   rewrapEscrowedKey,
+  sealTextToEscrow,
+  unlockRetiredKeys,
+  wrapPriv,
   safetyCodeFor,
   sealToEscrow,
   unwrapPriv
@@ -16,7 +24,7 @@ import {
 
 // Единственная зависимость e2ee от сети — «мои ключи». Подменяем её, чтобы проверить
 // решение о судьбе пары; всё остальное в модуле — чистая криптография.
-vi.mock('./api', () => ({ api: { keysMe: vi.fn() } }))
+vi.mock('./api', () => ({ api: { keysMe: vi.fn(), keysRetired: vi.fn(), keysOf: vi.fn() } }))
 
 // Покрыто ровно то, что самодостаточно: шифрование вложений личных сообщений
 // (ключ отдаётся и принимается напрямую) и предикат уже зашифрованной строки.
@@ -188,6 +196,109 @@ describe('восстановление ключа администратором
       rewrapEscrowedKey(await pkcs8(escrow.privateKey), Buffer.from('слишком коротко').toString('base64'), 'x')
     ).rejects.toThrow(/повреждена/)
   })
+
+  // Второй путь администратора: не перешифровать ключ временным паролём в узком окне
+  // после сброса, а выдать самостоятельный код. Круг тот же и должен сходиться так же:
+  // выданный код обязан открыть ИМЕННО ТОТ приватный ключ, которым зашифрована история.
+  it('выданный из копии код открывает тот же самый ключ переписки', async () => {
+    const escrow = await genPair()
+    const user = await genPair()
+    const userPub = await spki(user.publicKey)
+
+    const sealed = await sealToEscrow(user.privateKey, await spki(escrow.publicKey))
+    const issued = await issueRecoveryFromEscrow(await pkcs8(escrow.privateKey), sealed)
+
+    expect(normalizeRecoveryCode(issued.code)).toBe(issued.code)
+    const restored = await unwrapPriv(issued.recoveryEncPrivKey, issued.code)
+    await expect(publicKeyMatchesPrivate(restored, userPub)).resolves.toBe(true)
+  })
+
+  // Заранее выпущенный код лежит на сервере запечатанным на ключ администратора:
+  // показать его в админке можно мгновенно, но только имея офлайн-файл. В открытом
+  // виде код на сервере не появляется никогда — иначе дамп базы открыл бы всё разом.
+  it('заранее выпущенный код читается ключом администратора и открывает переписку', async () => {
+    const escrow = await genPair()
+    const user = await genPair()
+    const code = generateRecoveryCode()
+
+    const sealedCode = await sealTextToEscrow(code, await spki(escrow.publicKey))
+    const wrapped = await wrapPriv(user.privateKey, code)
+
+    // Администратор достаёт код своим ключом…
+    const read = await readSealedRecoveryCode(await pkcs8(escrow.privateKey), sealedCode)
+    expect(read).toBe(code)
+    // …и этот же код открывает приватный ключ пользователя.
+    const restored = await unwrapPriv(wrapped, read)
+    await expect(publicKeyMatchesPrivate(restored, await spki(user.publicKey))).resolves.toBe(true)
+  })
+
+  it('чужой ключ администратора запечатанный код не открывает', async () => {
+    const escrow = await genPair()
+    const stranger = await genPair()
+    const sealed = await sealTextToEscrow(generateRecoveryCode(), await spki(escrow.publicKey))
+    await expect(readSealedRecoveryCode(await pkcs8(stranger.privateKey), sealed)).rejects.toThrow(
+      /не подходит/
+    )
+  })
+
+  // Ради этого и заведены отставные ключи: даже если пару сменили и текущий ключ
+  // старую переписку не открывает, поднятая отставная пара возвращает её целиком.
+  it('поднимает отставную пару по старому секрету и сверяет её с открытым ключом', async () => {
+    const retired = await genPair()
+    const retiredPub = await spki(retired.publicKey)
+    const wrapped = await wrapPriv(retired.privateKey, 'stary-parol-42')
+
+    vi.mocked(api.keysRetired).mockResolvedValue({
+      retired: [
+        {
+          id: 'r1',
+          pubKey: retiredPub,
+          encPrivKey: wrapped,
+          recoveryEncPrivKey: null,
+          adminRecoveryEncPrivKey: null,
+          retiredAt: '2026-07-29T00:00:00.000Z'
+        }
+      ]
+    })
+
+    await expect(unlockRetiredKeys('ne-tot-parol')).resolves.toBe(0)
+    await expect(unlockRetiredKeys('stary-parol-42')).resolves.toBe(1)
+    expect(retiredKeyCount()).toBe(1)
+    // Повторная разблокировка той же пары ничего не добавляет.
+    await expect(unlockRetiredKeys('stary-parol-42')).resolves.toBe(0)
+  })
+
+  it('не принимает обёртку, не соответствующую заявленному открытому ключу', async () => {
+    const retired = await genPair()
+    const stranger = await genPair()
+    vi.mocked(api.keysRetired).mockResolvedValue({
+      retired: [
+        {
+          id: 'r2',
+          // Открытый ключ чужой — такую запись поднимать нельзя, она откроет не ту переписку.
+          pubKey: await spki(stranger.publicKey),
+          encPrivKey: await wrapPriv(retired.privateKey, 'stary-parol-42'),
+          recoveryEncPrivKey: null,
+          adminRecoveryEncPrivKey: null,
+          retiredAt: '2026-07-29T00:00:00.000Z'
+        }
+      ]
+    })
+    await expect(unlockRetiredKeys('stary-parol-42')).resolves.toBe(0)
+  })
+
+  it('каждая выдача даёт новый код, прежний к новой обёртке не подходит', async () => {
+    const escrow = await genPair()
+    const user = await genPair()
+    const escrowPriv = await pkcs8(escrow.privateKey)
+    const sealed = await sealToEscrow(user.privateKey, await spki(escrow.publicKey))
+
+    const first = await issueRecoveryFromEscrow(escrowPriv, sealed)
+    const second = await issueRecoveryFromEscrow(escrowPriv, sealed)
+
+    expect(second.code).not.toBe(first.code)
+    await expect(unwrapPriv(second.recoveryEncPrivKey, first.code)).rejects.toThrow()
+  })
 })
 
 describe('код восстановления', () => {
@@ -211,6 +322,24 @@ describe('код восстановления', () => {
 
   it('не принимает код неполной длины', () => {
     expect(normalizeRecoveryCode('abcde-fghij')).toBe('')
+  })
+
+  // Файл человек сохраняет, а не переписывает, — значит принимать надо именно файл,
+  // вместе со всем пояснительным текстом внутри.
+  it('достаёт код из сохранённого файла с пояснениями', () => {
+    const code = generateRecoveryCode()
+    const file = recoveryCodeFileContents(code, 'alice')
+    expect(file).toContain(code)
+    expect(extractRecoveryCode(file)).toBe(code)
+  })
+
+  it('достаёт код, даже если человек оставил в файле только строку с кодом', () => {
+    const code = generateRecoveryCode()
+    expect(extractRecoveryCode(`  ${code.toUpperCase()}\r\n`)).toBe(code)
+  })
+
+  it('не выдумывает код там, где его нет', () => {
+    expect(extractRecoveryCode('Просто заметка без всякого кода')).toBe('')
   })
 })
 

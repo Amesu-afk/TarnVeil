@@ -1,9 +1,16 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { AppUser } from '../app/AppContext'
 import logoUrl from '../assets/logo-ghost.svg'
 import { Icon } from './ui/Icon'
-import { api, setMediaToken } from '../lib/api'
-import { activate as e2eeActivate, prepareRewrapForNewPassword, recoverWithCode } from '../lib/e2ee'
+import { api, ApiError, setMediaToken } from '../lib/api'
+import {
+  activate as e2eeActivate,
+  extractRecoveryCode,
+  inspectRewrapOutlook,
+  prepareRewrapForNewPassword,
+  recoverWithCode,
+  type RewrapOutlook
+} from '../lib/e2ee'
 import './forced-password-change.css'
 
 interface Props {
@@ -44,13 +51,46 @@ export default function ForcedPasswordChange({
   const [showPasswords, setShowPasswords] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [outlook, setOutlook] = useState<RewrapOutlook | null>(null)
+  const [acceptLoss, setAcceptLoss] = useState(false)
+  const outlookPending = useRef<Promise<RewrapOutlook | null> | null>(null)
+  const codeFileInput = useRef<HTMLInputElement>(null)
+
+  // Код чаще сохраняют файлом, чем переписывают: принимаем файл и достаём код из него,
+  // не заставляя человека выискивать нужную строку среди пояснений.
+  async function pickCodeFile(file: File | null) {
+    if (!file) return
+    const code = extractRecoveryCode(await file.text())
+    if (!code) {
+      setError('В этом файле нет кода восстановления')
+      return
+    }
+    setError('')
+    setRecoveryCode(code)
+  }
 
   // При восстановлении после перезапуска приложение ещё не монтировало общий слой
   // данных. Поднимаем E2EE-ключ с этого устройства здесь, чтобы одним запросом
   // перешифровать его новым паролем вместе со сменой passwordHash.
   useEffect(() => {
+    let cancelled = false
     e2eeActivate(token, user.id)
+    // Прогноз держим ещё и промисом: человек может нажать «Сохранить» раньше, чем
+    // ответит сервер, и тогда гвард обязан дождаться ответа, а не пропустить смену
+    // пароля мимо себя — именно в этот зазор и теряется переписка.
+    const pending = inspectRewrapOutlook().catch(() => null)
+    outlookPending.current = pending
+    pending.then((next) => {
+      if (!cancelled && next) setOutlook(next)
+    })
+    return () => { cancelled = true }
   }, [token, user.id])
+
+  // Ключа на этом устройстве нет, но вернуть переписку ещё можно — кодом, который
+  // человек ввёл сам или который выдаст администратор из своей копии. В этой ситуации
+  // молча создавать новую пару нельзя: она необратимо обнулит всю прежнюю личку.
+  const rescuePossible =
+    !!outlook && outlook.hasHistory && !outlook.keepsHistory && (outlook.canUseCode || outlook.hasEscrowBackup)
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -60,10 +100,22 @@ export default function ForcedPasswordChange({
       setError(localError)
       return
     }
-
     setBusy(true)
     setError('')
     try {
+      // Прогноз мог ещё не приехать — дожидаемся, иначе быстрый клик проскочит гвард.
+      const current = outlook ?? (await outlookPending.current) ?? null
+      if (current && !outlook) setOutlook(current)
+      // Ротация случится, только если подходящего ключа на устройстве нет, а на сервере
+      // уже есть пара. Согласие имеет смысл посылать ровно в этом случае — обычная
+      // перешифровка под новый пароль ничего не теряет и подтверждать в ней нечего.
+      const willRotate = !!current && current.hasHistory && !current.keepsHistory
+      const rescue = willRotate && !!current && (current.canUseCode || current.hasEscrowBackup)
+      if (rescue && !recoveryCode.trim() && !acceptLoss) {
+        setError('Введите код восстановления или подтвердите, что продолжаете без него')
+        return
+      }
+
       // Код вводят ДО перешифровки: он поднимает прежний приватный ключ, и дальше
       // обычная ветка видит его как локальный — пара не меняется, история цела.
       if (recoveryCode.trim()) await recoverWithCode(recoveryCode)
@@ -71,11 +123,35 @@ export default function ForcedPasswordChange({
       // ключа, создать новую пару — единственный способ вообще завершить восстановление.
       // Что при этом теряется, сказано в предупреждении под формой.
       const rewrap = await prepareRewrapForNewPassword(newPassword, { allowNewKeyPair: true })
-      const result = await api.changePassword(temporaryPassword, newPassword, token, rewrap.encPrivKey, rewrap.pubKey, rewrap.escrowEncPrivKey)
+      // Согласие на ротацию: либо человек отметил его галочкой, либо спасать было
+      // нечем и подтверждать нечего. Последнее слово всё равно за сервером — он
+      // откажет, если увидит, что путь назад ещё есть.
+      const result = await api.changePassword(
+        temporaryPassword,
+        newPassword,
+        token,
+        rewrap.encPrivKey,
+        rewrap.pubKey,
+        rewrap.escrowEncPrivKey,
+        willRotate && (acceptLoss || !rescue)
+      )
       if (result.mediaToken) setMediaToken(result.mediaToken)
       if (result.token) onTokenUpdate(result.token)
       onUserUpdate(result.user ?? { ...user, mustChangePassword: false })
     } catch (submitError) {
+      // Сервер увидел путь назад, которого не знал прогноз (например, администратор
+      // выдал код прямо сейчас). Показываем подтверждение по ЕГО данным — они точнее.
+      const refusal = submitError instanceof ApiError ? submitError.data : null
+      if (refusal?.code === 'key_loss_confirmation_required') {
+        setOutlook({
+          hasHistory: true,
+          keepsHistory: false,
+          canUseCode: !!refusal.rescue?.hasRecoveryCode,
+          hasEscrowBackup: !!refusal.rescue?.hasEscrowBackup
+        })
+        setError('Прежнюю переписку ещё можно вернуть — введите код или подтвердите отказ ниже')
+        return
+      }
       setError(submitError instanceof Error ? submitError.message : 'Не удалось установить новый пароль')
     } finally {
       setBusy(false)
@@ -132,19 +208,39 @@ export default function ForcedPasswordChange({
           {/* Код восстановления — единственный способ вернуть прежнюю переписку на
               устройстве, где приложением ещё не пользовались. Прячем под ссылку:
               у большинства восстановление идёт на своём устройстве и код не нужен. */}
-          {codeOpen ? (
-            <label>
-              <span>Код восстановления</span>
+          {codeOpen || rescuePossible ? (
+            <>
+              <label>
+                <span>Код восстановления</span>
+                <input
+                  type="text"
+                  value={recoveryCode}
+                  onChange={(event) => setRecoveryCode(event.target.value)}
+                  placeholder="например, k7mfp-2xqva-9hbnr-3ewzt-8cdju"
+                  autoComplete="off"
+                  spellCheck={false}
+                  disabled={busy}
+                />
+              </label>
               <input
-                type="text"
-                value={recoveryCode}
-                onChange={(event) => setRecoveryCode(event.target.value)}
-                placeholder="например, k7mfp-2xqva-9hbnr-3ewzt-8cdju"
-                autoComplete="off"
-                spellCheck={false}
-                disabled={busy}
+                ref={codeFileInput}
+                type="file"
+                accept=".txt,text/plain"
+                hidden
+                onChange={(event) => {
+                  void pickCodeFile(event.target.files?.[0] ?? null)
+                  event.target.value = ''
+                }}
               />
-            </label>
+              <button
+                type="button"
+                className="forced-password-linkbtn"
+                onClick={() => codeFileInput.current?.click()}
+                disabled={busy}
+              >
+                Загрузить код из файла
+              </button>
+            </>
           ) : (
             <button type="button" className="forced-password-linkbtn" onClick={() => setCodeOpen(true)} disabled={busy}>
               У меня есть код восстановления
@@ -163,12 +259,44 @@ export default function ForcedPasswordChange({
 
           {error && <div className="forced-password-error" role="alert">{error}</div>}
 
-          <div className="forced-password-warning">
-            На прежнем устройстве ключ личной переписки будет сохранён, и старые сообщения останутся
-            читаемыми. На новом устройстве историю вернёт код восстановления — либо администратор,
-            если он восстановил ключ вместе со сбросом. Без того и другого прежняя переписка
-            расшифрована не будет.
-          </div>
+          {rescuePossible ? (
+            // Здесь и только здесь смена пароля создаёт новую пару ключей. Это точка
+            // невозврата для всей прежней лички, а пути назад ещё открыты — поэтому
+            // не предупреждение мелким шрифтом, а обязательное подтверждение.
+            <div className="forced-password-danger">
+              <b>Ключа переписки на этом устройстве нет</b>
+              <p>
+                Если сохранить пароль прямо сейчас, для вас будет создан новый ключ, и вся прежняя
+                личная переписка перестанет открываться навсегда.
+              </p>
+              <p>
+                {outlook?.canUseCode
+                  ? 'Введите код восстановления в поле выше — история вернётся целиком.'
+                  : 'Попросите администратора выдать код восстановления и введите его в поле выше — история вернётся целиком.'}
+              </p>
+              <label className="forced-password-accept">
+                <input
+                  type="checkbox"
+                  checked={acceptLoss}
+                  onChange={(event) => setAcceptLoss(event.target.checked)}
+                  disabled={busy}
+                />
+                <span>Продолжить без кода, прежнюю переписку не возвращать</span>
+              </label>
+            </div>
+          ) : outlook?.keepsHistory ? (
+            <div className="forced-password-warning">
+              Ключ личной переписки на этом устройстве найден — вся история останется читаемой,
+              а собеседники ничего не заметят: пара ключей не меняется.
+            </div>
+          ) : (
+            <div className="forced-password-warning">
+              На прежнем устройстве ключ личной переписки будет сохранён, и старые сообщения останутся
+              читаемыми. На новом устройстве историю вернёт код восстановления — либо администратор,
+              если он восстановил ключ вместе со сбросом. Без того и другого прежняя переписка
+              расшифрована не будет.
+            </div>
+          )}
 
           <button className="forced-password-submit" type="submit" disabled={busy}>
             {busy ? 'Сохраняем…' : 'Сохранить новый пароль'}
