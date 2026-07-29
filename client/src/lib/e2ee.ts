@@ -379,13 +379,15 @@ async function getSharedKey(otherUserId: string): Promise<CryptoKey | null> {
 // Tauri — наши Rust-команды с тем же DPAPI (src-tauri/src/secure.rs).
 // Зашифрованный блоб в обоих случаях живёт в IndexedDB; в вебе моста нет —
 // откатываемся на хранение CryptoKey как есть (браузеру больше нечем шифровать).
-interface SecureStorageBridge {
+export interface SecureStorageBridge {
   isAvailable(): Promise<boolean>
   encrypt(text: string): Promise<string>
   decrypt(text: string): Promise<string>
 }
 
-function secureStorage(): SecureStorageBridge | null {
+// Экспортирован, чтобы админский ключ восстановления хранился ровно тем же способом,
+// что и приватный ключ переписки, — без второй реализации того же моста.
+export function secureStorage(): SecureStorageBridge | null {
   const electron = (window as { electronSafeStorage?: SecureStorageBridge }).electronSafeStorage
   if (electron) return electron
   if (IS_TAURI) {

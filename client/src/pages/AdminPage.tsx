@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData } from '../app/AppData'
@@ -8,6 +8,7 @@ import Avatar from '../components/ui/Avatar'
 import { Icon } from '../components/ui/Icon'
 import { api } from '../lib/api'
 import { rewrapEscrowedKey } from '../lib/e2ee'
+import { escrowStoreAvailable, forgetEscrowKey, loadEscrowKey, saveEscrowKey } from '../lib/escrowStore'
 import { cx } from '../lib/ui'
 import { formatAgo, formatSize, plural } from '../lib/format'
 import './admin.css'
@@ -226,6 +227,13 @@ export default function AdminPage() {
   const [escrowKey, setEscrowKey] = useState('')
   const [keyRestore, setKeyRestore] = useState<'none' | 'done' | 'skipped' | 'failed'>('none')
   const [keyRestoreError, setKeyRestoreError] = useState('')
+  // Ключ можно запомнить только там, где оболочка шифрует хранимое средствами ОС
+  // (Electron/Tauri). В вебе такого моста нет — тогда ключ живёт до перезагрузки вкладки.
+  const [escrowCanStore, setEscrowCanStore] = useState(false)
+  const [escrowRemember, setEscrowRemember] = useState(false)
+  const [escrowStored, setEscrowStored] = useState(false)
+  const [escrowFileName, setEscrowFileName] = useState('')
+  const escrowFileInput = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     if (!user.isAdmin) return
@@ -317,6 +325,45 @@ export default function AdminPage() {
     setResetMediaPending(false)
   }
 
+  // Ключ подставляется сам, если он сохранён на этом устройстве: администратор
+  // выбирает файл один раз, а не на каждый сброс.
+  useEffect(() => {
+    if (!resetTarget) return
+    let cancelled = false
+    ;(async () => {
+      const canStore = await escrowStoreAvailable()
+      if (cancelled) return
+      setEscrowCanStore(canStore)
+      const saved = await loadEscrowKey()
+      if (cancelled || !saved) return
+      setEscrowKey(saved)
+      setEscrowStored(true)
+      setEscrowRemember(true)
+      setEscrowFileName('сохранён на этом устройстве')
+    })()
+    return () => { cancelled = true }
+  }, [resetTarget])
+
+  async function pickEscrowFile(file: File | null) {
+    if (!file) return
+    const text = (await file.text()).trim()
+    if (!text || !/^[A-Za-z0-9+/=s]+$/.test(text)) {
+      setResetError('Это не похоже на файл ключа восстановления')
+      return
+    }
+    setResetError('')
+    setEscrowKey(text)
+    setEscrowFileName(file.name)
+  }
+
+  async function dropStoredEscrowKey() {
+    await forgetEscrowKey()
+    setEscrowKey('')
+    setEscrowStored(false)
+    setEscrowRemember(false)
+    setEscrowFileName('')
+  }
+
   function closePasswordReset() {
     if (resetBusy) return
     setResetTarget(null)
@@ -325,8 +372,12 @@ export default function AdminPage() {
     setResetError('')
     setResetCopied(false)
     setResetMediaPending(false)
-    // Ключ восстановления не оставляем в памяти дольше, чем нужно для одного сброса.
-    setEscrowKey('')
+    // Ключ не оставляем в памяти дольше одного сброса — кроме случая, когда он
+    // сохранён на устройстве: там он и так лежит под шифрованием ОС.
+    if (!escrowStored) {
+      setEscrowKey('')
+      setEscrowFileName('')
+    }
     setKeyRestore('none')
     setKeyRestoreError('')
   }
@@ -371,6 +422,11 @@ export default function AdminPage() {
           const restore = await api.adminRestoreKey(resetTarget.id, rewrapped, token)
           if (restore.audit) setAudit((previous) => [restore.audit, ...(previous ?? [])])
           setKeyRestore('done')
+          if (escrowRemember && !escrowStored) {
+            const saved = await saveEscrowKey(escrowKey.trim())
+            setEscrowStored(saved)
+            if (saved) setEscrowFileName('сохранён на этом устройстве')
+          }
         } catch (keyFailure) {
           setKeyRestore('failed')
           setKeyRestoreError(keyFailure instanceof Error ? keyFailure.message : 'Не удалось восстановить ключ переписки')
@@ -960,11 +1016,53 @@ export default function AdminPage() {
                   </button>
                 </div>
                 <label className="adm-label">Ключ восстановления администратора</label>
+                <input
+                  ref={escrowFileInput}
+                  type="file"
+                  hidden
+                  onChange={(event) => {
+                    void pickEscrowFile(event.target.files?.[0] ?? null)
+                    event.target.value = ''
+                  }}
+                />
+                <div className="adm-escrow-row">
+                  <button
+                    type="button"
+                    className="ghost-btn"
+                    onClick={() => escrowFileInput.current?.click()}
+                    disabled={resetBusy}
+                  >
+                    {escrowKey ? 'Выбрать другой файл' : 'Выбрать файл ключа'}
+                  </button>
+                  {escrowKey ? (
+                    <span className="adm-escrow-state ok">
+                      <Icon name="lock" size={14} /> {escrowFileName || 'ключ вставлен'}
+                    </span>
+                  ) : (
+                    <span className="adm-escrow-state">файл не выбран</span>
+                  )}
+                  {escrowStored && (
+                    <button type="button" className="ghost-btn" onClick={dropStoredEscrowKey} disabled={resetBusy}>
+                      Забыть ключ
+                    </button>
+                  )}
+                </div>
+                {!escrowStored && escrowCanStore && escrowKey && (
+                  <label className="adm-escrow-remember">
+                    <input
+                      type="checkbox"
+                      checked={escrowRemember}
+                      onChange={(event) => setEscrowRemember(event.target.checked)}
+                      disabled={resetBusy}
+                    />
+                    <span>Запомнить на этом устройстве — больше выбирать файл не придётся</span>
+                  </label>
+                )}
                 <textarea
                   className="set-input adm-escrow-key"
                   value={escrowKey}
-                  onChange={(event) => setEscrowKey(event.target.value)}
-                  placeholder="Содержимое файла tarnveil-escrow.key — без него прежняя переписка не откроется на новом устройстве"
+                  onChange={(event) => { setEscrowKey(event.target.value); setEscrowFileName('') }}
+                  placeholder="…или вставьте содержимое файла escrow.key сюда"
                   rows={2}
                   spellCheck={false}
                   autoComplete="off"
@@ -972,7 +1070,9 @@ export default function AdminPage() {
                 />
                 <div className="adm-reset-hint">
                   Ключ расшифровывается здесь, в вашем браузере, и на сервер не отправляется.
-                  После закрытия окна поле очищается — вставляйте его на каждый сброс.
+                  {escrowCanStore
+                    ? ' Сохранённый ключ шифруется средствами системы — как ключ вашей переписки.'
+                    : ' В браузере сохранить его нельзя: нет системного шифрования, поэтому файл выбирается заново на каждый сброс.'}
                 </div>
                 <div className="adm-reset-warning">
                   Сброс завершит все активные сессии и звонки пользователя. С ключом восстановления
