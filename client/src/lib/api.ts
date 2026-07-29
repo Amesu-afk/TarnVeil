@@ -232,7 +232,9 @@ export const api = {
     escrowEncPrivKey?: string | null,
     // Явное согласие на смену пары ключей. Сервер без него ротацию для аккаунта
     // с перепиской не выполняет — гвард стоит там, а не здесь.
-    confirmKeyLoss?: boolean
+    confirmKeyLoss?: boolean,
+    // Обёртка Master Key под новым паролём — едет той же операцией, что и passwordHash.
+    umkPassword?: string | null
   ) =>
     request(
       '/auth/change-password',
@@ -244,7 +246,8 @@ export const api = {
           encPrivKey: encPrivKey ?? undefined,
           pubKey: pubKey ?? undefined,
           escrowEncPrivKey: escrowEncPrivKey ?? undefined,
-          confirmKeyLoss: confirmKeyLoss || undefined
+          confirmKeyLoss: confirmKeyLoss || undefined,
+          umkPassword: umkPassword ?? undefined
         })
       },
       token
@@ -491,6 +494,22 @@ export const api = {
         retiredAt: string
       }[]
     }>,
+  // Master Key: обёртки и ключ переписки под ним
+  keysMaster: (token: string) =>
+    request('/keys/master', {}, token) as Promise<{
+      mkEncPrivKey: string | null
+      mkVersion: number
+      pubKey: string | null
+      wrappers: { kind: string; ciphertext: string }[]
+      hasEscrowWrapper: boolean
+    }>,
+  keysMasterSave: (
+    payload: {
+      mkEncPrivKey?: string
+      wrappers: { kind: string; ciphertext: string; sealedSecret?: string }[]
+    },
+    token: string
+  ) => request('/keys/master', { method: 'POST', body: JSON.stringify(payload) }, token),
   keysEscrowOptOut: (token: string) =>
     request('/keys/escrow-opt-out', { method: 'POST', body: JSON.stringify({}) }, token),
   keysRewrap: (encPrivKey: string, token: string) =>

@@ -5,6 +5,8 @@ import { Icon } from './ui/Icon'
 import { api, ApiError, setMediaToken } from '../lib/api'
 import {
   activate as e2eeActivate,
+  configure as e2eeConfigure,
+  ensureMasterKey,
   extractRecoveryCode,
   inspectRewrapOutlook,
   prepareRewrapForNewPassword,
@@ -133,10 +135,22 @@ export default function ForcedPasswordChange({
         rewrap.encPrivKey,
         rewrap.pubKey,
         rewrap.escrowEncPrivKey,
-        willRotate && (acceptLoss || !rescue)
+        willRotate && (acceptLoss || !rescue),
+        rewrap.umkPassword
       )
       if (result.mediaToken) setMediaToken(result.mediaToken)
-      if (result.token) onTokenUpdate(result.token)
+      if (result.token) {
+        onTokenUpdate(result.token)
+        // Смена пароля поднимает sessionVersion, и прежний токен мгновенно становится
+        // недействительным. Модулю E2EE новый токен надо отдать СРАЗУ: реакт-состояние
+        // доедет позже, а любой запрос со старым токеном получит 401 — и глобальный
+        // обработчик 401 выкинет человека из аккаунта прямо посреди восстановления.
+        e2eeConfigure(result.token, user.id)
+      }
+      // Пара могла быть пересоздана — тогда прежний Master Key относился к мёртвому
+      // ключу и сервер его удалил. Заводим новый сразу, а не ждём следующего входа.
+      // Сбой здесь не должен отменять успех самой смены пароля.
+      await ensureMasterKey(newPassword).catch(() => {})
       onUserUpdate(result.user ?? { ...user, mustChangePassword: false })
     } catch (submitError) {
       // Сервер увидел путь назад, которого не знал прогноз (например, администратор

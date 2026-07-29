@@ -56,6 +56,99 @@ export async function keysRoutes(app: FastifyInstance) {
     })
   })
 
+  // Обёртки Master Key владельцу. Отдаём все, кроме эскроу: её открывает только
+  // офлайн-ключ администратора, владельцу она бесполезна, а лишний вынос ключевого
+  // материала наружу ни к чему.
+  const OWNER_WRAPPER_KINDS = ['password', 'recovery_code', 'admin_code'] as const
+
+  app.get('/keys/master', async (request, reply) => {
+    const user = await requireActiveUser(request, reply, { allowPasswordChangeRequired: true })
+    if (!user) return
+    const [u, wrappers] = await Promise.all([
+      prisma.user.findUnique({
+        where: { id: user.userId },
+        select: { mkEncPrivKey: true, mkVersion: true, pubKey: true }
+      }),
+      prisma.masterKeyWrapper.findMany({
+        where: { userId: user.userId },
+        select: { kind: true, ciphertext: true }
+      })
+    ])
+    if (!u) return reply.code(404).send({ error: 'Пользователь не найден' })
+    return reply.send({
+      mkEncPrivKey: u.mkEncPrivKey,
+      mkVersion: u.mkVersion,
+      pubKey: u.pubKey,
+      wrappers: wrappers
+        .filter((w) => (OWNER_WRAPPER_KINDS as readonly string[]).includes(w.kind))
+        .map((w) => ({ kind: w.kind, ciphertext: w.ciphertext })),
+      // Признак: эскроу-обёртка есть, но её содержимое владельцу не отдаём.
+      hasEscrowWrapper: wrappers.some((w) => w.kind === 'escrow')
+    })
+  })
+
+  // Завести или обновить Master Key. Клиент присылает готовые шифротексты — сервер
+  // ни одну из этих обёрток открыть не может, у него нет ни пароля, ни кода, ни
+  // закрытой половины эскроу-ключа.
+  //
+  // Пишется одной транзакцией: половина обёрток на аккаунте — это путь назад, которого
+  // нет, но который интерфейс уже обещал.
+  app.post('/keys/master', async (request, reply) => {
+    const user = await requireActiveUser(request, reply, { allowPasswordChangeRequired: true })
+    if (!user) return
+    const { mkEncPrivKey, wrappers } = (request.body ?? {}) as {
+      mkEncPrivKey?: string
+      wrappers?: { kind?: string; ciphertext?: string; sealedSecret?: string }[]
+    }
+    if (mkEncPrivKey !== undefined && !looksBase64(mkEncPrivKey, 4000)) {
+      return reply.code(400).send({ error: 'Некорректный ключ переписки' })
+    }
+    if (!Array.isArray(wrappers) || wrappers.length === 0) {
+      return reply.code(400).send({ error: 'Нечего сохранять' })
+    }
+    const ALLOWED = ['password', 'recovery_code', 'admin_code', 'escrow']
+    for (const w of wrappers) {
+      if (!w.kind || !ALLOWED.includes(w.kind)) return reply.code(400).send({ error: 'Неизвестный вид обёртки' })
+      if (!looksBase64(w.ciphertext, 4000)) return reply.code(400).send({ error: 'Некорректная обёртка' })
+      if (w.sealedSecret !== undefined && !looksBase64(w.sealedSecret, 4000)) {
+        return reply.code(400).send({ error: 'Некорректный запечатанный код' })
+      }
+    }
+    // Отказ от восстановления администратором распространяется и на Master Key.
+    const current = await prisma.user.findUnique({
+      where: { id: user.userId },
+      select: { escrowOptOutAt: true }
+    })
+    const accepted = wrappers.filter((w) => !(current?.escrowOptOutAt && (w.kind === 'escrow' || w.kind === 'admin_code')))
+
+    await prisma.$transaction([
+      ...(mkEncPrivKey !== undefined
+        ? [
+            prisma.user.update({
+              where: { id: user.userId },
+              data: { mkEncPrivKey, mkVersion: 1 }
+            })
+          ]
+        : []),
+      ...accepted.map((w) =>
+        prisma.masterKeyWrapper.upsert({
+          where: { userId_kind: { userId: user.userId, kind: w.kind as string } },
+          create: {
+            userId: user.userId,
+            kind: w.kind as string,
+            ciphertext: w.ciphertext as string,
+            sealedSecret: w.sealedSecret ?? null
+          },
+          update: {
+            ciphertext: w.ciphertext as string,
+            ...(w.sealedSecret !== undefined ? { sealedSecret: w.sealedSecret } : {})
+          }
+        })
+      )
+    ])
+    return reply.send({ ok: true, stored: accepted.map((w) => w.kind) })
+  })
+
   // Отставные пары ключей — всё, чем ещё можно открыть переписку, зашифрованную до
   // ротации. Отдаём обёртки целиком: открыть их без пароля или кода нельзя, а клиенту
   // они нужны, чтобы попробовать поднять старый ключ. Эскроу-обёртку не отдаём по той

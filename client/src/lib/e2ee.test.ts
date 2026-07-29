@@ -14,7 +14,12 @@ import {
   readSealedRecoveryCode,
   retiredKeyCount,
   rewrapEscrowedKey,
+  sealMasterKeyToEscrow,
   sealTextToEscrow,
+  unwrapMasterKey,
+  unwrapPrivWithMaster,
+  wrapMasterKey,
+  wrapPrivWithMaster,
   unlockRetiredKeys,
   wrapPriv,
   safetyCodeFor,
@@ -340,6 +345,60 @@ describe('код восстановления', () => {
 
   it('не выдумывает код там, где его нет', () => {
     expect(extractRecoveryCode('Просто заметка без всякого кода')).toBe('')
+  })
+})
+
+// Смысл индирекции: пароль оборачивает Master Key, а не данные. Значит смена пароля
+// обязана менять ровно одну обёртку — ключ переписки и открытый ключ остаются теми же,
+// и историю нечем осиротить.
+describe('Master Key', () => {
+  const genPair = () =>
+    crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey', 'deriveBits'])
+  const spki = async (key: CryptoKey) =>
+    Buffer.from(await crypto.subtle.exportKey('spki', key)).toString('base64')
+
+  it('открывается любой из обёрток и достаёт тот же ключ переписки', async () => {
+    const user = await genPair()
+    const userPub = await spki(user.publicKey)
+    const umk = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt'])
+
+    const mkEncPriv = await wrapPrivWithMaster(user.privateKey, umk)
+    const byPassword = await wrapMasterKey(umk, 'perviy-parol-42')
+    const byCode = await wrapMasterKey(umk, 'k7mfp-2xqva-9hbnr-3ewzt-8cdju')
+
+    for (const [blob, secret] of [
+      [byPassword, 'perviy-parol-42'],
+      [byCode, 'k7mfp-2xqva-9hbnr-3ewzt-8cdju']
+    ] as const) {
+      const opened = await unwrapMasterKey(blob, secret)
+      const priv = await unwrapPrivWithMaster(mkEncPriv, opened)
+      await expect(publicKeyMatchesPrivate(priv, userPub)).resolves.toBe(true)
+    }
+  })
+
+  it('смена пароля меняет только обёртку: ключ переписки не перешифровывается', async () => {
+    const user = await genPair()
+    const umk = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt'])
+    const mkEncPriv = await wrapPrivWithMaster(user.privateKey, umk)
+
+    const opened = await unwrapMasterKey(await wrapMasterKey(umk, 'stary'), 'stary')
+    const rewrapped = await wrapMasterKey(opened, 'novy')
+
+    // Тот же самый шифротекст ключа переписки открывается новой обёрткой.
+    const priv = await unwrapPrivWithMaster(mkEncPriv, await unwrapMasterKey(rewrapped, 'novy'))
+    await expect(publicKeyMatchesPrivate(priv, await spki(user.publicKey))).resolves.toBe(true)
+    // И прежним паролём новая обёртка не открывается.
+    await expect(unwrapMasterKey(rewrapped, 'stary')).rejects.toThrow()
+  })
+
+  it('запечатанный на ключ администратора Master Key открывается только им', async () => {
+    const escrow = await genPair()
+    const stranger = await genPair()
+    const umk = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt'])
+    const pkcs8 = async (k: CryptoKey) => Buffer.from(await crypto.subtle.exportKey('pkcs8', k)).toString('base64')
+
+    const sealed = await sealMasterKeyToEscrow(umk, await spki(escrow.publicKey))
+    await expect(rewrapEscrowedKey(await pkcs8(stranger.privateKey), sealed, 'x')).rejects.toThrow(/не подходит/)
   })
 })
 

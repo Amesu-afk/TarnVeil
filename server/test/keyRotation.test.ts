@@ -24,35 +24,62 @@ describe('ротация пары ключей E2EE', () => {
   const NEW_PUB = 'bmV3LXB1YmxpYy1rZXk='
   const NEW_PRIV = 'bmV3LWVuY3J5cHRlZC1wcml2YXRlLWtleQ=='
 
+  let ownerAccount: TestUser
+  let ownerHash: string
+
   beforeAll(async () => {
     app = await makeApp()
+    // Ровно три регистрации на файл: /auth/register держит 5 за 5 минут на инстанс
+    // (см. helpers.ts). Дальше состояние сбрасывается через Prisma, а свежий токен
+    // берётся через /auth/login — там лимит куда мягче.
     peer = await registerUser(app)
+    ownerAccount = await registerUser(app)
+    ownerHash = (await prisma.user.findUniqueOrThrow({ where: { id: ownerAccount.id } })).passwordHash
   })
 
   afterAll(async () => {
     await closeApp(app)
   })
 
-  // Каждому случаю — свой аккаунт: удачная смена пароля поднимает sessionVersion и
-  // обесценивает токен, так что общий пользователь ронял бы следующие тесты 401-м.
-  async function ownerWithKeys(withHistory = true): Promise<TestUser> {
-    const owner = await registerUser(app)
+  async function loginAs(user: TestUser): Promise<string> {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/auth/login',
+      payload: { username: user.username, password: TEST_PASSWORD }
+    })
+    if (res.statusCode !== 200) throw new Error(`login ${user.username}: ${res.statusCode} ${res.body}`)
+    return (res.json() as { token: string }).token
+  }
+
+  // Возвращает аккаунт в исходное состояние и выдаёт свежий токен: удачная смена
+  // пароля поднимает sessionVersion, и прежний токен после неё уже ничего не значит.
+  async function ownerWithKeys(opts: { history?: boolean; backups?: boolean } = {}): Promise<TestUser> {
+    const { history = true, backups = true } = opts
+    await prisma.retiredKey.deleteMany({ where: { userId: ownerAccount.id } })
+    await prisma.masterKeyWrapper.deleteMany({ where: { userId: ownerAccount.id } })
     await prisma.user.update({
-      where: { id: owner.id },
+      where: { id: ownerAccount.id },
       data: {
+        passwordHash: ownerHash,
+        mustChangePassword: false,
         pubKey: OLD_PUB,
         encPrivKey: OLD_PRIV,
-        escrowEncPrivKey: 'ZXNjcm93LWNvcHk=',
-        recoveryEncPrivKey: 'b3duLWNvZGU=',
-        adminRecoveryEncPrivKey: 'aXNzdWVkLWNvZGU='
+        escrowEncPrivKey: backups ? 'ZXNjcm93LWNvcHk=' : null,
+        recoveryEncPrivKey: backups ? 'b3duLWNvZGU=' : null,
+        adminRecoveryEncPrivKey: backups ? 'aXNzdWVkLWNvZGU=' : null,
+        adminRecoveryCodeSealed: null,
+        mkEncPrivKey: null,
+        mkVersion: 0
       }
     })
-    if (withHistory) {
+    if (history) {
       await prisma.directMessage.create({
-        data: { senderId: owner.id, recipientId: peer.id, content: 'e2e:v1:AAAA' }
+        data: { senderId: ownerAccount.id, recipientId: peer.id, content: 'e2e:v1:AAAA' }
       })
+    } else {
+      await prisma.directMessage.deleteMany({ where: { senderId: ownerAccount.id } })
     }
-    return owner
+    return { ...ownerAccount, token: await loginAs(ownerAccount) }
   }
 
   it('не меняет пару без явного согласия, если у аккаунта есть переписка', async () => {
@@ -152,23 +179,8 @@ describe('ротация пары ключей E2EE', () => {
       await promoteToGlobalAdmin(adminUser)
     })
 
-    async function keylessVictim(): Promise<TestUser> {
-      const victim = await registerUser(app)
-      await prisma.user.update({
-        where: { id: victim.id },
-        data: {
-          pubKey: OLD_PUB,
-          encPrivKey: OLD_PRIV,
-          escrowEncPrivKey: null,
-          recoveryEncPrivKey: null,
-          adminRecoveryEncPrivKey: null
-        }
-      })
-      await prisma.directMessage.create({
-        data: { senderId: victim.id, recipientId: peer.id, content: 'e2e:v1:AAAA' }
-      })
-      return victim
-    }
+    // Тот же переиспользуемый аккаунт, но без единой копии ключа.
+    const keylessVictim = () => ownerWithKeys({ backups: false })
 
     it('отказывает и объясняет, что делать вместо сброса', async () => {
       const victim = await keylessVictim()
@@ -217,8 +229,93 @@ describe('ротация пары ключей E2EE', () => {
     })
   })
 
+  // Индирекция через Master Key: пароль оборачивает его, а не данные. Поэтому смена
+  // пароля обязана переворачивать ровно одну обёртку, не касаясь ключа переписки.
+  describe('Master Key', () => {
+    it('смена пароля переворачивает обёртку и не трогает ключ переписки', async () => {
+      const owner = await ownerWithKeys()
+      await prisma.user.update({
+        where: { id: owner.id },
+        data: {
+          mkEncPrivKey: 'bWFzdGVyLXdyYXBwZWQtcHJpdg==',
+          mkVersion: 1,
+          keyWrappers: {
+            create: [
+              { kind: 'password', ciphertext: 'cGFzc3dvcmQtd3JhcHBlcg==' },
+              { kind: 'escrow', ciphertext: 'ZXNjcm93LXdyYXBwZXI=' }
+            ]
+          }
+        }
+      })
+
+      const res = await app.inject({
+        method: 'POST',
+        url: '/auth/change-password',
+        headers: authHeader(owner),
+        payload: {
+          currentPassword: TEST_PASSWORD,
+          newPassword: 'Yet-another-pass-31!',
+          encPrivKey: 'cmV3cmFwcGVkLWxlZ2FjeQ==',
+          pubKey: OLD_PUB, // тот же открытый ключ — ротации нет
+          umkPassword: 'bmV3LXBhc3N3b3JkLXdyYXBwZXI='
+        }
+      })
+      expect(res.statusCode).toBe(200)
+
+      const stored = await prisma.user.findUniqueOrThrow({
+        where: { id: owner.id },
+        include: { keyWrappers: true }
+      })
+      // Ключ переписки под Master Key не менялся — сообщения перешифровывать не надо.
+      expect(stored.mkEncPrivKey).toBe('bWFzdGVyLXdyYXBwZWQtcHJpdg==')
+      expect(stored.pubKey).toBe(OLD_PUB)
+      const byKind = Object.fromEntries(stored.keyWrappers.map((w) => [w.kind, w.ciphertext]))
+      expect(byKind.password).toBe('bmV3LXBhc3N3b3JkLXdyYXBwZXI=')
+      // Прочие обёртки живы: они закрывают тот же Master Key.
+      expect(byKind.escrow).toBe('ZXNjcm93LXdyYXBwZXI=')
+      expect(await prisma.retiredKey.count({ where: { userId: owner.id } })).toBe(0)
+    })
+
+    it('при ротации пары Master Key и его обёртки удаляются', async () => {
+      const owner = await ownerWithKeys()
+      await prisma.user.update({
+        where: { id: owner.id },
+        data: {
+          mkEncPrivKey: 'bWFzdGVyLXdyYXBwZWQtcHJpdg==',
+          mkVersion: 1,
+          keyWrappers: { create: [{ kind: 'password', ciphertext: 'cGFzc3dvcmQtd3JhcHBlcg==' }] }
+        }
+      })
+
+      const res = await app.inject({
+        method: 'POST',
+        url: '/auth/change-password',
+        headers: authHeader(owner),
+        payload: {
+          currentPassword: TEST_PASSWORD,
+          newPassword: 'Rotate-me-77!',
+          encPrivKey: NEW_PRIV,
+          pubKey: NEW_PUB,
+          confirmKeyLoss: true
+        }
+      })
+      expect(res.statusCode).toBe(200)
+
+      const stored = await prisma.user.findUniqueOrThrow({
+        where: { id: owner.id },
+        include: { keyWrappers: true }
+      })
+      // Master Key закрывал прежний ключ переписки — на новой паре он бы открывался
+      // в ключ от мёртвой пары, поэтому обязан быть удалён целиком.
+      expect(stored.mkEncPrivKey).toBeNull()
+      expect(stored.mkVersion).toBe(0)
+      expect(stored.keyWrappers).toHaveLength(0)
+      expect(await prisma.retiredKey.count({ where: { userId: owner.id } })).toBe(1)
+    })
+  })
+
   it('отдаёт владельцу отставные пары, чтобы он мог поднять старую переписку', async () => {
-    const owner = await ownerWithKeys(false)
+    const owner = await ownerWithKeys({ history: false })
     await prisma.retiredKey.create({
       data: { userId: owner.id, pubKey: OLD_PUB, encPrivKey: OLD_PRIV, recoveryEncPrivKey: 'b3duLWNvZGU=' }
     })

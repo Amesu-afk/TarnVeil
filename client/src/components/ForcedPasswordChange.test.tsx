@@ -21,6 +21,9 @@ vi.mock('../lib/e2ee', () => ({
   prepareRewrapForNewPassword: (...args: unknown[]) => prepareRewrap(...args),
   recoverWithCode: (...args: unknown[]) => recoverWithCode(...args),
   inspectRewrapOutlook: () => inspectRewrapOutlook(),
+  configure: vi.fn(),
+  ensureMasterKey: vi.fn(async () => {}),
+  extractRecoveryCode: (text: string) => text.trim(),
 }))
 
 vi.mock('../lib/api', async () => {
@@ -117,7 +120,9 @@ describe('восстановление доступа: ключ личной п�
         // иначе новая пара осталась бы без пути назад.
         'ZXNjcm93',
         // Ключ на устройстве в порядке — ротации нет, и согласие на потерю не шлём.
-        false
+        false,
+        // Обёртки Master Key в этом тесте нет: prepareRewrap подменён и её не возвращает.
+        undefined
       )
     )
     await waitFor(() => expect(onTokenUpdate).toHaveBeenCalledWith('fresh-token'))

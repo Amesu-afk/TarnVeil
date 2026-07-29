@@ -579,7 +579,17 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
       // в той же БД-операции, что и новый passwordHash. Иначе сбой между двумя
       // запросами мог навсегда оставить backup зашифрованным старым паролем.
       const rewrap = await prepareRewrapForNewPassword(pwNew)
-      const res = await api.changePassword(pwCur, pwNew, token, rewrap.encPrivKey, rewrap.pubKey, rewrap.escrowEncPrivKey)
+      const res = await api.changePassword(
+        pwCur,
+        pwNew,
+        token,
+        rewrap.encPrivKey,
+        rewrap.pubKey,
+        rewrap.escrowEncPrivKey,
+        // Обычная смена пароля ротацию пары не делает никогда — согласие не посылаем.
+        false,
+        rewrap.umkPassword
+      )
       // Сервер увеличил sessionVersion (отзыв старых токенов на других устройствах) и
       // выдал новый — сохраняем его, иначе эта же сессия вылетит на следующем запросе.
       if (res?.token) onTokenUpdate(res.token)

@@ -301,15 +301,16 @@ export async function authRoutes(app: FastifyInstance) {
     const active = await requireActiveUser(request, reply, { allowPasswordChangeRequired: true })
     if (!active) return
 
-    const { currentPassword, newPassword, encPrivKey, pubKey, escrowEncPrivKey, confirmKeyLoss } = (request.body ??
-      {}) as {
-      currentPassword?: string
-      newPassword?: string
-      encPrivKey?: string
-      pubKey?: string
-      escrowEncPrivKey?: string
-      confirmKeyLoss?: boolean
-    }
+    const { currentPassword, newPassword, encPrivKey, pubKey, escrowEncPrivKey, confirmKeyLoss, umkPassword } =
+      (request.body ?? {}) as {
+        currentPassword?: string
+        newPassword?: string
+        encPrivKey?: string
+        pubKey?: string
+        escrowEncPrivKey?: string
+        confirmKeyLoss?: boolean
+        umkPassword?: string
+      }
     if (!currentPassword || !newPassword) return reply.code(400).send({ error: 'Укажи текущий и новый пароль' })
     const npErr = passwordError(newPassword)
     if (npErr) return reply.code(400).send({ error: npErr })
@@ -323,6 +324,9 @@ export async function authRoutes(app: FastifyInstance) {
     // иначе между запросами остался бы ключ, который уже никому не восстановить.
     if (escrowEncPrivKey !== undefined && !validEncryptedPrivateKey(escrowEncPrivKey)) {
       return reply.code(400).send({ error: 'Некорректная копия ключа' })
+    }
+    if (umkPassword !== undefined && !validEncryptedPrivateKey(umkPassword)) {
+      return reply.code(400).send({ error: 'Некорректная обёртка ключа' })
     }
 
     const user = await prisma.user.findUnique({ where: { id: active.userId } })
@@ -343,6 +347,11 @@ export async function authRoutes(app: FastifyInstance) {
 
     // sessionVersion++ отзывает все прежде выданные токены (другие устройства); этому же
     // устройству сразу выдаём свежий токен, чтобы оно не разлогинило само себя.
+    //
+    // Обёртка Master Key переворачивается ЗДЕСЬ ЖЕ, одной операцией с passwordHash:
+    // между двумя запросами человек остался бы с паролём, который не открывает его
+    // собственный ключ. При ротации пары обёртки удаляются (см. retirementData), поэтому
+    // новую под тот же ключ в этом случае не пишем.
     const updated = await prisma.user.update({
       where: { id: user.id },
       data: {
@@ -352,7 +361,19 @@ export async function authRoutes(app: FastifyInstance) {
         ...(encPrivKey ? { encPrivKey } : {}),
         ...(pubKey ? { pubKey } : {}),
         ...(escrowEncPrivKey ? { escrowEncPrivKey } : {}),
-        ...(rotating ? retirementData(user) : {})
+        ...(rotating
+          ? retirementData(user)
+          : umkPassword
+            ? {
+                keyWrappers: {
+                  upsert: {
+                    where: { userId_kind: { userId: user.id, kind: 'password' } },
+                    create: { kind: 'password', ciphertext: umkPassword },
+                    update: { ciphertext: umkPassword }
+                  }
+                }
+              }
+            : {})
       },
       select: { ...ME_SELECT, sessionVersion: true }
     })

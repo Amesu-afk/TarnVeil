@@ -134,32 +134,200 @@ async function deriveWrapKey(password: string, salt: Uint8Array): Promise<Crypto
     ['encrypt', 'decrypt']
   )
 }
-// Приватный ключ → base64(salt|iv|ciphertext(pkcs8)), зашифрованный паролем.
-// Экспортирован парой к unwrapPriv: тестам нужно собирать обёртки так же, как их
-// собирает рабочий код, иначе проверялась бы не та схема.
-export async function wrapPriv(priv: CryptoKey, password: string): Promise<string> {
-  const pkcs8 = await subtle().exportKey('pkcs8', priv)
+// Любые байты → base64(salt|iv|ciphertext) под ключом из секрета. Один формат на все
+// обёртки: приватный ключ под паролём, Master Key под паролём, кодом или чем угодно ещё.
+async function wrapBytes(payload: ArrayBuffer, secret: string): Promise<string> {
   const salt = crypto.getRandomValues(new Uint8Array(16))
   const iv = crypto.getRandomValues(new Uint8Array(12))
-  const key = await deriveWrapKey(password, salt)
-  const ct = new Uint8Array(await subtle().encrypt({ name: 'AES-GCM', iv }, key, pkcs8))
+  const key = await deriveWrapKey(secret, salt)
+  const ct = new Uint8Array(await subtle().encrypt({ name: 'AES-GCM', iv }, key, payload))
   const out = new Uint8Array(16 + 12 + ct.byteLength)
   out.set(salt, 0)
   out.set(iv, 16)
   out.set(ct, 28)
   return b64encode(out.buffer)
 }
+
+async function unwrapBytes(blobB64: string, secret: string): Promise<ArrayBuffer> {
+  const raw = b64decode(blobB64)
+  const key = await deriveWrapKey(secret, raw.subarray(0, 16))
+  return subtle().decrypt({ name: 'AES-GCM', iv: ab(raw.subarray(16, 28)) }, key, ab(raw.subarray(28)))
+}
+
+// Приватный ключ → base64(salt|iv|ciphertext(pkcs8)), зашифрованный паролем.
+// Экспортирован парой к unwrapPriv: тестам нужно собирать обёртки так же, как их
+// собирает рабочий код, иначе проверялась бы не та схема.
+export async function wrapPriv(priv: CryptoKey, password: string): Promise<string> {
+  return wrapBytes(await subtle().exportKey('pkcs8', priv), password)
+}
 // Экспортирован ради теста кругового обхода: именно этой функцией клиент открывает
 // encPrivKey при входе, поэтому проверять восстановление надо через неё, а не через
 // повторную реализацию того же формата в тесте.
 export async function unwrapPriv(blobB64: string, password: string): Promise<CryptoKey> {
-  const raw = b64decode(blobB64)
-  const salt = raw.subarray(0, 16)
-  const iv = raw.subarray(16, 28)
-  const ct = raw.subarray(28)
-  const key = await deriveWrapKey(password, salt)
-  const pkcs8 = await subtle().decrypt({ name: 'AES-GCM', iv: ab(iv) }, key, ab(ct))
+  const pkcs8 = await unwrapBytes(blobB64, password)
   return subtle().importKey('pkcs8', pkcs8, { name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey', 'deriveBits'])
+}
+
+// --- Master Key ---
+//
+// 32 случайных байта, не выведенные ни из чего. Оборачивает приватный ключ переписки;
+// сам живёт в нескольких независимых обёртках (см. MasterKeyWrapper на сервере).
+//
+// Зачем индирекция: пока ключ переписки был закрыт напрямую паролём, смена пароля
+// означала перешифровку данных, а невозможность её выполнить — право создать новую
+// пару, то есть уничтожить историю. Master Key разрывает эту связь: пароль оборачивает
+// его, а не данные, и открывается он ЛЮБОЙ живой обёрткой.
+const MASTER_KEY_VERSION = 1
+
+function generateMasterKey(): Promise<CryptoKey> {
+  // extractable: обёртки делаются из сырых байтов ключа
+  return subtle().generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt'])
+}
+
+async function importMasterKey(raw: ArrayBuffer): Promise<CryptoKey> {
+  return subtle().importKey('raw', raw, { name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt'])
+}
+
+export async function wrapMasterKey(umk: CryptoKey, secret: string): Promise<string> {
+  return wrapBytes(await subtle().exportKey('raw', umk), secret)
+}
+
+export async function unwrapMasterKey(blobB64: string, secret: string): Promise<CryptoKey> {
+  return importMasterKey(await unwrapBytes(blobB64, secret))
+}
+
+export async function sealMasterKeyToEscrow(umk: CryptoKey, escrowPubB64: string): Promise<string> {
+  return sealBytesToEscrow(await subtle().exportKey('raw', umk), escrowPubB64)
+}
+
+// Приватный ключ переписки под Master Key. Пароль тут не участвует вообще — в этом
+// и весь смысл: сменить пароль можно, не касаясь данных.
+export async function wrapPrivWithMaster(priv: CryptoKey, umk: CryptoKey): Promise<string> {
+  const pkcs8 = await subtle().exportKey('pkcs8', priv)
+  const iv = crypto.getRandomValues(new Uint8Array(12))
+  const ct = new Uint8Array(await subtle().encrypt({ name: 'AES-GCM', iv }, umk, pkcs8))
+  const out = new Uint8Array(12 + ct.byteLength)
+  out.set(iv, 0)
+  out.set(ct, 12)
+  return b64encode(out.buffer)
+}
+
+export async function unwrapPrivWithMaster(blobB64: string, umk: CryptoKey): Promise<CryptoKey> {
+  const raw = b64decode(blobB64)
+  const pkcs8 = await subtle().decrypt({ name: 'AES-GCM', iv: ab(raw.subarray(0, 12)) }, umk, ab(raw.subarray(12)))
+  return subtle().importKey('pkcs8', pkcs8, { name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey', 'deriveBits'])
+}
+
+// Собрать полный набор обёрток для Master Key. Все, какие можем сделать здесь и сейчас:
+// недостающая обёртка — это отсутствующий путь назад, а лишних тут не бывает.
+async function buildMasterWrappers(
+  umk: CryptoKey,
+  password: string,
+  ownCode?: string | null
+): Promise<{ kind: string; ciphertext: string; sealedSecret?: string }[]> {
+  const wrappers: { kind: string; ciphertext: string; sealedSecret?: string }[] = [
+    { kind: 'password', ciphertext: await wrapMasterKey(umk, password) }
+  ]
+  if (ownCode) wrappers.push({ kind: 'recovery_code', ciphertext: await wrapMasterKey(umk, ownCode) })
+  if (escrowEnabled()) {
+    try {
+      wrappers.push({ kind: 'escrow', ciphertext: await sealMasterKeyToEscrow(umk, ADMIN_ESCROW_PUBLIC_KEY) })
+      const adminCode = generateRecoveryCode()
+      wrappers.push({
+        kind: 'admin_code',
+        ciphertext: await wrapMasterKey(umk, adminCode),
+        sealedSecret: await sealTextToEscrow(adminCode, ADMIN_ESCROW_PUBLIC_KEY)
+      })
+    } catch (error) {
+      // Вход из-за резервных копий не рушим: допишутся при следующем.
+      console.error('Не удалось запечатать Master Key на ключ администратора:', error)
+    }
+  }
+  return wrappers
+}
+
+// Открыть Master Key любым доступным секретом и достать из него ключ переписки.
+// Возвращает null, если ни одна обёртка не подошла — тогда вызывающий идёт по
+// legacy-пути через encPrivKey.
+async function openMasterChain(secret: string): Promise<{ umk: CryptoKey; priv: CryptoKey } | null> {
+  let master: Awaited<ReturnType<typeof api.keysMaster>>
+  try {
+    master = await api.keysMaster(token)
+  } catch {
+    return null
+  }
+  if (!master.mkEncPrivKey || !master.wrappers?.length) return null
+
+  for (const wrapper of master.wrappers) {
+    let umk: CryptoKey
+    try {
+      umk = await unwrapMasterKey(wrapper.ciphertext, secret)
+    } catch {
+      continue // не этим секретом закрыта эта обёртка
+    }
+    try {
+      const priv = await unwrapPrivWithMaster(master.mkEncPrivKey, umk)
+      // Ключ переписки должен соответствовать опубликованному открытому: авторитет —
+      // сервер, а не то, что удалось расшифровать.
+      if (master.pubKey && !(await publicKeyMatchesPrivate(priv, master.pubKey))) continue
+      return { umk, priv }
+    } catch {
+      continue
+    }
+  }
+  return null
+}
+
+// Master Key в памяти сессии: нужен, чтобы при смене пароля перевернуть ОДНУ обёртку,
+// не трогая ключ переписки.
+let myMaster: CryptoKey | null = null
+
+export function hasMasterKey(): boolean {
+  return !!myMaster
+}
+
+// Завести Master Key, если его ещё нет, либо дополнить недостающие обёртки.
+// Вызывается при входе — там пароль и ключ переписки доступны одновременно.
+export async function ensureMasterKey(password: string, ownCode?: string | null): Promise<void> {
+  if (!myPriv) return
+  try {
+    const master = await api.keysMaster(token)
+
+    if (master.mkVersion > 0 && master.mkEncPrivKey) {
+      // Master Key уже есть. Если он открылся при входе — досоздаём недостающие
+      // обёртки (например, аккаунт заходит впервые после появления эскроу).
+      if (!myMaster) return
+      const have = new Set(master.wrappers.map((w) => w.kind))
+      if (master.hasEscrowWrapper) have.add('escrow')
+      if (have.has('admin_code')) have.add('admin_code')
+      const all = await buildMasterWrappers(myMaster, password, ownCode)
+      const missing = all.filter((w) => !have.has(w.kind))
+      if (missing.length) await api.keysMasterSave({ wrappers: missing }, token)
+      return
+    }
+
+    // Перехода ещё не было: заводим Master Key вокруг СУЩЕСТВУЮЩЕГО ключа переписки.
+    // Сообщения не перешифровываются — меняется только то, чем закрыт ключ.
+    const umk = await generateMasterKey()
+    await api.keysMasterSave(
+      {
+        mkEncPrivKey: await wrapPrivWithMaster(myPriv, umk),
+        wrappers: await buildMasterWrappers(umk, password, ownCode)
+      },
+      token
+    )
+    myMaster = umk
+    await saveMasterSecurely(meId, umk).catch(() => {})
+  } catch {
+    /* сеть или отказ сервера — попробуем при следующем входе */
+  }
+}
+
+// Перевернуть обёртку Master Key под новый пароль. Ключ переписки, открытый ключ и все
+// прочие обёртки не трогаются — в этом и была вся цель индирекции.
+export async function rewrapMasterForNewPassword(newPassword: string): Promise<string | null> {
+  if (!myMaster) return null
+  return wrapMasterKey(myMaster, newPassword)
 }
 
 // --- код восстановления ---
@@ -699,6 +867,44 @@ async function saveKeySecurely(uid: string, privKey: CryptoKey): Promise<void> {
   await idbSet('self', { uid, priv: privKey })
 }
 
+// Master Key храним рядом с приватным ключом и тем же способом. Он не секретнее того,
+// что оборачивает, а без сохранения терялся бы на первой же перезагрузке — и тогда
+// смена пароля не смогла бы перевернуть его обёртку, оставив её от прежнего пароля.
+async function saveMasterSecurely(uid: string, umk: CryptoKey): Promise<void> {
+  const raw = b64encode(await subtle().exportKey('raw', umk))
+  const storage = secureStorage()
+  if (storage) {
+    try {
+      if (await storage.isAvailable()) {
+        await idbSet('master_encrypted', { uid, encrypted: await storage.encrypt(raw) })
+        return
+      }
+    } catch (e) {
+      console.error('Failed to save master key with safeStorage:', e)
+    }
+  }
+  await idbSet('master', { uid, raw })
+}
+
+async function loadMasterSecurely(uid: string): Promise<CryptoKey | null> {
+  const storage = secureStorage()
+  if (storage) {
+    try {
+      if (await storage.isAvailable()) {
+        const stored = await idbGet<{ uid: string; encrypted: string }>('master_encrypted')
+        if (stored && stored.uid === uid && stored.encrypted) {
+          return importMasterKey(ab(b64decode(await storage.decrypt(stored.encrypted))))
+        }
+      }
+    } catch (e) {
+      console.error('Failed to load master key with safeStorage:', e)
+    }
+  }
+  const plain = await idbGet<{ uid: string; raw: string }>('master')
+  if (plain && plain.uid === uid && plain.raw) return importMasterKey(ab(b64decode(plain.raw)))
+  return null
+}
+
 // Отставные ключи храним тем же способом, что и текущий: они не секретнее его, а без
 // сохранения возможность читать старую переписку жила бы до первой перезагрузки —
 // то есть фактически не работала бы.
@@ -781,6 +987,13 @@ async function ensureLoaded(): Promise<void> {
         /* ключа на устройстве нет — E2E будет неактивен до входа с паролем */
       }
       try {
+        // Master Key поднимаем здесь же: без него смена пароля не смогла бы
+        // перевернуть его обёртку, и та осталась бы от прежнего пароля.
+        myMaster = await loadMasterSecurely(meId)
+      } catch {
+        /* нет сохранённого Master Key — заведётся при следующем входе с паролем */
+      }
+      try {
         // Отставные ключи поднимаются здесь же: иначе после перезагрузки старая
         // переписка снова закрылась бы, хотя человек её уже открыл.
         const retired = await loadRetiredKeysSecurely(meId)
@@ -805,6 +1018,7 @@ export function configure(t: string, uid: string): void {
   if (uid !== meId) {
     meId = uid
     myPriv = null
+    myMaster = null
     myPubB64 = null
     peerPubCache.clear()
     peerPubB64Cache.clear()
@@ -852,15 +1066,25 @@ export async function bootstrapWithPassword(
         return {}
       }
       myPubB64 = mine.pubKey
-      try {
-        myPriv = await unwrapPriv(mine.encPrivKey, password)
-      } catch {
-        const localPrivateKey = myPriv
-        if (!localPrivateKey || !(await publicKeyMatchesPrivate(localPrivateKey, mine.pubKey))) {
-          myPriv = null
-          return {}
+
+      // Сначала Master Key: он открывается паролём независимо от того, менялся ли
+      // пароль после последней перешифровки encPrivKey.
+      const chain = await openMasterChain(password)
+      if (chain) {
+        myMaster = chain.umk
+        myPriv = chain.priv
+        await saveMasterSecurely(meId, chain.umk).catch(() => {})
+      } else {
+        try {
+          myPriv = await unwrapPriv(mine.encPrivKey, password)
+        } catch {
+          const localPrivateKey = myPriv
+          if (!localPrivateKey || !(await publicKeyMatchesPrivate(localPrivateKey, mine.pubKey))) {
+            myPriv = null
+            return {}
+          }
+          myPriv = localPrivateKey
         }
-        myPriv = localPrivateKey
       }
     } else {
       const pair = await generatePair()
@@ -887,6 +1111,9 @@ export async function bootstrapWithPassword(
     // здесь. Досоздаём эскроу-обёртку аккаунтам, заведённым до её появления,
     // иначе восстановление администратором для них никогда не заработает.
     await ensureEscrowBackup()
+    // И заводим Master Key тем же поводом: у аккаунтов до перехода его нет, а другого
+    // момента, когда ключ переписки доступен в открытом виде, не бывает.
+    await ensureMasterKey(password, recoveryCode)
   } catch {
     /* Ключ не меняем: ForcedPasswordChange либо перешифрует локальную пару,
        либо явно создаст новую, если восстановление идёт на новом устройстве. */
@@ -897,6 +1124,9 @@ export async function bootstrapWithPassword(
 export interface RewrapResult {
   encPrivKey: string | null
   pubKey?: string | null
+  // Новая обёртка Master Key под новым паролём. Когда она есть, смена пароля не
+  // касается данных вообще: ключ переписки остаётся тем же и под тем же Master Key.
+  umkPassword?: string
   // Обёртка новой пары на ключ восстановления администратора. Едет в том же
   // запросе, что и смена пароля: иначе между двумя запросами мог бы остаться
   // аккаунт с ключом, который уже никто не восстановит.
@@ -951,7 +1181,11 @@ export async function prepareRewrapForNewPassword(
   if (myPriv && (!mine.pubKey || (await publicKeyMatchesPrivate(myPriv, mine.pubKey)))) {
     const pubKey = mine.pubKey ?? myPubB64 ?? (await exportPublicFromPrivateB64(myPriv))
     myPubB64 = pubKey
+    // encPrivKey перешифровываем и дальше: установленные APK читают только его. Обёртка
+    // Master Key едет тем же запросом, когда он есть, — это и есть новый основной путь.
+    const umkPassword = await rewrapMasterForNewPassword(newPassword)
     return {
+      ...(umkPassword ? { umkPassword } : {}),
       encPrivKey: await wrapPriv(myPriv, newPassword),
       ...(mine.pubKey ? {} : { pubKey })
     }
@@ -970,6 +1204,10 @@ export async function prepareRewrapForNewPassword(
   const pubB64 = await exportPubB64(pair.publicKey)
   myPubB64 = pubB64
   sharedCache.clear()
+  // Прежний Master Key закрывал ПРЕЖНИЙ ключ переписки — к новой паре он не относится.
+  // Сервер обнулит его в той же транзакции, а вызывающий заведёт новый после смены
+  // пароля (см. ensureMasterKey).
+  myMaster = null
   const encPriv = await wrapPriv(pair.privateKey, newPassword)
   const backups = await buildKeyBackups(pair.privateKey)
   await saveKeySecurely(meId, myPriv)
