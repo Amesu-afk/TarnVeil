@@ -7,6 +7,7 @@ import Modal from '../components/ui/Modal'
 import Avatar from '../components/ui/Avatar'
 import { Icon } from '../components/ui/Icon'
 import { api } from '../lib/api'
+import { rewrapEscrowedKey } from '../lib/e2ee'
 import { cx } from '../lib/ui'
 import { formatAgo, formatSize, plural } from '../lib/format'
 import './admin.css'
@@ -109,6 +110,7 @@ const ACTION_LABELS: Record<string, string> = {
   unban: 'Снятие бана',
   delete_user: 'Удаление пользователя',
   reset_password: 'Сброс пароля',
+  restore_key: 'Восстановление ключа переписки',
   resolve_report: 'Закрытие жалобы'
 }
 
@@ -219,6 +221,11 @@ export default function AdminPage() {
   const [resetError, setResetError] = useState('')
   const [resetCopied, setResetCopied] = useState(false)
   const [resetMediaPending, setResetMediaPending] = useState(false)
+  // Закрытая половина ключа восстановления. Живёт ТОЛЬКО в этом состоянии, на сервер
+  // не уходит и в localStorage не сохраняется — администратор вставляет её на время сброса.
+  const [escrowKey, setEscrowKey] = useState('')
+  const [keyRestore, setKeyRestore] = useState<'none' | 'done' | 'skipped' | 'failed'>('none')
+  const [keyRestoreError, setKeyRestoreError] = useState('')
 
   useEffect(() => {
     if (!user.isAdmin) return
@@ -318,6 +325,10 @@ export default function AdminPage() {
     setResetError('')
     setResetCopied(false)
     setResetMediaPending(false)
+    // Ключ восстановления не оставляем в памяти дольше, чем нужно для одного сброса.
+    setEscrowKey('')
+    setKeyRestore('none')
+    setKeyRestoreError('')
   }
 
   async function doResetPassword() {
@@ -344,6 +355,27 @@ export default function AdminPage() {
       if (result.audit) setAudit((previous) => [result.audit, ...(previous ?? [])])
       setResetMediaPending(!!result.mediaRevocationPending)
       setResetDone(true)
+
+      // Возврат прежней переписки. Расшифровка идёт ЗДЕСЬ, в браузере администратора:
+      // закрытая половина ключа на сервер не отправляется. Сбой на этом шаге не
+      // отменяет сам сброс — пароль уже выдан, человек войдёт в аккаунт в любом случае.
+      if (!result.escrowEncPrivKey) {
+        setKeyRestore('skipped')
+        setKeyRestoreError('У пользователя нет резервной копии ключа — прежняя переписка откроется только на его прежнем устройстве или по коду восстановления.')
+      } else if (!escrowKey.trim()) {
+        setKeyRestore('skipped')
+        setKeyRestoreError('Ключ восстановления не введён — прежняя переписка останется недоступной на новых устройствах.')
+      } else {
+        try {
+          const rewrapped = await rewrapEscrowedKey(escrowKey.trim(), result.escrowEncPrivKey, temporaryPassword)
+          const restore = await api.adminRestoreKey(resetTarget.id, rewrapped, token)
+          if (restore.audit) setAudit((previous) => [restore.audit, ...(previous ?? [])])
+          setKeyRestore('done')
+        } catch (keyFailure) {
+          setKeyRestore('failed')
+          setKeyRestoreError(keyFailure instanceof Error ? keyFailure.message : 'Не удалось восстановить ключ переписки')
+        }
+      }
     } catch (resetFailure) {
       setResetError(resetFailure instanceof Error ? resetFailure.message : 'Не удалось сбросить пароль')
     } finally {
@@ -927,10 +959,25 @@ export default function AdminPage() {
                     Новый
                   </button>
                 </div>
+                <label className="adm-label">Ключ восстановления администратора</label>
+                <textarea
+                  className="set-input adm-escrow-key"
+                  value={escrowKey}
+                  onChange={(event) => setEscrowKey(event.target.value)}
+                  placeholder="Содержимое файла tarnveil-escrow.key — без него прежняя переписка не откроется на новом устройстве"
+                  rows={2}
+                  spellCheck={false}
+                  autoComplete="off"
+                  disabled={resetBusy}
+                />
+                <div className="adm-reset-hint">
+                  Ключ расшифровывается здесь, в вашем браузере, и на сервер не отправляется.
+                  После закрытия окна поле очищается — вставляйте его на каждый сброс.
+                </div>
                 <div className="adm-reset-warning">
-                  Сброс завершит все активные сессии и звонки пользователя. Старые E2EE-сообщения
-                  сохранятся и останутся читаемыми при восстановлении на прежнем устройстве.
-                  На новом устройстве без локального ключа расшифровать прежнюю историю невозможно.
+                  Сброс завершит все активные сессии и звонки пользователя. С ключом восстановления
+                  прежняя переписка откроется у пользователя на любом устройстве. Без него — только
+                  на том, где он уже пользовался приложением, или по его коду восстановления.
                 </div>
                 {resetError && <div className="adm-reset-error" role="alert">{resetError}</div>}
                 <div className="adm-banform-actions">
@@ -961,6 +1008,21 @@ export default function AdminPage() {
                     {resetCopied ? 'Скопировано ✓' : 'Копировать'}
                   </button>
                 </div>
+                {keyRestore === 'done' && (
+                  <div className="adm-reset-success">
+                    <b>Переписка восстановлена</b>
+                    <span>
+                      Прежний ключ возвращён и закрыт этим временным паролём — пользователь откроет всю
+                      историю с любого устройства, ничего не помня.
+                    </span>
+                  </div>
+                )}
+                {(keyRestore === 'skipped' || keyRestore === 'failed') && (
+                  <div className="adm-reset-warning">
+                    {keyRestore === 'failed' ? 'Ключ переписки восстановить не удалось: ' : ''}
+                    {keyRestoreError}
+                  </div>
+                )}
                 {resetMediaPending && (
                   <div className="adm-reset-warning">
                     Старые токены уже отозваны, но TarnMedia временно не подтвердил завершение активного звонка.

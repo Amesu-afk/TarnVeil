@@ -3,10 +3,15 @@ import { api } from './api'
 import {
   decryptFile,
   encryptFile,
+  generateRecoveryCode,
   isEncrypted,
+  normalizeRecoveryCode,
   prepareRewrapForNewPassword,
   publicKeyMatchesPrivate,
-  safetyCodeFor
+  rewrapEscrowedKey,
+  safetyCodeFor,
+  sealToEscrow,
+  unwrapPriv
 } from './e2ee'
 
 // Единственная зависимость e2ee от сети — «мои ключи». Подменяем её, чтобы проверить
@@ -138,6 +143,74 @@ describe('код безопасности пары', () => {
 
   it('устойчив между вызовами (можно сверять в разное время)', async () => {
     expect(await safetyCodeFor(PUB_A, PUB_B)).toBe(await safetyCodeFor(PUB_A, PUB_B))
+  })
+})
+
+// Главный сценарий восстановления: человек не помнит ни пароля, ни кода, заходит с
+// чистого устройства. Работает это только если эскроу-копия открывается офлайн-ключом
+// администратора и перешифровывается временным паролём в ТОТ ЖЕ САМЫЙ приватный ключ —
+// иначе прежняя переписка не расшифруется. Проверяем полный круг.
+describe('восстановление ключа администратором (эскроу)', () => {
+  const genPair = () =>
+    crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey', 'deriveBits'])
+  const spki = async (key: CryptoKey) =>
+    Buffer.from(await crypto.subtle.exportKey('spki', key)).toString('base64')
+  const pkcs8 = async (key: CryptoKey) =>
+    Buffer.from(await crypto.subtle.exportKey('pkcs8', key)).toString('base64')
+
+  it('возвращает ровно тот же приватный ключ, закрытый временным паролем', async () => {
+    const escrow = await genPair()
+    const user = await genPair()
+    const userPub = await spki(user.publicKey)
+
+    const sealed = await sealToEscrow(user.privateKey, await spki(escrow.publicKey))
+    const rewrapped = await rewrapEscrowedKey(await pkcs8(escrow.privateKey), sealed, 'Temporary-reset-42!')
+
+    // Клиент пользователя откроет это обычным путём входа — той же функцией.
+    const restored = await unwrapPriv(rewrapped, 'Temporary-reset-42!')
+    await expect(publicKeyMatchesPrivate(restored, userPub)).resolves.toBe(true)
+  })
+
+  it('чужой ключ восстановления копию не открывает', async () => {
+    const escrow = await genPair()
+    const stranger = await genPair()
+    const user = await genPair()
+    const sealed = await sealToEscrow(user.privateKey, await spki(escrow.publicKey))
+
+    await expect(
+      rewrapEscrowedKey(await pkcs8(stranger.privateKey), sealed, 'Temporary-reset-42!')
+    ).rejects.toThrow(/не подходит/)
+  })
+
+  it('повреждённая копия не принимается', async () => {
+    const escrow = await genPair()
+    await expect(
+      rewrapEscrowedKey(await pkcs8(escrow.privateKey), Buffer.from('слишком коротко').toString('base64'), 'x')
+    ).rejects.toThrow(/повреждена/)
+  })
+})
+
+describe('код восстановления', () => {
+  it('имеет форму из пяти групп по пять символов без двойников', () => {
+    const code = generateRecoveryCode()
+    expect(code).toMatch(/^[a-z2-9]{5}(-[a-z2-9]{5}){4}$/)
+    expect(code).not.toMatch(/[01lio]/)
+  })
+
+  it('каждый раз новый', () => {
+    const codes = new Set(Array.from({ length: 20 }, () => generateRecoveryCode()))
+    expect(codes.size).toBe(20)
+  })
+
+  it('прощает регистр, пробелы и пропущенные дефисы', () => {
+    const code = generateRecoveryCode()
+    const mangled = code.replace(/-/g, ' ').toUpperCase()
+    expect(normalizeRecoveryCode(mangled)).toBe(code)
+    expect(normalizeRecoveryCode(code.replace(/-/g, ''))).toBe(code)
+  })
+
+  it('не принимает код неполной длины', () => {
+    expect(normalizeRecoveryCode('abcde-fghij')).toBe('')
   })
 })
 

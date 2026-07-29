@@ -200,7 +200,7 @@ export async function adminRoutes(app: FastifyInstance) {
 
       const target = await prisma.user.findUnique({
         where: { id: userId },
-        select: { username: true, isGlobalAdmin: true }
+        select: { username: true, isGlobalAdmin: true, escrowEncPrivKey: true }
       })
       if (!target) return reply.code(404).send({ error: 'Пользователь не найден' })
       if (isAdmin(target)) {
@@ -246,8 +246,61 @@ export async function adminRoutes(app: FastifyInstance) {
         ok: true,
         mustChangePassword: true,
         mediaRevocationPending,
-        audit
+        audit,
+        // Копия приватного ключа, запечатанная на ключ восстановления администратора.
+        // Сервер её открыть не может — закрытая половина живёт офлайн. Отдаём сюда,
+        // чтобы браузер администратора расшифровал её у себя, перешифровал выданным
+        // временным паролем и вернул через /restore-key: тогда пользователь откроет
+        // прежнюю переписку с любого устройства, ничего не помня.
+        escrowEncPrivKey: target.escrowEncPrivKey
       })
+    }
+  )
+
+  // Вернуть пользователю доступ к прежней переписке после сброса: администратор
+  // расшифровал эскроу-копию у себя и перешифровал её временным паролем.
+  // Сервер по-прежнему не видит ни закрытой половины эскроу-ключа, ни открытого
+  // приватного ключа — принимает готовый шифротекст и кладёт его в encPrivKey.
+  // Открытый ключ НЕ трогаем: пара та же, собеседникам ничего не меняется.
+  app.post(
+    '/admin/users/:userId/restore-key',
+    { config: { rateLimit: { max: 10, timeWindow: '10 minutes' } } },
+    async (request, reply) => {
+      const admin = await requireActiveUser(request, reply)
+      if (!admin) return
+      if (!isAdmin(admin)) return reply.code(403).send({ error: 'Только для администратора' })
+
+      const { userId } = request.params as { userId: string }
+      const { encPrivKey } = (request.body ?? {}) as { encPrivKey?: string }
+      if (typeof encPrivKey !== 'string' || !encPrivKey || encPrivKey.length > 4000 || !/^[A-Za-z0-9+/=]+$/.test(encPrivKey)) {
+        return reply.code(400).send({ error: 'Некорректный ключ' })
+      }
+
+      const target = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { username: true, isGlobalAdmin: true, pubKey: true, mustChangePassword: true }
+      })
+      if (!target) return reply.code(404).send({ error: 'Пользователь не найден' })
+      if (isAdmin(target)) {
+        return reply.code(400).send({ error: 'Нельзя восстанавливать ключ другого глобального администратора' })
+      }
+      if (!target.pubKey) return reply.code(400).send({ error: 'У пользователя нет пары ключей' })
+      // Только сразу после сброса: вне этого окна перезапись чужого encPrivKey
+      // была бы способом тихо подсунуть пользователю чужой ключ.
+      if (!target.mustChangePassword) {
+        return reply.code(400).send({ error: 'Восстановление ключа доступно только сразу после сброса пароля' })
+      }
+
+      await prisma.user.update({ where: { id: userId }, data: { encPrivKey } })
+      const audit = await logAdminAction(
+        admin,
+        'restore_key',
+        'user',
+        userId,
+        'Ключ переписки восстановлен из резервной копии администратора',
+        target.username
+      )
+      return reply.send({ ok: true, audit })
     }
   )
 

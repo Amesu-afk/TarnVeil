@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import ForcedPasswordChange, { forcedPasswordFormError } from './ForcedPasswordChange'
 
 const prepareRewrap = vi.fn()
+const recoverWithCode = vi.fn()
 const changePassword = vi.fn()
 const onUserUpdate = vi.fn()
 const onTokenUpdate = vi.fn()
@@ -11,6 +12,7 @@ const onTokenUpdate = vi.fn()
 vi.mock('../lib/e2ee', () => ({
   activate: vi.fn(),
   prepareRewrapForNewPassword: (...args: unknown[]) => prepareRewrap(...args),
+  recoverWithCode: (...args: unknown[]) => recoverWithCode(...args),
 }))
 
 vi.mock('../lib/api', () => ({
@@ -69,7 +71,7 @@ describe('восстановление доступа: ключ личной п�
   // без этого восстановление на новом устройстве вообще не завершилось бы (временный
   // пароль администратора не открывает серверный бэкап ключа).
   it('разрешает создать новую пару и отправляет обе её половины', async () => {
-    prepareRewrap.mockResolvedValue({ encPrivKey: 'ZW5j', pubKey: 'cHVi' })
+    prepareRewrap.mockResolvedValue({ encPrivKey: 'ZW5j', pubKey: 'cHVi', escrowEncPrivKey: 'ZXNjcm93' })
     changePassword.mockResolvedValue({
       token: 'fresh-token',
       mediaToken: 'fresh-media-token',
@@ -89,11 +91,70 @@ describe('восстановление доступа: ключ личной п�
         'my-new-password',
         'temporary-token',
         'ZW5j',
-        'cHVi'
+        'cHVi',
+        // Копия для восстановления администратором обязана уехать той же операцией,
+        // иначе новая пара осталась бы без пути назад.
+        'ZXNjcm93'
       )
     )
     await waitFor(() => expect(onTokenUpdate).toHaveBeenCalledWith('fresh-token'))
     expect(onUserUpdate).toHaveBeenCalledWith(expect.objectContaining({ mustChangePassword: false }))
+  })
+
+  // Код восстановления должен подняться раньше перешифровки: иначе ветка увидит,
+  // что локального ключа нет, и создаст новую пару, потеряв прежнюю переписку.
+  it('сначала поднимает ключ по коду восстановления, потом перешифровывает', async () => {
+    const order: string[] = []
+    recoverWithCode.mockImplementation(async () => { order.push('recover') })
+    prepareRewrap.mockImplementation(async () => {
+      order.push('rewrap')
+      return { encPrivKey: 'ZW5j' }
+    })
+    changePassword.mockResolvedValue({ user: { id: 'user-1', username: 'alice', mustChangePassword: false } })
+
+    render(
+      <ForcedPasswordChange
+        token="temporary-token"
+        user={{ id: 'user-1', username: 'alice', mustChangePassword: true }}
+        onLogout={vi.fn()}
+        onUserUpdate={onUserUpdate}
+        onTokenUpdate={onTokenUpdate}
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'У меня есть код восстановления' }))
+    fireEvent.change(screen.getByLabelText('Временный пароль'), { target: { value: 'temporary-42' } })
+    fireEvent.change(screen.getByLabelText('Новый пароль'), { target: { value: 'my-new-password' } })
+    fireEvent.change(screen.getByLabelText('Повторите новый пароль'), { target: { value: 'my-new-password' } })
+    fireEvent.change(screen.getByLabelText('Код восстановления'), { target: { value: 'k7mfp-2xqva-9hbnr-3ewzt-8cdju' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить новый пароль' }))
+
+    await waitFor(() => expect(recoverWithCode).toHaveBeenCalledWith('k7mfp-2xqva-9hbnr-3ewzt-8cdju'))
+    await waitFor(() => expect(order).toEqual(['recover', 'rewrap']))
+  })
+
+  // Неверный код не должен молча уводить в создание новой пары
+  it('не меняет пароль, если код восстановления не подошёл', async () => {
+    recoverWithCode.mockRejectedValue(new Error('Код не подошёл. Проверьте символы и попробуйте ещё раз'))
+
+    render(
+      <ForcedPasswordChange
+        token="temporary-token"
+        user={{ id: 'user-1', username: 'alice', mustChangePassword: true }}
+        onLogout={vi.fn()}
+        onUserUpdate={onUserUpdate}
+        onTokenUpdate={onTokenUpdate}
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'У меня есть код восстановления' }))
+    fireEvent.change(screen.getByLabelText('Временный пароль'), { target: { value: 'temporary-42' } })
+    fireEvent.change(screen.getByLabelText('Новый пароль'), { target: { value: 'my-new-password' } })
+    fireEvent.change(screen.getByLabelText('Повторите новый пароль'), { target: { value: 'my-new-password' } })
+    fireEvent.change(screen.getByLabelText('Код восстановления'), { target: { value: 'wrong-code-here-xxxxx-yyyyy' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить новый пароль' }))
+
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Код не подошёл/)
+    expect(prepareRewrap).not.toHaveBeenCalled()
+    expect(changePassword).not.toHaveBeenCalled()
   })
 
   // Ключ подготовить не удалось — пароль менять нельзя: иначе серверный бэкап остался бы

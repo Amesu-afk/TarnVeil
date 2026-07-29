@@ -195,16 +195,56 @@ export const api = {
   guest: (password: string) => request('/auth/guest', { method: 'POST', body: JSON.stringify({ password }) }),
 
   // «Закрепить аккаунт»: гость задаёт свои логин и пароль, флаг isGuest снимается
-  claimAccount: (username: string, password: string, token: string, encPrivKey?: string | null, pubKey?: string | null) =>
-    request('/auth/claim', { method: 'POST', body: JSON.stringify({ username, password, encPrivKey: encPrivKey ?? undefined, pubKey: pubKey ?? undefined }) }, token),
+  claimAccount: (
+    username: string,
+    password: string,
+    token: string,
+    encPrivKey?: string | null,
+    pubKey?: string | null,
+    escrowEncPrivKey?: string | null
+  ) =>
+    request(
+      '/auth/claim',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          username,
+          password,
+          encPrivKey: encPrivKey ?? undefined,
+          pubKey: pubKey ?? undefined,
+          escrowEncPrivKey: escrowEncPrivKey ?? undefined
+        })
+      },
+      token
+    ),
 
   me: (token: string) => request('/auth/me', {}, token),
 
   // Свежий медиа-токен для /uploads/ (см. setMediaToken) — обновляется в фоне
   mediaToken: (token: string) => request('/auth/media-token', {}, token),
 
-  changePassword: (currentPassword: string, newPassword: string, token: string, encPrivKey?: string | null, pubKey?: string | null) =>
-    request('/auth/change-password', { method: 'POST', body: JSON.stringify({ currentPassword, newPassword, encPrivKey: encPrivKey ?? undefined, pubKey: pubKey ?? undefined }) }, token),
+  changePassword: (
+    currentPassword: string,
+    newPassword: string,
+    token: string,
+    encPrivKey?: string | null,
+    pubKey?: string | null,
+    escrowEncPrivKey?: string | null
+  ) =>
+    request(
+      '/auth/change-password',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          currentPassword,
+          newPassword,
+          encPrivKey: encPrivKey ?? undefined,
+          pubKey: pubKey ?? undefined,
+          escrowEncPrivKey: escrowEncPrivKey ?? undefined
+        })
+      },
+      token
+    ),
 
   // Удалить свой аккаунт (с подтверждением паролем)
   deleteAccount: (password: string, token: string) =>
@@ -344,6 +384,14 @@ export const api = {
       { method: 'POST', body: JSON.stringify({ temporaryPassword }) },
       token
     ),
+  // Вернуть пользователю прежний ключ переписки после сброса: администратор
+  // расшифровал эскроу-копию у себя в браузере и перешифровал её временным паролем.
+  adminRestoreKey: (userId: string, encPrivKey: string, token: string) =>
+    request(
+      `/admin/users/${userId}/restore-key`,
+      { method: 'POST', body: JSON.stringify({ encPrivKey }) },
+      token
+    ),
   adminAuditLog: (token: string) => request('/admin/audit', {}, token),
   adminStats: (token: string) => request('/admin/stats', {}, token),
   // Живые показатели сервера (CPU/ОЗУ/диск/онлайн) — карточка «Сервер» дашборда
@@ -377,6 +425,11 @@ export const api = {
   keysMe: (token: string) => request('/keys/me', {}, token),
   keysInit: (pubKey: string, encPrivKey: string, token: string) =>
     request('/keys/init', { method: 'POST', body: JSON.stringify({ pubKey, encPrivKey }) }, token),
+  // Резервные копии приватного ключа (эскроу и/или код восстановления)
+  keysBackups: (backups: { escrowEncPrivKey?: string; recoveryEncPrivKey?: string }, token: string) =>
+    request('/keys/backups', { method: 'POST', body: JSON.stringify(backups) }, token),
+  keysEscrowOptOut: (token: string) =>
+    request('/keys/escrow-opt-out', { method: 'POST', body: JSON.stringify({}) }, token),
   keysRewrap: (encPrivKey: string, token: string) =>
     request('/keys/rewrap', { method: 'POST', body: JSON.stringify({ encPrivKey }) }, token),
   keysOf: (userId: string, token: string) => request(`/keys/${userId}`, {}, token),

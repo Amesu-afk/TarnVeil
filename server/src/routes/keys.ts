@@ -27,10 +27,90 @@ export async function keysRoutes(app: FastifyInstance) {
     if (!user) return
     const u = await prisma.user.findUnique({
       where: { id: user.userId },
-      select: { pubKey: true, encPrivKey: true }
+      select: {
+        pubKey: true,
+        encPrivKey: true,
+        recoveryEncPrivKey: true,
+        escrowEncPrivKey: true,
+        escrowOptOutAt: true
+      }
     })
     if (!u) return reply.code(404).send({ error: 'Пользователь не найден' })
-    return reply.send({ pubKey: u.pubKey, encPrivKey: u.encPrivKey })
+    // Обёртку под кодом восстановления отдаём целиком — открыть её без кода нельзя,
+    // а клиенту она нужна, чтобы восстановиться. Эскроу-обёртку не отдаём: владельцу
+    // она бесполезна (закрытая половина только у администратора), а лишний вынос
+    // ключевого материала наружу ни к чему — хватает признака, что копия есть.
+    return reply.send({
+      pubKey: u.pubKey,
+      encPrivKey: u.encPrivKey,
+      recoveryEncPrivKey: u.recoveryEncPrivKey,
+      hasEscrowBackup: !!u.escrowEncPrivKey,
+      escrowOptOut: !!u.escrowOptOutAt
+    })
+  })
+
+  // Резервные копии приватного ключа: обёртка на ключ администратора и/или обёртка
+  // под кодом восстановления. Обе делает клиент, сервер только хранит шифротекст.
+  app.post('/keys/backups', async (request, reply) => {
+    // Досоздание эскроу-копии идёт сразу после входа, в том числе входа по
+    // временному паролю, — иначе аккаунт остался бы без возможности восстановления.
+    const user = await requireActiveUser(request, reply, { allowPasswordChangeRequired: true })
+    if (!user) return
+    const { escrowEncPrivKey, recoveryEncPrivKey } = (request.body ?? {}) as {
+      escrowEncPrivKey?: string
+      recoveryEncPrivKey?: string
+    }
+    if (escrowEncPrivKey !== undefined && !looksBase64(escrowEncPrivKey, 4000)) {
+      return reply.code(400).send({ error: 'Некорректная копия ключа' })
+    }
+    if (recoveryEncPrivKey !== undefined && !looksBase64(recoveryEncPrivKey, 4000)) {
+      return reply.code(400).send({ error: 'Некорректная копия ключа' })
+    }
+    if (escrowEncPrivKey === undefined && recoveryEncPrivKey === undefined) {
+      return reply.code(400).send({ error: 'Нечего сохранять' })
+    }
+
+    const current = await prisma.user.findUnique({
+      where: { id: user.userId },
+      select: { escrowOptOutAt: true }
+    })
+    // Отказ от восстановления администратором уважаем: копия не должна тихо
+    // вернуться при следующем входе со старого устройства.
+    const acceptEscrow = escrowEncPrivKey !== undefined && !current?.escrowOptOutAt
+
+    await prisma.user.update({
+      where: { id: user.userId },
+      data: {
+        ...(acceptEscrow ? { escrowEncPrivKey } : {}),
+        ...(recoveryEncPrivKey !== undefined
+          ? { recoveryEncPrivKey, recoveryCreatedAt: new Date() }
+          : {})
+      }
+    })
+    return reply.send({ ok: true, escrowStored: acceptEscrow })
+  })
+
+  // Отказ от восстановления администратором. Разрешаем только когда у человека уже
+  // есть код восстановления: иначе он остался бы вообще без пути назад и первый же
+  // забытый пароль стоил бы ему всей переписки.
+  app.post('/keys/escrow-opt-out', async (request, reply) => {
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
+    const u = await prisma.user.findUnique({
+      where: { id: user.userId },
+      select: { recoveryEncPrivKey: true }
+    })
+    if (!u?.recoveryEncPrivKey) {
+      return reply.code(400).send({
+        error: 'Сначала создайте код восстановления — иначе доступ к переписке будет нечем вернуть',
+        code: 'recovery_code_required'
+      })
+    }
+    await prisma.user.update({
+      where: { id: user.userId },
+      data: { escrowEncPrivKey: null, escrowOptOutAt: new Date() }
+    })
+    return reply.send({ ok: true })
   })
 
   // Первичная инициализация пары ключей. Ставим ТОЛЬКО если ключа ещё нет — повторная

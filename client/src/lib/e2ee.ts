@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { api } from './api'
 import { IS_TAURI } from './platform'
+import { ADMIN_ESCROW_PUBLIC_KEY, escrowEnabled } from './escrowKey'
 import { syncNativeNotificationSession } from './nativeNotifications'
 
 // Сквозное шифрование личных сообщений (E2EE) на стороне клиента.
@@ -146,7 +147,10 @@ async function wrapPriv(priv: CryptoKey, password: string): Promise<string> {
   out.set(ct, 28)
   return b64encode(out.buffer)
 }
-async function unwrapPriv(blobB64: string, password: string): Promise<CryptoKey> {
+// Экспортирован ради теста кругового обхода: именно этой функцией клиент открывает
+// encPrivKey при входе, поэтому проверять восстановление надо через неё, а не через
+// повторную реализацию того же формата в тесте.
+export async function unwrapPriv(blobB64: string, password: string): Promise<CryptoKey> {
   const raw = b64decode(blobB64)
   const salt = raw.subarray(0, 16)
   const iv = raw.subarray(16, 28)
@@ -154,6 +158,190 @@ async function unwrapPriv(blobB64: string, password: string): Promise<CryptoKey>
   const key = await deriveWrapKey(password, salt)
   const pkcs8 = await subtle().decrypt({ name: 'AES-GCM', iv: ab(iv) }, key, ab(ct))
   return subtle().importKey('pkcs8', pkcs8, { name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey', 'deriveBits'])
+}
+
+// --- код восстановления ---
+//
+// Второй, независимый от пароля способ открыть тот же приватный ключ. Секрет
+// генерируется ЗДЕСЬ, показывается пользователю один раз и на сервер уходит только
+// в виде обёртки — сервер его не видел и подобрать не может (≈124 бита).
+// Алфавит без визуальных двойников (0/O, 1/l/I) — код диктуют голосом и переписывают
+// с бумаги; тот же набор символов используется для гостевых логинов.
+const RECOVERY_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789'
+const RECOVERY_GROUPS = 5
+const RECOVERY_GROUP_LEN = 5
+
+export function generateRecoveryCode(): string {
+  const groups: string[] = []
+  for (let g = 0; g < RECOVERY_GROUPS; g++) {
+    let group = ''
+    // getRandomValues, а не Math.random: это ключевой материал.
+    const bytes = crypto.getRandomValues(new Uint8Array(RECOVERY_GROUP_LEN))
+    for (let i = 0; i < RECOVERY_GROUP_LEN; i++) group += RECOVERY_ALPHABET[bytes[i] % RECOVERY_ALPHABET.length]
+    groups.push(group)
+  }
+  return groups.join('-')
+}
+
+// Ввод прощаем: регистр, пробелы и пропущенные дефисы — код читают с бумаги.
+export function normalizeRecoveryCode(raw: string): string {
+  const clean = raw.toLowerCase().replace(/[^a-z0-9]/g, '')
+  if (clean.length !== RECOVERY_GROUPS * RECOVERY_GROUP_LEN) return ''
+  const groups: string[] = []
+  for (let i = 0; i < clean.length; i += RECOVERY_GROUP_LEN) groups.push(clean.slice(i, i + RECOVERY_GROUP_LEN))
+  return groups.join('-')
+}
+
+// --- запечатывание на ключ восстановления администратора (ECIES над P-256) ---
+//
+// Формат: base64( [2 байта длины ephPub][ephPub SPKI][12 байт iv][шифротекст pkcs8] ).
+// Эфемерная пара одноразовая: её приватная часть нигде не сохраняется, поэтому
+// открыть обёртку может только владелец закрытой половины эскроу-ключа.
+export async function sealToEscrow(priv: CryptoKey, escrowPubB64: string): Promise<string> {
+  const escrowPub = await importPubB64(escrowPubB64)
+  const eph = await generatePair()
+  const key = await subtle().deriveKey(
+    { name: 'ECDH', public: escrowPub },
+    eph.privateKey,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt']
+  )
+  const pkcs8 = await subtle().exportKey('pkcs8', priv)
+  const iv = crypto.getRandomValues(new Uint8Array(12))
+  const ct = new Uint8Array(await subtle().encrypt({ name: 'AES-GCM', iv }, key, pkcs8))
+  const ephPub = new Uint8Array(await subtle().exportKey('spki', eph.publicKey))
+
+  const out = new Uint8Array(2 + ephPub.byteLength + 12 + ct.byteLength)
+  out[0] = (ephPub.byteLength >> 8) & 0xff
+  out[1] = ephPub.byteLength & 0xff
+  out.set(ephPub, 2)
+  out.set(iv, 2 + ephPub.byteLength)
+  out.set(ct, 2 + ephPub.byteLength + 12)
+  return b64encode(out.buffer)
+}
+
+// Обёртки под эскроу и под код восстановления для ТЕКУЩЕГО приватного ключа.
+// Вызывается там, где ключ уже есть в памяти: при создании пары и при перешифровке.
+export interface KeyBackups {
+  escrowEncPrivKey?: string
+  recoveryEncPrivKey?: string
+}
+
+async function buildKeyBackups(priv: CryptoKey, recoveryCode?: string | null): Promise<KeyBackups> {
+  const backups: KeyBackups = {}
+  if (escrowEnabled()) {
+    try {
+      backups.escrowEncPrivKey = await sealToEscrow(priv, ADMIN_ESCROW_PUBLIC_KEY)
+    } catch (error) {
+      // Не роняем вход из-за резервной копии: пользователь останется с рабочей
+      // перепиской, а обёртка допишется при следующем входе (см. ensureEscrowBackup).
+      console.error('Не удалось запечатать ключ на ключ восстановления администратора:', error)
+    }
+  }
+  if (recoveryCode) backups.recoveryEncPrivKey = await wrapPriv(priv, recoveryCode)
+  return backups
+}
+
+// Досоздание эскроу-обёртки для аккаунтов, заведённых до появления этой возможности
+// (и для тех, у кого она не записалась). Вызывать после успешного входа, когда
+// приватный ключ уже поднят: другого момента, где он есть в открытом виде, нет.
+export async function ensureEscrowBackup(): Promise<void> {
+  if (!escrowEnabled() || !myPriv) return
+  try {
+    const mine = await api.keysMe(token)
+    if (mine.escrowEncPrivKey || mine.escrowOptOut) return
+    const escrowEncPrivKey = await sealToEscrow(myPriv, ADMIN_ESCROW_PUBLIC_KEY)
+    await api.keysBackups({ escrowEncPrivKey }, token)
+  } catch {
+    /* сеть или отказ сервера — попробуем при следующем входе */
+  }
+}
+
+// Завести (или перевыпустить) код восстановления. Возвращает код для показа —
+// повторно его получить нельзя, на сервер уходит только обёртка.
+export async function createRecoveryCode(): Promise<string> {
+  await ensureLoaded()
+  if (!myPriv) throw new Error('Ключ переписки на этом устройстве недоступен — войдите заново с паролем')
+  const code = generateRecoveryCode()
+  await api.keysBackups({ recoveryEncPrivKey: await wrapPriv(myPriv, code) }, token)
+  return code
+}
+
+// Восстановление по коду: открывает серверную обёртку и делает этот ключ текущим.
+// После успеха вызывающий обязан перешифровать ключ новым паролем.
+export async function recoverWithCode(rawCode: string): Promise<void> {
+  const code = normalizeRecoveryCode(rawCode)
+  if (!code) throw new Error('Код восстановления введён не полностью')
+  const mine = await api.keysMe(token)
+  if (!mine.recoveryEncPrivKey) throw new Error('Для этого аккаунта код восстановления не заводился')
+  let recovered: CryptoKey
+  try {
+    recovered = await unwrapPriv(mine.recoveryEncPrivKey, code)
+  } catch {
+    throw new Error('Код не подошёл. Проверьте символы и попробуйте ещё раз')
+  }
+  // Обёртку мог сделать прежний ключ, если пару успели пересоздать. Тогда код
+  // открывает не ту переписку, и молча подменять им текущий ключ нельзя.
+  if (mine.pubKey && !(await publicKeyMatchesPrivate(recovered, mine.pubKey))) {
+    throw new Error('Этот код от прежнего ключа переписки и текущую историю не откроет')
+  }
+  myPriv = recovered
+  myPubB64 = mine.pubKey ?? null
+  sharedCache.clear()
+  await saveKeySecurely(meId, recovered)
+  await syncNativeKey()
+}
+
+// --- сторона администратора ---
+//
+// Распечатать эскроу-копию чужого приватного ключа и сразу закрыть её выданным
+// временным паролём. Выполняется ТОЛЬКО в браузере администратора: закрытая
+// половина эскроу-ключа вводится им вручную и на сервер не уходит. Модульное
+// состояние (myPriv и кэши) не трогаем — это чужой ключ, не наш.
+export async function rewrapEscrowedKey(
+  escrowPrivPkcs8B64: string,
+  sealedB64: string,
+  temporaryPassword: string
+): Promise<string> {
+  let escrowPriv: CryptoKey
+  try {
+    escrowPriv = await subtle().importKey(
+      'pkcs8',
+      ab(b64decode(escrowPrivPkcs8B64.trim())),
+      { name: 'ECDH', namedCurve: 'P-256' },
+      false,
+      ['deriveKey']
+    )
+  } catch {
+    throw new Error('Это не похоже на ключ восстановления администратора')
+  }
+
+  const raw = b64decode(sealedB64)
+  const ephLen = (raw[0] << 8) | raw[1]
+  if (ephLen <= 0 || raw.length < 2 + ephLen + 12 + 1) throw new Error('Резервная копия ключа повреждена')
+  const ephPub = await importPubB64(b64encode(ab(raw.subarray(2, 2 + ephLen))))
+  const iv = raw.subarray(2 + ephLen, 2 + ephLen + 12)
+  const ct = raw.subarray(2 + ephLen + 12)
+
+  const key = await subtle().deriveKey(
+    { name: 'ECDH', public: ephPub },
+    escrowPriv,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['decrypt']
+  )
+  let pkcs8: ArrayBuffer
+  try {
+    pkcs8 = await subtle().decrypt({ name: 'AES-GCM', iv: ab(iv) }, key, ab(ct))
+  } catch {
+    throw new Error('Ключ восстановления не подходит к этой резервной копии')
+  }
+  const userPriv = await subtle().importKey('pkcs8', pkcs8, { name: 'ECDH', namedCurve: 'P-256' }, true, [
+    'deriveKey',
+    'deriveBits'
+  ])
+  return wrapPriv(userPriv, temporaryPassword)
 }
 
 async function getPeerPub(userId: string): Promise<CryptoKey | null> {
@@ -340,6 +528,10 @@ export async function bootstrapWithPassword(t: string, uid: string, password: st
     }
     await saveKeySecurely(meId, myPriv)
     await syncNativeKey()
+    // Единственный момент, когда приватный ключ точно есть в открытом виде, —
+    // здесь. Досоздаём эскроу-обёртку аккаунтам, заведённым до её появления,
+    // иначе восстановление администратором для них никогда не заработает.
+    await ensureEscrowBackup()
   } catch {
     /* Ключ не меняем: ForcedPasswordChange либо перешифрует локальную пару,
        либо явно создаст новую, если восстановление идёт на новом устройстве. */
@@ -349,6 +541,10 @@ export async function bootstrapWithPassword(t: string, uid: string, password: st
 export interface RewrapResult {
   encPrivKey: string | null
   pubKey?: string | null
+  // Обёртка новой пары на ключ восстановления администратора. Едет в том же
+  // запросе, что и смена пароля: иначе между двумя запросами мог бы остаться
+  // аккаунт с ключом, который уже никто не восстановит.
+  escrowEncPrivKey?: string
 }
 
 export interface RewrapOptions {
@@ -394,9 +590,14 @@ export async function prepareRewrapForNewPassword(
   myPubB64 = pubB64
   sharedCache.clear()
   const encPriv = await wrapPriv(pair.privateKey, newPassword)
+  const backups = await buildKeyBackups(pair.privateKey)
   await saveKeySecurely(meId, myPriv)
   await syncNativeKey()
-  return { encPrivKey: encPriv, pubKey: pubB64 }
+  return {
+    encPrivKey: encPriv,
+    pubKey: pubB64,
+    ...(backups.escrowEncPrivKey ? { escrowEncPrivKey: backups.escrowEncPrivKey } : {})
+  }
 }
 
 // Совместимость для старых потоков: новый путь передаёт результат

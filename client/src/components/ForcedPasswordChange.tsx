@@ -3,7 +3,7 @@ import type { AppUser } from '../app/AppContext'
 import logoUrl from '../assets/logo-ghost.svg'
 import { Icon } from './ui/Icon'
 import { api, setMediaToken } from '../lib/api'
-import { activate as e2eeActivate, prepareRewrapForNewPassword } from '../lib/e2ee'
+import { activate as e2eeActivate, prepareRewrapForNewPassword, recoverWithCode } from '../lib/e2ee'
 import './forced-password-change.css'
 
 interface Props {
@@ -39,6 +39,8 @@ export default function ForcedPasswordChange({
   const [temporaryPassword, setTemporaryPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [confirmation, setConfirmation] = useState('')
+  const [recoveryCode, setRecoveryCode] = useState('')
+  const [codeOpen, setCodeOpen] = useState(false)
   const [showPasswords, setShowPasswords] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -62,11 +64,14 @@ export default function ForcedPasswordChange({
     setBusy(true)
     setError('')
     try {
+      // Код вводят ДО перешифровки: он поднимает прежний приватный ключ, и дальше
+      // обычная ветка видит его как локальный — пара не меняется, история цела.
+      if (recoveryCode.trim()) await recoverWithCode(recoveryCode)
       // Единственное место с allowNewKeyPair: если на этом устройстве нет подходящего
       // ключа, создать новую пару — единственный способ вообще завершить восстановление.
       // Что при этом теряется, сказано в предупреждении под формой.
       const rewrap = await prepareRewrapForNewPassword(newPassword, { allowNewKeyPair: true })
-      const result = await api.changePassword(temporaryPassword, newPassword, token, rewrap.encPrivKey, rewrap.pubKey)
+      const result = await api.changePassword(temporaryPassword, newPassword, token, rewrap.encPrivKey, rewrap.pubKey, rewrap.escrowEncPrivKey)
       if (result.mediaToken) setMediaToken(result.mediaToken)
       if (result.token) onTokenUpdate(result.token)
       onUserUpdate(result.user ?? { ...user, mustChangePassword: false })
@@ -124,6 +129,28 @@ export default function ForcedPasswordChange({
             />
           </label>
 
+          {/* Код восстановления — единственный способ вернуть прежнюю переписку на
+              устройстве, где приложением ещё не пользовались. Прячем под ссылку:
+              у большинства восстановление идёт на своём устройстве и код не нужен. */}
+          {codeOpen ? (
+            <label>
+              <span>Код восстановления</span>
+              <input
+                type="text"
+                value={recoveryCode}
+                onChange={(event) => setRecoveryCode(event.target.value)}
+                placeholder="например, k7mfp-2xqva-9hbnr-3ewzt-8cdju"
+                autoComplete="off"
+                spellCheck={false}
+                disabled={busy}
+              />
+            </label>
+          ) : (
+            <button type="button" className="forced-password-linkbtn" onClick={() => setCodeOpen(true)} disabled={busy}>
+              У меня есть код восстановления
+            </button>
+          )}
+
           <label className="forced-password-show">
             <input
               type="checkbox"
@@ -138,7 +165,9 @@ export default function ForcedPasswordChange({
 
           <div className="forced-password-warning">
             На прежнем устройстве ключ личной переписки будет сохранён, и старые сообщения останутся
-            читаемыми. На новом устройстве без локального ключа прежнюю E2EE-историю восстановить невозможно.
+            читаемыми. На новом устройстве историю вернёт код восстановления — либо администратор,
+            если он восстановил ключ вместе со сбросом. Без того и другого прежняя переписка
+            расшифрована не будет.
           </div>
 
           <button className="forced-password-submit" type="submit" disabled={busy}>

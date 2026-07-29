@@ -8,7 +8,7 @@ import AvatarCropModal from '../components/AvatarCropModal'
 import { Icon } from '../components/ui/Icon'
 import { api, appOrigin, setMediaToken, IS_DESKTOP, IS_ELECTRON, IS_TAURI } from '../lib/api'
 import { formatAgo } from '../lib/format'
-import { prepareRewrapForNewPassword } from '../lib/e2ee'
+import { createRecoveryCode, prepareRewrapForNewPassword } from '../lib/e2ee'
 import GuestLogoutConfirm from '../components/GuestLogoutConfirm'
 import { useDesktopUpdate } from '../components/DesktopUpdatePrompt'
 import { copyText, cx } from '../lib/ui'
@@ -131,6 +131,15 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
   const [pwCur, setPwCur] = useState('')
   const [pwNew, setPwNew] = useState('')
   const [pwMsg, setPwMsg] = useState('')
+
+  // Код восстановления: заведён ли (null — ещё не спрашивали) и свежесозданный код,
+  // который показываем ровно один раз — на сервере лежит только обёртка, повторно
+  // показать его неоткуда.
+  const [hasRecoveryCode, setHasRecoveryCode] = useState<boolean | null>(null)
+  const [freshRecoveryCode, setFreshRecoveryCode] = useState('')
+  const [recoveryBusy, setRecoveryBusy] = useState(false)
+  const [recoveryMsg, setRecoveryMsg] = useState('')
+  const [recoveryCopied, setRecoveryCopied] = useState(false)
 
   // «Закрепить аккаунт» (только для гостя): свои логин + пароль вместо сгенерированных
   const [claimU, setClaimU] = useState('')
@@ -469,6 +478,30 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
     }
   }
 
+  useEffect(() => {
+    if (tab !== 'account' || hasRecoveryCode !== null) return
+    api
+      .keysMe(token)
+      .then((keys) => setHasRecoveryCode(!!keys.recoveryEncPrivKey))
+      .catch(() => setHasRecoveryCode(false))
+  }, [tab, hasRecoveryCode, token])
+
+  async function makeRecoveryCode() {
+    if (recoveryBusy) return
+    setRecoveryBusy(true)
+    setRecoveryMsg('')
+    setRecoveryCopied(false)
+    try {
+      const code = await createRecoveryCode()
+      setFreshRecoveryCode(code)
+      setHasRecoveryCode(true)
+    } catch (e) {
+      setRecoveryMsg(e instanceof Error ? e.message : 'Не удалось создать код восстановления')
+    } finally {
+      setRecoveryBusy(false)
+    }
+  }
+
   async function submitPw(e: FormEvent) {
     e.preventDefault()
     if (pwNew.length < 6) {
@@ -481,7 +514,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
       // в той же БД-операции, что и новый passwordHash. Иначе сбой между двумя
       // запросами мог навсегда оставить backup зашифрованным старым паролем.
       const rewrap = await prepareRewrapForNewPassword(pwNew)
-      const res = await api.changePassword(pwCur, pwNew, token, rewrap.encPrivKey, rewrap.pubKey)
+      const res = await api.changePassword(pwCur, pwNew, token, rewrap.encPrivKey, rewrap.pubKey, rewrap.escrowEncPrivKey)
       // Сервер увеличил sessionVersion (отзыв старых токенов на других устройствах) и
       // выдал новый — сохраняем его, иначе эта же сессия вылетит на следующем запросе.
       if (res?.token) onTokenUpdate(res.token)
@@ -514,7 +547,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
       // pubKey едет вместе с encPrivKey: если пара родилась здесь (у гостя ключей ещё не
       // было), сервер обязан записать ОБЕ половины. Иначе в него шифровали бы старым
       // открытым ключом, к которому приватной части уже ни у кого нет.
-      const res = await api.claimAccount(claimU.trim(), claimPw, token, rewrap.encPrivKey, rewrap.pubKey)
+      const res = await api.claimAccount(claimU.trim(), claimPw, token, rewrap.encPrivKey, rewrap.pubKey, rewrap.escrowEncPrivKey)
       if (res?.token) onTokenUpdate(res.token)
       if (res?.mediaToken) setMediaToken(res.mediaToken)
       // isGuest в ответе уже false — форма закрепления сменится обычной сменой пароля
@@ -1089,6 +1122,39 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                 </>
               ) : (
                 <>
+                  <label className="settings-label">Код восстановления</label>
+                  <div className="settings-hint">
+                    Открывает вашу личную переписку, если пароль забыт и вы заходите с нового
+                    устройства. Показывается один раз — сохраните его вне приложения. Сервер код
+                    не видит и подобрать не может.
+                  </div>
+                  {freshRecoveryCode ? (
+                    <div className="set-recovery-code">
+                      <code>{freshRecoveryCode}</code>
+                      <button
+                        type="button"
+                        className="ghost-btn"
+                        onClick={async () => {
+                          setRecoveryCopied(await copyText(freshRecoveryCode))
+                        }}
+                      >
+                        {recoveryCopied ? 'Скопировано ✓' : 'Копировать'}
+                      </button>
+                      <button type="button" className="primary small" onClick={() => setFreshRecoveryCode('')}>
+                        Я сохранил
+                      </button>
+                    </div>
+                  ) : (
+                    <button type="button" className="ghost-btn" onClick={makeRecoveryCode} disabled={recoveryBusy}>
+                      {recoveryBusy
+                        ? 'Создаём…'
+                        : hasRecoveryCode
+                          ? 'Создать новый код (прежний перестанет работать)'
+                          : 'Создать код восстановления'}
+                    </button>
+                  )}
+                  {recoveryMsg && <div className="add-friend-msg">{recoveryMsg}</div>}
+
                   <label className="settings-label">Смена пароля</label>
                   <form className="set-pw-form" onSubmit={submitPw}>
                     <input

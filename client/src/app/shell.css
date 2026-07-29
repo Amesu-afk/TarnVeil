@@ -2798,3 +2798,25 @@ button:is(
   line-height: 1.5;
   text-align: left;
 }
+
+/* Код восстановления показывается один раз — крупно, моноширинно и с запасом на
+   перенос: его переписывают с экрана на бумагу. */
+.set-recovery-code {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 8px 0 4px;
+}
+.set-recovery-code code {
+  flex: 1 1 260px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bg-3, rgba(255, 255, 255, 0.06));
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.12));
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 15px;
+  letter-spacing: 0.06em;
+  user-select: all;
+  word-break: break-all;
+}
