@@ -1,10 +1,10 @@
 {
-  "version": "2.1.0",
-  "notes": "Забытый пароль больше не стоит переписки: после сброса администратором вся прежняя личная переписка открывается на любом устройстве, даже на новом.\nПоявился код восстановления — сохраните его в настройках аккаунта, и вернуть доступ к переписке можно будет самостоятельно, без администратора.\nВ окне сверки шифрования теперь прямо сказано, кто и при каких условиях может восстановить вашу переписку.",
+  "version": "2.1.1",
+  "notes": "Ключ восстановления в админке теперь выбирается файлом, а не вставляется текстом.\nНа десктопе ключ можно запомнить: он шифруется средствами системы и подставляется сам при следующем сбросе.",
   "pub_date": "2026-07-29T00:00:00Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSbE42b1dKeHljb0hsM0l3ajk0Qm1lMVlkNS9KM2VMMExoY1loZkFrc2pYbFlPYWJPcTdWSU5xZnNiZ1ZyOGpZZ054dEVuRUFqNWUxUDFMU2wvTFIrVFhEVlg0RjRsbncwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzg1MzM2NTA5CWZpbGU6VGFyblZlaWwgVGF1cmkgQmV0YV8yLjEuMF94NjQtc2V0dXAuZXhlCnBhNnNLd00zbjZxSklGOFc5ZEIwdXVDSjFhWEhzZlJ2UWpjc0NVYmZoYlp2RGp6Zk5nYy9CM0V3TWtReVNsaHc2aTkxV09Cajl1K2YzODQvQ25GaERRPT0K",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSbE42b1dKeHljb053ZWxoZk5MbVlzWHpkZmRRVWFRMGtYZVcvVUNiK0JQNGNoRnNnemZ1TFE3YWNpd3NqSVI2eWEvb2wybG84S3ZiSUd4RkZoR0ZrdXMrc0l4M1ZXL2dBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzg1MzM3OTE1CWZpbGU6VGFyblZlaWwgVGF1cmkgQmV0YV8yLjEuMV94NjQtc2V0dXAuZXhlCm9YK1RWVEhBZGlWNGlMMnV3dGk0SzRMSE5pR0d3YktmWE9NSmg3eUVIbVl3N3MvN1BrQzJRbUFUSGt3M0wwaFZTTGpzOXpPOUt3NTdYVmV6RjdhUUF3PT0K",
       "url": "https://tarnveil.ru/download/tarnveil-tauri-setup.exe"
     }
   }
