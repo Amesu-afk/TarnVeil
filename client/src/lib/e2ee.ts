@@ -493,6 +493,8 @@ async function refreshPeerPub(userId: string): Promise<void> {
     peerPubCache.delete(userId)
     peerPubB64Cache.delete(userId)
     sharedCache.delete(userId)
+    // Прежний ключ собеседника только что стал архивным — пересобираем и его архив тоже.
+    peerRetiredPubCache.delete(userId)
     retiredSharedCache.delete(userId)
   } catch {
     /* сеть молчит — оставляем как есть, отправка не должна падать из-за сверки */
@@ -591,18 +593,58 @@ export async function unlockRetiredKeys(secret: string): Promise<number> {
   return opened
 }
 
-// Общие секреты на отставных ключах — по одному на каждую поднятую пару.
-async function getRetiredSharedKeys(otherUserId: string): Promise<CryptoKey[]> {
-  if (retiredPrivs.length === 0) return []
+// Прежние открытые ключи собеседника: их отдаёт /keys/:userId вместе с текущим.
+const peerRetiredPubCache = new Map<string, CryptoKey[]>()
+
+async function getPeerRetiredPubs(userId: string): Promise<CryptoKey[]> {
+  const cached = peerRetiredPubCache.get(userId)
+  if (cached) return cached
+  try {
+    const r = await api.keysOf(userId, token)
+    const list = Array.isArray(r.retiredPubKeys) ? r.retiredPubKeys : []
+    const keys: CryptoKey[] = []
+    for (const b64 of list) {
+      try {
+        keys.push(await importPubB64(b64))
+      } catch {
+        /* битую запись пропускаем, остальные пробуем */
+      }
+    }
+    peerRetiredPubCache.set(userId, keys)
+    return keys
+  } catch {
+    return []
+  }
+}
+
+// Все прочие комбинации ключей, которыми могло быть зашифровано сообщение: мои
+// приватные (текущий + поднятые отставные) × открытые собеседника (текущий +
+// отставные), кроме основной пары — её пробуют раньше.
+//
+// Обе стороны важны: смена МОЕЙ пары закрывает историю для меня, а смена пары
+// СОБЕСЕДНИКА — то, что я ему отправил до неё. Второе и укусило 2026-07-30:
+// 65 сообщений оказались зашифрованы на его мёртвые открытые ключи.
+async function getFallbackSharedKeys(otherUserId: string): Promise<CryptoKey[]> {
   const cached = retiredSharedCache.get(otherUserId)
   if (cached) return cached
-  const pub = await getPeerPub(otherUserId)
-  if (!pub) return []
-  const keys = await Promise.all(
-    retiredPrivs.map((priv) =>
-      subtle().deriveKey({ name: 'ECDH', public: pub }, priv, { name: 'AES-GCM', length: 256 }, false, ['decrypt'])
-    )
-  )
+
+  const currentPub = await getPeerPub(otherUserId)
+  const retiredPubs = await getPeerRetiredPubs(otherUserId)
+  const privs = [...(myPriv ? [myPriv] : []), ...retiredPrivs]
+  const pubs = [...(currentPub ? [currentPub] : []), ...retiredPubs]
+  if (privs.length === 0 || pubs.length === 0) return []
+
+  const keys: CryptoKey[] = []
+  for (const priv of privs) {
+    for (const pub of pubs) {
+      if (priv === myPriv && pub === currentPub) continue // уже пробовали
+      keys.push(
+        await subtle().deriveKey({ name: 'ECDH', public: pub }, priv, { name: 'AES-GCM', length: 256 }, false, [
+          'decrypt'
+        ])
+      )
+    }
+  }
   retiredSharedCache.set(otherUserId, keys)
   return keys
 }
@@ -766,6 +808,7 @@ export function configure(t: string, uid: string): void {
     myPubB64 = null
     peerPubCache.clear()
     peerPubB64Cache.clear()
+    peerRetiredPubCache.clear()
     sharedCache.clear()
     // Отставные ключи — чужие для нового аккаунта: держать их в памяти нельзя.
     retiredPrivs.length = 0
@@ -1038,20 +1081,16 @@ async function decryptDmMessage(otherUserId: string, stored: string): Promise<De
   const key = await getSharedKey(otherUserId)
   if (!key) return { text: '🔒 Зашифровано — войдите заново, чтобы прочитать', fileKey: null }
 
-  const raw = b64decode(stored.slice(E2E_PREFIX.length))
+  let raw: Uint8Array
+  try {
+    raw = b64decode(stored.slice(E2E_PREFIX.length))
+  } catch {
+    return { text: '🔒 Не удалось расшифровать', fileKey: null }
+  }
   const iv = raw.subarray(0, 12)
   const ct = raw.subarray(12)
 
-  // Текущий ключ, а следом — отставные. Сообщение могло быть зашифровано парой,
-  // которую сменили: пока хоть один отставной ключ поднят, история читается.
-  const candidates = [key, ...(await getRetiredSharedKeys(otherUserId))]
-  for (const candidate of candidates) {
-    let plain: string
-    try {
-      plain = dec.decode(await subtle().decrypt({ name: 'AES-GCM', iv: ab(iv) }, candidate, ab(ct)))
-    } catch {
-      continue
-    }
+  const unpack = (plain: string): DecryptedDm => {
     try {
       const parsed = JSON.parse(plain)
       if (parsed && typeof parsed.fk === 'string') return { text: parsed.t ?? '', fileKey: parsed.fk }
@@ -1059,6 +1098,23 @@ async function decryptDmMessage(otherUserId: string, stored: string): Promise<De
       /* обычный текст без конверта вложения — оставляем как есть */
     }
     return { text: plain, fileKey: null }
+  }
+
+  // Быстрый путь — текущая пара. Отставные комбинации считаем только если он не сошёлся:
+  // они требуют лишнего запроса за архивными ключами собеседника, и платить им за каждое
+  // обычное сообщение незачем.
+  try {
+    return unpack(dec.decode(await subtle().decrypt({ name: 'AES-GCM', iv: ab(iv) }, key, ab(ct))))
+  } catch {
+    /* сообщение зашифровано не текущей парой — пробуем архив ниже */
+  }
+
+  for (const candidate of await getFallbackSharedKeys(otherUserId)) {
+    try {
+      return unpack(dec.decode(await subtle().decrypt({ name: 'AES-GCM', iv: ab(iv) }, candidate, ab(ct))))
+    } catch {
+      continue
+    }
   }
   return { text: '🔒 Не удалось расшифровать', fileKey: null }
 }

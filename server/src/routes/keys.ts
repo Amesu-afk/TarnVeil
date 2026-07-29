@@ -193,12 +193,22 @@ export async function keysRoutes(app: FastifyInstance) {
   })
 
   // Открытый ключ другого пользователя — нужен, чтобы зашифровать сообщение ему/расшифровать его.
+  //
+  // retiredPubKeys — его ПРЕЖНИЕ открытые ключи. Без них переписка, отправленная до того,
+  // как собеседник сменил пару, не читается ни у кого: она зашифрована общим секретом с
+  // мёртвым открытым ключом, и знать его больше негде. Отдавать открытые ключи безопасно —
+  // они открытые по построению; приватную половину архива тут не отдаём никогда.
   app.get('/keys/:userId', async (request, reply) => {
     const user = await requireActiveUser(request, reply)
     if (!user) return
     const { userId } = request.params as { userId: string }
     const u = await prisma.user.findUnique({ where: { id: userId }, select: { pubKey: true } })
     if (!u) return reply.code(404).send({ error: 'Пользователь не найден' })
-    return reply.send({ pubKey: u.pubKey })
+    const retired = await prisma.retiredKey.findMany({
+      where: { userId },
+      orderBy: { retiredAt: 'desc' },
+      select: { pubKey: true }
+    })
+    return reply.send({ pubKey: u.pubKey, retiredPubKeys: retired.map((r) => r.pubKey) })
   })
 }
