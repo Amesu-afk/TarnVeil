@@ -1,10 +1,10 @@
 {
-  "version": "2.0.0",
-  "notes": "Восстановление доступа больше не стирает переписку: если администратор выдал временный пароль, войдите на привычном устройстве — вся прежняя личная переписка останется читаемой, а после смены пароля откроется и на других устройствах.\nЧат звонка стал полноценным: вложения, голосовые сообщения, реакции и ответы прямо во время разговора.\nНастройки звонка теперь под рукой: выбор микрофона, динамика и камеры и четыре режима шумоподавления не выходя из звонка.\nГолосовые комнаты сообществ переработаны: компактные кнопки управления, отдельные действия участника и заметный статус демонстрации экрана.\nОбновлённые экраны друзей и сообщений.",
+  "version": "2.1.0",
+  "notes": "Забытый пароль больше не стоит переписки: после сброса администратором вся прежняя личная переписка открывается на любом устройстве, даже на новом.\nПоявился код восстановления — сохраните его в настройках аккаунта, и вернуть доступ к переписке можно будет самостоятельно, без администратора.\nВ окне сверки шифрования теперь прямо сказано, кто и при каких условиях может восстановить вашу переписку.",
   "pub_date": "2026-07-29T00:00:00Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSbE42b1dKeHljb0NESGQvNjVPWG9WWG84NjJRRDE1YWtGSk85STc5SEcvcWpBQVZlajY1R1ZlUUUwWXhYY1ZzZysyNmRTcE9PQ0V5YkdWeXNreFh4RUdsM2ZUMmZienc4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzg1MzMxODM1CWZpbGU6VGFyblZlaWwgVGF1cmkgQmV0YV8yLjAuMF94NjQtc2V0dXAuZXhlCmZ4UFAxM1JHZUdHRDhnL0tncDNJTW9pTm5lL3orWWdEaUlPSkVKV1JyTFFxM3hqWUN6UzFFS2ZWTmxYbmRMdjlhemVnbThEVEFLVy9meCs1ODdlbEFRPT0K",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSbE42b1dKeHljb0hsM0l3ajk0Qm1lMVlkNS9KM2VMMExoY1loZkFrc2pYbFlPYWJPcTdWSU5xZnNiZ1ZyOGpZZ054dEVuRUFqNWUxUDFMU2wvTFIrVFhEVlg0RjRsbncwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzg1MzM2NTA5CWZpbGU6VGFyblZlaWwgVGF1cmkgQmV0YV8yLjEuMF94NjQtc2V0dXAuZXhlCnBhNnNLd00zbjZxSklGOFc5ZEIwdXVDSjFhWEhzZlJ2UWpjc0NVYmZoYlp2RGp6Zk5nYy9CM0V3TWtReVNsaHc2aTkxV09Cajl1K2YzODQvQ25GaERRPT0K",
       "url": "https://tarnveil.ru/download/tarnveil-tauri-setup.exe"
     }
   }
