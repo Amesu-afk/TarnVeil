@@ -1,10 +1,10 @@
 {
-  "version": "1.11.1",
-  "notes": "Чат звонка теперь плавно выезжает снизу, оставаясь поверх разговора, а непрочитанные сообщения отмечаются счётчиком над кнопкой чата.\nГолосовые комнаты сообществ получили компактные кнопки управления, отдельные действия участника и заметный статус демонстрации экрана.",
-  "pub_date": "2026-07-27T00:00:00Z",
+  "version": "2.0.0",
+  "notes": "Восстановление доступа больше не стирает переписку: если администратор выдал временный пароль, войдите на привычном устройстве — вся прежняя личная переписка останется читаемой, а после смены пароля откроется и на других устройствах.\nЧат звонка стал полноценным: вложения, голосовые сообщения, реакции и ответы прямо во время разговора.\nНастройки звонка теперь под рукой: выбор микрофона, динамика и камеры и четыре режима шумоподавления не выходя из звонка.\nГолосовые комнаты сообществ переработаны: компактные кнопки управления, отдельные действия участника и заметный статус демонстрации экрана.\nОбновлённые экраны друзей и сообщений.",
+  "pub_date": "2026-07-29T00:00:00Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSbE42b1dKeHljb0NaWDdSam9Id2svVHpRTzZ3YlZYWU01MUtFWjVGVEQwVWYrcnVCSzhmRWo1MmNqak9XUHNWc0hRZ3BUUnBybjJXLzlaZGhvYktpc2NPckp2clFLbHdVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzg1MTA0NzkxCWZpbGU6VGFyblZlaWwgVGF1cmkgQmV0YV8xLjExLjFfeDY0LXNldHVwLmV4ZQpoc3VVYjRWWlc1VjhBMlNGTHU0VklpRHdkQVhwQlBTSExFQVBLM1lQQzNINWM0bUNqWTFuNTJDUXUxQnNTSUwycjNveFRsS0lrY3ZqUE5GMzF0S1pDUT09Cg==",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSbE42b1dKeHljb0NESGQvNjVPWG9WWG84NjJRRDE1YWtGSk85STc5SEcvcWpBQVZlajY1R1ZlUUUwWXhYY1ZzZysyNmRTcE9PQ0V5YkdWeXNreFh4RUdsM2ZUMmZienc4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzg1MzMxODM1CWZpbGU6VGFyblZlaWwgVGF1cmkgQmV0YV8yLjAuMF94NjQtc2V0dXAuZXhlCmZ4UFAxM1JHZUdHRDhnL0tncDNJTW9pTm5lL3orWWdEaUlPSkVKV1JyTFFxM3hqWUN6UzFFS2ZWTmxYbmRMdjlhemVnbThEVEFLVy9meCs1ODdlbEFRPT0K",
       "url": "https://tarnveil.ru/download/tarnveil-tauri-setup.exe"
     }
   }
