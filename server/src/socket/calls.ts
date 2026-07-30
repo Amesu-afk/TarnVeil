@@ -217,6 +217,22 @@ export function registerCallHandlers({ io, socket, user, displayName, on }: Sock
     socket.emit('call_ringing', { toUserId, room })
   })
 
+  // Сверка состояния после реконнекта. socket.io не досылает события, пропущенные за время
+  // разрыва, а входящий звонок снимается на клиенте единственным call_canceled — потеряв его,
+  // клиент звонил бы бесконечно. Отдаём только room и id звонящего: клиенту этого хватает,
+  // чтобы отличить свой живой звонок от фантома, а тянуть профиль ради сверки незачем.
+  on('call_sync', (_p: unknown, ack?: unknown) => {
+    if (typeof ack !== 'function') return
+    let incoming: { room: string; fromUserId: string } | null = null
+    for (const call of activeCalls.values()) {
+      const inviterId = call.invites.get(user.userId)
+      if (!inviterId) continue
+      incoming = { room: call.room, fromUserId: inviterId }
+      break
+    }
+    ;(ack as (state: { incoming: { room: string; fromUserId: string } | null }) => void)({ incoming })
+  })
+
   on('call_accept', async (p?: { toUserId?: string; room?: string }) => {
     const toUserId = p?.toUserId
     let room = p?.room

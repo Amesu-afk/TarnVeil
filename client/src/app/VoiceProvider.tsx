@@ -27,6 +27,11 @@ interface IncomingCall {
 }
 type CallStatus = 'outgoing' | 'active' | null
 type MediaJoinAck = { ok: true } | { ok: false; error: string }
+// Сколько максимум может висеть входящий звонок. Сервер снимает приглашение через 45 с
+// (PENDING_CALL_TTL в socket/calls.ts) — запас поверх него, чтобы не обгонять честный call_canceled.
+const INCOMING_CALL_TTL_MS = 50_000
+// Состояние звонка, которым сервер отвечает на call_sync (см. socket/calls.ts).
+type CallSyncState = { incoming?: { room?: string; fromUserId?: string } | null }
 
 interface VoiceCtxValue {
   // голос-каналы
@@ -237,6 +242,10 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     setCallPeer(null)
     setCallStatus(null)
     setCallExpanded(true)
+    // Входящий сбрасываем здесь же: любое «звонка больше нет» (завершён, недоступен,
+    // отклонён) обязано гасить и рингтон. Раньше его снимал только call_canceled, и
+    // потерянное событие оставляло зацикленный рингтон звенеть до перезагрузки.
+    setIncomingCall(null)
   }, [])
 
   const leave = useCallback(() => {
@@ -372,6 +381,17 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       if (activeInServer) forceLeaveLocal('Доступ к сообществу отозван. Голосовое соединение завершено.')
     }
 
+    // socket.io не буферизует события за время разрыва: пропущенный call_canceled оставлял
+    // «вечный» входящий звонок. После каждого connect сверяем состояние с сервером —
+    // тот же приём, что и догрузка сообщений после реконнекта.
+    const onConnect = () => {
+      socket.emit('call_sync', null, (state?: CallSyncState) => {
+        const room = state?.incoming?.room
+        setIncomingCall((current) => (current && current.room === room ? current : null))
+      })
+    }
+
+    socket.on('connect', onConnect)
     socket.on('call_ringing', onRinging)
     socket.on('call_accepted', onAccepted)
     socket.on('call_declined', onDeclined)
@@ -384,6 +404,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     socket.on('spatial_force_leave', onForceLeave)
     socket.on('server_access_revoked', onServerAccessRevoked)
     return () => {
+      socket.off('connect', onConnect)
       socket.off('call_ringing', onRinging)
       socket.off('call_accepted', onAccepted)
       socket.off('call_declined', onDeclined)
@@ -399,10 +420,17 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   }, [socket, endCallLocal, voiceChannelId, servers])
 
   // Рингтон играет, пока висит входящий звонок; гаснет при принятии/отклонении/отмене.
+  // Плюс жёсткий предохранитель: сервер держит приглашение 45 с (PENDING_CALL_TTL), поэтому
+  // «входящий», переживший этот срок, — это потерянный call_canceled, а не живой звонок.
+  // Без предохранителя такой звонок звенел бы бесконечно, пока не перезагрузишь страницу.
   useEffect(() => {
     if (!incomingCall) return
     startRingtone()
-    return () => stopRingtone()
+    const failsafe = setTimeout(() => setIncomingCall(null), INCOMING_CALL_TTL_MS)
+    return () => {
+      clearTimeout(failsafe)
+      stopRingtone()
+    }
   }, [incomingCall])
 
   // Заметка о звонке («отклонён»/«не в сети») гаснет сама

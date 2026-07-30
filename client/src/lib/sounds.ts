@@ -30,6 +30,12 @@ function unlockAudio() {
     void el
       .play()
       .then(() => {
+        // Разблокировка не должна глушить рингтон, который уже успел зазвонить по-настоящему:
+        // play() резолвится асинхронно, и этот pause мог бы прилететь ПОСЛЕ startRingtone().
+        if (el === ringAudio && ringWanted) {
+          el.muted = prevMuted
+          return
+        }
         el.pause()
         el.currentTime = 0
         el.muted = prevMuted
@@ -64,24 +70,40 @@ export function playNotification(systemNotificationExpected = false) {
 }
 
 let ringAudio: HTMLAudioElement | null = null
+// Хотим ли мы сейчас слышать рингтон. Источник правды — этот флаг, а не состояние
+// элемента: play() асинхронный, и pause(), поставленный до фактического старта, не всегда
+// отменяет уже запрошенное воспроизведение. Для зацикленного (loop) рингтона такая гонка
+// означала звон до перезагрузки страницы, поэтому любой старт, которого мы больше не
+// хотим, глушится обработчиком 'play'.
+let ringWanted = false
 
 function ensureRingAudio(): HTMLAudioElement {
   if (!ringAudio) {
     ringAudio = new Audio(ringtoneUrl)
     ringAudio.loop = true
     ringAudio.volume = 0.6
+    ringAudio.addEventListener('play', () => {
+      if (ringWanted || !ringAudio) return
+      ringAudio.pause()
+      ringAudio.currentTime = 0
+    })
   }
   return ringAudio
 }
 
 // Рингтон входящего звонка — играет по кругу, пока звонок не принят/отклонён/отменён.
 export function startRingtone() {
+  ringWanted = true
   const audio = ensureRingAudio()
+  // Разблокировка автоплея проигрывает рингтон в muted — если её промис ещё не успел
+  // вернуть звук, звонок пришёл бы беззвучным.
+  audio.muted = false
   audio.currentTime = 0
   void audio.play().catch(() => {})
 }
 
 export function stopRingtone() {
+  ringWanted = false
   if (!ringAudio) return
   ringAudio.pause()
   ringAudio.currentTime = 0

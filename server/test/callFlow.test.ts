@@ -158,4 +158,36 @@ describe('доступ к звонку от приглашения до отбо
     callerSocket.close()
     friendSocket.close()
   })
+
+  // Входящий звонок снимается на клиенте единственным событием call_canceled, а socket.io
+  // не досылает события, пропущенные за время разрыва. Без сверки после реконнекта такой
+  // потерянный отбой оставлял зацикленный рингтон звенеть до перезагрузки страницы.
+  it('call_sync после реконнекта отличает живое приглашение от фантома', async () => {
+    const callerSocket = await connect(caller)
+    const friendSocket = await connect(friend)
+    const room = `dmcall:${[caller.id, friend.id].sort().join('_')}`
+
+    const sync = (socket: Socket): Promise<{ incoming: { room: string; fromUserId: string } | null }> =>
+      new Promise((resolve) => socket.emit('call_sync', null, resolve))
+
+    // До звонка сервер честно говорит «на тебе ничего не висит».
+    expect((await sync(friendSocket)).incoming).toBeNull()
+
+    const incoming = waitFor(friendSocket, 'incoming_call')
+    callerSocket.emit('call_invite', { toUserId: friend.id })
+    await incoming
+
+    // Пока приглашение живо — клиенту есть что показывать, гасить рингтон нельзя.
+    expect(await sync(friendSocket)).toEqual({ incoming: { room, fromUserId: caller.id } })
+    // Звонящему при этом ничего не «входит»: приглашение висит только на вызываемом.
+    expect((await sync(callerSocket)).incoming).toBeNull()
+
+    // Отбой звонящего — даже если call_canceled до клиента не дошёл, сверка вернёт null.
+    callerSocket.emit('call_cancel', { toUserId: friend.id, room })
+    await waitFor(friendSocket, 'call_canceled')
+    expect((await sync(friendSocket)).incoming).toBeNull()
+
+    callerSocket.close()
+    friendSocket.close()
+  })
 })
