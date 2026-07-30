@@ -1,10 +1,10 @@
 {
-  "version": "2.3.2",
-  "notes": "Код восстановления теперь создаётся сам при входе — тем, у кого его ещё не было. Сохраните его: без пароля переписку открывает только он.\nСмена пароля больше не отбирает доступ к переписке: пароль закрывает ключ, а не сами сообщения.\nСмена ключа переписки больше не хоронит историю — прежние сообщения открываются старым паролем или кодом восстановления.\nВходящий звонок больше не может остаться звонить сам по себе.",
-  "pub_date": "2026-07-30T12:00:00Z",
+  "version": "2.3.3",
+  "notes": "Код восстановления теперь можно ввести прямо в настройках — сбрасывать пароль для этого больше не нужно.\nПолитика приватности честно описывает исключение: оператор сервиса может восстановить доступ к переписке по вашему обращению, с помощью отдельного офлайн-ключа.\nВосстановление доступа стало надёжнее: выданный код больше не расходится с тем, что показывает панель администратора.",
+  "pub_date": "2026-07-30T15:00:00Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSbE42b1dKeHljb0k1ZUFaOXFJVnNtRFQ3bE11M0UwS3BES1N1bVNOeXowdHNEQkxpUHMyRE5TOHFsb3JMK0N5Zk9uSjdXejN3ZU1GdlBiYjNPNjZwbFpxVGlUL1pRbkFjPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzg1NDEyNTY2CWZpbGU6VGFyblZlaWwgVGF1cmkgQmV0YV8yLjMuMl94NjQtc2V0dXAuZXhlCkVCRVdUMVhYSTAvSGkxU2w0aUxaMjFIbW5qWTBkOW5VaWtaNkNIM3plT0JMZGtsNnZ4ekM2YkYySXV6NWVISUFBTU9sSVVMWCtpcTdpVDZDaWRKZkNRPT0K",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSbE42b1dKeHljb09rbDdxYUNiemNpSHV4S2EyeE0vS1FlU05qaEZlOU9FTXMyVmJIOVNLTUErSDJrbGJZSCttVUJ3d1prQmpZNWs1WXpmYzIvdGZaVytIcElMbVZ2V1FrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzg1NDI2MjEyCWZpbGU6VGFyblZlaWwgVGF1cmkgQmV0YV8yLjMuM194NjQtc2V0dXAuZXhlCkpmalFhUUpMNXRJNGlWanVNeXVzcXltWW81ZkMvYmF5a2svREpJMlhiNktYcGIvczJ1dXk3WHhxNGlsRytraUVJRWMzbUhkYWo3OFk2cFk1UG5Sa0JRPT0K",
       "url": "https://tarnveil.ru/download/tarnveil-tauri-setup.exe"
     }
   }
