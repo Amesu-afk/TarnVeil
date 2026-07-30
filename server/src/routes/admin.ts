@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import os from 'node:os'
+import { randomBytes } from 'node:crypto'
 import { promises as fsp } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 import { prisma } from '../lib/prisma'
@@ -241,13 +242,19 @@ export async function adminRoutes(app: FastifyInstance) {
         })
       }
 
+      // Пропуск на возврат ключа именно для ЭТОГО сброса. Без него два сброса подряд
+      // разъезжались: /restore-key от первого перешифровывал ключ под первый временный
+      // пароль, тогда как живым был уже второй, и человек оставался без истории.
+      const keyRestoreToken = randomBytes(32).toString('base64url')
+
       const [updated] = await prisma.$transaction([
         prisma.user.update({
           where: { id: userId },
           data: {
             passwordHash: await hashPassword(temporaryPassword),
             mustChangePassword: true,
-            sessionVersion: { increment: 1 }
+            sessionVersion: { increment: 1 },
+            keyRestoreToken
           },
           select: { id: true, sessionVersion: true }
         }),
@@ -286,7 +293,8 @@ export async function adminRoutes(app: FastifyInstance) {
         // чтобы браузер администратора расшифровал её у себя, перешифровал выданным
         // временным паролем и вернул через /restore-key: тогда пользователь откроет
         // прежнюю переписку с любого устройства, ничего не помня.
-        escrowEncPrivKey: target.escrowEncPrivKey
+        escrowEncPrivKey: target.escrowEncPrivKey,
+        keyRestoreToken
       })
     }
   )
@@ -366,17 +374,22 @@ export async function adminRoutes(app: FastifyInstance) {
       const { userId } = request.params as { userId: string }
       // retiredKeyId — код для АРХИВНОЙ пары: открывает переписку, зашифрованную до
       // очередной смены ключа. Без него код выдаётся для текущей пары.
-      const { recoveryEncPrivKey, retiredKeyId } = (request.body ?? {}) as {
+      const { recoveryEncPrivKey, retiredKeyId, adminRecoveryCodeSealed } = (request.body ?? {}) as {
         recoveryEncPrivKey?: string
         retiredKeyId?: string
+        adminRecoveryCodeSealed?: string
       }
-      if (
-        typeof recoveryEncPrivKey !== 'string' ||
-        !recoveryEncPrivKey ||
-        recoveryEncPrivKey.length > 4000 ||
-        !/^[A-Za-z0-9+/=]+$/.test(recoveryEncPrivKey)
-      ) {
+      const looksSealed = (v: unknown): v is string =>
+        typeof v === 'string' && !!v && v.length <= 4000 && /^[A-Za-z0-9+/=]+$/.test(v)
+      if (!looksSealed(recoveryEncPrivKey)) {
         return reply.code(400).send({ error: 'Некорректный ключ' })
+      }
+      // Запечатанная копия выданного кода обязана приезжать вместе с обёрткой под ним.
+      // Разойдясь, эта пара заставляет администратора выдать человеку код, который уже
+      // ничего не открывает: в админке показывается ПРЕЖНИЙ запечатанный код, а обёртка
+      // на аккаунте закрыта новым.
+      if (!looksSealed(adminRecoveryCodeSealed)) {
+        return reply.code(400).send({ error: 'Некорректная запечатанная копия кода' })
       }
 
       const target = await prisma.user.findUnique({
@@ -398,13 +411,17 @@ export async function adminRoutes(app: FastifyInstance) {
         if (!retired) return reply.code(404).send({ error: 'Архивная пара не найдена' })
         await prisma.retiredKey.update({
           where: { id: retired.id },
-          data: { adminRecoveryEncPrivKey: recoveryEncPrivKey }
+          data: { adminRecoveryEncPrivKey: recoveryEncPrivKey, adminRecoveryCodeSealed }
         })
       } else {
         if (!target.pubKey) return reply.code(400).send({ error: 'У пользователя нет пары ключей' })
         await prisma.user.update({
           where: { id: userId },
-          data: { adminRecoveryEncPrivKey: recoveryEncPrivKey, adminRecoveryIssuedAt: new Date() }
+          data: {
+            adminRecoveryEncPrivKey: recoveryEncPrivKey,
+            adminRecoveryCodeSealed,
+            adminRecoveryIssuedAt: new Date()
+          }
         })
       }
 
@@ -436,14 +453,23 @@ export async function adminRoutes(app: FastifyInstance) {
       if (!isAdmin(admin)) return reply.code(403).send({ error: 'Только для администратора' })
 
       const { userId } = request.params as { userId: string }
-      const { encPrivKey } = (request.body ?? {}) as { encPrivKey?: string }
+      const { encPrivKey, keyRestoreToken } = (request.body ?? {}) as {
+        encPrivKey?: string
+        keyRestoreToken?: string
+      }
       if (typeof encPrivKey !== 'string' || !encPrivKey || encPrivKey.length > 4000 || !/^[A-Za-z0-9+/=]+$/.test(encPrivKey)) {
         return reply.code(400).send({ error: 'Некорректный ключ' })
       }
 
       const target = await prisma.user.findUnique({
         where: { id: userId },
-        select: { username: true, isGlobalAdmin: true, pubKey: true, mustChangePassword: true }
+        select: {
+          username: true,
+          isGlobalAdmin: true,
+          pubKey: true,
+          mustChangePassword: true,
+          keyRestoreToken: true
+        }
       })
       if (!target) return reply.code(404).send({ error: 'Пользователь не найден' })
       if (isAdmin(target)) {
@@ -455,8 +481,18 @@ export async function adminRoutes(app: FastifyInstance) {
       if (!target.mustChangePassword) {
         return reply.code(400).send({ error: 'Восстановление ключа доступно только сразу после сброса пароля' })
       }
+      // И только для ТОГО сброса, которым выдан временный пароль. Иначе второй сброс,
+      // случившийся между выдачей пароля и возвратом ключа, оставил бы ключ закрытым
+      // паролем, который уже никому не подходит.
+      if (!target.keyRestoreToken || target.keyRestoreToken !== keyRestoreToken) {
+        return reply.code(409).send({
+          error: 'Пароль этого пользователя сбрасывали заново — начните восстановление сначала.',
+          code: 'stale_key_restore'
+        })
+      }
 
-      await prisma.user.update({ where: { id: userId }, data: { encPrivKey } })
+      // Токен одноразовый: повторный возврат ключа по нему ничего не даст.
+      await prisma.user.update({ where: { id: userId }, data: { encPrivKey, keyRestoreToken: null } })
       const audit = await logAdminAction(
         admin,
         'restore_key',

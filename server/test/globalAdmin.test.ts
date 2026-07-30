@@ -188,12 +188,15 @@ describe('глобальная роль администратора', () => {
         method: 'POST',
         url: `/admin/users/${codeTarget.id}/issue-recovery`,
         headers: authHeader(legacyNamedUser),
-        payload: { recoveryEncPrivKey: 'aXNzdWVkLXdyYXBwZXI=' }
+        payload: { recoveryEncPrivKey: 'aXNzdWVkLXdyYXBwZXI=', adminRecoveryCodeSealed: 'c2VhbGVkLW5ldw==' }
       })
       expect(res.statusCode).toBe(200)
 
       const stored = await prisma.user.findUnique({ where: { id: codeTarget.id } })
       expect(stored?.adminRecoveryEncPrivKey).toBe('aXNzdWVkLXdyYXBwZXI=')
+      // Запечатанная копия обязана смениться вместе с обёрткой: иначе админка покажет
+      // ПРЕЖНИЙ код как готовый к выдаче, а открывать он уже ничего не будет.
+      expect(stored?.adminRecoveryCodeSealed).toBe('c2VhbGVkLW5ldw==')
       expect(stored?.recoveryEncPrivKey).toBe('b3duLWNvZGUtd3JhcHBlcg==')
       expect(stored?.adminRecoveryIssuedAt).toBeTruthy()
       // Ключ переписки не трогаем: пользователь продолжает работать как ни в чём не бывало,
@@ -222,9 +225,25 @@ describe('глобальная роль администратора', () => {
         method: 'POST',
         url: `/admin/users/${codeTarget.id}/issue-recovery`,
         headers: authHeader(codeTarget),
-        payload: { recoveryEncPrivKey: 'c25lYWt5' }
+        payload: { recoveryEncPrivKey: 'c25lYWt5', adminRecoveryCodeSealed: 'c25lYWt5LXNlYWxlZA==' }
       })
       expect(res.statusCode).toBe(403)
+    })
+
+    // Обёртка под кодом и запечатанная копия этого кода осмысленны только вместе:
+    // разойдясь, они превращают выдачу кода в выдачу мёртвой строки.
+    it('не принимает выдачу кода без запечатанной копии', async () => {
+      const before = await prisma.user.findUnique({ where: { id: codeTarget.id } })
+      const res = await app.inject({
+        method: 'POST',
+        url: `/admin/users/${codeTarget.id}/issue-recovery`,
+        headers: authHeader(legacyNamedUser),
+        payload: { recoveryEncPrivKey: 'YmV6LXNlYWxlZA==' }
+      })
+      expect(res.statusCode).toBe(400)
+      const after = await prisma.user.findUnique({ where: { id: codeTarget.id } })
+      expect(after?.adminRecoveryEncPrivKey).toBe(before?.adminRecoveryEncPrivKey)
+      expect(after?.adminRecoveryCodeSealed).toBe(before?.adminRecoveryCodeSealed)
     })
   })
 })

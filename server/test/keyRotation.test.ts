@@ -51,9 +51,10 @@ describe('ротация пары ключей E2EE', () => {
     return (res.json() as { token: string }).token
   }
 
-  // Возвращает аккаунт в исходное состояние и выдаёт свежий токен: удачная смена
-  // пароля поднимает sessionVersion, и прежний токен после неё уже ничего не значит.
-  async function ownerWithKeys(opts: { history?: boolean; backups?: boolean } = {}): Promise<TestUser> {
+  // Возвращает аккаунт в исходное состояние БЕЗ входа. Отдельно от ownerWithKeys:
+  // админским тестам токен жертвы не нужен вовсе, а лишние /auth/login упираются
+  // в лимит попыток и роняют соседние тесты.
+  async function ownerState(opts: { history?: boolean; backups?: boolean } = {}): Promise<void> {
     const { history = true, backups = true } = opts
     await prisma.retiredKey.deleteMany({ where: { userId: ownerAccount.id } })
     await prisma.masterKeyWrapper.deleteMany({ where: { userId: ownerAccount.id } })
@@ -79,6 +80,12 @@ describe('ротация пары ключей E2EE', () => {
     } else {
       await prisma.directMessage.deleteMany({ where: { senderId: ownerAccount.id } })
     }
+  }
+
+  // То же самое плюс свежий токен: удачная смена пароля поднимает sessionVersion,
+  // и прежний токен после неё уже ничего не значит.
+  async function ownerWithKeys(opts: { history?: boolean; backups?: boolean } = {}): Promise<TestUser> {
+    await ownerState(opts)
     return { ...ownerAccount, token: await loginAs(ownerAccount) }
   }
 
@@ -227,6 +234,70 @@ describe('ротация пары ключей E2EE', () => {
       })
       expect(res.statusCode).toBe(200)
     })
+
+    // Возврат ключа привязан к КОНКРЕТНОМУ сбросу. Иначе второй сброс, случившийся
+    // между выдачей временного пароля и возвратом ключа, оставлял ключ закрытым
+    // паролем, которого уже ни у кого нет, — и человек терял историю на ровном месте.
+    describe('возврат ключа после сброса', () => {
+      const resetOnce = async (victim: TestUser, password: string) => {
+        const res = await app.inject({
+          method: 'POST',
+          url: `/admin/users/${victim.id}/reset-password`,
+          headers: authHeader(adminUser),
+          payload: { temporaryPassword: password }
+        })
+        expect(res.statusCode).toBe(200)
+        return res.json() as { keyRestoreToken: string }
+      }
+
+      it('принимает ключ по токену своего сброса и гасит токен', async () => {
+        await ownerState({ history: false })
+        const victim = ownerAccount
+        const { keyRestoreToken } = await resetOnce(victim, 'Temporary-reset-42!')
+        expect(keyRestoreToken).toBeTruthy()
+
+        const ok = await app.inject({
+          method: 'POST',
+          url: `/admin/users/${victim.id}/restore-key`,
+          headers: authHeader(adminUser),
+          payload: { encPrivKey: 'dm9zc3Rhbm92bGVubnlq', keyRestoreToken }
+        })
+        expect(ok.statusCode).toBe(200)
+        const stored = await prisma.user.findUniqueOrThrow({ where: { id: victim.id } })
+        expect(stored.encPrivKey).toBe('dm9zc3Rhbm92bGVubnlq')
+        expect(stored.keyRestoreToken).toBeNull()
+
+        // Повторный возврат тем же токеном уже ничего не меняет.
+        const again = await app.inject({
+          method: 'POST',
+          url: `/admin/users/${victim.id}/restore-key`,
+          headers: authHeader(adminUser),
+          payload: { encPrivKey: 'cG92dG9ybnlq', keyRestoreToken }
+        })
+        expect(again.statusCode).toBe(409)
+        const after = await prisma.user.findUniqueOrThrow({ where: { id: victim.id } })
+        expect(after.encPrivKey).toBe('dm9zc3Rhbm92bGVubnlq')
+      })
+
+      it('отказывает, если пароль сбросили заново', async () => {
+        await ownerState({ history: false })
+        const victim = ownerAccount
+        const first = await resetOnce(victim, 'Temporary-reset-42!')
+        await resetOnce(victim, 'Temporary-reset-77!')
+
+        const res = await app.inject({
+          method: 'POST',
+          url: `/admin/users/${victim.id}/restore-key`,
+          headers: authHeader(adminUser),
+          payload: { encPrivKey: 'dXN0YXJldnNoaWo=', keyRestoreToken: first.keyRestoreToken }
+        })
+        expect(res.statusCode).toBe(409)
+        expect(res.json()).toMatchObject({ code: 'stale_key_restore' })
+        // Ключ остался прежним: лучше отказ, чем ключ под паролем, которого уже нет.
+        const stored = await prisma.user.findUniqueOrThrow({ where: { id: victim.id } })
+        expect(stored.encPrivKey).toBe(OLD_PRIV)
+      })
+    })
   })
 
   // Индирекция через Master Key: пароль оборачивает его, а не данные. Поэтому смена
@@ -311,6 +382,27 @@ describe('ротация пары ключей E2EE', () => {
       expect(stored.mkVersion).toBe(0)
       expect(stored.keyWrappers).toHaveLength(0)
       expect(await prisma.retiredKey.count({ where: { userId: owner.id } })).toBe(1)
+    })
+
+    // Смена пароля без ключевого материала оставила бы обе обёртки — и encPrivKey, и
+    // Master Key — закрытыми ПРЕЖНИМ паролём: человек сменил бы пароль и молча потерял
+    // переписку на всех остальных устройствах. Сервер обязан отказать сам, не полагаясь
+    // на добросовестность сборки клиента.
+    it('не принимает смену пароля без перешифрованного ключа', async () => {
+      const owner = await ownerWithKeys({ history: false })
+      const res = await app.inject({
+        method: 'POST',
+        url: '/auth/change-password',
+        headers: authHeader(owner),
+        payload: { currentPassword: TEST_PASSWORD, newPassword: 'Bez-klyucha-55!' }
+      })
+      expect(res.statusCode).toBe(400)
+      expect(res.json()).toMatchObject({ code: 'key_payload_required' })
+
+      // Пароль не тронут: иначе отказ сам по себе выбил бы человека из аккаунта.
+      const stored = await prisma.user.findUniqueOrThrow({ where: { id: owner.id } })
+      expect(stored.passwordHash).toBe(ownerHash)
+      expect(stored.encPrivKey).toBe(OLD_PRIV)
     })
 
     // Своя учётка на оба reset-теста: они не меняют пароль, поэтому свежий токен им не
