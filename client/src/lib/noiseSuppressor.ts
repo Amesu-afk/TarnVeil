@@ -25,10 +25,30 @@ const WORKLET_SHIM = [
 
 let blobUrlPromise: Promise<string> | null = null
 
+// В dev Vite подмешивает в модуль свои импорты путём ОТ КОРНЯ сайта
+// (`import "/node_modules/vite/dist/client/env.mjs"`). Из blob: такой путь не
+// разрешается — «Invalid relative url or base scheme isn't hierarchical», — addModule
+// падает, и шумодав молча не регистрируется: приложение откатывается на браузерный,
+// считая, что нейросетевой включён. В собранном виде воркет самодостаточный, и замена
+// ничего не меняет, поэтому правим безусловно, а не только под флагом сборки.
+function absolutizeRootImports(source: string): string {
+  const origin = location.origin
+  const abs = (_m: string, head: string, quote: string) => `${head}${quote}${origin}/`
+  return (
+    source
+      // import "/x", import y from "/x", export { z } from "/x".
+      // Список имён ограничен [^'"], чтобы поиск `from` не перепрыгнул через кавычку
+      // в СЛЕДУЮЩИЙ импорт — иначе импорт без `from` остаётся неисправленным.
+      .replace(/((?:\bimport|\bexport)\s+(?:[^'"]*?\bfrom\s+)?)(["'])\/(?!\/)/g, abs)
+      // Динамический import("/x").
+      .replace(/(\bimport\s*\(\s*)(["'])\/(?!\/)/g, abs)
+  )
+}
+
 async function workletBlobUrl(): Promise<string> {
   if (!blobUrlPromise) {
     blobUrlPromise = (async () => {
-      const source = await (await fetch(workletUrl)).text()
+      const source = absolutizeRootImports(await (await fetch(workletUrl)).text())
       return URL.createObjectURL(new Blob([WORKLET_SHIM, source], { type: 'application/javascript' }))
     })()
   }
