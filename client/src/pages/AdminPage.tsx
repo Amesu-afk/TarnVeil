@@ -476,6 +476,7 @@ export default function AdminPage() {
       const result = await api.adminIssueRecovery(
         accessTarget.id,
         issued.recoveryEncPrivKey,
+        issued.adminRecoveryCodeSealed,
         token,
         retiredKeyId
       )
@@ -568,7 +569,9 @@ export default function AdminPage() {
       } else {
         try {
           const rewrapped = await rewrapEscrowedKey(escrowKey.trim(), result.escrowEncPrivKey, temporaryPassword)
-          const restore = await api.adminRestoreKey(accessTarget.id, rewrapped, token)
+          // Токен привязывает возврат ключа к этому сбросу: если пароль успели сбросить
+          // заново, сервер откажет, и мы не запрём ключ под уже недействительным паролем.
+          const restore = await api.adminRestoreKey(accessTarget.id, rewrapped, token, result.keyRestoreToken)
           if (restore.audit) setAudit((previous) => [restore.audit, ...(previous ?? [])])
           setKeyRestore('done')
           await rememberEscrowKeyIfAsked()
@@ -1398,11 +1401,13 @@ export default function AdminPage() {
             {accessStep === 'code' && (issuedCode ? (
               <>
                 <div className="adm-reset-success">
-                  <b>{recoverBackup?.adminRecoveryCodeSealed && !issuedForRetired ? 'Код восстановления' : 'Код восстановления выдан'}</b>
+                  {/* Здесь всегда именно ВЫДАННЫЙ сейчас код: заранее выпущенный
+                      показывается отдельным блоком на форме и сюда не попадает. */}
+                  <b>Код восстановления выдан</b>
                   <span>
                     {issuedForRetired
                       ? 'Передайте его пользователю. Он вводит код в настройках, в разделе «Переписка под прежним ключом», — и сообщения, зашифрованные до смены ключа, открываются. Сброс пароля для этого не нужен.'
-                      : 'Передайте его пользователю. Он вводит код на экране входа в поле «Код восстановления» — и вся прежняя переписка открывается на любом устройстве. Код показывается один раз, но выдать новый можно в любой момент.'}
+                      : 'Передайте его пользователю. Он вводит код в настройках, в разделе «Доступ к личной переписке», — или на экране установки нового пароля, если пароль тоже сбрасывался. Прежний код при этом перестаёт работать.'}
                   </span>
                 </div>
                 <div className="adm-issued-code">

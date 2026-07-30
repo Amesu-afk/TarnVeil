@@ -11,10 +11,13 @@ import { formatAgo } from '../lib/format'
 import {
   countRetiredOnServer,
   createRecoveryCode,
+  inspectRewrapOutlook,
   prepareRewrapForNewPassword,
+  recoverWithCode,
   recoveryCodeFileContents,
   retiredKeyCount,
-  unlockRetiredKeys
+  unlockRetiredKeys,
+  type RewrapOutlook
 } from '../lib/e2ee'
 import GuestLogoutConfirm from '../components/GuestLogoutConfirm'
 import { useDesktopUpdate } from '../components/DesktopUpdatePrompt'
@@ -156,6 +159,13 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
   const [retiredSecret, setRetiredSecret] = useState('')
   const [retiredBusy, setRetiredBusy] = useState(false)
   const [retiredMsg, setRetiredMsg] = useState('')
+
+  // Состояние ключа ТЕКУЩЕЙ пары: подходит ли тот, что лежит на этом устройстве.
+  // Нужно, чтобы предложить ввод кода ровно тем, у кого переписка не открывается.
+  const [keyOutlook, setKeyOutlook] = useState<RewrapOutlook | null>(null)
+  const [currentSecret, setCurrentSecret] = useState('')
+  const [currentBusy, setCurrentBusy] = useState(false)
+  const [currentMsg, setCurrentMsg] = useState('')
 
   // «Закрепить аккаунт» (только для гостя): свои логин + пароль вместо сгенерированных
   const [claimU, setClaimU] = useState('')
@@ -522,8 +532,34 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
     if (tab !== 'account') return
     let cancelled = false
     countRetiredOnServer().then((n) => { if (!cancelled) setRetiredCount(n) })
+    // Тем же заходом выясняем, открывается ли переписка ключом этого устройства.
+    inspectRewrapOutlook()
+      .then((outlook) => { if (!cancelled) setKeyOutlook(outlook) })
+      .catch(() => { /* сеть молчит — блок ввода кода просто не покажем */ })
     return () => { cancelled = true }
   }, [tab])
+
+  // Код открывает прежний ключ и делает его ключом этого устройства. Отдельно от
+  // отставных пар: там речь о переписке ДО смены ключа, здесь — о текущей, которую
+  // человек не видит вовсе.
+  async function submitCurrentUnlock(e: FormEvent) {
+    e.preventDefault()
+    if (currentBusy) return
+    setCurrentBusy(true)
+    setCurrentMsg('')
+    try {
+      await recoverWithCode(currentSecret)
+      setCurrentSecret('')
+      setCurrentMsg('Ключ восстановлен — обновляем, сейчас переписка откроется.')
+      // Уже загруженные диалоги расшифровываются один раз при построении списка,
+      // поэтому сами не перечитаются — как и при подъёме отставных ключей.
+      window.setTimeout(() => window.location.reload(), 1200)
+    } catch (err) {
+      setCurrentMsg(err instanceof Error ? err.message : 'Не удалось открыть переписку этим кодом')
+    } finally {
+      setCurrentBusy(false)
+    }
+  }
 
   async function submitRetiredUnlock(e: FormEvent) {
     e.preventDefault()
@@ -1234,6 +1270,37 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                     </button>
                   )}
                   {recoveryMsg && <div className="add-friend-msg">{recoveryMsg}</div>}
+
+                  {/* Ввод кода для ТЕКУЩЕЙ пары. До этого единственным местом ввода был
+                      экран обязательной смены пароля, поэтому код, выданный
+                      администратором без сброса, человеку было просто некуда деть.
+                      Показываем, только когда ключа на устройстве действительно нет:
+                      всем остальным это лишний повод для тревоги. */}
+                  {keyOutlook && keyOutlook.hasHistory && !keyOutlook.keepsHistory && (
+                    <>
+                      <label className="settings-label">Доступ к личной переписке</label>
+                      <div className="settings-hint">
+                        На этом устройстве нет ключа от вашей переписки — старые сообщения не
+                        открываются. Введите код восстановления: свой или тот, что выдал
+                        администратор. Пароль при этом менять не нужно.
+                      </div>
+                      <form className="set-pw-form" onSubmit={submitCurrentUnlock}>
+                        <input
+                          type="password"
+                          className="set-input"
+                          placeholder="Код восстановления"
+                          value={currentSecret}
+                          onChange={(e) => setCurrentSecret(e.target.value)}
+                          autoComplete="off"
+                          spellCheck={false}
+                        />
+                        <button type="submit" className="ghost-btn" disabled={currentBusy || !currentSecret.trim()}>
+                          {currentBusy ? 'Открываем…' : 'Открыть переписку'}
+                        </button>
+                      </form>
+                      {currentMsg && <div className="add-friend-msg">{currentMsg}</div>}
+                    </>
+                  )}
 
                   {/* Блок появляется, только если на сервере есть отставные пары: у
                       большинства их нет никогда, и место занимать незачем. */}
