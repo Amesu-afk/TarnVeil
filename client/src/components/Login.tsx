@@ -48,9 +48,13 @@ export default function Login({ onAuth }: Props) {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  // Свежий код восстановления после регистрации + вход, отложенный до момента,
-  // когда человек подтвердит, что код сохранил.
-  const [freshCode, setFreshCode] = useState<{ code: string; username: string } | null>(null)
+  // Свежий код восстановления (после регистрации или первого входа аккаунта, у которого
+  // кода ещё не было) + вход, отложенный до момента, когда человек подтвердит, что сохранил.
+  const [freshCode, setFreshCode] = useState<{
+    code: string
+    username: string
+    isNewAccount: boolean
+  } | null>(null)
   const [pendingAuth, setPendingAuth] = useState<{ token: string; user: User } | null>(null)
   const [codeCopied, setCodeCopied] = useState(false)
   const isNative = Capacitor.isNativePlatform()
@@ -93,8 +97,12 @@ export default function Login({ onAuth }: Props) {
       // Подготовить ключи E2EE лички ДО входа в приложение (пароль доступен только тут):
       // создаём пару при регистрации / расшифровываем приватный ключ при входе. Не критично —
       // если не выйдет, личка просто будет работать без сквозного шифрования.
+      // Код заводим и при обычном входе — тем, у кого его ещё нет (аккаунты старше самой
+      // возможности). Исключение — вход по временному паролю: впереди обязательная смена,
+      // и там человеку предлагают ВВЕСТИ код, так что выдавать новый посреди восстановления
+      // значило бы сбивать с толку. Такой аккаунт получит код при следующем входе.
       const { recoveryCode } = await bootstrapWithPassword(data.token, data.user.id, password, {
-        issueRecoveryCode: mode === 'register'
+        issueRecoveryCode: !data.user.mustChangePassword
       })
       // Медиа-токен для картинок /uploads/ — ДО onAuth, чтобы первый рендер
       // приложения сразу строил адреса с подписью (иначе 401 до следующего /auth/me)
@@ -102,7 +110,7 @@ export default function Login({ onAuth }: Props) {
       // Код показываем ровно один раз и до входа в приложение: на сервере лежит только
       // обёртка, второй раз показать его будет неоткуда.
       if (recoveryCode) {
-        setFreshCode({ code: recoveryCode, username: data.user.username })
+        setFreshCode({ code: recoveryCode, username: data.user.username, isNewAccount: mode === 'register' })
         setPendingAuth({ token: data.token, user: data.user })
         return
       }
@@ -140,6 +148,13 @@ export default function Login({ onAuth }: Props) {
         <section className="auth-card auth-recovery" aria-labelledby="auth-recovery-title">
           <img className="auth-intro-logo" src={logoUrl} alt="" width={64} height={64} />
           <h1 id="auth-recovery-title">Сохраните код восстановления</h1>
+          {!freshCode.isNewAccount && (
+            // Экран возникает посреди обычного входа, поэтому первым делом объясняем,
+            // откуда он взялся: иначе это выглядит как требование неизвестно чего.
+            <p className="auth-recovery-lead">
+              Мы только что создали код для вашего аккаунта — раньше его не было.
+            </p>
+          )}
           <p className="auth-recovery-lead">
             Личная переписка зашифрована ключом, который закрыт вашим паролем. Если пароль
             забудется, а вы зайдёте с другого устройства, открыть переписку можно будет
