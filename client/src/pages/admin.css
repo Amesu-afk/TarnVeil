@@ -232,6 +232,41 @@
   font-size: var(--fs-sm);
   line-height: 1.55;
 }
+/* Выбор сценария восстановления доступа. Кнопка с заголовком и пояснением: разница
+   между сбросом пароля и выдачей кода неочевидна, и одним словом на кнопке её не
+   объяснить — поэтому «когда это нужно» стоит прямо в варианте. */
+.adm-access-choice {
+  display: block;
+  width: 100%;
+  padding: 12px 14px;
+  text-align: left;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 10px);
+  background: var(--bg-elevated, transparent);
+  color: inherit;
+  cursor: pointer;
+  transition: border-color 0.14s, background 0.14s;
+}
+.adm-access-choice:hover:not(:disabled) {
+  border-color: var(--brand);
+  background: var(--bg-hover, var(--bg-elevated, transparent));
+}
+.adm-access-choice:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.adm-access-choice b {
+  display: block;
+  margin-bottom: 3px;
+  color: var(--text-bright);
+}
+.adm-access-choice span {
+  display: block;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+
 .adm-reset-password-row {
   display: flex;
   align-items: stretch;

@@ -32,6 +32,12 @@ interface AdminUser {
   _count?: { messages: number; ownedServers: number; memberships: number }
 }
 
+// Шаги окна восстановления доступа: сначала выбор по ситуации, затем один из двух
+// сценариев. 'reset' — сброс пароля (он же сам возвращает переписку, если под рукой
+// ключ восстановления); 'code' — выдача самостоятельного кода, в том числе для
+// архивных пар ключей, до которых сброс вообще не дотягивается.
+type AccessStep = 'choose' | 'reset' | 'code'
+
 interface ReportTarget {
   id: string
   username: string
@@ -219,7 +225,12 @@ export default function AdminPage() {
   const [banReason, setBanReason] = useState('')
   const [banDays, setBanDays] = useState('0') // '0' = бессрочно
   const [banBusy, setBanBusy] = useState(false)
-  const [resetTarget, setResetTarget] = useState<AdminUser | null>(null)
+  // Единая точка входа в восстановление доступа. Раньше кнопок было две, и администратор
+  // обязан был сам знать, чем они отличаются, — хотя сброс пароля уже возвращает переписку
+  // сам, а отдельный код нужен только там, где сброс не подходит. Теперь выбор делается
+  // внутри одного окна и по фактическому состоянию ключей аккаунта.
+  const [accessTarget, setAccessTarget] = useState<AdminUser | null>(null)
+  const [accessStep, setAccessStep] = useState<AccessStep>('choose')
   const [temporaryPassword, setTemporaryPassword] = useState('')
   const [resetBusy, setResetBusy] = useState(false)
   const [resetDone, setResetDone] = useState(false)
@@ -245,11 +256,10 @@ export default function AdminPage() {
   const escrowFileInput = useRef<HTMLInputElement>(null)
   const recoverFileInput = useRef<HTMLInputElement>(null)
 
-  // Выдача кода восстановления — отдельное действие, НЕ привязанное к сбросу пароля.
-  // Смысл: эскроу-копия открывается ключом администратора когда угодно, а результат —
-  // самостоятельный код, который человек введёт сам. Пароль пользователя знать не нужно,
+  // Выдача кода восстановления — шаг того же окна, но действие принципиально другое:
+  // эскроу-копия открывается ключом администратора когда угодно, а результат — само-
+  // стоятельный код, который человек введёт сам. Пароль пользователя знать не нужно,
   // окно «пока стоит mustChangePassword» не действует, попыток сколько угодно.
-  const [recoverTarget, setRecoverTarget] = useState<AdminUser | null>(null)
   const [recoverBusy, setRecoverBusy] = useState(false)
   const [recoverError, setRecoverError] = useState('')
   const [recoverBackup, setRecoverBackup] = useState<Awaited<
@@ -258,6 +268,10 @@ export default function AdminPage() {
   const [issuedCode, setIssuedCode] = useState('')
   const [issuedCopied, setIssuedCopied] = useState(false)
   const [issuedForRetired, setIssuedForRetired] = useState(false)
+  // Код, выпущенный заранее и просто прочитанный ключом администратора. Показывается
+  // рядом с формой: он уже работает, но не должен закрывать собой выдачу кодов
+  // для архивных пар.
+  const [presetCode, setPresetCode] = useState('')
 
   useEffect(() => {
     if (!user.isAdmin) return
@@ -340,8 +354,11 @@ export default function AdminPage() {
     }
   }
 
-  function openPasswordReset(target: AdminUser) {
-    setResetTarget(target)
+  // Вход в восстановление доступа. Состояние ключей подтягиваем сразу: без него выбор
+  // сценария делался бы вслепую — например, код предлагался бы там, где выдавать его не из чего.
+  async function openAccessRecovery(target: AdminUser) {
+    setAccessTarget(target)
+    setAccessStep('choose')
     setTemporaryPassword(generateTemporaryPassword())
     setResetDone(false)
     setResetError('')
@@ -350,12 +367,27 @@ export default function AdminPage() {
     setResetMediaPending(false)
     setResetBlocked(false)
     setConfirmHistoryLoss(false)
+    setRecoverBusy(false)
+    setRecoverError('')
+    setRecoverBackup(null)
+    setIssuedCode('')
+    setIssuedCopied(false)
+    setIssuedForRetired(false)
+    setPresetCode('')
+    setKeyRestore('none')
+    setKeyRestoreError('')
+    try {
+      setRecoverBackup(await api.adminKeyBackup(target.id, token))
+    } catch (e) {
+      // Не блокируем сброс: он не зависит от этих данных, они лишь уточняют выбор.
+      setRecoverError(e instanceof Error ? e.message : 'Не удалось получить состояние ключей')
+    }
   }
 
   // Ключ подставляется сам, если он сохранён на этом устройстве: администратор
   // выбирает файл один раз, а не на каждый сброс.
   useEffect(() => {
-    if (!resetTarget && !recoverTarget) return
+    if (!accessTarget) return
     let cancelled = false
     ;(async () => {
       const canStore = await escrowStoreAvailable()
@@ -369,7 +401,7 @@ export default function AdminPage() {
       setEscrowFileName('сохранён на этом устройстве')
     })()
     return () => { cancelled = true }
-  }, [resetTarget, recoverTarget])
+  }, [accessTarget])
 
   async function pickEscrowFile(file: File | null) {
     if (!file) return
@@ -394,54 +426,39 @@ export default function AdminPage() {
 
   // Заранее выпущенный код распечатывается сразу, как только есть и копия, и файл
   // ключа: выдавать новый в этом случае незачем — рабочий уже существует.
+  //
+  // Отдельно от issuedCode (кода, выданного только что): готовый код показывается
+  // ВМЕСТЕ с формой, а не вместо неё. Иначе он перекрывал бы экран выдачи целиком,
+  // и до кодов для архивных пар — единственного пути к переписке под прежним ключом —
+  // нельзя было бы добраться вообще.
   useEffect(() => {
     const sealed = recoverBackup?.adminRecoveryCodeSealed
-    if (!sealed || !escrowKey.trim() || issuedCode) return
+    if (!sealed || !escrowKey.trim() || issuedCode || presetCode) return
     let cancelled = false
     readSealedRecoveryCode(escrowKey.trim(), sealed)
       .then((code) => {
-        if (!cancelled) setIssuedCode(code)
+        if (!cancelled) setPresetCode(code)
       })
       .catch((e) => {
         if (!cancelled) setEscrowError(e instanceof Error ? e.message : 'Не удалось прочитать код')
       })
     return () => { cancelled = true }
-  }, [recoverBackup, escrowKey, issuedCode])
+  }, [recoverBackup, escrowKey, issuedCode, presetCode])
 
-  async function openRecovery(target: AdminUser) {
-    setRecoverTarget(target)
-    setRecoverBusy(false)
+  // Назад к выбору сценария: пока ничего не сделано, вернуться должно быть можно —
+  // администратор нередко понимает, что нужен другой путь, уже открыв первый.
+  function backToChoice() {
+    if (resetBusy || recoverBusy || resetDone || issuedCode) return
+    setAccessStep('choose')
+    setResetError('')
     setRecoverError('')
-    setRecoverBackup(null)
-    setIssuedCode('')
-    setIssuedCopied(false)
-    setIssuedForRetired(false)
     setEscrowError('')
-    try {
-      setRecoverBackup(await api.adminKeyBackup(target.id, token))
-    } catch (e) {
-      setRecoverError(e instanceof Error ? e.message : 'Не удалось получить резервную копию ключа')
-    }
-  }
-
-  function closeRecovery() {
-    if (recoverBusy) return
-    setRecoverTarget(null)
-    setRecoverBackup(null)
-    setRecoverError('')
-    setIssuedCode('')
-    setIssuedCopied(false)
-    setEscrowError('')
-    if (!escrowStored) {
-      setEscrowKey('')
-      setEscrowFileName('')
-    }
   }
 
   // retiredKeyId — код для АРХИВНОЙ пары: открывает переписку, зашифрованную до
   // очередной смены ключа. Без него код выдаётся для текущей пары.
   async function doIssueRecovery(retiredKeyId?: string) {
-    if (!recoverTarget || recoverBusy) return
+    if (!accessTarget || recoverBusy) return
     const sealed = retiredKeyId
       ? recoverBackup?.retired.find((entry) => entry.id === retiredKeyId)?.escrowEncPrivKey
       : recoverBackup?.escrowEncPrivKey
@@ -457,7 +474,7 @@ export default function AdminPage() {
       // эскроу-ключа на сервер не уходит — туда попадает только готовая обёртка.
       const issued = await issueRecoveryFromEscrow(escrowKey.trim(), sealed)
       const result = await api.adminIssueRecovery(
-        recoverTarget.id,
+        accessTarget.id,
         issued.recoveryEncPrivKey,
         token,
         retiredKeyId
@@ -481,9 +498,16 @@ export default function AdminPage() {
     setEscrowFileName('')
   }
 
-  function closePasswordReset() {
-    if (resetBusy) return
-    setResetTarget(null)
+  function closeAccessRecovery() {
+    if (resetBusy || recoverBusy) return
+    setAccessTarget(null)
+    setAccessStep('choose')
+    setRecoverBackup(null)
+    setRecoverError('')
+    setIssuedCode('')
+    setIssuedCopied(false)
+    setIssuedForRetired(false)
+    setPresetCode('')
     setTemporaryPassword('')
     setResetDone(false)
     setResetError('')
@@ -503,7 +527,7 @@ export default function AdminPage() {
   }
 
   async function doResetPassword() {
-    if (!resetTarget || resetBusy || resetDone) return
+    if (!accessTarget || resetBusy || resetDone) return
     if (temporaryPassword.length < 6) {
       setResetError('Временный пароль — минимум 6 символов')
       return
@@ -517,7 +541,7 @@ export default function AdminPage() {
     setResetError('')
     try {
       const result = await api.adminResetPassword(
-        resetTarget.id,
+        accessTarget.id,
         temporaryPassword,
         token,
         confirmHistoryLoss
@@ -525,7 +549,7 @@ export default function AdminPage() {
       setUsers(
         (previous) =>
           previous?.map((item) =>
-            item.id === resetTarget.id ? { ...item, mustChangePassword: true } : item
+            item.id === accessTarget.id ? { ...item, mustChangePassword: true } : item
           ) ?? null
       )
       if (result.audit) setAudit((previous) => [result.audit, ...(previous ?? [])])
@@ -544,7 +568,7 @@ export default function AdminPage() {
       } else {
         try {
           const rewrapped = await rewrapEscrowedKey(escrowKey.trim(), result.escrowEncPrivKey, temporaryPassword)
-          const restore = await api.adminRestoreKey(resetTarget.id, rewrapped, token)
+          const restore = await api.adminRestoreKey(accessTarget.id, rewrapped, token)
           if (restore.audit) setAudit((previous) => [restore.audit, ...(previous ?? [])])
           setKeyRestore('done')
           await rememberEscrowKeyIfAsked()
@@ -946,14 +970,9 @@ export default function AdminPage() {
                       </div>
                       {!u.isAdmin && (
                         <div className="adm-actions">
-                          <button className="ghost-btn small" onClick={() => openPasswordReset(u)}>
-                            Сбросить пароль
+                          <button className="ghost-btn small" onClick={() => void openAccessRecovery(u)}>
+                            Восстановить доступ
                           </button>
-                          {u.hasEscrowBackup && (
-                            <button className="ghost-btn small" onClick={() => openRecovery(u)}>
-                              Восстановить переписку
-                            </button>
-                          )}
                           {banned ? (
                             <button className="ghost-btn small" onClick={() => doUnban(u)}>
                               Разбанить
@@ -1138,14 +1157,70 @@ export default function AdminPage() {
         </Modal>
       )}
 
-      {resetTarget && (
+      {accessTarget && (
         <Modal
-          title={`Временный пароль · ${resetTarget.displayName || resetTarget.username}`}
-          onClose={closePasswordReset}
+          title={`Восстановление доступа · ${accessTarget.displayName || accessTarget.username}`}
+          onClose={closeAccessRecovery}
           width={470}
         >
           <div className="adm-resetform">
-            {!resetDone ? (
+            {/* Шаг выбора. Сценария всего два, но разница между ними неочевидна, поэтому
+                каждый подписан тем, когда он нужен, а состояние ключей показано рядом —
+                иначе выбирать пришлось бы вслепую. */}
+            {accessStep === 'choose' && (
+              <>
+                <p className="adm-reset-lead">
+                  Чаще всего нужен первый пункт: сброс пароля сам возвращает и переписку, если
+                  ключ восстановления у вас под рукой.
+                </p>
+                <div className="adm-reset-hint">
+                  {!recoverBackup
+                    ? 'Проверяем состояние ключей…'
+                    : [
+                        `копия ключа переписки: ${recoverBackup.escrowEncPrivKey ? 'есть' : 'нет'}`,
+                        `свой код у пользователя: ${recoverBackup.hasOwnRecoveryCode ? 'есть' : 'нет'}`,
+                        ...(recoverBackup.retired.length
+                          ? [`архивных пар ключей: ${recoverBackup.retired.length}`]
+                          : [])
+                      ].join(' · ')}
+                </div>
+
+                <button className="adm-access-choice" type="button" onClick={() => setAccessStep('reset')}>
+                  <b>Сбросить пароль и вернуть переписку</b>
+                  <span>
+                    Человек забыл пароль. Выдадите временный — и прежняя переписка вернётся сама,
+                    на любом устройстве. Все его сессии и звонки при этом завершатся.
+                  </span>
+                </button>
+
+                <button
+                  className="adm-access-choice"
+                  type="button"
+                  onClick={() => setAccessStep('code')}
+                  disabled={!recoverBackup?.escrowEncPrivKey && !recoverBackup?.retired.length}
+                >
+                  <b>Выдать код восстановления</b>
+                  <span>
+                    Пароль менять не нужно, окно после сброса уже закрыто — или надо открыть
+                    переписку под прежними ключами, до которой сброс не дотягивается.
+                  </span>
+                </button>
+
+                {recoverBackup && !recoverBackup.escrowEncPrivKey && (
+                  <div className="adm-reset-warning">
+                    Резервной копии ключа нет — вернуть переписку нечем, сброс оставит её закрытой.
+                    Копия появляется сама при первом входе в свежую версию приложения: если человек
+                    ещё может войти, попросите его сделать это до сброса.
+                  </div>
+                )}
+                {recoverError && <div className="adm-reset-error" role="alert">{recoverError}</div>}
+                <div className="adm-banform-actions">
+                  <button className="ghost-btn" onClick={closeAccessRecovery}>Закрыть</button>
+                </div>
+              </>
+            )}
+
+            {accessStep === 'reset' && (!resetDone ? (
               <>
                 <p className="adm-reset-lead">
                   Введите или сгенерируйте временный пароль. Пользователь войдёт по нему один раз и сразу
@@ -1266,8 +1341,8 @@ export default function AdminPage() {
                   </div>
                 )}
                 <div className="adm-banform-actions">
-                  <button className="ghost-btn" onClick={closePasswordReset} disabled={resetBusy}>
-                    Отмена
+                  <button className="ghost-btn" onClick={backToChoice} disabled={resetBusy}>
+                    Назад
                   </button>
                   <button className="primary" onClick={doResetPassword} disabled={resetBusy || !temporaryPassword}>
                     {resetBusy ? 'Сбрасываем…' : 'Установить временный пароль'}
@@ -1315,22 +1390,12 @@ export default function AdminPage() {
                 )}
                 {resetError && <div className="adm-reset-error" role="alert">{resetError}</div>}
                 <div className="adm-banform-actions">
-                  <button className="primary" onClick={closePasswordReset}>Готово</button>
+                  <button className="primary" onClick={closeAccessRecovery}>Готово</button>
                 </div>
               </>
-            )}
-          </div>
-        </Modal>
-      )}
+            ))}
 
-      {recoverTarget && (
-        <Modal
-          title={`Восстановить переписку · ${recoverTarget.displayName || recoverTarget.username}`}
-          onClose={closeRecovery}
-          width={470}
-        >
-          <div className="adm-resetform">
-            {issuedCode ? (
+            {accessStep === 'code' && (issuedCode ? (
               <>
                 <div className="adm-reset-success">
                   <b>{recoverBackup?.adminRecoveryCodeSealed && !issuedForRetired ? 'Код восстановления' : 'Код восстановления выдан'}</b>
@@ -1364,7 +1429,7 @@ export default function AdminPage() {
                 </div>
                 {recoverError && <div className="adm-reset-error" role="alert">{recoverError}</div>}
                 <div className="adm-banform-actions">
-                  <button className="primary" onClick={closeRecovery}>Готово</button>
+                  <button className="primary" onClick={closeAccessRecovery}>Готово</button>
                 </div>
               </>
             ) : (
@@ -1384,6 +1449,36 @@ export default function AdminPage() {
                   <div className="adm-reset-hint">
                     Код уже выдавался {formatAgo(recoverBackup.adminRecoveryIssuedAt)}. Новый код заменит прежний.
                   </div>
+                )}
+                {/* Готовый код, выпущенный заранее: выдавать новый незачем, он уже работает. */}
+                {presetCode && (
+                  <>
+                    <div className="adm-reset-success">
+                      <b>Готовый код восстановления</b>
+                      <span>
+                        Выпущен заранее и уже работает — передайте его пользователю. Выдавать новый
+                        нужно, только если этот утёк или потерян.
+                      </span>
+                    </div>
+                    <div className="adm-issued-code">
+                      <code>{presetCode}</code>
+                      <button
+                        className="primary"
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard.writeText(presetCode)
+                            setIssuedCopied(true)
+                            window.setTimeout(() => setIssuedCopied(false), 1800)
+                          } catch {
+                            setRecoverError('Не удалось скопировать. Выделите код и скопируйте вручную.')
+                          }
+                        }}
+                      >
+                        {issuedCopied ? 'Скопировано ✓' : 'Копировать'}
+                      </button>
+                    </div>
+                  </>
                 )}
                 <label className="adm-label">Ключ восстановления администратора</label>
                 <input
@@ -1428,6 +1523,18 @@ export default function AdminPage() {
                     <span>Запомнить на этом устройстве — больше выбирать файл не придётся</span>
                   </label>
                 )}
+                {/* Тот же способ ввода, что и на шаге сброса: окно одно, и ключ в нём
+                    должен приниматься одинаково, где бы он ни понадобился. */}
+                <textarea
+                  className="set-input adm-escrow-key"
+                  value={escrowKey}
+                  onChange={(event) => { setEscrowKey(event.target.value); setEscrowFileName('') }}
+                  placeholder="…или вставьте содержимое файла escrow.key сюда"
+                  rows={2}
+                  spellCheck={false}
+                  autoComplete="off"
+                  disabled={recoverBusy}
+                />
                 <div className="adm-reset-hint">
                   Копия расшифровывается здесь, в вашем браузере: закрытая половина ключа на сервер
                   не отправляется — туда уходит только обёртка, закрытая выданным кодом.
@@ -1471,8 +1578,8 @@ export default function AdminPage() {
                   <div className="adm-reset-error" role="alert">{escrowError || recoverError}</div>
                 )}
                 <div className="adm-banform-actions">
-                  <button className="ghost-btn" onClick={closeRecovery} disabled={recoverBusy}>
-                    Отмена
+                  <button className="ghost-btn" onClick={backToChoice} disabled={recoverBusy}>
+                    Назад
                   </button>
                   <button
                     className="primary"
@@ -1483,7 +1590,7 @@ export default function AdminPage() {
                   </button>
                 </div>
               </>
-            )}
+            ))}
           </div>
         </Modal>
       )}
