@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   TarnMediaTransport,
+  VOICE_BITRATE,
+  preferVoiceQuality,
   type TarnMediaSession,
   type TarnMediaTransportOptions,
 } from './tarnMediaTransport'
@@ -186,3 +188,49 @@ describe('TarnMediaTransport media state', () => {
     }
   })
 })
+
+// Голос по умолчанию уходит примерно на 32 кбит/с и звучит узко независимо от того,
+// насколько хорошо отработал шумодав. Правка fmtp — единственное место, где мы просим
+// большего, и ломается она молча: снаружи это выглядит просто как «звук хуже, чем у других».
+describe('качество голосового кодека', () => {
+  const CRLF = '\r\n'
+  const OFFER = [
+    'v=0',
+    'm=audio 9 UDP/TLS/RTP/SAVPF 111 63',
+    'a=rtpmap:111 opus/48000/2',
+    'a=fmtp:111 minptime=10;useinbandfec=1',
+    'a=rtpmap:63 red/48000/2',
+  ].join(CRLF)
+
+  const fmtpLine = (sdp: string) => sdp.split(CRLF).find((line) => line.startsWith('a=fmtp:111'))
+
+  it('просит битрейт и моно, не теряя прежних параметров', () => {
+    const fmtp = fmtpLine(preferVoiceQuality(OFFER))
+    expect(fmtp).toBeDefined()
+    expect(fmtp).toContain('minptime=10')
+    expect(fmtp).toContain(`maxaveragebitrate=${VOICE_BITRATE}`)
+    expect(fmtp).toContain('stereo=0')
+    expect(fmtp).toContain('useinbandfec=1')
+    // Параметр не должен задваиваться: useinbandfec стоял и в исходном описании.
+    expect(fmtp!.match(/useinbandfec=/g)).toHaveLength(1)
+  })
+
+  it('дописывает fmtp, когда его не было', () => {
+    const withoutFmtp = OFFER.split(CRLF).filter((line) => !line.startsWith('a=fmtp:111')).join(CRLF)
+    const result = preferVoiceQuality(withoutFmtp)
+    expect(result.split(CRLF).filter((line) => line.startsWith('a=fmtp:111'))).toHaveLength(1)
+    // Строки SDP разделяются именно CRLF: с одним переводом строки описание невалидно.
+    expect(result).toContain(`${CRLF}a=fmtp:111 `)
+  })
+
+  it('не трогает описание без Opus', () => {
+    const video = ['v=0', 'm=video 9 UDP/TLS/RTP/SAVPF 96', 'a=rtpmap:96 VP8/90000'].join(CRLF)
+    expect(preferVoiceQuality(video)).toBe(video)
+  })
+
+  it('повторный проход ничего не задваивает', () => {
+    const once = preferVoiceQuality(OFFER)
+    expect(preferVoiceQuality(once)).toBe(once)
+  })
+})
+

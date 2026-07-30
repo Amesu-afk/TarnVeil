@@ -1,5 +1,6 @@
 import { createNoiseSuppressorNode } from './noiseSuppressor'
 import { createDeepFilterNode } from './deepFilterNet'
+import { createComfortNoise, type ComfortNoise } from './comfortNoise'
 import {
   asError,
   audioLevelFromStats,
@@ -195,6 +196,37 @@ interface MicrophoneCaptureRequest {
   vadThreshold: number
 }
 
+// Битрейт голоса. WebRTC по умолчанию отдаёт Opus примерно на 32 кбит/с — этого хватает
+// на разборчивость, но голос звучит узко и «телефонно» независимо от того, насколько
+// хорошо отработал шумодав. 64 кбит/с — обычный уровень голосовых чатов; при плохой сети
+// WebRTC сам опустится ниже, это потолок, а не требование.
+export const VOICE_BITRATE = 64000
+
+// Просим и обратную сторону: maxaveragebitrate — предел для встречного потока,
+// useinbandfec — восстановление потерянных пакетов (слышно на плохой сети),
+// stereo=0 — голосу вторая дорожка не нужна, зато полоса вся достаётся моно.
+export function preferVoiceQuality(sdp: string): string {
+  const payload = sdp.match(/a=rtpmap:(\d+)\s+opus\/48000/i)?.[1]
+  if (!payload) return sdp
+  const line = new RegExp(`a=fmtp:${payload} (.*)`)
+  if (line.test(sdp)) {
+    return sdp.replace(line, (_m, params: string) => {
+      const kept = params
+        .split(';')
+        .map((part) => part.trim())
+        .filter((part) => part && !/^(maxaveragebitrate|stereo|useinbandfec)=/i.test(part))
+      kept.push(`maxaveragebitrate=${VOICE_BITRATE}`, 'stereo=0', 'useinbandfec=1')
+      return `a=fmtp:${payload} ${kept.join(';')}`
+    })
+  }
+  // Строки SDP разделяются именно CRLF — с одним переводом строки описание
+  // становится невалидным и setLocalDescription его отвергает.
+  return sdp.replace(
+    new RegExp(`(a=rtpmap:${payload}\\s+opus/48000[^\\r\\n]*)`),
+    `$1\r\na=fmtp:${payload} maxaveragebitrate=${VOICE_BITRATE};stereo=0;useinbandfec=1`
+  )
+}
+
 interface CapturedMicrophone {
   track: MediaStreamTrack
   rawTrack: MediaStreamTrack
@@ -205,6 +237,7 @@ interface CapturedMicrophone {
   analyser: AnalyserNode | null
   destination: MediaStreamAudioDestinationNode | null
   noiseSuppressor: boolean | null
+  comfortNoise: ComfortNoise | null
   connected: boolean
 }
 
@@ -807,6 +840,7 @@ export class TarnMediaTransport {
         analyser: monitorAnalyser,
         destination: null,
         noiseSuppressor: preparedDenoiser.active,
+        comfortNoise: null,
         connected: false,
       }
     }
@@ -822,6 +856,7 @@ export class TarnMediaTransport {
         analyser: null,
         destination: null,
         noiseSuppressor: preparedDenoiser.active,
+        comfortNoise: null,
         connected: false,
       }
     }
@@ -848,6 +883,7 @@ export class TarnMediaTransport {
       analyser,
       destination: dest,
       noiseSuppressor: preparedDenoiser.active,
+      comfortNoise: null,
       connected: false,
     }
     } catch (error) {
@@ -883,6 +919,12 @@ export class TarnMediaTransport {
       capture.gainNode.connect(capture.limiter)
       capture.limiter.connect(analyser)
       analyser.connect(capture.destination)
+      // Нейросетевой шумодав режет паузы в ноль, и собеседник слышит это как обрыв
+      // связи. Возвращаем каплю фона — после анализатора, чтобы она не попала в
+      // индикатор уровня и не поднималась ручным усилением микрофона.
+      if (capture.denoiser && !capture.comfortNoise) {
+        capture.comfortNoise = createComfortNoise(analyser.context, capture.destination)
+      }
     } else {
       // Direct browser capture still needs a local analyser for the speaking
       // indicator, but it must not be rendered back to an output device.
@@ -921,6 +963,10 @@ export class TarnMediaTransport {
     // built but never connected may point at the active worklet, so only the
     // owner that actually connected it is allowed to disconnect it.
     if (capture.connected) capture.denoiser?.disconnect()
+    // Источник комфортного шума зациклен: не остановив его, оставим в контексте
+    // вечно играющий узел на каждый пересозданный захват микрофона.
+    capture.comfortNoise?.stop()
+    capture.comfortNoise = null
     capture.sourceNode?.disconnect()
     capture.gainNode?.disconnect()
     capture.limiter?.disconnect()
@@ -1070,8 +1116,33 @@ export class TarnMediaTransport {
     this.reconcileAssignedTracks()
     await this.initializePublishSlots()
     const answer = await pc.createAnswer()
+    if (answer.sdp) answer.sdp = preferVoiceQuality(answer.sdp)
     await pc.setLocalDescription(answer)
     this.send('answer', pc.localDescription)
+    // Потолок исходящего потока задаётся отдельно от SDP: fmtp описывает пожелание,
+    // а реальный битрейт отправителя ограничивает только setParameters.
+    await this.applyVoiceBitrate()
+  }
+
+  // Потолок для микрофонной дорожки. Вызывается после каждого answer: Pion может
+  // пересобрать трансиверы, и параметры отправителя сбрасываются к умолчанию.
+  private async applyVoiceBitrate(): Promise<void> {
+    const sender = this.microphoneTransceiver?.sender
+    if (!sender) return
+    try {
+      const params = sender.getParameters()
+      if (!params.encodings || params.encodings.length === 0) params.encodings = [{}]
+      let changed = false
+      for (const encoding of params.encodings) {
+        if (encoding.maxBitrate !== VOICE_BITRATE) {
+          encoding.maxBitrate = VOICE_BITRATE
+          changed = true
+        }
+      }
+      if (changed) await sender.setParameters(params)
+    } catch {
+      // Старый или упрямый браузер: останемся на его умолчании, звонок важнее.
+    }
   }
 
   private async initializePublishSlots() {
