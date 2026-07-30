@@ -401,10 +401,12 @@ export const api = {
     ),
   // Вернуть пользователю прежний ключ переписки после сброса: администратор
   // расшифровал эскроу-копию у себя в браузере и перешифровал её временным паролем.
-  adminRestoreKey: (userId: string, encPrivKey: string, token: string) =>
+  // keyRestoreToken привязывает возврат к КОНКРЕТНОМУ сбросу: если пароль успели
+  // сбросить заново, сервер откажет, а не запрёт ключ под уже мёртвым паролем.
+  adminRestoreKey: (userId: string, encPrivKey: string, token: string, keyRestoreToken?: string) =>
     request(
       `/admin/users/${userId}/restore-key`,
-      { method: 'POST', body: JSON.stringify({ encPrivKey }) },
+      { method: 'POST', body: JSON.stringify({ encPrivKey, keyRestoreToken }) },
       token
     ),
   // Эскроу-копия ключа отдельно от сброса — исходник для выдачи кода восстановления.
@@ -428,15 +430,19 @@ export const api = {
     }>,
   // Выдать одноразовый код восстановления: обёртку сделал браузер администратора.
   // retiredKeyId — код для архивной пары вместо текущей.
+  // adminRecoveryCodeSealed едет обязательно: запечатанная копия ровно того кода,
+  // которым закрыта обёртка. Иначе админка продолжит показывать прежний код как
+  // рабочий, хотя открывает он уже ничего.
   adminIssueRecovery: (
     userId: string,
     recoveryEncPrivKey: string,
+    adminRecoveryCodeSealed: string,
     token: string,
     retiredKeyId?: string
   ) =>
     request(
       `/admin/users/${userId}/issue-recovery`,
-      { method: 'POST', body: JSON.stringify({ recoveryEncPrivKey, retiredKeyId }) },
+      { method: 'POST', body: JSON.stringify({ recoveryEncPrivKey, adminRecoveryCodeSealed, retiredKeyId }) },
       token
     ),
   adminAuditLog: (token: string) => request('/admin/audit', {}, token),
@@ -513,8 +519,6 @@ export const api = {
     },
     token: string
   ) => request('/keys/master', { method: 'POST', body: JSON.stringify(payload) }, token),
-  keysEscrowOptOut: (token: string) =>
-    request('/keys/escrow-opt-out', { method: 'POST', body: JSON.stringify({}) }, token),
   keysRewrap: (encPrivKey: string, token: string) =>
     request('/keys/rewrap', { method: 'POST', body: JSON.stringify({ encPrivKey }) }, token),
   keysOf: (userId: string, token: string) => request(`/keys/${userId}`, {}, token),

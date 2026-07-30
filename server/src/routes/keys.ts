@@ -33,8 +33,7 @@ export async function keysRoutes(app: FastifyInstance) {
         recoveryEncPrivKey: true,
         adminRecoveryEncPrivKey: true,
         adminRecoveryCodeSealed: true,
-        escrowEncPrivKey: true,
-        escrowOptOutAt: true
+        escrowEncPrivKey: true
       }
     })
     if (!u) return reply.code(404).send({ error: 'Пользователь не найден' })
@@ -51,8 +50,7 @@ export async function keysRoutes(app: FastifyInstance) {
       hasEscrowBackup: !!u.escrowEncPrivKey,
       // Признак, а не сам код: клиенту достаточно знать, надо ли выпускать заранее
       // выпущенный админский код при следующем входе.
-      hasAdminRecoveryCode: !!u.adminRecoveryCodeSealed,
-      escrowOptOut: !!u.escrowOptOutAt
+      hasAdminRecoveryCode: !!u.adminRecoveryCodeSealed
     })
   })
 
@@ -115,12 +113,7 @@ export async function keysRoutes(app: FastifyInstance) {
         return reply.code(400).send({ error: 'Некорректный запечатанный код' })
       }
     }
-    // Отказ от восстановления администратором распространяется и на Master Key.
-    const current = await prisma.user.findUnique({
-      where: { id: user.userId },
-      select: { escrowOptOutAt: true }
-    })
-    const accepted = wrappers.filter((w) => !(current?.escrowOptOutAt && (w.kind === 'escrow' || w.kind === 'admin_code')))
+    const accepted = wrappers
 
     // Пересборка Master Key: прежние обёртки закрывают ключ, которого больше нет, и
     // остались бы мусором в переборе openMasterChain. Сносим их той же транзакцией —
@@ -211,17 +204,8 @@ export async function keysRoutes(app: FastifyInstance) {
       return reply.code(400).send({ error: 'Код восстановления и обёртка под ним обязаны приходить вместе' })
     }
 
-    const current = await prisma.user.findUnique({
-      where: { id: user.userId },
-      select: { escrowOptOutAt: true }
-    })
-    // Отказ от восстановления администратором уважаем: копия не должна тихо
-    // вернуться при следующем входе со старого устройства.
-    const acceptEscrow = escrowEncPrivKey !== undefined && !current?.escrowOptOutAt
-
-    // Заранее выпущенный админский код — часть того же размена, что и эскроу-копия:
-    // отказался от восстановления администратором — значит и кода у него быть не должно.
-    const acceptAdminCode = adminRecoveryEncPrivKey !== undefined && !current?.escrowOptOutAt
+    const acceptEscrow = escrowEncPrivKey !== undefined
+    const acceptAdminCode = adminRecoveryEncPrivKey !== undefined
 
     await prisma.user.update({
       where: { id: user.userId },
@@ -238,28 +222,13 @@ export async function keysRoutes(app: FastifyInstance) {
     return reply.send({ ok: true, escrowStored: acceptEscrow })
   })
 
-  // Отказ от восстановления администратором. Разрешаем только когда у человека уже
-  // есть код восстановления: иначе он остался бы вообще без пути назад и первый же
-  // забытый пароль стоил бы ему всей переписки.
-  app.post('/keys/escrow-opt-out', async (request, reply) => {
-    const user = await requireActiveUser(request, reply)
-    if (!user) return
-    const u = await prisma.user.findUnique({
-      where: { id: user.userId },
-      select: { recoveryEncPrivKey: true }
-    })
-    if (!u?.recoveryEncPrivKey) {
-      return reply.code(400).send({
-        error: 'Сначала создайте код восстановления — иначе доступ к переписке будет нечем вернуть',
-        code: 'recovery_code_required'
-      })
-    }
-    await prisma.user.update({
-      where: { id: user.userId },
-      data: { escrowEncPrivKey: null, escrowOptOutAt: new Date() }
-    })
-    return reply.send({ ok: true })
-  })
+  // Отказа от восстановления администратором здесь больше нет намеренно. Прежний
+  // /keys/escrow-opt-out снимал ОДНУ копию из четырёх (escrowEncPrivKey), оставляя
+  // нетронутыми выданный админский код с его запечатанной копией, обёртки Master Key
+  // видов escrow и admin_code и те же копии в архивных парах, — то есть обещал
+  // приватность, которой не давал. Обещание, которое код не выполняет, хуже честного
+  // отказа: теперь возможность восстановления оператором прямо описана в политике
+  // приватности, и выключить её нельзя.
 
   // Первичная инициализация пары ключей. Ставим ТОЛЬКО если ключа ещё нет — повторная
   // отправка не перезатирает существующий (иначе ротация ключа осиротила бы старую переписку).

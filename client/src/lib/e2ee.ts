@@ -501,8 +501,6 @@ export async function ensureEscrowBackup(): Promise<void> {
   if (!escrowEnabled() || !myPriv) return
   try {
     const mine = await api.keysMe(token)
-    if (mine.escrowOptOut) return
-
     const payload: KeyBackups = {}
     if (!mine.hasEscrowBackup) payload.escrowEncPrivKey = await sealToEscrow(myPriv, ADMIN_ESCROW_PUBLIC_KEY)
     // Заранее выпущенный админский код: обёртка ключа под ним + сам код, запечатанный
@@ -642,6 +640,9 @@ export async function readSealedRecoveryCode(
 export interface IssuedRecovery {
   code: string
   recoveryEncPrivKey: string
+  // Тот же код, запечатанный на ключ администратора. Уезжает вместе с обёрткой:
+  // разойдясь, эта пара заставит админку показать прежний код как рабочий.
+  adminRecoveryCodeSealed: string
 }
 
 export async function issueRecoveryFromEscrow(
@@ -649,7 +650,11 @@ export async function issueRecoveryFromEscrow(
   sealedB64: string
 ): Promise<IssuedRecovery> {
   const code = generateRecoveryCode()
-  return { code, recoveryEncPrivKey: await rewrapEscrowedKey(escrowPrivPkcs8B64, sealedB64, code) }
+  return {
+    code,
+    recoveryEncPrivKey: await rewrapEscrowedKey(escrowPrivPkcs8B64, sealedB64, code),
+    adminRecoveryCodeSealed: await sealTextToEscrow(code, ADMIN_ESCROW_PUBLIC_KEY)
+  }
 }
 
 // Открытый ключ собеседника + его base64, каким его отдал сервер. Base64 хранится,
