@@ -105,11 +105,23 @@ export function useVoiceCtx(): VoiceCtxValue {
 
 const DEFAULT_AUDIO_PROCESSING: AudioProcessing = {
   echoCancellation: true,
-  // По умолчанию браузерное: нейросетевое ест процессор и на слабых машинах может
-  // щёлкать, поэтому включается осознанно в настройках звука.
-  noiseSuppression: 'browser',
+  // Нейросетевой по умолчанию. Замер на стенде: RNNoise гасит шум примерно на 40 дБ и
+  // почти не трогает голос (−0,5 дБ даже когда по клавиатуре стучат прямо во время речи),
+  // тогда как браузерный оставляет щелчки как есть. Шумодав, включённый вручную в
+  // настройках, для большинства не существует — а разница слышна каждому собеседнику.
+  // Не 'deep': тот тянет 24 МБ ассетов и заметно тяжелее, его выбирают осознанно.
+  // Если среда не потянет (нет AudioWorklet, не та частота, wasm не поднялся),
+  // createNoiseSuppressorNode вернёт null и транспорт сам откатится на браузерный.
+  noiseSuppression: 'neural',
   autoGainControl: true,
 }
+
+// Прежний дефолт. Тем, кто его никогда не менял, поднимаем режим до нейросетевого
+// один раз: в хранилище лежит ровно то же значение, что ставилось молча по умолчанию,
+// и отличить его от осознанного выбора нельзя. Флаг не даёт вернуть 'neural' тому,
+// кто после миграции сам предпочёл браузерный.
+const PREVIOUS_DEFAULT_NS: NoiseSuppressionMode = 'browser'
+const NS_DEFAULT_MIGRATION_KEY = 'audioProcessing.neuralDefault'
 
 // Этот предикат должен совпадать с прямым аудиопутём TarnMedia: Android WebView и
 // Android-браузер не пропускают микрофон через Web Audio, чтобы не потерять AEC.
@@ -137,17 +149,28 @@ function migrateNoiseSuppression(stored: unknown, rnnoise: unknown): NoiseSuppre
   if (stored === 'off' || stored === 'browser' || stored === 'neural' || stored === 'deep') return stored
   if (rnnoise === true) return 'neural'
   if (stored === false) return 'off'
-  return 'browser'
+  // Ничего сохранённого (или мусор) — это новый пользователь, ему полагается
+  // текущий дефолт. Раньше здесь стояло 'browser', и зашитый тут прежний дефолт
+  // пересиливал DEFAULT_AUDIO_PROCESSING: новичкам доставался браузерный режим.
+  return DEFAULT_AUDIO_PROCESSING.noiseSuppression
 }
 
 function readAudioProcessing(): AudioProcessing {
   let processing: AudioProcessing
   try {
-    const s = JSON.parse(localStorage.getItem('audioProcessing') || '{}')
+    const raw = localStorage.getItem('audioProcessing')
+    const s = JSON.parse(raw || '{}')
     processing = {
       echoCancellation: s.echoCancellation ?? true,
       noiseSuppression: migrateNoiseSuppression(s.noiseSuppression, s.rnnoise),
       autoGainControl: s.autoGainControl ?? true,
+    }
+    // Разовый перевод на новый дефолт (см. PREVIOUS_DEFAULT_NS выше).
+    if (raw && processing.noiseSuppression === PREVIOUS_DEFAULT_NS) {
+      if (!localStorage.getItem(NS_DEFAULT_MIGRATION_KEY)) {
+        localStorage.setItem(NS_DEFAULT_MIGRATION_KEY, '1')
+        processing = { ...processing, noiseSuppression: DEFAULT_AUDIO_PROCESSING.noiseSuppression }
+      }
     }
   } catch {
     return { ...DEFAULT_AUDIO_PROCESSING }
