@@ -1,10 +1,10 @@
 {
-  "version": "2.1.1",
-  "notes": "Ключ восстановления в админке теперь выбирается файлом, а не вставляется текстом.\nНа десктопе ключ можно запомнить: он шифруется средствами системы и подставляется сам при следующем сбросе.",
-  "pub_date": "2026-07-29T00:00:00Z",
+  "version": "2.3.1",
+  "notes": "Смена пароля больше не отбирает доступ к переписке: пароль закрывает ключ, а не сами сообщения.\nСмена ключа переписки больше не хоронит историю — прежние сообщения открываются старым паролем или кодом восстановления.\nСообщения, отправленные собеседнику до того, как он сменил ключ, снова читаются.\nВходящий звонок больше не может остаться звонить сам по себе.",
+  "pub_date": "2026-07-30T00:00:00Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSbE42b1dKeHljb053ZWxoZk5MbVlzWHpkZmRRVWFRMGtYZVcvVUNiK0JQNGNoRnNnemZ1TFE3YWNpd3NqSVI2eWEvb2wybG84S3ZiSUd4RkZoR0ZrdXMrc0l4M1ZXL2dBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzg1MzM3OTE1CWZpbGU6VGFyblZlaWwgVGF1cmkgQmV0YV8yLjEuMV94NjQtc2V0dXAuZXhlCm9YK1RWVEhBZGlWNGlMMnV3dGk0SzRMSE5pR0d3YktmWE9NSmg3eUVIbVl3N3MvN1BrQzJRbUFUSGt3M0wwaFZTTGpzOXpPOUt3NTdYVmV6RjdhUUF3PT0K",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSbE42b1dKeHljb0tobFdaZi9mMkFlT2c2c0lOeGEwSGZ6TFpaNlI1QUxjR0dGTVJEVEYvUUtITlF4YlBISTI5MjVJaTRwVnJGNkFGTEFHb1kwbjAyayt5eTNqTFBsZHdzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzg1NDEwNDA1CWZpbGU6VGFyblZlaWwgVGF1cmkgQmV0YV8yLjMuMV94NjQtc2V0dXAuZXhlClh0TnJ3aEp6Qms4cTFmNWpFK1VYYitOaDlZQWJaZEx6UStGSVZ2OUd2Z3ZBSmh0L3ZyQ1pYcTREV21wMVhKT3dIWDBLRi9zMk9HOEtLbHc1d3l5TUNBPT0K",
       "url": "https://tarnveil.ru/download/tarnveil-tauri-setup.exe"
     }
   }
