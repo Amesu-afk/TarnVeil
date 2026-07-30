@@ -296,7 +296,33 @@ export async function ensureMasterKey(password: string, ownCode?: string | null)
     if (master.mkVersion > 0 && master.mkEncPrivKey) {
       // Master Key уже есть. Если он открылся при входе — досоздаём недостающие
       // обёртки (например, аккаунт заходит впервые после появления эскроу).
-      if (!myMaster) return
+      if (!myMaster) {
+        // Ключ переписки подняли, а Master Key не открылся. Так выходит после
+        // административного восстановления: encPrivKey перешифрован временным
+        // паролём, а обёртки Master Key остались от забытого. Уйти отсюда просто так
+        // значит похоронить путь «пароль → Master Key» навсегда — myMaster сам собой
+        // больше не появится, и сюда мы будем возвращаться с тем же результатом.
+        //
+        // Поэтому пересобираем Master Key вокруг ТОГО ЖЕ ключа переписки. Историю это
+        // не трогает: меняется только то, чем закрыт ключ. Прямые обёртки под кодом
+        // восстановления и на эскроу-ключ (recoveryEncPrivKey и соседи) лежат отдельно
+        // и переживают пересборку — ни один путь назад не теряется.
+        if (master.pubKey && !(await publicKeyMatchesPrivate(myPriv, master.pubKey))) return
+        const fresh = await generateMasterKey()
+        await api.keysMasterSave(
+          {
+            mkEncPrivKey: await wrapPrivWithMaster(myPriv, fresh),
+            wrappers: await buildMasterWrappers(fresh, password, ownCode),
+            // Прежние обёртки закрывают уже мёртвый Master Key: оставить их — значит
+            // копить мусор, который openMasterChain будет перебирать при каждом входе.
+            reset: true
+          },
+          token
+        )
+        myMaster = fresh
+        await saveMasterSecurely(meId, fresh).catch(() => {})
+        return
+      }
       const have = new Set(master.wrappers.map((w) => w.kind))
       if (master.hasEscrowWrapper) have.add('escrow')
       if (have.has('admin_code')) have.add('admin_code')

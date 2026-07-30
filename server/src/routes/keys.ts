@@ -96,9 +96,10 @@ export async function keysRoutes(app: FastifyInstance) {
   app.post('/keys/master', async (request, reply) => {
     const user = await requireActiveUser(request, reply, { allowPasswordChangeRequired: true })
     if (!user) return
-    const { mkEncPrivKey, wrappers } = (request.body ?? {}) as {
+    const { mkEncPrivKey, wrappers, reset } = (request.body ?? {}) as {
       mkEncPrivKey?: string
       wrappers?: { kind?: string; ciphertext?: string; sealedSecret?: string }[]
+      reset?: boolean
     }
     if (mkEncPrivKey !== undefined && !looksBase64(mkEncPrivKey, 4000)) {
       return reply.code(400).send({ error: 'Некорректный ключ переписки' })
@@ -121,7 +122,17 @@ export async function keysRoutes(app: FastifyInstance) {
     })
     const accepted = wrappers.filter((w) => !(current?.escrowOptOutAt && (w.kind === 'escrow' || w.kind === 'admin_code')))
 
+    // Пересборка Master Key: прежние обёртки закрывают ключ, которого больше нет, и
+    // остались бы мусором в переборе openMasterChain. Сносим их той же транзакцией —
+    // разрыв между удалением и записью оставил бы аккаунт вообще без путей назад.
+    // Только вместе с новым mkEncPrivKey: снести обёртки, не заменив ключ, — это
+    // ровно та потеря доступа, от которой всё остальное здесь и защищает.
+    if (reset && mkEncPrivKey === undefined) {
+      return reply.code(400).send({ error: 'Сброс обёрток допустим только вместе с новым ключом переписки' })
+    }
+
     await prisma.$transaction([
+      ...(reset ? [prisma.masterKeyWrapper.deleteMany({ where: { userId: user.userId } })] : []),
       ...(mkEncPrivKey !== undefined
         ? [
             prisma.user.update({

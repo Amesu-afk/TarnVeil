@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import {
   authHeader,
@@ -311,6 +311,102 @@ describe('ротация пары ключей E2EE', () => {
       expect(stored.mkVersion).toBe(0)
       expect(stored.keyWrappers).toHaveLength(0)
       expect(await prisma.retiredKey.count({ where: { userId: owner.id } })).toBe(1)
+    })
+
+    // Своя учётка на оба reset-теста: они не меняют пароль, поэтому свежий токен им не
+    // нужен, а лишние /auth/login упирались бы в лимит попыток и роняли соседние тесты.
+    let mkOwner: TestUser
+    beforeAll(async () => {
+      mkOwner = await registerUser(app)
+      await prisma.user.update({
+        where: { id: mkOwner.id },
+        data: {
+          pubKey: OLD_PUB,
+          encPrivKey: OLD_PRIV,
+          escrowEncPrivKey: 'ZXNjcm93LWNvcHk=',
+          recoveryEncPrivKey: 'b3duLWNvZGU='
+        }
+      })
+    })
+
+    // Каждый reset-тест сам расставляет исходные обёртки, поэтому начинать обязан с чистого
+    // листа — иначе порядок тестов решал бы, упрётся ли create в уникальность (userId, kind).
+    beforeEach(async () => {
+      if (mkOwner) await prisma.masterKeyWrapper.deleteMany({ where: { userId: mkOwner.id } })
+    })
+
+    // После административного восстановления ключ переписки поднимается из encPrivKey,
+    // а Master Key остаётся закрытым забытым паролём. Клиент пересобирает его вокруг того
+    // же ключа переписки и присылает reset — прежние обёртки открывают уже мёртвый Master
+    // Key, и оставлять их значит копить мусор в переборе при каждом входе.
+    it('reset заменяет ключ переписки под Master Key и сносит прежние обёртки', async () => {
+      const owner = mkOwner
+      await prisma.user.update({
+        where: { id: owner.id },
+        data: {
+          mkEncPrivKey: 'c3RhcmFqYS1vYmVydGth',
+          mkVersion: 1,
+          keyWrappers: {
+            create: [
+              { kind: 'password', ciphertext: 'c3RhcnlqLXBhcm9s' },
+              { kind: 'recovery_code', ciphertext: 'c3RhcnlqLWtvZA==' }
+            ]
+          }
+        }
+      })
+
+      const res = await app.inject({
+        method: 'POST',
+        url: '/keys/master',
+        headers: authHeader(owner),
+        payload: {
+          mkEncPrivKey: 'bm92YWphLW9iZXJ0a2E=',
+          wrappers: [{ kind: 'password', ciphertext: 'bm92eWotcGFyb2w=' }],
+          reset: true
+        }
+      })
+      expect(res.statusCode).toBe(200)
+
+      const stored = await prisma.user.findUniqueOrThrow({
+        where: { id: owner.id },
+        include: { keyWrappers: true }
+      })
+      expect(stored.mkEncPrivKey).toBe('bm92YWphLW9iZXJ0a2E=')
+      expect(stored.mkVersion).toBe(1)
+      // Ровно одна обёртка — прежние две закрывали Master Key, которого больше нет.
+      expect(stored.keyWrappers.map((w) => w.kind)).toEqual(['password'])
+      expect(stored.keyWrappers[0].ciphertext).toBe('bm92eWotcGFyb2w=')
+      // Прямые копии ключа переписки живут отдельно от Master Key и обязаны пережить
+      // пересборку: иначе она отбирала бы у человека пути назад, а не добавляла их.
+      expect(stored.recoveryEncPrivKey).toBe('b3duLWNvZGU=')
+      expect(stored.escrowEncPrivKey).toBe('ZXNjcm93LWNvcHk=')
+    })
+
+    it('reset без нового ключа переписки отклоняется', async () => {
+      const owner = mkOwner
+      await prisma.user.update({
+        where: { id: owner.id },
+        data: {
+          mkEncPrivKey: 'c3RhcmFqYS1vYmVydGth',
+          mkVersion: 1,
+          keyWrappers: { create: [{ kind: 'password', ciphertext: 'c3RhcnlqLXBhcm9s' }] }
+        }
+      })
+
+      const res = await app.inject({
+        method: 'POST',
+        url: '/keys/master',
+        headers: authHeader(owner),
+        payload: { wrappers: [{ kind: 'password', ciphertext: 'bm92eWotcGFyb2w=' }], reset: true }
+      })
+      // Снести обёртки, не заменив ключ, — это потеря доступа, а не обновление.
+      expect(res.statusCode).toBe(400)
+      const stored = await prisma.user.findUniqueOrThrow({
+        where: { id: owner.id },
+        include: { keyWrappers: true }
+      })
+      expect(stored.keyWrappers).toHaveLength(1)
+      expect(stored.mkEncPrivKey).toBe('c3RhcmFqYS1vYmVydGth')
     })
   })
 

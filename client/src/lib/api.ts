@@ -507,6 +507,9 @@ export const api = {
     payload: {
       mkEncPrivKey?: string
       wrappers: { kind: string; ciphertext: string; sealedSecret?: string }[]
+      // Master Key пересобран заново: прежние обёртки закрывают уже мёртвый ключ,
+      // и сервер обязан снести их в той же транзакции.
+      reset?: boolean
     },
     token: string
   ) => request('/keys/master', { method: 'POST', body: JSON.stringify(payload) }, token),
