@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
-  alignedAudioStartupDelay,
   androidAudioProcessing,
   asError,
   audioLevelFromStats,
   browserNoiseSuppression,
+  clickSuppressorRunsBeforeDenoiser,
   cameraConstraints,
   clampUserVolume,
   configureVoiceLimiter,
@@ -19,6 +19,7 @@ import {
   SPEAKING_RMS,
   standardDeviation,
   transmitGateOpen,
+  voiceLimiterNeeded,
   type AudioProcessingOptions,
 } from './audioTuning'
 
@@ -26,6 +27,8 @@ const off: AudioProcessingOptions = {
   echoCancellation: false,
   noiseSuppression: 'off',
   autoGainControl: false,
+  ownVoiceOnly: false,
+  clickSuppression: false,
 }
 
 describe('платформенная политика звука', () => {
@@ -34,6 +37,10 @@ describe('платформенная политика звука', () => {
       echoCancellation: true,
       noiseSuppression: 'browser',
       autoGainControl: true,
+      // Гейт «только мой голос» и подавитель щелчков живут в графе Web Audio, а он
+      // на Android не поднимается.
+      ownVoiceOnly: false,
+      clickSuppression: false,
     })
   })
 
@@ -71,25 +78,6 @@ describe('безопасное усиление', () => {
   })
 })
 
-describe('буфер нейрошумодава', () => {
-  it('выравнивает кадр RNNoise 480 под рендер-квант 128 без промежуточного провала', () => {
-    const frame = 480
-    const quantum = 128
-    let pending = 0
-    let buffered = alignedAudioStartupDelay(frame, quantum)
-
-    expect(buffered).toBe(512)
-    for (let block = 0; block < 200; block++) {
-      pending += quantum
-      while (pending >= frame) {
-        pending -= frame
-        buffered += frame
-      }
-      expect(buffered).toBeGreaterThanOrEqual(quantum)
-      buffered -= quantum
-    }
-  })
-})
 
 describe('standardDeviation как признак акустической заводки', () => {
   // Пороги детектора из tarnMediaTransport: окно 10 отсчётов, «залипло у потолка»
@@ -166,6 +154,8 @@ describe('mediaConstraints', () => {
       echoCancellation: true,
       noiseSuppression: 'off',
       autoGainControl: true,
+      ownVoiceOnly: false,
+      clickSuppression: false,
     })
     expect(constraints.echoCancellation).toBe(true)
     expect(constraints.noiseSuppression).toBe(false)
@@ -177,9 +167,15 @@ describe('mediaConstraints', () => {
       echoCancellation: true,
       noiseSuppression: 'neural',
       autoGainControl: true,
+      ownVoiceOnly: false,
+      clickSuppression: false,
     }
-    expect(mediaConstraints(undefined, processing, false, true).noiseSuppression).toBe(false)
-    expect(mediaConstraints(undefined, processing, false, false).noiseSuppression).toBe(true)
+    const neural = mediaConstraints(undefined, processing, false, true)
+    const fallback = mediaConstraints(undefined, processing, false, false)
+    expect(neural.noiseSuppression).toBe(false)
+    expect(neural.autoGainControl).toBe(false)
+    expect(fallback.noiseSuppression).toBe(true)
+    expect(fallback.autoGainControl).toBe(true)
   })
 
   // Ключевое для телефона: выключенная пользователем обработка означает эхо у
@@ -201,6 +197,18 @@ describe('mediaConstraints', () => {
     expect('deviceId' in mediaConstraints(undefined, off)).toBe(false)
     // Пустая строка — это «устройство не выбрано», а не устройство с пустым id.
     expect('deviceId' in mediaConstraints('', off)).toBe(false)
+  })
+})
+
+describe('порядок подавителя щелчков', () => {
+  it('ставит его перед DeepFilterNet, чтобы модель не размыла фронт клика', () => {
+    expect(clickSuppressorRunsBeforeDenoiser('deep', true, true)).toBe(true)
+  })
+
+  it('сохраняет обработку после GTCRN и не меняет тракт без живых узлов', () => {
+    expect(clickSuppressorRunsBeforeDenoiser('neural', true, true)).toBe(false)
+    expect(clickSuppressorRunsBeforeDenoiser('deep', false, true)).toBe(false)
+    expect(clickSuppressorRunsBeforeDenoiser('deep', true, false)).toBe(false)
   })
 })
 
@@ -303,6 +311,21 @@ describe('уровень речи из WebRTC-статистики', () => {
   })
 })
 
+describe('лимитер на пути микрофона', () => {
+  // Лимитер страхует только собственное усиление входа. На 100% он лишний, а вреден
+  // вполне ощутимо: компрессор с отпусканием 120 мс проваливает голос на каждом
+  // громком щелчке — например, когда печатаешь и говоришь одновременно.
+  it('не нужен при усилении 100% и ниже', () => {
+    expect(voiceLimiterNeeded(100)).toBe(false)
+    expect(voiceLimiterNeeded(60)).toBe(false)
+  })
+
+  it('нужен, когда вход задран выше 100%', () => {
+    expect(voiceLimiterNeeded(150)).toBe(true)
+    expect(voiceLimiterNeeded(101)).toBe(true)
+  })
+})
+
 describe('граф Web Audio на пути микрофона', () => {
   // Граф ослабляет браузерные шумо- и эхоподавление, поэтому поднимается только
   // ради усиления или реально работающей активации голосом.
@@ -332,9 +355,19 @@ describe('граф Web Audio на пути микрофона', () => {
     expect(micGraphNeeded(false, 100, 'open', 0, false)).toBe(false)
   })
 
+  // Гейт «только мой голос» — такой же узел графа, как и шумодав.
+  it('нужен ради гейта «только мой голос»', () => {
+    expect(micGraphNeeded(false, 100, 'open', 0, false, true)).toBe(true)
+  })
+
+  it('нужен ради подавителя щелчков', () => {
+    expect(micGraphNeeded(false, 100, 'open', 0, false, false, true)).toBe(true)
+  })
+
   it('на Android не поднимается никогда — там прямой путь важнее', () => {
     expect(micGraphNeeded(true, 140, 'vad', 0.02)).toBe(false)
     expect(micGraphNeeded(true, 100, 'open', 0, true)).toBe(false)
+    expect(micGraphNeeded(true, 100, 'open', 0, false, true)).toBe(false)
   })
 })
 

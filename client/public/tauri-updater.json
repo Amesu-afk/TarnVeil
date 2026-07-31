@@ -1,10 +1,10 @@
 {
-  "version": "2.3.3",
-  "notes": "Код восстановления теперь можно ввести прямо в настройках — сбрасывать пароль для этого больше не нужно.\nПолитика приватности честно описывает исключение: оператор сервиса может восстановить доступ к переписке по вашему обращению, с помощью отдельного офлайн-ключа.\nВосстановление доступа стало надёжнее: выданный код больше не расходится с тем, что показывает панель администратора.",
-  "pub_date": "2026-07-30T15:00:00Z",
+  "version": "2.3.4",
+  "notes": "Умное шумоподавление обновлено: голос звучит естественнее, а фоновый и белый шум стали тише.\nСтук клавиатуры и клики мыши лучше подавляются даже во время речи.\nГолосовой канал получил повышенный битрейт, защиту от потерь пакетов и более естественные паузы.",
+  "pub_date": "2026-07-31T17:20:55Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSbE42b1dKeHljb09rbDdxYUNiemNpSHV4S2EyeE0vS1FlU05qaEZlOU9FTXMyVmJIOVNLTUErSDJrbGJZSCttVUJ3d1prQmpZNWs1WXpmYzIvdGZaVytIcElMbVZ2V1FrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzg1NDI2MjEyCWZpbGU6VGFyblZlaWwgVGF1cmkgQmV0YV8yLjMuM194NjQtc2V0dXAuZXhlCkpmalFhUUpMNXRJNGlWanVNeXVzcXltWW81ZkMvYmF5a2svREpJMlhiNktYcGIvczJ1dXk3WHhxNGlsRytraUVJRWMzbUhkYWo3OFk2cFk1UG5Sa0JRPT0K",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSbE42b1dKeHljb0dnSlFXN08wcDVQYTVXbFVYbU5CQVVmbUE0UE4ydERoaFBib25ESURVK0JMNmtpeDdYa1J4bC9wM1Awa3JydUZZZnMxbkpZSmdVK0dRUm1KcEdqRmdnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzg1NTE4NzkyCWZpbGU6VGFyblZlaWwgVGF1cmkgQmV0YV8yLjMuNF94NjQtc2V0dXAuZXhlCmFDVVoxNDN5NFBxaTZ3ZlZsNGtmUEovbDlqNXR6T1JwTkcrUStzbEJrQTQxcUNKR2xyRU9EWUUzTDNaVk5sbEJFZTlnNUdWdktpZFZDMFpSRzU4WURBPT0K",
       "url": "https://tarnveil.ru/download/tarnveil-tauri-setup.exe"
     }
   }

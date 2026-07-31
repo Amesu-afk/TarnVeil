@@ -1,10 +1,14 @@
-import { createNoiseSuppressorNode } from './noiseSuppressor'
+import { createClickSuppressorNode, installInputNoiseHints } from './clickSuppressor'
+import { createGtcrnNode } from './gtcrn'
 import { createDeepFilterNode } from './deepFilterNet'
 import { createComfortNoise, type ComfortNoise } from './comfortNoise'
+import { createOwnVoiceGate, spectralBrightness, type OwnVoiceGate } from './ownVoiceGate'
+import { createVoiceLeveler, type VoiceLeveler } from './voiceLeveler'
 import {
   asError,
   audioLevelFromStats,
   cameraConstraints,
+  clickSuppressorRunsBeforeDenoiser,
   clampUserVolume,
   configureVoiceLimiter,
   isNeuralMode,
@@ -12,6 +16,7 @@ import {
   micGraphNeeded,
   sameSet,
   selfIsSpeaking,
+  voiceLimiterNeeded,
   speakingWithHold,
   SPEAKING_HOLD_MS,
   SPEAKING_RMS,
@@ -231,12 +236,20 @@ interface CapturedMicrophone {
   track: MediaStreamTrack
   rawTrack: MediaStreamTrack
   denoiser: AudioWorkletNode | null
+  denoiserDispose: (() => void) | null
+  denoiserOnFailure: ((listener: () => void) => () => void) | null
+  denoiserFailureUnsubscribe: (() => void) | null
+  clickSuppressor: AudioWorkletNode | null
+  clickSuppressorBeforeDenoiser: boolean
+  inputNoiseHintsDispose: (() => void) | null
   sourceNode: MediaStreamAudioSourceNode | null
   gainNode: GainNode | null
+  voiceLeveler: VoiceLeveler | null
   limiter: DynamicsCompressorNode | null
   analyser: AnalyserNode | null
   destination: MediaStreamAudioDestinationNode | null
   noiseSuppressor: boolean | null
+  ownVoiceGate: OwnVoiceGate | null
   comfortNoise: ComfortNoise | null
   connected: boolean
 }
@@ -244,6 +257,10 @@ interface CapturedMicrophone {
 interface PreparedDenoiser {
   node: AudioWorkletNode | null
   active: boolean | null
+  // У GTCRN за узлом стоит ещё и Worker с моделью: его надо гасить вместе с захватом,
+  // иначе на каждый перезапуск микрофона в памяти оставался бы лишний рантайм onnx.
+  dispose: (() => void) | null
+  onFailure: ((listener: () => void) => () => void) | null
 }
 
 const CONNECT_TIMEOUT_MS = 15_000
@@ -351,9 +368,16 @@ export class TarnMediaTransport {
   private micRawTrack: MediaStreamTrack | null = null
   private micSourceNode: MediaStreamAudioSourceNode | null = null
   private micGainNode: GainNode | null = null
+  private micVoiceLeveler: VoiceLeveler | null = null
   private micLimiter: DynamicsCompressorNode | null = null
   private micAnalyser: AnalyserNode | null = null
   private micDestination: MediaStreamAudioDestinationNode | null = null
+  // Гейт «только мой голос»: решение принимается в опросе уровня микрофона, поэтому
+  // узел нужен и здесь, а не только в описании захвата.
+  private micOwnVoiceGate: OwnVoiceGate | null = null
+  // После runtime-сбоя GTCRN больше не пробуем его в этом звонке: новый захват
+  // поднимется с браузерным шумодавом и не попадёт в цикл «сломался → перезапуск».
+  private gtcrnRuntimeDisabled = false
 
   private localVideoTracks = new Map<TarnMediaVideoSource, BrowserMediaTrack>()
   private remoteVideoTracks = new Map<string, {
@@ -520,6 +544,11 @@ export class TarnMediaTransport {
       // идёт сырой дорожкой и не теряет браузерное шумоподавление.
       needsRestart = true
     }
+    // Лимитер появляется и исчезает вместе с усилением выше 100%, а вставить узел в
+    // середину живой цепочки нечем — пересобираем захват.
+    if (this.microphoneTrack && this.micDestination && voiceLimiterNeeded(this.micGain) !== !!this.micLimiter) {
+      needsRestart = true
+    }
     if (needsRestart) void this.restartMicrophone(this.options.micId, this.options.audioProcessing)
   }
 
@@ -582,6 +611,8 @@ export class TarnMediaTransport {
       request.transmitMode,
       request.vadThreshold,
       neuralActive,
+      request.audioProcessing.ownVoiceOnly,
+      request.audioProcessing.clickSuppression,
     )
   }
 
@@ -612,6 +643,12 @@ export class TarnMediaTransport {
     const revision = ++this.microphoneRestartRevision
     this.microphoneRestartInFlight = true
     this.options.micId = micId
+    const previousNoiseMode = this.options.audioProcessing.noiseSuppression
+    // Явное переключение режима пользователем считается новой попыткой. Внутренний
+    // fallback вызывает restart с тем же neural и сохраняет блокировку до конца звонка.
+    if (audioProcessing.noiseSuppression !== 'neural' || previousNoiseMode !== 'neural') {
+      this.gtcrnRuntimeDisabled = false
+    }
     // A caller may reuse and mutate its settings object. Keep the exact
     // request that was current at this point, not a live reference to it.
     this.options.audioProcessing = { ...audioProcessing }
@@ -772,16 +809,34 @@ export class TarnMediaTransport {
     const mode = processing.noiseSuppression
     // На Android граф Web Audio ломает аппаратный эходав — там только браузерный путь.
     if (!isNeuralMode(mode) || this.options.androidAudioPath) {
-      return { node: null, active: null }
+      return { node: null, active: null, dispose: null, onFailure: null }
+    }
+    if (mode === 'neural' && this.gtcrnRuntimeDisabled) {
+      return { node: null, active: false, dispose: null, onFailure: null }
     }
     const ctx = this.getAudioContext()
     if (!ctx) {
-      return { node: null, active: false }
+      return { node: null, active: false, dispose: null, onFailure: null }
     }
-    const node = mode === 'deep'
-      ? await createDeepFilterNode(ctx)
-      : await createNoiseSuppressorNode(ctx)
-    return { node, active: !!node }
+    if (mode === 'deep') {
+      const node = await createDeepFilterNode(ctx)
+      return { node, active: !!node, dispose: null, onFailure: null }
+    }
+    const gtcrn = await createGtcrnNode(ctx)
+    return {
+      node: gtcrn?.node ?? null,
+      active: !!gtcrn,
+      dispose: gtcrn?.dispose ?? null,
+      onFailure: gtcrn?.onFailure ?? null,
+    }
+  }
+
+  // Узел подавителя щелчков или null — «работаем без него». На Android графа нет.
+  private async prepareClickSuppressor(processing: AudioProcessingOptions): Promise<AudioWorkletNode | null> {
+    if (!processing.clickSuppression || this.options.androidAudioPath) return null
+    const ctx = this.getAudioContext()
+    if (!ctx) return null
+    return createClickSuppressorNode(ctx, processing.noiseSuppression === 'deep' ? 'strong' : 'balanced')
   }
 
   private async captureMicrophone(request: MicrophoneCaptureRequest): Promise<CapturedMicrophone> {
@@ -794,6 +849,9 @@ export class TarnMediaTransport {
     // вообще без шумоподавления. Узел от дорожки не зависит, так что порядок бесплатный.
     const preparedDenoiser = await this.prepareDenoiser(request.audioProcessing)
     const denoiser = preparedDenoiser.node
+    // Подавитель щелчков поднимаем там же и по той же причине: узел от дорожки не
+    // зависит, а знать заранее, что он завёлся, полезно для честного состояния в UI.
+    const clickSuppressor = await this.prepareClickSuppressor(request.audioProcessing)
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: mediaConstraints(
         request.micId,
@@ -834,12 +892,20 @@ export class TarnMediaTransport {
         track: raw,
         rawTrack: raw,
         denoiser: null,
+        denoiserDispose: preparedDenoiser.dispose,
+        denoiserOnFailure: preparedDenoiser.onFailure,
+        denoiserFailureUnsubscribe: null,
+        clickSuppressor: null,
+        clickSuppressorBeforeDenoiser: false,
+        inputNoiseHintsDispose: null,
         sourceNode: monitorSource,
         gainNode: null,
+        voiceLeveler: null,
         limiter: null,
         analyser: monitorAnalyser,
         destination: null,
         noiseSuppressor: preparedDenoiser.active,
+        ownVoiceGate: null,
         comfortNoise: null,
         connected: false,
       }
@@ -850,12 +916,20 @@ export class TarnMediaTransport {
         track: raw,
         rawTrack: raw,
         denoiser: null,
+        denoiserDispose: preparedDenoiser.dispose,
+        denoiserOnFailure: preparedDenoiser.onFailure,
+        denoiserFailureUnsubscribe: null,
+        clickSuppressor: null,
+        clickSuppressorBeforeDenoiser: false,
+        inputNoiseHintsDispose: null,
         sourceNode: null,
         gainNode: null,
+        voiceLeveler: null,
         limiter: null,
         analyser: null,
         destination: null,
         noiseSuppressor: preparedDenoiser.active,
+        ownVoiceGate: null,
         comfortNoise: null,
         connected: false,
       }
@@ -864,25 +938,56 @@ export class TarnMediaTransport {
     const source = ctx.createMediaStreamSource(new MediaStream([raw]))
     const gainNode = ctx.createGain()
     gainNode.gain.value = request.micGain / 100
+    // Пользовательский autoGainControl для нейросетевых режимов реализуем после
+    // шумодава. Так тихий голос выравнивается без предварительного подъёма фона.
+    const voiceLeveler = denoiser && request.audioProcessing.autoGainControl
+      ? createVoiceLeveler(
+        ctx,
+        request.audioProcessing.noiseSuppression === 'deep' ? 'strong' : 'balanced',
+      )
+      : null
     // Manual gain is applied after denoising. A fast limiter keeps 150–200%
     // from clipping the MediaStream/Opus input when a user suddenly speaks
     // loudly, while leaving normal speech below -3 dB untouched.
-    const limiter = configureVoiceLimiter(ctx.createDynamicsCompressor())
+    // При усилении 100% и ниже лимитера в цепочке нет: там он ничего не спасает, зато
+    // проваливает голос на каждый громкий щелчок (см. voiceLimiterNeeded).
+    const limiter = voiceLimiterNeeded(request.micGain)
+      ? configureVoiceLimiter(ctx.createDynamicsCompressor())
+      : null
     const analyser = ctx.createAnalyser()
     analyser.fftSize = 512
     const dest = ctx.createMediaStreamDestination()
-    // Шумодав ставим ПЕРЕД усилением: RNNoise ждёт сигнал в исходном масштабе, а
+    // Гейт «только мой голос» — последним звеном, после анализатора: он должен слышать
+    // сигнал ДО собственного приглушения, иначе закрылся бы навсегда.
+    const ownVoiceGate = request.audioProcessing.ownVoiceOnly ? createOwnVoiceGate(ctx) : null
+    // Шумодав ставим ПЕРЕД усилением: модель обучена на сигнале в исходном масштабе, а
     // усиливать уже вычищенный звук правильнее, чем поднимать шум вместе с голосом.
     return {
       track: dest.stream.getAudioTracks()[0],
       rawTrack: raw,
       denoiser,
+      denoiserDispose: preparedDenoiser.dispose,
+      denoiserOnFailure: preparedDenoiser.onFailure,
+      denoiserFailureUnsubscribe: null,
+      clickSuppressor,
+      // DeepFilterNet сглаживает короткий фронт мыши/клавиши и стоящий после него
+      // transient-детектор перестаёт узнавать удар. В сильном режиме ловим клик на
+      // сыром сигнале, а модель затем дочищает его хвост; для GTCRN прежний порядок
+      // работает лучше и остаётся без изменений.
+      clickSuppressorBeforeDenoiser: clickSuppressorRunsBeforeDenoiser(
+        request.audioProcessing.noiseSuppression,
+        !!denoiser,
+        !!clickSuppressor,
+      ),
+      inputNoiseHintsDispose: null,
       sourceNode: source,
       gainNode,
+      voiceLeveler,
       limiter,
       analyser,
       destination: dest,
       noiseSuppressor: preparedDenoiser.active,
+      ownVoiceGate,
       comfortNoise: null,
       connected: false,
     }
@@ -905,20 +1010,47 @@ export class TarnMediaTransport {
       capture.connected = true
       return
     }
-    if (capture.destination && capture.gainNode && capture.limiter) {
+    if (capture.destination && capture.gainNode) {
       // DeepFilterNet reuses its heavy WASM node. Clear buffered audio before a
-      // new capture owns it; RNNoise ignores this message because every RNNoise
-      // capture already gets a fresh node.
+      // new capture owns it; GTCRN ignores this message because every GTCRN capture
+      // already gets a fresh node.
       capture.denoiser?.port.postMessage({ type: 'RESET' })
-      if (capture.denoiser) {
-        source.connect(capture.denoiser)
-        capture.denoiser.connect(capture.gainNode)
-      } else {
-        source.connect(capture.gainNode)
+      capture.clickSuppressor?.port.postMessage({ type: 'RESET' })
+      // В strong/deep transient-детектор идёт первым: DeepFilterNet размывает фронт
+      // удара. В остальных режимах оставляем его после шумодава — на чистом фоне.
+      let head: AudioNode = source
+      if (capture.clickSuppressorBeforeDenoiser && capture.clickSuppressor) {
+        head.connect(capture.clickSuppressor)
+        head = capture.clickSuppressor
       }
-      capture.gainNode.connect(capture.limiter)
-      capture.limiter.connect(analyser)
-      analyser.connect(capture.destination)
+      if (capture.denoiser) {
+        head.connect(capture.denoiser)
+        head = capture.denoiser
+      }
+      if (!capture.clickSuppressorBeforeDenoiser && capture.clickSuppressor) {
+        head.connect(capture.clickSuppressor)
+        head = capture.clickSuppressor
+      }
+      if (capture.clickSuppressor) {
+        capture.inputNoiseHintsDispose = installInputNoiseHints(capture.clickSuppressor)
+      }
+      if (capture.voiceLeveler) {
+        head.connect(capture.voiceLeveler.node)
+        head = capture.voiceLeveler.node
+      }
+      head.connect(capture.gainNode)
+      if (capture.limiter) {
+        capture.gainNode.connect(capture.limiter)
+        capture.limiter.connect(analyser)
+      } else {
+        capture.gainNode.connect(analyser)
+      }
+      if (capture.ownVoiceGate) {
+        analyser.connect(capture.ownVoiceGate.node)
+        capture.ownVoiceGate.node.connect(capture.destination)
+      } else {
+        analyser.connect(capture.destination)
+      }
       // Нейросетевой шумодав режет паузы в ноль, и собеседник слышит это как обрыв
       // связи. Возвращаем каплю фона — после анализатора, чтобы она не попала в
       // индикатор уровня и не поднималась ручным усилением микрофона.
@@ -940,9 +1072,24 @@ export class TarnMediaTransport {
     this.micDenoiser = capture.denoiser
     this.micSourceNode = capture.sourceNode
     this.micGainNode = capture.gainNode
+    this.micVoiceLeveler = capture.voiceLeveler
     this.micLimiter = capture.limiter
     this.micAnalyser = capture.analyser
     this.micDestination = capture.destination
+    this.micOwnVoiceGate = capture.ownVoiceGate
+    capture.denoiserFailureUnsubscribe = capture.denoiserOnFailure?.(
+      () => this.handleDenoiserRuntimeFailure(capture),
+    ) ?? null
+  }
+
+  private handleDenoiserRuntimeFailure(capture: CapturedMicrophone): void {
+    if (this.microphoneCapture !== capture || this.gtcrnRuntimeDisabled) return
+    this.gtcrnRuntimeDisabled = true
+    capture.noiseSuppressor = false
+    this.options.onNoiseSuppressor?.(false)
+    // Worklet уже открыл passthrough. Перезахват нужен, чтобы вернуть системный
+    // noiseSuppression/AGC, которые были выключены перед работающей нейросетью.
+    void this.restartMicrophone(this.options.micId, this.options.audioProcessing)
   }
 
   private clearActiveMicrophoneCapture(): void {
@@ -952,9 +1099,11 @@ export class TarnMediaTransport {
     this.micDenoiser = null
     this.micSourceNode = null
     this.micGainNode = null
+    this.micVoiceLeveler = null
     this.micLimiter = null
     this.micAnalyser = null
     this.micDestination = null
+    this.micOwnVoiceGate = null
   }
 
   private disposeCapturedMicrophone(capture: CapturedMicrophone): void {
@@ -962,15 +1111,28 @@ export class TarnMediaTransport {
     // DeepFilterNet caches one worklet per AudioContext. A capture that was
     // built but never connected may point at the active worklet, so only the
     // owner that actually connected it is allowed to disconnect it.
+    capture.denoiserFailureUnsubscribe?.()
+    capture.denoiserFailureUnsubscribe = null
     if (capture.connected) capture.denoiser?.disconnect()
+    // GTCRN держит Worker с моделью — его гасим всегда, даже если узел так и не был
+    // подключён: рантайм onnx уже поднят и сам не уйдёт.
+    capture.denoiserDispose?.()
+    capture.denoiserDispose = null
+    // Подавитель щелчков создаётся на каждый захват заново, так что отключать его
+    // безопасно всегда — в отличие от общего узла DeepFilterNet выше.
+    capture.clickSuppressor?.disconnect()
+    capture.inputNoiseHintsDispose?.()
+    capture.inputNoiseHintsDispose = null
     // Источник комфортного шума зациклен: не остановив его, оставим в контексте
     // вечно играющий узел на каждый пересозданный захват микрофона.
     capture.comfortNoise?.stop()
     capture.comfortNoise = null
     capture.sourceNode?.disconnect()
     capture.gainNode?.disconnect()
+    capture.voiceLeveler?.disconnect()
     capture.limiter?.disconnect()
     capture.analyser?.disconnect()
+    capture.ownVoiceGate?.disconnect()
     capture.destination?.disconnect()
     capture.connected = false
     capture.track.stop()
@@ -1320,7 +1482,7 @@ export class TarnMediaTransport {
   private getAudioContext(): AudioContext | null {
     if (this.audioContext) return this.audioContext
     try {
-      // 48 кГц обязательны для RNNoise; для остального графа это тоже нормальная частота.
+      // 48 кГц ждёт весь граф микрофона, включая передискретизацию под модель.
       this.audioContext = new AudioContext({ sampleRate: 48000 })
       return this.audioContext
     } catch {
@@ -1566,18 +1728,30 @@ export class TarnMediaTransport {
       sum += normalized * normalized
     }
     const level = Math.sqrt(sum / samples.length)
+    const now = performance.now()
     this.lastLocalLevel = level
     this.options.onLocalLevel?.(level)
+    this.micVoiceLeveler?.update(level, this.micGain, now)
+    this.microphoneCapture?.comfortNoise?.update(level, now)
+    // Гейт «только мой голос» кормим из этого же опроса: спектр берём отдельным чтением
+    // и только когда гейт включён — лишние 256 байт каждые 25 мс никому не нужны.
+    const ownVoiceGate = this.micOwnVoiceGate
+    if (ownVoiceGate) {
+      const bins = new Uint8Array(analyser.frequencyBinCount)
+      analyser.getByteFrequencyData(bins)
+      const binHz = analyser.context.sampleRate / analyser.fftSize
+      ownVoiceGate.update({ level, brightness: spectralBrightness(bins, binHz) }, now)
+    }
     const me = this.participants.get(this.selfParticipantId)?.username
     if (me && selfIsSpeaking(level, this.muted, this.gateOpen)) {
       // The mic meter runs four times more often than the React speaking
       // update. Remember a short peak here so it cannot disappear between two
       // UI samples.
-      this.speakingUntil.set(me, performance.now() + SPEAKING_HOLD_MS)
+      this.speakingUntil.set(me, now + SPEAKING_HOLD_MS)
     }
     if (this.transmitMode === 'vad') {
       // Порог с «хвостом» (hangover), чтобы гейт не дрожал в паузах между словами.
-      if (level >= this.vadThreshold) this.vadHangoverUntil = performance.now() + 320
+      if (level >= this.vadThreshold) this.vadHangoverUntil = now + 320
       this.recomputeGate()
     }
   }

@@ -25,9 +25,20 @@ import { copyText, cx } from '../lib/ui'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData } from '../app/AppData'
 import { isAndroidAudioPath, useVoiceCtx } from '../app/VoiceProvider'
-import { browserNoiseSuppression, configureVoiceLimiter, isNeuralMode, type NoiseSuppressionMode } from '../lib/audioTuning'
-import { createNoiseSuppressorNode } from '../lib/noiseSuppressor'
+import {
+  browserNoiseSuppression,
+  clickSuppressorRunsBeforeDenoiser,
+  configureVoiceLimiter,
+  isNeuralMode,
+  voiceLimiterNeeded,
+  type NoiseSuppressionMode,
+} from '../lib/audioTuning'
 import { createDeepFilterNode } from '../lib/deepFilterNet'
+import { createOwnVoiceGate, spectralBrightness, type OwnVoiceGate } from '../lib/ownVoiceGate'
+import { createClickSuppressorNode, installInputNoiseHints } from '../lib/clickSuppressor'
+import { createGtcrnNode, type GtcrnNode } from '../lib/gtcrn'
+import { createVoiceLeveler, type VoiceLeveler } from '../lib/voiceLeveler'
+import { createComfortNoise, type ComfortNoise } from '../lib/comfortNoise'
 import { useAndroidUpdate } from '../components/AndroidUpdatePrompt'
 
 // Лестница по силе: чем правее, тем чище звук и тем дороже он обходится.
@@ -367,12 +378,12 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
     }
     if (ap.noiseSuppression === 'deep') {
       return activeSuppressor
-        ? 'Работает: нейросеть вычищает даже стук и щелчки, ценой около 40 мс задержки'
-        : 'Самое чистое: нейросеть берёт и неровный шум — стук, щелчки, улицу. Заметно грузит процессор, добавляет около 40 мс задержки и при первом включении качает ~24 МБ'
+        ? 'Работает: максимальное подавление фона и усиленный фильтр ударов; на тихих согласных тембр может слегка меняться'
+        : 'Самое чистое: максимальное подавление фона и усиленный фильтр клавиатуры. Заметно грузит процессор, добавляет около 40 мс задержки и при первом включении качает ~24 МБ'
     }
     return activeSuppressor
-      ? 'Работает: нейросеть вычищает шум даже во время речи'
-      : 'Нейросеть вычищает шум даже во время речи — сильнее обычного, но заметнее грузит процессор'
+      ? 'Работает: нейросеть вычищает шум даже во время речи, включая стук и щелчки'
+      : 'Нейросеть вычищает шум даже во время речи, включая стук клавиш и щелчки мыши. При первом включении качает около 3 МБ'
   })()
 
   // Живой тест микрофона: свой поток + анализатор, отражает выбранное устройство,
@@ -388,26 +399,58 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
     let ctx: AudioContext | null = null
     let stream: MediaStream | null = null
     let denoiser: AudioWorkletNode | null = null
+    let gtcrn: GtcrnNode | null = null
+    let clickSuppressor: AudioWorkletNode | null = null
+    let ownVoiceGate: OwnVoiceGate | null = null
+    let voiceLeveler: VoiceLeveler | null = null
+    let comfortNoise: ComfortNoise | null = null
+    let disposeInputNoiseHints: (() => void) | null = null
     ;(async () => {
       try {
         ctx = new AudioContext({ sampleRate: 48000 })
         if (!androidAudioPath && isNeuralMode(ap.noiseSuppression)) {
-          denoiser = ap.noiseSuppression === 'deep'
-            ? await createDeepFilterNode(ctx)
-            : await createNoiseSuppressorNode(ctx)
+          if (ap.noiseSuppression === 'deep') {
+            denoiser = await createDeepFilterNode(ctx)
+          } else {
+            gtcrn = await createGtcrnNode(ctx)
+            denoiser = gtcrn?.node ?? null
+            gtcrn?.onFailure(() => setMicTestNoiseSuppressor(false))
+          }
           if (!alive) {
             denoiser?.disconnect()
+            gtcrn?.dispose()
             return
           }
           setMicTestNoiseSuppressor(!!denoiser)
         } else {
           setMicTestNoiseSuppressor(null)
         }
+        if (!androidAudioPath && ap.clickSuppression) {
+          clickSuppressor = await createClickSuppressorNode(
+            ctx,
+            ap.noiseSuppression === 'deep' ? 'strong' : 'balanced',
+          )
+          if (!alive) {
+            denoiser?.disconnect()
+            gtcrn?.dispose()
+            clickSuppressor?.disconnect()
+            return
+          }
+        }
         stream = await navigator.mediaDevices.getUserMedia({
           audio: {
-            echoCancellation: ap.echoCancellation,
+            // Прослушивание себя и эходав несовместимы. Опорный сигнал эходава —
+            // ВЫХОД звуковой карты, а в нём при прослушивании звучит твой же голос:
+            // эходав считает его эхом и вычитает из микрофона рывками, отчего
+            // собственный голос слышен обрывками. Наушники не помогают — эходав
+            // смотрит на аудиопоток, а не на то, есть ли акустическая петля.
+            // Поэтому на время прослушивания эходав снимаем; в звонке он работает
+            // как настроен, там монитора нет и подменять эхо нечем.
+            echoCancellation: ap.echoCancellation && !micHearSelf,
             noiseSuppression: browserNoiseSuppression(ap.noiseSuppression, !!denoiser),
-            autoGainControl: ap.autoGainControl,
+            // При нейросети браузерный AGC выключен: вместо подъёма сырого фона ниже
+            // ставится такой же post-denoise leveler, как в реальном звонке.
+            autoGainControl: ap.autoGainControl && !denoiser,
             ...(voice.micId ? { deviceId: { exact: voice.micId } } : {}),
           },
           video: false,
@@ -417,30 +460,83 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
         const gain = ctx.createGain()
         gain.gain.value = voiceRef.current.voiceTuning.micGain / 100
         gainNodeRef.current = gain
-        const limiter = configureVoiceLimiter(ctx.createDynamicsCompressor())
+        voiceLeveler = denoiser && ap.autoGainControl
+          ? createVoiceLeveler(ctx, ap.noiseSuppression === 'deep' ? 'strong' : 'balanced')
+          : null
+        // Лимитер — только при усилении выше 100%, как и в звонке: иначе он придавливает
+        // голос на каждый щелчок клавиши (см. voiceLimiterNeeded).
+        const limiter = voiceLimiterNeeded(voiceRef.current.voiceTuning.micGain)
+          ? configureVoiceLimiter(ctx.createDynamicsCompressor())
+          : null
         const analyser = ctx.createAnalyser()
         analyser.fftSize = 512
+        // DeepFilterNet сглаживает фронт клика, поэтому в «Сильном» transient-фильтр
+        // стоит ДО модели. С GTCRN лучше прежний порядок — после шумодава.
+        let head: AudioNode = src
+        const clickBeforeDenoiser = clickSuppressorRunsBeforeDenoiser(
+          ap.noiseSuppression,
+          !!denoiser,
+          !!clickSuppressor,
+        )
+        if (clickBeforeDenoiser && clickSuppressor) {
+          clickSuppressor.port.postMessage({ type: 'RESET' })
+          src.connect(clickSuppressor)
+          head = clickSuppressor
+        }
         if (denoiser) {
           denoiser.port.postMessage({ type: 'RESET' })
-          src.connect(denoiser)
-          denoiser.connect(gain)
-        } else {
-          src.connect(gain)
+          head.connect(denoiser)
+          head = denoiser
         }
-        gain.connect(limiter)
-        limiter.connect(analyser)
+        if (!clickBeforeDenoiser && clickSuppressor) {
+          clickSuppressor.port.postMessage({ type: 'RESET' })
+          head.connect(clickSuppressor)
+          head = clickSuppressor
+        }
+        if (clickSuppressor) disposeInputNoiseHints = installInputNoiseHints(clickSuppressor)
+        if (voiceLeveler) {
+          head.connect(voiceLeveler.node)
+          head = voiceLeveler.node
+        }
+        head.connect(gain)
+        if (limiter) {
+          gain.connect(limiter)
+          limiter.connect(analyser)
+        } else {
+          gain.connect(analyser)
+        }
+        // Гейт «только мой голос» — как и в звонке, после анализатора: измерять он должен
+        // сигнал до собственного приглушения. Здесь он нужен, чтобы эффект можно было
+        // услышать в «Прослушивать свой микрофон», а не только на словах собеседника.
+        ownVoiceGate = ap.ownVoiceOnly && !androidAudioPath ? createOwnVoiceGate(ctx) : null
         // Прослушивание своего голоса: если включен micHearSelf, вывод пойдёт в динамики/наушники
         const sink = ctx.createGain()
         sink.gain.value = micHearSelfRef.current ? 1 : 0
         sinkNodeRef.current = sink
-        analyser.connect(sink)
+        if (ownVoiceGate) {
+          analyser.connect(ownVoiceGate.node)
+          ownVoiceGate.node.connect(sink)
+        } else {
+          analyser.connect(sink)
+        }
+        if (denoiser) comfortNoise = createComfortNoise(ctx, sink)
         sink.connect(ctx.destination)
         const buf = new Uint8Array(analyser.fftSize)
+        const bins = new Uint8Array(analyser.frequencyBinCount)
+        const binHz = ctx.sampleRate / analyser.fftSize
         const tick = () => {
           analyser.getByteTimeDomainData(buf)
           let sum = 0
           for (const s of buf) { const n = (s - 128) / 128; sum += n * n }
-          const level = Math.min(1, Math.sqrt(sum / buf.length) * 3) // визуальный масштаб
+          const rms = Math.sqrt(sum / buf.length)
+          const now = performance.now()
+          voiceLeveler?.update(rms, voiceRef.current.voiceTuning.micGain, now)
+          comfortNoise?.update(rms, now)
+          if (ownVoiceGate) {
+            analyser.getByteFrequencyData(bins)
+            ownVoiceGate.update({ level: rms, brightness: spectralBrightness(bins, binHz) }, now)
+          }
+          const level = Math.min(1, rms * 3) // визуальный масштаб
           if (meterRef.current) meterRef.current.style.width = `${Math.round(level * 100)}%`
           raf = requestAnimationFrame(tick)
         }
@@ -455,11 +551,20 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
       gainNodeRef.current = null
       sinkNodeRef.current = null
       denoiser?.disconnect()
+      gtcrn?.dispose()
+      clickSuppressor?.disconnect()
+      disposeInputNoiseHints?.()
+      voiceLeveler?.disconnect()
+      comfortNoise?.stop()
+      ownVoiceGate?.disconnect()
       stream?.getTracks().forEach((t) => t.stop())
       ctx?.close().catch(() => {})
       if (meterRef.current) meterRef.current.style.width = '0%'
     }
-  }, [tab, micTestOn, voice.micId, ap.echoCancellation, ap.noiseSuppression, ap.autoGainControl, androidAudioPath, voiceCallActive])
+    // micHearSelf здесь не ради громкости монитора (её меняет эффект ниже, без
+    // пересоздания потока), а потому что от него зависят constraints захвата: эходав
+    // включается и выключается только при новом getUserMedia.
+  }, [tab, micTestOn, voice.micId, ap.echoCancellation, ap.noiseSuppression, ap.autoGainControl, ap.ownVoiceOnly, ap.clickSuppression, micHearSelf, androidAudioPath, voiceCallActive])
 
   // Усиление и прослушивание применяем к живому тесту без пересоздания потока.
   useEffect(() => {
@@ -867,6 +972,40 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
 
               <label className="settings-label">Обработка микрофона</label>
               <div className="settings-toggles">
+                {!androidAudioPath && (
+                  <label className="toggle-row">
+                    <span className="toggle-text">
+                      <span className="toggle-title">Приглушать дальние голоса (экспериментально)</span>
+                      <span className="toggle-sub">
+                        В паузах приглушает тихие и далёкие источники по уровню и спектру. Это не распознавание
+                        владельца голоса: близкий телевизор или человек рядом тоже может пройти
+                      </span>
+                    </span>
+                    <input
+                      type="checkbox"
+                      className="toggle-switch"
+                      checked={ap.ownVoiceOnly}
+                      onChange={() => voice.setAudioProcessing({ ...ap, ownVoiceOnly: !ap.ownVoiceOnly })}
+                    />
+                  </label>
+                )}
+                {!androidAudioPath && (
+                  <label className="toggle-row">
+                    <span className="toggle-text">
+                      <span className="toggle-title">Подавление щелчков</span>
+                      <span className="toggle-sub">
+                        Приглушает стук клавиш и клики мыши, попадающие в микрофон во время речи. На тихих
+                        согласных может слегка менять тембр — проверьте на своём микрофоне
+                      </span>
+                    </span>
+                    <input
+                      type="checkbox"
+                      className="toggle-switch"
+                      checked={ap.clickSuppression}
+                      onChange={() => voice.setAudioProcessing({ ...ap, clickSuppression: !ap.clickSuppression })}
+                    />
+                  </label>
+                )}
                 <label className="toggle-row">
                   <span className="toggle-text">
                     <span className="toggle-title">Эхоподавление</span>
@@ -898,6 +1037,11 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                 {androidAudioPath
                   ? 'Системная обработка закреплена за прямой дорожкой микрофона и применяется во всех звонках и голосовых комнатах'
                   : 'Применяется сразу; при активном звонке микрофон может кратко перезапуститься'}
+                {/* Честно про предел: пока ты говоришь, канал открыт целиком, и чужой голос
+                    под твоим голосом никуда не денется — убирается только то, что слышно в паузах. */}
+                {!androidAudioPath && ap.ownVoiceOnly && (
+                  <> Приглушение дальних голосов работает в паузах: пока говоришь сам, звук уходит как есть.</>
+                )}
               </div>
 
               <label className="settings-label">Режим микрофона</label>
@@ -1017,6 +1161,9 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                 Скажите что-нибудь — увидите уровень.
                 {tuning.inputMode === 'voice' && tuning.vadThreshold > 0 ? ' Метка — порог активации.' : ''}
                 {micHearSelf ? ' 🎧 Используйте наушники, чтобы избежать эха.' : ''}
+                {micHearSelf && ap.echoCancellation && !androidAudioPath
+                  ? ' На время прослушивания эхоподавление выключено: иначе оно принимает ваш же монитор за эхо и режет голос обрывками. В звонке оно работает как настроено.'
+                  : ''}
                 {' '}Тонкая настройка работает на новом голосовом движке (TarnMedia).
                 {androidAudioPath && voiceCallActive ? ' Во время активного звонка тест отключён, чтобы не захватывать микрофон второй раз.' : ''}
               </div>

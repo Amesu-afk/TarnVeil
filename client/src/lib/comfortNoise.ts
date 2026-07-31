@@ -1,7 +1,8 @@
 // Комфортный шум — еле слышный фон, который подмешивается в отправляемую дорожку.
 //
 // Зачем: нейросетевой шумодав вычищает паузы буквально в ноль. Замер на стенде —
-// RNNoise гасит фон на 45–70 дБ, то есть между фразами в канале абсолютная тишина.
+// Нейросетевой шумодав гасит фон на 45–70 дБ, то есть между фразами в канале
+// абсолютная тишина.
 // Человек на другом конце слышит это не как «чисто», а как «связь пропала»: нет ни
 // дыхания, ни комнатного тона, ни намёка, что собеседник ещё здесь. Про то же
 // написано в deepFilterNet.ts, где предел подавления намеренно оставлен на 50 дБ.
@@ -10,10 +11,13 @@
 // шумодавы. Уровень выбран заведомо ниже порога, на котором его можно опознать как
 // шум: он не слышен отдельно, но убирает ощущение оборванной линии.
 
-// Подобрано по замеру: даёт около −62 дБFS по RMS. Тише (−69 у первой версии) —
-// «воздуха» уже не слышно и эффект пропадает, заметно громче — начинает читаться
-// как шипение, а не как тихая комната.
-const COMFORT_NOISE_GAIN = 0.0022
+// После живой проверки −62 дБFS оказалось различимо как белый шум, особенно в режиме
+// «Сильное». Уменьшаем амплитуду вдвое — примерно до −68 дБFS: переход в паузу всё ещё
+// не абсолютно цифровой, но отдельного шипения быть не должно.
+const COMFORT_NOISE_GAIN = 0.0011
+// Тихая речь тоже обязана немедленно закрывать подмешивание фона.
+const SPEECH_RMS = 0.012
+const SPEECH_HOLD_MS = 220
 // Секунды закольцованного буфера. Короткая петля выдаёт себя периодичностью,
 // секунды достаточно, чтобы ухо её не поймало.
 const LOOP_SECONDS = 1
@@ -21,7 +25,27 @@ const LOOP_SECONDS = 1
 export interface ComfortNoise {
   source: AudioBufferSourceNode
   gain: GainNode
+  update(level: number, now: number): void
   stop(): void
+}
+
+export interface ComfortNoiseGateState {
+  speechUntil: number
+  audible: boolean
+}
+
+export function createComfortNoiseGateState(now = 0): ComfortNoiseGateState {
+  return { speechUntil: now + SPEECH_HOLD_MS, audible: false }
+}
+
+export function updateComfortNoiseGate(
+  state: ComfortNoiseGateState,
+  level: number,
+  now: number,
+): boolean {
+  if (level >= SPEECH_RMS) state.speechUntil = now + SPEECH_HOLD_MS
+  state.audible = now >= state.speechUntil
+  return state.audible
 }
 
 // Розоватый шум: белый, заваленный сверху простым однополюсным фильтром. Ровный
@@ -50,7 +74,10 @@ export function createComfortNoise(ctx: BaseAudioContext, destination: AudioNode
     source.loop = true
 
     const gain = ctx.createGain()
-    gain.gain.value = COMFORT_NOISE_GAIN
+    gain.gain.value = 0
+    const state = createComfortNoiseGateState(
+      typeof performance === 'undefined' ? 0 : performance.now(),
+    )
 
     source.connect(gain)
     gain.connect(destination)
@@ -59,6 +86,16 @@ export function createComfortNoise(ctx: BaseAudioContext, destination: AudioNode
     return {
       source,
       gain,
+      update(level, now) {
+        const target = updateComfortNoiseGate(state, level, now) ? COMFORT_NOISE_GAIN : 0
+        try {
+          // Голос закрывает шум почти мгновенно; в паузу «комната» возвращается
+          // плавнее, чтобы граница не читалась отдельным щелчком.
+          gain.gain.setTargetAtTime(target, ctx.currentTime, target === 0 ? 0.01 : 0.08)
+        } catch {
+          gain.gain.value = target
+        }
+      },
       stop() {
         try {
           source.stop()

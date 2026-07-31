@@ -50,6 +50,9 @@ emoji-cache/
 # Намеренно НЕ в client/public — иначе уехали бы в dist и внутрь установщиков десктопа.
 dfn3/
 client/dfn3-assets/
+gtcrn/
+client/gtcrn-assets/
+client/gtcrn-testdata/
 
 # системное
 .DS_Store

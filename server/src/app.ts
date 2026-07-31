@@ -203,6 +203,20 @@ export async function buildApp() {
     immutable: true
   })
 
+  // Ассеты тестового шумодава GTCRN: модель 0,5 МБ + рантайм onnxruntime ~13 МБ.
+  // Та же схема, что у dfn3/: папка вне git, preCompressed отдаёт .br принимающим
+  // brotli (рантайм жмётся вчетверо), пути неизменны → кэш навсегда.
+  const GTCRN_DIR = join(process.cwd(), 'gtcrn')
+  if (!existsSync(GTCRN_DIR)) mkdirSync(GTCRN_DIR, { recursive: true })
+  fastify.register(fastifyStatic, {
+    root: GTCRN_DIR,
+    prefix: '/gtcrn/',
+    decorateReply: false,
+    preCompressed: true,
+    maxAge: 31536000000, // 365 дней
+    immutable: true
+  })
+
   // В собранном виде отдаём веб-клиент (client/dist) прямо с сервера —
   // тогда всё приложение доступно по одному адресу (удобно для туннеля/хостинга).
   const clientDist = join(process.cwd(), '..', 'client', 'dist')

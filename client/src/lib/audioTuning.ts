@@ -7,8 +7,15 @@
 // та обучена на сыром шуме: на выходе металлический призвук и съеденные хвосты слов,
 // плюс лишний процессор. Поэтому нейросетевые режимы ЗАМЕНЯЮТ браузерный.
 //
-//   'neural' — RNNoise: полосовые множители, ~85 тыс. параметров, задержка ~10 мс.
-//              Берёт стационарный шум, против чужих голосов почти бессилен.
+//   'neural' — GTCRN (ICASSP 2024): 48 тыс. параметров, считает комплексную маску по
+//              спектру, поэтому берёт и щелчки под речью. Модель работает на 16 кГц, но
+//              полоса не теряется: всё выше 8 кГц идёт мимо неё вторым путём и
+//              приглушается заодно с её верхним краем (см. HighBandPath в gtcrnDsp.ts).
+//              До 2026-07-31 здесь был RNNoise (полосовые множители, 22 полосы); он
+//              не мог снять щелчок под речью — в этот момент полосы открыты под голос, —
+//              и уступал по DNSMOS при вдвое большей модели, поэтому убран целиком.
+//              Плата за GTCRN — задержка: onnxruntime не запускается в AudioWorklet,
+//              инференс живёт в Worker. Подробности — в gtcrnWorker.ts.
 //   'deep'   — DeepFilterNet 3: фильтрация по бинам, вытягивает нестационарный шум,
 //              но 24 МБ ассетов и задержка около 40 мс.
 //
@@ -24,6 +31,13 @@ export interface AudioProcessingOptions {
   echoCancellation: boolean
   noiseSuppression: NoiseSuppressionMode
   autoGainControl: boolean
+  // Приглушать всё, что звучит не у самого микрофона (см. ownVoiceGate.ts). Не режим
+  // шумодава, а отдельный признак: шумодав отличает речь от шума, а этот гейт — свою
+  // речь от чужой, и включаются они независимо.
+  ownVoiceOnly: boolean
+  // Подавитель щелчков (см. clickSuppression.ts): отдельный тумблер, потому что бьёт по
+  // одному классу звуков и работает поверх любого режима шумоподавления.
+  clickSuppression: boolean
 }
 
 // Android keeps the microphone on the direct WebRTC path. Its voice processing
@@ -34,6 +48,10 @@ export function androidAudioProcessing(): AudioProcessingOptions {
     echoCancellation: true,
     noiseSuppression: 'browser',
     autoGainControl: true,
+    // Гейт и подавитель щелчков живут в графе Web Audio, а на Android микрофон идёт
+    // мимо него.
+    ownVoiceOnly: false,
+    clickSuppression: false,
   }
 }
 
@@ -41,15 +59,18 @@ export function hasActiveVoiceSession(voiceChannelId: string | null, personalCal
   return voiceChannelId !== null || personalCallStatus !== null
 }
 
-export function alignedAudioStartupDelay(frameSize: number, renderQuantum: number): number {
-  if (frameSize <= 0 || renderQuantum <= 0) return 0
-  return Math.ceil(frameSize / renderQuantum) * renderQuantum
-}
-
 export const MAX_USER_VOLUME = 1
 
 export function clampUserVolume(volume: number): number {
   return Number.isFinite(volume) ? Math.max(0, Math.min(MAX_USER_VOLUME, volume)) : 1
+}
+
+// Лимитер нужен ТОЛЬКО когда мы сами задираем вход: он страхует Opus от клиппинга на
+// 150–200%. При 100% и ниже он вреден — это компрессор на весь диапазон с отпусканием
+// 120 мс, и один удар по клавише, пробивший порог, придавливает вместе с собой ГОЛОС на
+// добрую десятую секунды. Со стороны это слышно как «стукнул по клавише — голос провалился».
+export function voiceLimiterNeeded(micGain: number): boolean {
+  return micGain > 100
 }
 
 export function configureVoiceLimiter(limiter: DynamicsCompressorNode): DynamicsCompressorNode {
@@ -82,6 +103,17 @@ export function browserNoiseSuppression(mode: NoiseSuppressionMode, neuralActive
   return !isNeuralMode(mode) || !neuralActive
 }
 
+// DeepFilterNet сглаживает короткий фронт клика, и transient-детектор после модели
+// начинает его пропускать. Только для реально поднятого deep-тракта ставим детектор
+// первым; GTCRN сохраняет фронт лучше и выигрывает от детектора на очищенном фоне.
+export function clickSuppressorRunsBeforeDenoiser(
+  mode: NoiseSuppressionMode,
+  denoiserActive: boolean,
+  clickSuppressorActive: boolean,
+): boolean {
+  return mode === 'deep' && denoiserActive && clickSuppressorActive
+}
+
 // forceVoiceProcessing включает эходав/шумодав/АРУ поверх пользовательских настроек:
 // на телефоне отключённая обработка означает эхо для собеседника, а не «чистый звук».
 export function mediaConstraints(
@@ -90,10 +122,14 @@ export function mediaConstraints(
   forceVoiceProcessing = false,
   neuralActive = false,
 ): MediaTrackConstraints {
+  const neuralProcessing = neuralActive && isNeuralMode(processing.noiseSuppression)
   return {
     echoCancellation: forceVoiceProcessing || processing.echoCancellation,
     noiseSuppression: forceVoiceProcessing || browserNoiseSuppression(processing.noiseSuppression, neuralActive),
-    autoGainControl: forceVoiceProcessing || processing.autoGainControl,
+    // Browser AGC стоит до Web Audio и поднимает комнатный шум до GTCRN/DFN. Для
+    // работающей нейросети пользовательский флаг реализует наш post-denoise leveler;
+    // при fallback AGC снова включится вместе с браузерным шумоподавлением.
+    autoGainControl: forceVoiceProcessing || (processing.autoGainControl && !neuralProcessing),
     ...(deviceId ? { deviceId: { exact: deviceId } } : {})
   }
 }
@@ -173,9 +209,15 @@ export function micGraphNeeded(
   mode: TransmitMode,
   vadThreshold: number,
   neuralActive = false,
+  ownVoiceOnly = false,
+  clickSuppression = false,
 ): boolean {
   if (androidAudioPath) return false
-  return neuralActive || micGain !== 100 || (mode === 'vad' && vadThreshold > 0)
+  return neuralActive
+    || ownVoiceOnly
+    || clickSuppression
+    || micGain !== 100
+    || (mode === 'vad' && vadThreshold > 0)
 }
 
 // Открыт ли передающий гейт. Отдельно проверяем нулевой порог: без графа нет

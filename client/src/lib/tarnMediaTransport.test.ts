@@ -12,6 +12,8 @@ const processing: AudioProcessingOptions = {
   echoCancellation: true,
   noiseSuppression: 'browser',
   autoGainControl: true,
+  ownVoiceOnly: false,
+  clickSuppression: false,
 }
 
 const session: TarnMediaSession = {
@@ -51,12 +53,21 @@ function fakeCapture() {
     track,
     rawTrack: track,
     denoiser: null,
+    denoiserDispose: null,
+    denoiserOnFailure: null,
+    denoiserFailureUnsubscribe: null,
+    clickSuppressor: null,
+    clickSuppressorBeforeDenoiser: false,
+    inputNoiseHintsDispose: null,
     sourceNode: null,
     gainNode: null,
+    voiceLeveler: null,
     limiter: null,
     analyser: null,
     destination: null,
-    noiseSuppressor: null,
+    noiseSuppressor: null as boolean | null,
+    ownVoiceGate: null,
+    comfortNoise: null,
     connected: false,
   }
 }
@@ -102,6 +113,8 @@ describe('TarnMediaTransport microphone restart', () => {
       echoCancellation: false,
       noiseSuppression: 'deep',
       autoGainControl: false,
+      ownVoiceOnly: false,
+      clickSuppression: false,
     }
     const latestRestart = transport.restartMicrophone('new-mic', nextProcessing)
 
@@ -147,6 +160,35 @@ describe('TarnMediaTransport microphone restart', () => {
       expect.objectContaining({ transmitMode: 'open' }),
       expect.objectContaining({ transmitMode: 'ptt', vadThreshold: 0.04 }),
     ])
+  })
+})
+
+describe('TarnMediaTransport GTCRN runtime fallback', () => {
+  it('один раз открывает браузерный fallback и честно обновляет состояние', () => {
+    const onNoiseSuppressor = vi.fn()
+    const transport = new TarnMediaTransport(session, createOptions({
+      audioProcessing: { ...processing, noiseSuppression: 'neural' },
+      onNoiseSuppressor,
+    }))
+    const capture = fakeCapture()
+    capture.noiseSuppressor = true
+    const internal = transport as unknown as {
+      microphoneCapture: ReturnType<typeof fakeCapture>
+      gtcrnRuntimeDisabled: boolean
+      restartMicrophone: ReturnType<typeof vi.fn>
+      handleDenoiserRuntimeFailure: (value: ReturnType<typeof fakeCapture>) => void
+    }
+    internal.microphoneCapture = capture
+    internal.restartMicrophone = vi.fn(async () => {})
+
+    internal.handleDenoiserRuntimeFailure(capture)
+    internal.handleDenoiserRuntimeFailure(capture)
+
+    expect(internal.gtcrnRuntimeDisabled).toBe(true)
+    expect(capture.noiseSuppressor).toBe(false)
+    expect(onNoiseSuppressor).toHaveBeenCalledOnce()
+    expect(onNoiseSuppressor).toHaveBeenCalledWith(false)
+    expect(internal.restartMicrophone).toHaveBeenCalledOnce()
   })
 })
 
@@ -233,4 +275,3 @@ describe('качество голосового кодека', () => {
     expect(preferVoiceQuality(once)).toBe(once)
   })
 })
-

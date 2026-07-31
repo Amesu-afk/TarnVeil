@@ -26,6 +26,19 @@ fi
 COMMIT=$(git -C "$ROOT" rev-parse --short HEAD)
 echo "== Деплой коммита $COMMIT на $SITE =="
 
+# GTCRN-модель и wasm-рантайм намеренно не лежат в Git и не входят в установщики.
+# Без них «Умное» шумоподавление молча откатится на браузерное, поэтому релиз не должен
+# продолжаться с пустой папкой ассетов.
+GTCRN_ASSETS="$ROOT/client/gtcrn-assets"
+for asset in \
+  gtcrn_simple.onnx \
+  gtcrn_simple.onnx.br \
+  ort/ort-wasm-simd-threaded.mjs \
+  ort/ort-wasm-simd-threaded.wasm \
+  ort/ort-wasm-simd-threaded.wasm.br; do
+  [ -f "$GTCRN_ASSETS/$asset" ] || fail "нет $GTCRN_ASSETS/$asset; запусти npm --prefix client run gtcrn:assets"
+done
+
 echo "== [1/6] Локальные проверки типов и тесты =="
 (cd "$ROOT/server" && npm run typecheck)
 (cd "$ROOT/client" && npm run typecheck)
@@ -51,6 +64,8 @@ git -C "$ROOT" rev-parse HEAD | ssh -i "$SSH_KEY" "$HOST" "cat > $APP/DEPLOYED_C
 # отслеживаемых, чтобы сервер снёс орфаны под src/ до сборки (см. remote-часть ниже).
 git -C "$ROOT" ls-files | ssh -i "$SSH_KEY" "$HOST" "cat > $APP/.tracked-files"
 scp -i "$SSH_KEY" "$MEDIA_BINARY" "$HOST:/tmp/tarnmedia.new"
+# Ассеты живут вне git archive, но являются обязательной частью этого релиза.
+tar -cf - -C "$GTCRN_ASSETS" . | ssh -i "$SSH_KEY" "$HOST" "mkdir -p $APP/server/gtcrn && tar xf - -C $APP/server/gtcrn"
 
 echo "== [4/6] Сборка, миграции и рестарт на сервере =="
 ssh -i "$SSH_KEY" "$HOST" bash -s <<'REMOTE'
@@ -148,6 +163,15 @@ for DFN_ASSET in \
   DFN_CODE=$(curl -fsSI -o /dev/null -w '%{http_code}' "$SITE$DFN_ASSET" || true)
   [ "$DFN_CODE" = 200 ] || fail "DeepFilter asset $DFN_ASSET returned $DFN_CODE, expected 200"
   echo "-- DeepFilter: $DFN_ASSET (200)"
+done
+
+for GTCRN_ASSET in \
+  '/gtcrn/gtcrn_simple.onnx' \
+  '/gtcrn/ort/ort-wasm-simd-threaded.mjs' \
+  '/gtcrn/ort/ort-wasm-simd-threaded.wasm'; do
+  GTCRN_CODE=$(curl -fsSI -o /dev/null -w '%{http_code}' "$SITE$GTCRN_ASSET" || true)
+  [ "$GTCRN_CODE" = 200 ] || fail "GTCRN asset $GTCRN_ASSET returned $GTCRN_CODE, expected 200"
+  echo "-- GTCRN: $GTCRN_ASSET (200)"
 done
 
 MECODE=$(curl -s -o /dev/null -w '%{http_code}' "$SITE/auth/me")

@@ -42,6 +42,10 @@ export interface AudioProcessing {
   // а не дополняет его — подробности в audioTuning.
   noiseSuppression: NoiseSuppressionMode
   autoGainControl: boolean
+  // Гейт «только мой голос»: приглушает разговоры вокруг, пока молчишь сам.
+  ownVoiceOnly: boolean
+  // Подавитель щелчков: стук клавиш и клики мыши.
+  clickSuppression: boolean
 }
 
 export type VoiceInputMode = 'voice' | 'ptt'
@@ -78,6 +82,8 @@ function useTarnMediaVoice(
   const ec = audioProcessing?.echoCancellation ?? true
   const ns = audioProcessing?.noiseSuppression ?? 'browser'
   const agc = audioProcessing?.autoGainControl ?? true
+  const ovo = audioProcessing?.ownVoiceOnly ?? false
+  const clicks = audioProcessing?.clickSuppression ?? false
   const inputMode = voiceTuning?.inputMode ?? 'voice'
   const vadThreshold = voiceTuning?.vadThreshold ?? 0
   const micGain = voiceTuning?.micGain ?? 100
@@ -134,7 +140,13 @@ function useTarnMediaVoice(
   const micIdRef = useRef(micId)
   const spkIdRef = useRef(spkId)
   const camIdRef = useRef(camId)
-  const audioProcRef = useRef<AudioProcessing>({ echoCancellation: ec, noiseSuppression: ns, autoGainControl: agc })
+  const audioProcRef = useRef<AudioProcessing>({
+    echoCancellation: ec,
+    noiseSuppression: ns,
+    autoGainControl: agc,
+    ownVoiceOnly: ovo,
+    clickSuppression: clicks,
+  })
   // Настройки микрофона держим в рефах: нужны при создании транспорта (в эффекте, не
   // зависящем от них) и для клавиши рации, не пересоздавая при этом коннект.
   const micGainRef = useRef(micGain)
@@ -209,7 +221,13 @@ function useTarnMediaVoice(
   }, [micId, spkId, camId])
 
   useEffect(() => {
-    const next = { echoCancellation: ec, noiseSuppression: ns, autoGainControl: agc }
+    const next = {
+      echoCancellation: ec,
+      noiseSuppression: ns,
+      autoGainControl: agc,
+      ownVoiceOnly: ovo,
+      clickSuppression: clicks,
+    }
     const previous = audioProcRef.current
     audioProcRef.current = next
     const transport = transportRef.current
@@ -217,9 +235,13 @@ function useTarnMediaVoice(
       previous.echoCancellation === next.echoCancellation
       && previous.noiseSuppression === next.noiseSuppression
       && previous.autoGainControl === next.autoGainControl
+      && previous.ownVoiceOnly === next.ownVoiceOnly
+      && previous.clickSuppression === next.clickSuppression
     )) return
+    // Гейт живёт в графе микрофона, а сам граф собирается на захвате — включить его
+    // на лету нечем, нужен перезапуск, как и для остальной обработки.
     transport.restartMicrophone(micIdRef.current, next).catch(() => {})
-  }, [ec, ns, agc])
+  }, [ec, ns, agc, ovo, clicks])
 
   // Усиление входа и режим передачи (VAD/PTT/открытый) применяем к живому транспорту
   // без пересоздания коннекта.

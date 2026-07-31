@@ -105,15 +105,27 @@ export function useVoiceCtx(): VoiceCtxValue {
 
 const DEFAULT_AUDIO_PROCESSING: AudioProcessing = {
   echoCancellation: true,
-  // Нейросетевой по умолчанию. Замер на стенде: RNNoise гасит шум примерно на 40 дБ и
-  // почти не трогает голос (−0,5 дБ даже когда по клавиатуре стучат прямо во время речи),
-  // тогда как браузерный оставляет щелчки как есть. Шумодав, включённый вручную в
-  // настройках, для большинства не существует — а разница слышна каждому собеседнику.
-  // Не 'deep': тот тянет 24 МБ ассетов и заметно тяжелее, его выбирают осознанно.
-  // Если среда не потянет (нет AudioWorklet, не та частота, wasm не поднялся),
-  // createNoiseSuppressorNode вернёт null и транспорт сам откатится на браузерный.
+  // Нейросетевой по умолчанию: шумодав, включённый вручную в настройках, для большинства
+  // не существует — а разница слышна каждому собеседнику. Не 'deep': тот тянет 24 МБ
+  // ассетов и заметно тяжелее, его выбирают осознанно.
+  // Если среда не потянет (нет AudioWorklet, не та частота, ассеты не загрузились),
+  // createGtcrnNode вернёт null и транспорт сам откатится на браузерный.
   noiseSuppression: 'neural',
   autoGainControl: true,
+  // Гейт «только мой голос» — по умолчанию выключен, в отличие от шумодава. Шумодав
+  // ошибается в сторону «шум остался», а гейт — в сторону «твоя тихая фраза стала
+  // тише», и такую цену нельзя назначать молча: пусть включает тот, кому мешают
+  // разговоры вокруг.
+  ownVoiceOnly: false,
+  // Подавитель щелчков — включён. Раньше был выключен «пусть выбирает пользователь», но
+  // это оказалось решением в пользу тишины: тумблер, о котором никто не знает, для
+  // большинства не существует, а щелчки слышит собеседник, а не ты сам. Плюс до недавнего
+  // времени их невольно маскировал лимитер, стоявший в цепочке всегда; его убрали (он
+  // проваливал голос на 120 мс от каждого удара по клавише) — и щелчки полезли наружу
+  // во всех режимах, включая «Сильное».
+  // Цена ошибки детектора невелика и обратима: он трогает только верх спектра, тело
+  // голоса не задето, а выключить его можно одним тумблером.
+  clickSuppression: true,
 }
 
 // Прежний дефолт. Тем, кто его никогда не менял, поднимаем режим до нейросетевого
@@ -139,6 +151,8 @@ function normalizeAudioProcessing(processing: AudioProcessing): AudioProcessing 
     processing.echoCancellation === normalized.echoCancellation
     && processing.noiseSuppression === normalized.noiseSuppression
     && processing.autoGainControl === normalized.autoGainControl
+    && processing.ownVoiceOnly === normalized.ownVoiceOnly
+    && processing.clickSuppression === normalized.clickSuppression
   ) ? processing : normalized
 }
 
@@ -146,7 +160,13 @@ function normalizeAudioProcessing(processing: AudioProcessing): AudioProcessing 
 // (браузерный) и rnnoise (нейросетевой) — их можно было включить одновременно.
 // Разворачиваем старую пару в один режим, отдавая приоритет нейросетевому.
 function migrateNoiseSuppression(stored: unknown, rnnoise: unknown): NoiseSuppressionMode {
-  if (stored === 'off' || stored === 'browser' || stored === 'neural' || stored === 'deep') return stored
+  if (stored === 'off' || stored === 'browser' || stored === 'neural' || stored === 'deep') {
+    return stored
+  }
+  // Тестовый режим 'gtcrn' прожил один день (2026-07-30…31) и стал самим 'neural':
+  // RNNoise под этим именем заменён на GTCRN. У тех, кто успел его выбрать, в хранилище
+  // осталось старое значение — переводим молча, режим для них тот же самый.
+  if (stored === 'gtcrn') return 'neural'
   if (rnnoise === true) return 'neural'
   if (stored === false) return 'off'
   // Ничего сохранённого (или мусор) — это новый пользователь, ему полагается
@@ -164,6 +184,13 @@ function readAudioProcessing(): AudioProcessing {
       echoCancellation: s.echoCancellation ?? true,
       noiseSuppression: migrateNoiseSuppression(s.noiseSuppression, s.rnnoise),
       autoGainControl: s.autoGainControl ?? true,
+      ownVoiceOnly: s.ownVoiceOnly === true,
+      // Не `=== true`: тогда зашитое здесь значение пересиливало бы дефолт, и всем, у
+      // кого уже лежит сохранённый объект (а он есть у каждого, кто хоть раз трогал
+      // настройки звука), подавитель достался бы выключенным. На этом уже обжигались
+      // с режимом шумодава — см. migrateNoiseSuppression ниже. Явное false в хранилище
+      // означает осознанный выбор и переживает обновление.
+      clickSuppression: s.clickSuppression ?? DEFAULT_AUDIO_PROCESSING.clickSuppression,
     }
     // Разовый перевод на новый дефолт (см. PREVIOUS_DEFAULT_NS выше).
     if (raw && processing.noiseSuppression === PREVIOUS_DEFAULT_NS) {

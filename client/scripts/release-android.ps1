@@ -19,13 +19,13 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 # Код нейросетевых шумодавов в APK — мёртвый груз: на Android микрофон идёт прямым путём
 # ради аппаратного эхоподавления, Web Audio там не поднимается вовсе, и оба режима скрыты
-# из настроек. Это воркет RNNoise (~1.9 МБ, без него APK толстеет на треть впустую) и чанк
-# DeepFilterNet 3 (~17 КБ; его 24 МБ ассетов в APK и так нет — они качаются с сервера).
+# из настроек. Это ворклет и worker GTCRN (~80 КБ суммарно) и чанк DeepFilterNet 3
+# (~17 КБ; модели обоих фильтров в APK не входят — desktop/web берут их с сервера).
 # ВНИМАНИЕ: если шумодав когда-нибудь включат на Android, эту чистку надо убрать —
 # иначе фича молча не заработает именно в релизной сборке.
 $worklets = Join-Path $root 'android\app\src\main\assets\public\assets'
 if (Test-Path -LiteralPath $worklets) {
-  foreach ($pattern in @('rnnoiseWorklet-*.js', 'deepfilternet3-*.js')) {
+  foreach ($pattern in @('gtcrnWorklet-*.js', 'gtcrnWorker-*.js', 'deepfilternet3-*.js')) {
     Get-ChildItem -LiteralPath $worklets -Filter $pattern -ErrorAction SilentlyContinue |
       ForEach-Object {
         Write-Host "Исключено из APK (не используется на Android): $($_.Name)"
