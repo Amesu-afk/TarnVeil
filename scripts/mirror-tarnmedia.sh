@@ -39,6 +39,28 @@ echo "-- split $PREFIX/ -> $BRANCH"
 HEAD_SHA=$(git subtree split --prefix="$PREFIX" 2>/dev/null)
 git branch -f "$BRANCH" "$HEAD_SHA" >/dev/null
 
+# 2b. Strip Co-Authored-By trailers from the exported messages. They are internal
+#     bookkeeping and have no meaning in the standalone repository. filter-branch
+#     refuses to run while the monorepo working tree is dirty, so it runs from a
+#     clean linked worktree. The rewrite is deterministic — author and committer
+#     identities and dates are preserved, so reruns produce identical SHAs and
+#     pushes stay fast-forward.
+WORKTREE=$(mktemp -d)
+cleanup() {
+  git worktree remove --force "$WORKTREE" >/dev/null 2>&1 || true
+  git worktree prune >/dev/null 2>&1 || true
+  git update-ref -d "refs/original/refs/heads/$BRANCH" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+git worktree add --detach "$WORKTREE" "$BRANCH" >/dev/null
+echo "-- чистка трейлеров Co-Authored-By"
+( cd "$WORKTREE" && FILTER_BRANCH_SQUELCH_WARNING=1 \
+    git filter-branch -f --msg-filter 'sed "/^Co-Authored-By:/d"' "$BRANCH" >/dev/null 2>&1 )
+HEAD_SHA=$(git rev-parse "$BRANCH")
+git -C "$WORKTREE" checkout --detach "$BRANCH" >/dev/null 2>&1
+LEFTOVER=$(git log --format='%B' "$BRANCH" | grep -ci 'co-authored-by' || true)
+[ "$LEFTOVER" != "0" ] && fail "трейлеры Co-Authored-By остались в экспорте ($LEFTOVER шт.)"
+
 # 3. Refuse to publish anything that looks like a secret, in ANY exported commit.
 #    subtree split carries history, so checking the current tree is not enough.
 echo "-- проверка истории на секреты"
@@ -48,16 +70,13 @@ BAD=$(git log --diff-filter=A --name-only --pretty=format: "$BRANCH" \
   || true)
 [ -n "$BAD" ] && fail "в экспортируемой истории есть файлы, похожие на секреты:"$'\n'"$BAD"
 
-for required in LICENSE README.md SECURITY.md CONTRIBUTING.md; do
+for required in LICENSE README.md README.ru.md SECURITY.md CONTRIBUTING.md; do
   git cat-file -e "$BRANCH:$required" 2>/dev/null || fail "в экспорте нет $required"
 done
 git cat-file -e "$BRANCH:.github/workflows/ci.yml" 2>/dev/null \
   || fail "в экспорте нет .github/workflows/ci.yml (workflow должен лежать в $PREFIX/.github/)"
 
 # 4. Build and test exactly what will be published, from a clean checkout.
-WORKTREE=$(mktemp -d)
-trap 'git worktree remove --force "$WORKTREE" >/dev/null 2>&1 || true' EXIT
-git worktree add --detach "$WORKTREE" "$BRANCH" >/dev/null
 echo "-- go test в экспортируемом дереве"
 GO=${GO_BIN:-go}
 command -v "$GO" >/dev/null || GO='/c/Program Files/Go/bin/go.exe'
