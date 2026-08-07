@@ -47,6 +47,9 @@
   font-size: var(--fs-2xl);
   font-weight: 800;
   color: var(--text-bright);
+  /* Заголовок темы тоже содержимое, а не элемент интерфейса: его копируют, когда
+     пересказывают обсуждение. Выделение включаем явно, см. .th-post-content. */
+  user-select: text;
 }
 .th-pin-ic {
   flex: none;
@@ -122,6 +125,10 @@
   color: var(--text);
   white-space: pre-wrap;
   word-break: break-word;
+  /* В index.css у body стоит user-select: none, и без этой строки текст поста нельзя
+     ни выделить, ни скопировать. В личке и в групповых чатах выделение включено на
+     пузыре (.ms-bubble, .gdm-bubble) — обсуждения этого просто не получили. */
+  user-select: text;
 }
 .th-post-actions {
   display: flex;

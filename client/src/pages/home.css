@@ -577,6 +577,11 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  /* Выделение возвращаем явно: в index.css у body стоит user-select: none. У гостя
+     здесь показан его логин вида «гость-xxxxxx» — именно его отдают, чтобы добавить
+     в друзья, поэтому выделить его надо уметь. */
+  user-select: text;
+  cursor: text;
 }
 .hm-me-presence {
   display: inline-flex;

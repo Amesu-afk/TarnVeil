@@ -160,6 +160,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
   // для сравнения нашей модели с прежним «Умным» и убрана вместе с ним.
   const [micTestNoiseSuppressor, setMicTestNoiseSuppressor] = useState<boolean | null>(null)
   const [micTestClickSuppressor, setMicTestClickSuppressor] = useState<boolean | null>(null)
+  const [loginRevealed, setLoginRevealed] = useState(false)
   const [loginCopied, setLoginCopied] = useState(false)
   const [capturingPtt, setCapturingPtt] = useState(false)
   const meterRef = useRef<HTMLDivElement>(null)
@@ -969,19 +970,28 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
               <label className="settings-label">Ваш логин</label>
               {/* Отдельным блоком, а не строчкой подсказки: логин отдают другу, чтобы он
                   нашёл вас по нему, и выцеливать его мышкой из середины предложения
-                  неудобно. Здесь он выделяется целиком одним движением, а рядом — кнопка. */}
+                  неудобно. До нажатия логин скрыт — как в карточке профиля и в меню
+                  пользователя; после нажатия он копируется и появляется здесь же,
+                  выделяемый целиком одним движением. */}
               <div className="settings-login">
-                <code className="settings-login-value">{user.username}</code>
+                {loginRevealed ? (
+                  <code className="settings-login-value">{user.username}</code>
+                ) : (
+                  <span className="settings-login-hidden">Логин скрыт</span>
+                )}
                 <button
                   type="button"
                   className="ghost-btn"
                   onClick={async () => {
                     const ok = await copyText(user.username)
+                    // Раскрываем и при неудаче: подсказка ниже предлагает выделить
+                    // логин руками, а выделять было бы нечего.
+                    setLoginRevealed(true)
                     setLoginCopied(ok)
                     if (!ok) setMsg('Не удалось скопировать — выделите логин и скопируйте вручную')
                   }}
                 >
-                  {loginCopied ? 'Скопировано ✓' : 'Скопировать'}
+                  {loginCopied ? 'Скопировано ✓' : loginRevealed ? 'Скопировать' : 'Показать и скопировать'}
                 </button>
               </div>
               <div className="settings-hint">

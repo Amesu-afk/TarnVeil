@@ -36,6 +36,9 @@ export default function TopNav() {
   const [downloadOpen, setDownloadOpen] = useState(false)
   const downloadWrap = useRef<HTMLDivElement>(null)
   const [userOpen, setUserOpen] = useState(false)
+  // Логин скрыт до первого нажатия — как в карточке чужого профиля. Раскрываем ПОСЛЕ
+  // клика, в том числе когда копирование не удалось: иначе выделить его руками нечем.
+  const [loginRevealed, setLoginRevealed] = useState(false)
   const [loginCopied, setLoginCopied] = useState(false)
   const [statusDraft, setStatusDraft] = useState('')
   const userWrap = useRef<HTMLDivElement>(null)
@@ -369,15 +372,20 @@ export default function TopNav() {
               {/* Логин — то, что отдают другу, чтобы он вас нашёл. Когда задано
                   отображаемое имя, самого логина в интерфейсе не видно нигде, кроме
                   настроек, поэтому он здесь: выделяется целиком, рядом кнопка. */}
-              <div className="user-menu-login">
-                <code>{user.username}</code>
+              <div className={cx('user-menu-login', loginRevealed && 'revealed')}>
+                {loginRevealed && <code>{user.username}</code>}
                 <button
                   type="button"
-                  title="Скопировать логин"
+                  title={loginCopied ? 'Логин скопирован' : 'Скопировать логин'}
                   aria-label={loginCopied ? 'Логин скопирован' : 'Скопировать логин'}
-                  onClick={async () => setLoginCopied(await copyText(user.username))}
+                  onClick={async () => {
+                    const ok = await copyText(user.username)
+                    setLoginRevealed(true)
+                    setLoginCopied(ok)
+                  }}
                 >
                   <Icon name={loginCopied ? 'check' : 'copy'} size={15} />
+                  {!loginRevealed && <span>Скопировать логин</span>}
                 </button>
               </div>
               <div className="user-menu-label">Статус</div>

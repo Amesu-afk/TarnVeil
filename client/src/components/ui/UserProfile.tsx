@@ -11,7 +11,7 @@ import { useNavigate } from 'react-router-dom'
 import { useAppCtx } from '../../app/AppContext'
 import { useAppData, type PersonUser } from '../../app/AppData'
 import { useVoiceCtx } from '../../app/VoiceProvider'
-import { cx } from '../../lib/ui'
+import { copyText, cx } from '../../lib/ui'
 import Avatar from './Avatar'
 import ExpandableAvatar from './ExpandableAvatar'
 import { Icon } from './Icon'
@@ -37,12 +37,22 @@ export function UserProfileProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<PersonUser | null>(null)
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
+  // Логин под именем скрыт до первого нажатия: в профиле он нужен не для чтения,
+  // а чтобы отдать другу. Раскрываем его ПОСЛЕ клика — в том числе когда копирование
+  // не удалось, иначе совет «выделите и скопируйте вручную» некуда применить.
+  const [loginRevealed, setLoginRevealed] = useState(false)
+  const [loginCopied, setLoginCopied] = useState(false)
 
   const value = useMemo<UserProfileContextValue>(
     () => ({
       openUserProfile(nextProfile) {
         setProfile(nextProfile)
         setFeedback(null)
+        // Сбрасываем при каждом открытии: иначе галочка от прошлого профиля
+        // утверждала бы, что в буфере лежит чужой логин, а раскрытый логин
+        // мигнул бы чужим значением до перерисовки.
+        setLoginRevealed(false)
+        setLoginCopied(false)
       },
     }),
     []
@@ -94,7 +104,27 @@ export function UserProfileProvider({ children }: { children: ReactNode }) {
               online={online}
             />
             <div className="user-profile-name">{data.nameOf(profile)}</div>
-            <div className="user-profile-username">@{profile.username}</div>
+            {/* Логин отдают другу, чтобы он нашёл человека по нему. До нажатия его
+                не показываем — в карточке важнее имя; после нажатия он и копируется,
+                и появляется рядом, выделенный целиком одним движением (user-select: all):
+                выцеливать его мышкой неудобно, а на телефоне почти невозможно. */}
+            <div className={cx('user-profile-username', loginRevealed && 'revealed')}>
+              {loginRevealed && <code>@{profile.username}</code>}
+              <button
+                type="button"
+                title={loginCopied ? 'Логин скопирован' : 'Скопировать логин'}
+                aria-label={loginCopied ? 'Логин скопирован' : 'Скопировать логин'}
+                onClick={async () => {
+                  const ok = await copyText(profile.username)
+                  setLoginRevealed(true)
+                  setLoginCopied(ok)
+                  if (!ok) setFeedback({ ok: false, text: 'Не удалось скопировать — выделите логин и скопируйте вручную' })
+                }}
+              >
+                <Icon name={loginCopied ? 'check' : 'copy'} size={15} />
+                {!loginRevealed && <span>Скопировать логин</span>}
+              </button>
+            </div>
             <div className={cx('user-profile-status', online && 'online')}>
               {online ? data.statusOf(profile.id) || 'в сети' : data.lastSeenLabel(profile.id, profile.lastSeenAt)}
             </div>

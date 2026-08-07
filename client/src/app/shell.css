@@ -893,11 +893,57 @@ button:is(
   color: var(--text-bright);
   font-size: 22px;
   font-weight: 800;
+  /* Выделение возвращаем явно: в index.css у body стоит user-select: none, и без этой
+     строки имя из профиля нельзя ни выделить, ни скопировать. */
+  user-select: text;
+  cursor: text;
 }
+/* Логин под именем: до нажатия строка — это одна кнопка «Скопировать логин», после
+   нажатия рядом появляется сам логин, выделяемый целиком (user-select: all).
+   Кнопка видна всегда: пока логин скрыт, прятать её по наведению не за чем — она
+   единственное, что в строке есть, а на тач-устройствах наведения и вовсе нет. */
 .user-profile-username {
-  margin-top: 2px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
   color: var(--text-muted);
   font-size: 13px;
+}
+.user-profile-username code {
+  font-family: inherit;
+  font-size: inherit;
+  user-select: all;
+  cursor: text;
+}
+.user-profile-username button {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  cursor: pointer;
+  transition: color 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+}
+.user-profile-username button:hover {
+  color: var(--text-bright);
+  border-color: var(--line-strong, var(--line));
+  background: var(--surface-inset, rgba(255, 255, 255, 0.06));
+}
+/* Когда логин раскрыт, кнопка сжимается до иконки и уходит на второй план: главное
+   в строке теперь сам логин. */
+.user-profile-username.revealed button {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  justify-content: center;
+  border-color: transparent;
 }
 .user-profile-status {
   margin-top: 8px;
@@ -1902,6 +1948,23 @@ button:is(
   background: var(--surface-2, var(--bg));
   color: var(--brand);
 }
+/* Пока логин скрыт, кнопка — единственное содержимое строки, поэтому занимает её
+   целиком и показывает подпись рядом с иконкой. После раскрытия правило отключается,
+   и кнопка снова сжимается до иконки 28×28, уступая место логину. */
+.user-menu-login:not(.revealed) button {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  /* Именно flex, а не grid из базового правила: там place-items: center, и две ячейки
+     развели бы иконку к левому краю, а подпись к центру правой половины. */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 8px;
+  font: inherit;
+  font-size: var(--fs-sm);
+}
 
 /* Тот же логин в настройках — там для него есть место под заголовком. */
 .settings-login {
@@ -1924,6 +1987,18 @@ button:is(
   color: var(--text-bright);
   user-select: all;
   cursor: text;
+}
+/* Место логина, пока он скрыт: та же рамка и высота, чтобы строка не прыгала,
+   когда после нажатия на её месте появится сам логин. */
+.settings-login-hidden {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 12px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  border: 1px dashed var(--line);
+  font-size: var(--fs-md);
+  color: var(--text-muted);
 }
 
 .user-menu-label {
