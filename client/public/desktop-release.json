@@ -1,13 +1,13 @@
 {
-  "version": "2.3.4",
-  "publishedAt": "2026-07-31",
+  "version": "2.4.0",
+  "publishedAt": "2026-08-07",
   "downloadUrl": "https://tarnveil.ru/download/tarnveil-setup.exe",
-  "sha256": "b7cba36f1023f6ddbc0e6bdcb847c4309b8af1ce056e72ebe106cc346a464815",
-  "size": 102951185,
+  "sha256": "4c9398c5ee141ae62a1046162b6bb55eb1de78367300e77a8f8975b6fcc4e52b",
+  "size": 102885578,
   "portable": {
     "downloadUrl": "https://tarnveil.ru/download/tarnveil-portable.exe",
-    "sha256": "6692bf11f394d76ccf380a65b010dc8da4df99047c69f73f9f29646d92d4da47",
-    "size": 102645408
+    "sha256": "606c17742aebc058752446855741a532951a16b1716c57aeb9519ec759ef4747",
+    "size": 102579893
   },
   "notes": [
     "Умное шумоподавление обновлено: голос звучит естественнее, а фоновый и белый шум стали тише.",
@@ -16,7 +16,7 @@
   ],
   "tauri": {
     "downloadUrl": "https://tarnveil.ru/download/tarnveil-tauri-setup.exe",
-    "sha256": "96271475efdd03cf2f4e06a0e123bf7df063c3b8984b952f9afe49385fd1ba93",
-    "size": 5796801
+    "sha256": "30e9f5f932cef9620d6fc055ae4006c8d230b02c4faeb75c3d97b56ebf82fe5d",
+    "size": 5818535
   }
 }

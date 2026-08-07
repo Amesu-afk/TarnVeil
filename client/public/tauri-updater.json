@@ -1,10 +1,10 @@
 {
-  "version": "2.3.4",
+  "version": "2.4.0",
   "notes": "Умное шумоподавление обновлено: голос звучит естественнее, а фоновый и белый шум стали тише.\nСтук клавиатуры и клики мыши лучше подавляются даже во время речи.\nГолосовой канал получил повышенный битрейт, защиту от потерь пакетов и более естественные паузы.",
   "pub_date": "2026-07-31T17:20:55Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSbE42b1dKeHljb0dnSlFXN08wcDVQYTVXbFVYbU5CQVVmbUE0UE4ydERoaFBib25ESURVK0JMNmtpeDdYa1J4bC9wM1Awa3JydUZZZnMxbkpZSmdVK0dRUm1KcEdqRmdnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzg1NTE4NzkyCWZpbGU6VGFyblZlaWwgVGF1cmkgQmV0YV8yLjMuNF94NjQtc2V0dXAuZXhlCmFDVVoxNDN5NFBxaTZ3ZlZsNGtmUEovbDlqNXR6T1JwTkcrUStzbEJrQTQxcUNKR2xyRU9EWUUzTDNaVk5sbEJFZTlnNUdWdktpZFZDMFpSRzU4WURBPT0K",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSbE42b1dKeHljb055aDJoeERDUkRoUEFJNVVvdk5ud3NHbFNsN2k5SmViL0V3YzYxQTl4aWJYK0lUVVRWMk8zKytYTFY0MnJtQ0RmZnRtOHd4Q29zT1Y0clMxTVJualE0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzg2MTE3OTgxCWZpbGU6VGFyblZlaWwgVGF1cmkgQmV0YV8yLjQuMF94NjQtc2V0dXAuZXhlCm1RWTB0WGJBcjdCekRnYzdWanJUZGFIYitHRFIwWC9hcGwyTUtwTm1zM0s2TzJNVHBHeEJJSmpvTmpkT3p6Ti9PYi9PNGMrYms0K1B4ZVY1dWUwYkRBPT0K",
       "url": "https://tarnveil.ru/download/tarnveil-tauri-setup.exe"
     }
   }
