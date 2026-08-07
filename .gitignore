@@ -78,3 +78,8 @@ output/
 # по конвенции — в ~/.tarnveil/escrow.key (генератор: client/scripts/gen-escrow-key.cjs).
 *.key
 tarnveil-escrow.key
+
+# Сборочные каталоги релиза и черновики на диске — в репозиторий не идут.
+.rb211/
+.release-build/
+gs.py
