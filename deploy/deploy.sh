@@ -47,7 +47,7 @@ done
 # Наша модель — тоже вне git, и она ЕДИНСТВЕННОЕ, чем работает режим по умолчанию.
 # Имя берём из клиента, чтобы смена чекпоинта не разошлась с тем, что уезжает на сервер.
 SMARTNET_ASSETS="$ROOT/client/smartnet-assets"
-SMARTNET_MODEL=$(sed -n "s/^export const SMARTNET_MODEL = '\(.*\)'.*//p" "$ROOT/client/src/lib/smartnet.ts")
+SMARTNET_MODEL=$(grep -oE "SMARTNET_MODEL = '[^']+'" "$ROOT/client/src/lib/smartnet.ts" | head -1 | cut -d"'" -f2)
 [ -n "$SMARTNET_MODEL" ] || fail "не удалось прочитать SMARTNET_MODEL из client/src/lib/smartnet.ts"
 [ -f "$SMARTNET_ASSETS/$SMARTNET_MODEL.onnx" ]   || fail "нет $SMARTNET_ASSETS/$SMARTNET_MODEL.onnx — «Умное» шумоподавление на проде не заработает"
 echo "-- модель шумоподавления: $SMARTNET_MODEL ($(du -h "$SMARTNET_ASSETS/$SMARTNET_MODEL.onnx" | cut -f1))"
