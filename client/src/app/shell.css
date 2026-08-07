@@ -1348,6 +1348,88 @@ button:is(
   color: var(--text-muted);
   font-size: var(--fs-sm);
 }
+/* Ссылка-кнопка внутри подсказки (переход на «Что нового») */
+.settings-linkish {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+.settings-linkish:hover {
+  text-decoration: underline;
+}
+/* История версий: заголовок-строка раскрывает пункты изменений */
+.settings-changelog {
+  display: grid;
+  gap: var(--sp-2);
+}
+.settings-release {
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.settings-release-head {
+  display: flex;
+  align-items: center;
+  /* на узком экране дата уезжает на вторую строку, а не растягивает модалку */
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  width: 100%;
+  padding: 10px var(--sp-3);
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.settings-release-head:hover {
+  background: var(--surface-3);
+}
+.settings-release-head b {
+  color: var(--text-bright);
+  font-variant-numeric: tabular-nums;
+}
+.settings-release-chevron {
+  flex: none;
+  color: var(--text-muted);
+  transition: transform var(--t-fast) var(--ease);
+}
+.settings-release.open .settings-release-chevron {
+  transform: rotate(90deg);
+}
+.settings-release-badge {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+  color: var(--accent);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+/* дата уезжает вправо и сжимается первой на узких экранах */
+.settings-release-date {
+  margin-left: auto;
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+.settings-release-notes {
+  margin: 0;
+  padding: 0 var(--sp-4) var(--sp-3) 34px;
+  color: var(--text);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+.settings-release-notes li + li {
+  margin-top: 6px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .settings-release-chevron {
+    transition: none;
+  }
+}
 @media (max-width: 640px) {
   .settings-update-card {
     align-items: stretch;
@@ -1779,6 +1861,71 @@ button:is(
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* Логин под именем: его отдают другу, поэтому он выделяется целиком (user-select
+   отдельной строкой — внутри меню выделение часто глушат) и копируется кнопкой. */
+.user-menu-login {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: var(--sp-2) 0 var(--sp-3);
+  padding: 6px 6px 6px 10px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.user-menu-login code {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  color: var(--text-bright);
+  user-select: all;
+  cursor: text;
+}
+.user-menu-login button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-sm);
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.user-menu-login button:hover,
+.user-menu-login button:focus-visible {
+  background: var(--surface-2, var(--bg));
+  color: var(--brand);
+}
+
+/* Тот же логин в настройках — там для него есть место под заголовком. */
+.settings-login {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.settings-login-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 8px 12px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  font-family: inherit;
+  font-size: var(--fs-md);
+  color: var(--text-bright);
+  user-select: all;
+  cursor: text;
+}
+
 .user-menu-label {
   margin-bottom: 6px;
   font-size: var(--fs-xs);
@@ -1893,6 +2040,11 @@ button:is(
    это нужно только для настроек, которые доступны во время звонка. */
 .ui-modal-overlay.settings-overlay {
   z-index: 220;
+}
+/* Подгонка аватара открывается ИЗ настроек и обязана быть выше их оверлея (220),
+   иначе её кнопки перекрыты и аватар молча не ставится. Держим над ним. */
+.ui-modal-overlay.avatar-crop-overlay {
+  z-index: 230;
 }
 .settings-layout {
   display: flex;

@@ -19,16 +19,22 @@ import {
   unlockRetiredKeys,
   type RewrapOutlook
 } from '../lib/e2ee'
+import type { Release } from '../data/changelog'
 import GuestLogoutConfirm from '../components/GuestLogoutConfirm'
 import { useDesktopUpdate } from '../components/DesktopUpdatePrompt'
 import { copyText, cx } from '../lib/ui'
+import { markRecoveryCodeSaved, markRecoveryCodeShown } from '../lib/recoveryCodeSaved'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData } from '../app/AppData'
 import { isAndroidAudioPath, useVoiceCtx } from '../app/VoiceProvider'
 import {
   browserNoiseSuppression,
+  clickSuppressionProfile,
   clickSuppressorRunsBeforeDenoiser,
   configureVoiceLimiter,
+  effectiveClickSuppression,
+  effectiveOwnVoiceGate,
+  hasIntegratedNoiseFeatures,
   isNeuralMode,
   voiceLimiterNeeded,
   type NoiseSuppressionMode,
@@ -36,7 +42,10 @@ import {
 import { createDeepFilterNode } from '../lib/deepFilterNet'
 import { createOwnVoiceGate, spectralBrightness, type OwnVoiceGate } from '../lib/ownVoiceGate'
 import { createClickSuppressorNode, installInputNoiseHints } from '../lib/clickSuppressor'
-import { createGtcrnNode, type GtcrnNode } from '../lib/gtcrn'
+import {
+  createSmartNetNode,
+  type SmartNetNode,
+} from '../lib/smartnet'
 import { createVoiceLeveler, type VoiceLeveler } from '../lib/voiceLeveler'
 import { createComfortNoise, type ComfortNoise } from '../lib/comfortNoise'
 import { useAndroidUpdate } from '../components/AndroidUpdatePrompt'
@@ -45,7 +54,7 @@ import { useAndroidUpdate } from '../components/AndroidUpdatePrompt'
 const NOISE_MODES: { value: NoiseSuppressionMode; label: string }[] = [
   { value: 'off', label: 'Выкл' },
   { value: 'browser', label: 'Обычное' },
-  { value: 'neural', label: 'Умное' },
+  { value: 'smartnet', label: 'Умное' },
   { value: 'deep', label: 'Сильное' },
 ]
 
@@ -75,7 +84,7 @@ interface ServerBuild {
   startedAt: string
 }
 
-type SettingsTab = 'profile' | 'voice' | 'notifications' | 'privacy' | 'updates' | 'account'
+type SettingsTab = 'profile' | 'voice' | 'notifications' | 'privacy' | 'updates' | 'about' | 'account'
 
 // Навигация — только текст (без иконок): у активного пункта акцентная полоса слева.
 // sub — подзаголовок в шапке активного раздела.
@@ -85,6 +94,7 @@ const TABS: { id: SettingsTab; label: string; sub: string }[] = [
   { id: 'notifications', label: 'Уведомления', sub: 'Что присылать в push' },
   { id: 'privacy', label: 'Приватность', sub: 'Блокировки и данные' },
   { id: 'updates', label: 'Обновление', sub: 'Проверка версии и установка новых сборок' },
+  { id: 'about', label: 'Что нового', sub: 'Версия сборки и история изменений' },
   { id: 'account', label: 'Аккаунт', sub: 'Пароль, сессия и удаление' },
 ]
 
@@ -92,6 +102,14 @@ const TABS: { id: SettingsTab; label: string; sub: string }[] = [
 // оболочка за время сессии не меняется.
 const PLATFORM_LABEL =
   Capacitor.getPlatform() === 'android' ? 'Android' : IS_TAURI ? 'Windows (Tauri)' : IS_ELECTRON ? 'Windows' : 'Веб'
+
+// Дата релиза «ГГГГ-ММ-ДД» → «31 июля 2026». Собираем локальным конструктором:
+// new Date('2026-07-31') читается как UTC и в западных поясах уезжает на день назад.
+function formatReleaseDate(iso: string): string {
+  const [y, m, d] = iso.split('-').map(Number)
+  if (!y || !m || !d) return iso
+  return new Date(y, m - 1, d).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })
+}
 
 // Человеко-понятная подпись клавиши по KeyboardEvent.code для кнопки рации.
 function formatKeyLabel(code: string): string {
@@ -137,14 +155,16 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
 
   // Тонкая настройка микрофона + живой тест уровня
   const [micTestOn, setMicTestOn] = useState(false)
+  // Оба состояния питают ТЕКСТ под режимом («работает» / «не удалось включить»),
+  // а не отладочную панель: та вместе с A/B «сырой ↔ обработанный» была оснасткой
+  // для сравнения нашей модели с прежним «Умным» и убрана вместе с ним.
   const [micTestNoiseSuppressor, setMicTestNoiseSuppressor] = useState<boolean | null>(null)
-  const [micHearSelf, setMicHearSelf] = useState(false)
+  const [micTestClickSuppressor, setMicTestClickSuppressor] = useState<boolean | null>(null)
+  const [loginCopied, setLoginCopied] = useState(false)
   const [capturingPtt, setCapturingPtt] = useState(false)
   const meterRef = useRef<HTMLDivElement>(null)
   const gainNodeRef = useRef<GainNode | null>(null)
   const sinkNodeRef = useRef<GainNode | null>(null)
-  const micHearSelfRef = useRef(micHearSelf)
-  micHearSelfRef.current = micHearSelf
   const voiceRef = useRef(voice)
   voiceRef.current = voice
   const tuning = voice.voiceTuning
@@ -194,6 +214,11 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
   // Сборка сервера (GET /version). null — ещё не спрашивали.
   const [serverBuild, setServerBuild] = useState<ServerBuild | null>(null)
   const [aboutCopied, setAboutCopied] = useState(false)
+
+  // История версий: подгружается отдельным чанком при заходе на вкладку «Что нового».
+  const [changelog, setChangelog] = useState<Release[] | null>(null)
+  // Какие релизы раскрыты. Свежий раскрываем сами — обычно смотрят именно его.
+  const [openReleases, setOpenReleases] = useState<Set<string>>(() => new Set())
 
   const [delOpen, setDelOpen] = useState(false)
   const [delPw, setDelPw] = useState('')
@@ -259,14 +284,36 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
       .catch(() => setBlocked([]))
   }, [tab, blocked, token])
 
-  // Что за сборка на сервере — при заходе на вкладку обновления
+  // Что за сборка на сервере — при заходе на вкладку «Что нового»
   useEffect(() => {
-    if (tab !== 'updates' || serverBuild !== null) return
+    if (tab !== 'about' || serverBuild !== null) return
     api
       .serverVersion(token)
       .then((r) => setServerBuild(r))
       .catch(() => setServerBuild({ version: '', commit: null, startedAt: '' }))
   }, [tab, serverBuild, token])
+
+  // История версий — там же. Отдельный чанк: в основной бандл её тащить незачем.
+  useEffect(() => {
+    if (tab !== 'about' || changelog !== null) return
+    let alive = true
+    import('../data/changelog')
+      .then((m) => {
+        if (!alive) return
+        setChangelog(m.CHANGELOG)
+        // Раскрываем ту версию, что у пользователя установлена (а если её в истории
+        // нет — самую свежую): именно её он и пришёл смотреть.
+        const mine = m.CHANGELOG.find((r) => r.version === clientVersion)
+        const first = mine ?? m.CHANGELOG[0]
+        if (first) setOpenReleases(new Set([first.version]))
+      })
+      .catch(() => {
+        if (alive) setChangelog([])
+      })
+    return () => {
+      alive = false
+    }
+  }, [tab, changelog, clientVersion])
 
   // Список устройств — при заходе на вкладку аккаунта
   useEffect(() => {
@@ -381,9 +428,28 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
         ? 'Работает: максимальное подавление фона и усиленный фильтр ударов; на тихих согласных тембр может слегка меняться'
         : 'Самое чистое: максимальное подавление фона и усиленный фильтр клавиатуры. Заметно грузит процессор, добавляет около 40 мс задержки и при первом включении качает ~24 МБ'
     }
+    if (ap.noiseSuppression === 'smartnet') {
+      return activeSuppressor
+        ? 'Работает: постоянный шум, дальняя фоновая речь, клавиатура и мышь обрабатываются нашей моделью'
+        : 'Наша модель на полном диапазоне 48 кГц: постоянный шум, дальняя фоновая речь, клавиатура и мышь'
+    }
     return activeSuppressor
       ? 'Работает: нейросеть вычищает шум даже во время речи, включая стук и щелчки'
       : 'Нейросеть вычищает шум даже во время речи, включая стук клавиш и щелчки мыши. При первом включении качает около 3 МБ'
+  })()
+
+  const clickStatus = voiceCallActive
+    ? voice.clickSuppressor
+    : micTestOn
+      ? micTestClickSuppressor
+      : null
+  const clickHint = (() => {
+    const effect = ap.noiseSuppression === 'deep'
+        ? 'В «Сильном» используется максимальный профиль перед нейросетью.'
+        : 'Приглушает стук клавиш и клики мыши; без нейросети профиль бережнее относится к речи.'
+    if (clickStatus === false) return `Не запустился на этом устройстве — сейчас щелчки не обрабатываются. ${effect}`
+    if (clickStatus === true) return `Работает. ${effect}`
+    return `${effect} Запустите проверку микрофона, чтобы увидеть фактическое состояние фильтра.`
   })()
 
   // Живой тест микрофона: свой поток + анализатор, отражает выбранное устройство,
@@ -392,6 +458,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
     if (tab !== 'voice' || !micTestOn || (androidAudioPath && voiceCallActive)) {
       if (androidAudioPath && voiceCallActive) setMicTestOn(false)
       setMicTestNoiseSuppressor(null)
+      setMicTestClickSuppressor(null)
       return
     }
     let alive = true
@@ -399,12 +466,14 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
     let ctx: AudioContext | null = null
     let stream: MediaStream | null = null
     let denoiser: AudioWorkletNode | null = null
-    let gtcrn: GtcrnNode | null = null
+    let smartnet: SmartNetNode | null = null
     let clickSuppressor: AudioWorkletNode | null = null
     let ownVoiceGate: OwnVoiceGate | null = null
     let voiceLeveler: VoiceLeveler | null = null
     let comfortNoise: ComfortNoise | null = null
     let disposeInputNoiseHints: (() => void) | null = null
+    setMicTestNoiseSuppressor(null)
+    setMicTestClickSuppressor(null)
     ;(async () => {
       try {
         ctx = new AudioContext({ sampleRate: 48000 })
@@ -412,30 +481,38 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
           if (ap.noiseSuppression === 'deep') {
             denoiser = await createDeepFilterNode(ctx)
           } else {
-            gtcrn = await createGtcrnNode(ctx)
-            denoiser = gtcrn?.node ?? null
-            gtcrn?.onFailure(() => setMicTestNoiseSuppressor(false))
+            smartnet = await createSmartNetNode(ctx)
+            denoiser = smartnet?.node ?? null
+            // Причину сбоя больше не показываем отдельной строкой: текст под режимом
+            // и так честно говорит «не удалось включить — работает обычное».
+            smartnet?.onFailure(() => setMicTestNoiseSuppressor(false))
           }
           if (!alive) {
             denoiser?.disconnect()
-            gtcrn?.dispose()
+            smartnet?.dispose()
             return
           }
           setMicTestNoiseSuppressor(!!denoiser)
         } else {
           setMicTestNoiseSuppressor(null)
         }
-        if (!androidAudioPath && ap.clickSuppression) {
+        if (!androidAudioPath && effectiveClickSuppression(
+          ap.noiseSuppression,
+          ap.clickSuppression,
+        )) {
           clickSuppressor = await createClickSuppressorNode(
             ctx,
-            ap.noiseSuppression === 'deep' ? 'strong' : 'balanced',
+            clickSuppressionProfile(ap.noiseSuppression),
           )
           if (!alive) {
             denoiser?.disconnect()
-            gtcrn?.dispose()
+            smartnet?.dispose()
             clickSuppressor?.disconnect()
             return
           }
+          setMicTestClickSuppressor(!!clickSuppressor)
+        } else {
+          setMicTestClickSuppressor(null)
         }
         stream = await navigator.mediaDevices.getUserMedia({
           audio: {
@@ -446,7 +523,10 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
             // смотрит на аудиопоток, а не на то, есть ли акустическая петля.
             // Поэтому на время прослушивания эходав снимаем; в звонке он работает
             // как настроен, там монитора нет и подменять эхо нечем.
-            echoCancellation: ap.echoCancellation && !micHearSelf,
+            // Монитор в «Проверить» звучит всегда, поэтому эходав здесь выключен
+            // всегда: иначе он принимает наш же монитор за эхо и режет голос
+            // обрывками. В звонке он работает как настроено.
+            echoCancellation: false,
             noiseSuppression: browserNoiseSuppression(ap.noiseSuppression, !!denoiser),
             // При нейросети браузерный AGC выключен: вместо подъёма сырого фона ниже
             // ставится такой же post-denoise leveler, как в реальном звонке.
@@ -496,9 +576,10 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
         if (clickSuppressor) disposeInputNoiseHints = installInputNoiseHints(clickSuppressor)
         if (voiceLeveler) {
           head.connect(voiceLeveler.node)
-          head = voiceLeveler.node
+          voiceLeveler.node.connect(gain)
+        } else {
+          head.connect(gain)
         }
-        head.connect(gain)
         if (limiter) {
           gain.connect(limiter)
           limiter.connect(analyser)
@@ -508,10 +589,14 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
         // Гейт «только мой голос» — как и в звонке, после анализатора: измерять он должен
         // сигнал до собственного приглушения. Здесь он нужен, чтобы эффект можно было
         // услышать в «Прослушивать свой микрофон», а не только на словах собеседника.
-        ownVoiceGate = ap.ownVoiceOnly && !androidAudioPath ? createOwnVoiceGate(ctx) : null
-        // Прослушивание своего голоса: если включен micHearSelf, вывод пойдёт в динамики/наушники
+        ownVoiceGate = effectiveOwnVoiceGate(
+          ap.noiseSuppression,
+          ap.ownVoiceOnly,
+        ) && !androidAudioPath ? createOwnVoiceGate(ctx) : null
+        // Прослушивание своего голоса — часть проверки: без слышимого результата
+        // остаётся одна полоска уровня, по которой о звуке судить нельзя.
         const sink = ctx.createGain()
-        sink.gain.value = micHearSelfRef.current ? 1 : 0
+        sink.gain.value = 1
         sinkNodeRef.current = sink
         if (ownVoiceGate) {
           analyser.connect(ownVoiceGate.node)
@@ -551,7 +636,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
       gainNodeRef.current = null
       sinkNodeRef.current = null
       denoiser?.disconnect()
-      gtcrn?.dispose()
+      smartnet?.dispose()
       clickSuppressor?.disconnect()
       disposeInputNoiseHints?.()
       voiceLeveler?.disconnect()
@@ -561,19 +646,14 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
       ctx?.close().catch(() => {})
       if (meterRef.current) meterRef.current.style.width = '0%'
     }
-    // micHearSelf здесь не ради громкости монитора (её меняет эффект ниже, без
-    // пересоздания потока), а потому что от него зависят constraints захвата: эходав
-    // включается и выключается только при новом getUserMedia.
-  }, [tab, micTestOn, voice.micId, ap.echoCancellation, ap.noiseSuppression, ap.autoGainControl, ap.ownVoiceOnly, ap.clickSuppression, micHearSelf, androidAudioPath, voiceCallActive])
+    // ap.echoCancellation в зависимостях нет намеренно: на захвате проверки эходав
+    // выключен всегда, и переключение тумблера в настройках зря перезапускало бы поток.
+  }, [tab, micTestOn, voice.micId, ap.noiseSuppression, ap.autoGainControl, ap.ownVoiceOnly, ap.clickSuppression, androidAudioPath, voiceCallActive])
 
   // Усиление и прослушивание применяем к живому тесту без пересоздания потока.
   useEffect(() => {
     if (gainNodeRef.current) gainNodeRef.current.gain.value = tuning.micGain / 100
   }, [tuning.micGain])
-
-  useEffect(() => {
-    if (sinkNodeRef.current) sinkNodeRef.current.gain.value = micHearSelf ? 1 : 0
-  }, [micHearSelf])
 
   // Захват клавиши рации: следующее нажатие становится клавишей.
   useEffect(() => {
@@ -626,6 +706,8 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
       const code = await createRecoveryCode()
       setFreshRecoveryCode(code)
       setHasRecoveryCode(true)
+      // Выдан новый код — прежняя отметка о сохранении относилась к старому.
+      markRecoveryCodeShown(user.id)
     } catch (e) {
       setRecoveryMsg(e instanceof Error ? e.message : 'Не удалось создать код восстановления')
     } finally {
@@ -706,6 +788,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
     link.remove()
     // Отзываем не сразу: часть оболочек (Electron/WebView) читает поток уже после клика.
     window.setTimeout(() => URL.revokeObjectURL(url), 10_000)
+    markRecoveryCodeSaved(user.id)
   }
 
   async function submitPw(e: FormEvent) {
@@ -883,8 +966,26 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                   Сохранить
                 </button>
               </div>
+              <label className="settings-label">Ваш логин</label>
+              {/* Отдельным блоком, а не строчкой подсказки: логин отдают другу, чтобы он
+                  нашёл вас по нему, и выцеливать его мышкой из середины предложения
+                  неудобно. Здесь он выделяется целиком одним движением, а рядом — кнопка. */}
+              <div className="settings-login">
+                <code className="settings-login-value">{user.username}</code>
+                <button
+                  type="button"
+                  className="ghost-btn"
+                  onClick={async () => {
+                    const ok = await copyText(user.username)
+                    setLoginCopied(ok)
+                    if (!ok) setMsg('Не удалось скопировать — выделите логин и скопируйте вручную')
+                  }}
+                >
+                  {loginCopied ? 'Скопировано ✓' : 'Скопировать'}
+                </button>
+              </div>
               <div className="settings-hint">
-                Логин для входа: {user.username}
+                По нему вас найдут в поиске и добавят в друзья
                 {user.isGuest && ' · гостевой аккаунт'}
               </div>
 
@@ -948,7 +1049,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
               </select>
 
               <label className="settings-label">Шумоподавление</label>
-              {/* Один выбор из трёх, а не два тумблера: браузерный и нейросетевой шумодав
+              {/* Один взаимоисключающий режим, а не набор тумблеров: браузерный и нейросетевой шумодав
                   нельзя включать вместе — второй получал бы уже перекроенный первым звук. */}
               <div className="settings-seg">
                 {androidAudioPath ? (
@@ -972,7 +1073,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
 
               <label className="settings-label">Обработка микрофона</label>
               <div className="settings-toggles">
-                {!androidAudioPath && (
+                {!androidAudioPath && !hasIntegratedNoiseFeatures(ap.noiseSuppression) && (
                   <label className="toggle-row">
                     <span className="toggle-text">
                       <span className="toggle-title">Приглушать дальние голоса (экспериментально)</span>
@@ -989,19 +1090,21 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                     />
                   </label>
                 )}
-                {!androidAudioPath && (
+                {!androidAudioPath && !hasIntegratedNoiseFeatures(ap.noiseSuppression) && (
                   <label className="toggle-row">
                     <span className="toggle-text">
                       <span className="toggle-title">Подавление щелчков</span>
                       <span className="toggle-sub">
-                        Приглушает стук клавиш и клики мыши, попадающие в микрофон во время речи. На тихих
-                        согласных может слегка менять тембр — проверьте на своём микрофоне
+                        {clickHint}
                       </span>
                     </span>
                     <input
                       type="checkbox"
                       className="toggle-switch"
-                      checked={ap.clickSuppression}
+                      checked={effectiveClickSuppression(
+                        ap.noiseSuppression,
+                        ap.clickSuppression,
+                      )}
                       onChange={() => voice.setAudioProcessing({ ...ap, clickSuppression: !ap.clickSuppression })}
                     />
                   </label>
@@ -1145,24 +1248,12 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                   )}
                 </div>
               </div>
-              <label className="toggle-row" style={{ marginTop: '10px' }}>
-                <span className="toggle-text">
-                  <span className="toggle-title">Слышать свой голос</span>
-                  <span className="toggle-sub">Прослушивать свой микрофон в наушниках со всеми включёнными фильтрами</span>
-                </span>
-                <input
-                  type="checkbox"
-                  className="toggle-switch"
-                  checked={micHearSelf}
-                  onChange={(e) => setMicHearSelf(e.target.checked)}
-                />
-              </label>
               <div className="settings-hint">
-                Скажите что-нибудь — увидите уровень.
+                Скажите что-нибудь — услышите себя со всеми включёнными фильтрами и увидите уровень.
                 {tuning.inputMode === 'voice' && tuning.vadThreshold > 0 ? ' Метка — порог активации.' : ''}
-                {micHearSelf ? ' 🎧 Используйте наушники, чтобы избежать эха.' : ''}
-                {micHearSelf && ap.echoCancellation && !androidAudioPath
-                  ? ' На время прослушивания эхоподавление выключено: иначе оно принимает ваш же монитор за эхо и режет голос обрывками. В звонке оно работает как настроено.'
+                {micTestOn ? ' 🎧 Используйте наушники, чтобы избежать эха.' : ''}
+                {micTestOn && !androidAudioPath
+                  ? ' На время проверки эхоподавление выключено: иначе оно принимает ваш же монитор за эхо и режет голос обрывками. В звонке оно работает как настроено.'
                   : ''}
                 {' '}Тонкая настройка работает на новом голосовом движке (TarnMedia).
                 {androidAudioPath && voiceCallActive ? ' Во время активного звонка тест отключён, чтобы не захватывать микрофон второй раз.' : ''}
@@ -1313,9 +1404,21 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
               )}
               {updateMessage && <div className="settings-hint settings-update-message">{updateMessage}</div>}
 
+              <div className="settings-hint" style={{ marginTop: 16 }}>
+                Что изменилось в этой и прошлых версиях — в разделе{' '}
+                <button type="button" className="settings-linkish" onClick={() => switchTab('about')}>
+                  «Что нового»
+                </button>
+                .
+              </div>
+            </div>
+          )}
+
+          {tab === 'about' && (
+            <div className="settings-panel">
               {/* «О приложении»: что установлено у пользователя и что крутится на сервере.
                   Кнопка копирует обе строки — чтобы в поддержку присылали факты, а не «последняя». */}
-              <label className="settings-label" style={{ marginTop: 20 }}>О приложении</label>
+              <label className="settings-label">О приложении</label>
               <div className="settings-about">
                 <div className="settings-about-row">
                   <span>Приложение</span>
@@ -1343,6 +1446,50 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                   {aboutCopied ? 'Скопировано ✓' : 'Скопировать для поддержки'}
                 </button>
               </div>
+
+              {/* История версий: заголовок-кнопка раскрывает список изменений релиза.
+                  Раскрыта та версия, что стоит у пользователя, — см. загрузку выше. */}
+              <label className="settings-label" style={{ marginTop: 20 }}>История версий</label>
+              {changelog === null ? (
+                <div className="settings-hint">Загружаем…</div>
+              ) : changelog.length === 0 ? (
+                <div className="settings-hint">История версий недоступна.</div>
+              ) : (
+                <div className="settings-changelog">
+                  {changelog.map((rel) => {
+                    const open = openReleases.has(rel.version)
+                    const installed = rel.version === clientVersion
+                    return (
+                      <div key={rel.version} className={cx('settings-release', open && 'open')}>
+                        <button
+                          type="button"
+                          className="settings-release-head"
+                          aria-expanded={open}
+                          onClick={() =>
+                            setOpenReleases((prev) => {
+                              const next = new Set(prev)
+                              if (!next.delete(rel.version)) next.add(rel.version)
+                              return next
+                            })
+                          }
+                        >
+                          <Icon name="chevron-right" size={14} className="settings-release-chevron" />
+                          <b>Версия {rel.version}</b>
+                          {installed && <span className="settings-release-badge">установлена</span>}
+                          <span className="settings-release-date">{formatReleaseDate(rel.date)}</span>
+                        </button>
+                        {open && (
+                          <ul className="settings-release-notes">
+                            {rel.notes.map((n, i) => (
+                              <li key={i}>{n}</li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
             </div>
           )}
 
@@ -1398,7 +1545,9 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                         type="button"
                         className="ghost-btn"
                         onClick={async () => {
-                          setRecoveryCopied(await copyText(freshRecoveryCode))
+                          const copied = await copyText(freshRecoveryCode)
+                          setRecoveryCopied(copied)
+                          if (copied) markRecoveryCodeSaved(user.id)
                         }}
                       >
                         {recoveryCopied ? 'Скопировано ✓' : 'Копировать'}

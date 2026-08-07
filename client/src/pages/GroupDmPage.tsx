@@ -607,7 +607,7 @@ export default function GroupDmPage() {
 
   if (!group && groupChecked) {
     return (
-      <PageShell sidebar={isMobile ? undefined : <MessagesSidebar activeTab="groups" />} centerClassName="ms-center">
+      <PageShell sidebar={isMobile ? undefined : <MessagesSidebar />} centerClassName="ms-center">
         <div className="ms-empty">Групповой чат не найден или вы больше не участник.</div>
       </PageShell>
     )
@@ -806,7 +806,7 @@ export default function GroupDmPage() {
           : 'Несколько человек печатают…'
 
   return (
-    <PageShell sidebar={isMobile ? undefined : <MessagesSidebar activeTab="groups" />} right={isMobile ? undefined : right} className="ms-dlg-shell" centerClassName="ms-center">
+    <PageShell sidebar={isMobile ? undefined : <MessagesSidebar />} right={isMobile ? undefined : right} className="ms-dlg-shell" centerClassName="ms-center">
       <div className="ms-dlg chat-enter" key={groupId}>
         <div className="ms-dlg-head">
           {isMobile && <button className="ms-back" onClick={() => nav('/messages')} aria-label="Назад"><Icon name="chevron-left" size={22} /></button>}

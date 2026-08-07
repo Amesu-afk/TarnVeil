@@ -9,7 +9,7 @@ import { fileUrl } from '../lib/api'
 // Логотип импортом через сборщик, а не src="/logo-ghost.svg": абсолютный путь
 // ломается в упакованном Electron (страница открыта с file://, корень — корень диска)
 import logoUrl from '../assets/logo-ghost.svg'
-import { cx } from '../lib/ui'
+import { copyText, cx } from '../lib/ui'
 import CreateMenu from './CreateMenu'
 import CreateFlows, { type CreateFlow } from './CreateFlows'
 import ThemePicker from './ThemePicker'
@@ -36,6 +36,7 @@ export default function TopNav() {
   const [downloadOpen, setDownloadOpen] = useState(false)
   const downloadWrap = useRef<HTMLDivElement>(null)
   const [userOpen, setUserOpen] = useState(false)
+  const [loginCopied, setLoginCopied] = useState(false)
   const [statusDraft, setStatusDraft] = useState('')
   const userWrap = useRef<HTMLDivElement>(null)
   const [notifOpen, setNotifOpen] = useState(false)
@@ -144,6 +145,9 @@ export default function TopNav() {
 
   function openUserMenu() {
     setStatusDraft(statusOf(user.id) || '')
+    // Галочка «скопировано» — подтверждение одного действия, а не состояние аккаунта:
+    // навбар не размонтируется, и без сброса она осталась бы гореть навсегда.
+    setLoginCopied(false)
     setUserOpen((v) => !v)
   }
   function saveStatus() {
@@ -361,6 +365,20 @@ export default function TopNav() {
                   <div className="user-menu-name">{name}</div>
                   <div className="user-menu-cur">{myStatus || 'в сети'}</div>
                 </div>
+              </div>
+              {/* Логин — то, что отдают другу, чтобы он вас нашёл. Когда задано
+                  отображаемое имя, самого логина в интерфейсе не видно нигде, кроме
+                  настроек, поэтому он здесь: выделяется целиком, рядом кнопка. */}
+              <div className="user-menu-login">
+                <code>{user.username}</code>
+                <button
+                  type="button"
+                  title="Скопировать логин"
+                  aria-label={loginCopied ? 'Логин скопирован' : 'Скопировать логин'}
+                  onClick={async () => setLoginCopied(await copyText(user.username))}
+                >
+                  <Icon name={loginCopied ? 'check' : 'copy'} size={15} />
+                </button>
               </div>
               <div className="user-menu-label">Статус</div>
               <input

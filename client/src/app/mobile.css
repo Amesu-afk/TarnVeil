@@ -495,3 +495,12 @@
 .app-root.mobile .ui-modal-overlay {
   z-index: 190;
 }
+/* Это правило специфичнее одиночных .ui-modal-overlay.<что-то> из shell.css и
+   сравняло бы настройки (220) с подгонкой аватара (230), оставив их порядок на
+   волю разметки. Повторяем расстановку здесь, чтобы она была одинаковой всюду. */
+.app-root.mobile .ui-modal-overlay.settings-overlay {
+  z-index: 220;
+}
+.app-root.mobile .ui-modal-overlay.avatar-crop-overlay {
+  z-index: 230;
+}

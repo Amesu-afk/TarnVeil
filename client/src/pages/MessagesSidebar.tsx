@@ -1,52 +1,207 @@
-import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useMemo, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import Avatar from '../components/ui/Avatar'
 import Modal from '../components/ui/Modal'
 import { Icon } from '../components/ui/Icon'
-import { useAppData } from '../app/AppData'
+import { useUserProfile } from '../components/ui/UserProfile'
+import { useAppData, type Conversation, type GroupDm } from '../app/AppData'
+import { useVoiceCtx } from '../app/VoiceProvider'
 import { cx } from '../lib/ui'
+import { convoTime, renderPreview } from '../lib/format'
+import { attachmentPreview } from '../lib/messagePreview'
 import CreateGroupDmModal from './CreateGroupDmModal'
 
-export type MessagesTab = 'all' | 'unread' | 'direct' | 'groups' | 'requests'
+// Левая колонка вкладки «Сообщения»: сам список диалогов, а не навигация по фильтрам.
+// Личные и групповые идут ОДНИМ списком по времени последнего сообщения — так же, как
+// они приходят: разделение на две секции заставляло искать свежий ответ в двух местах.
+//
+// Раньше здесь стояли фильтры (Все / Непрочитанные / Личные / Групповые / Запросы), а
+// список жил отдельной страницей. Действия со строкой (профиль, звонок, закрепить,
+// убрать) переехали сюда в контекстное меню: на узкой колонке им не место рядами.
 
-const FILTERS: { key: MessagesTab; label: string; icon: string }[] = [
-  { key: 'all', label: 'Все', icon: 'chat' },
-  { key: 'unread', label: 'Непрочитанные', icon: 'dot' },
-  { key: 'direct', label: 'Личные', icon: 'friends' },
-  { key: 'groups', label: 'Групповые', icon: 'group' },
-  { key: 'requests', label: 'Запросы', icon: 'user-plus' },
-]
+export type MessagesTab = 'all' | 'unread'
 
 export function isMessagesTab(value: unknown): value is MessagesTab {
-  return FILTERS.some((f) => f.key === value)
+  return value === 'all' || value === 'unread'
 }
 
-export default function MessagesSidebar({
-  activeTab = 'all',
-  onTabChange,
-}: {
-  activeTab?: MessagesTab
-  onTabChange?: (tab: MessagesTab) => void
-}) {
+// Сколько строк показываем сразу. Остальное — по кнопке: список открыт всегда, и
+// длинная лента диалогов вытесняла бы из поля зрения то, ради чего сюда заходят.
+const SHOWN_AT_FIRST = 8
+
+type Row =
+  | { kind: 'dm'; id: string; at: string; convo: Conversation }
+  | { kind: 'group'; id: string; at: string; group: GroupDm }
+
+export default function MessagesSidebar() {
   const nav = useNavigate()
-  const { conversations, unreadDms, groupDms, unreadGroupDms, friends, incoming, online, nameOf } = useAppData()
+  const location = useLocation()
+  const voice = useVoiceCtx()
+  const { openUserProfile } = useUserProfile()
+  const {
+    conversations, unreadDms, groupDms, unreadGroupDms,
+    friends, online, nameOf, favorites, toggleFavorite,
+  } = useAppData()
+
+  const [tab, setTab] = useState<MessagesTab>('all')
+  const [q, setQ] = useState('')
+  const [expanded, setExpanded] = useState(false)
+  const [menuFor, setMenuFor] = useState<string | null>(null)
   const [newOpen, setNewOpen] = useState(false)
   const [groupOpen, setGroupOpen] = useState(false)
   const [newQ, setNewQ] = useState('')
 
-  const unreadCount = conversations.filter((c) => unreadDms[c.user.id]).length + Object.keys(unreadGroupDms).length
-  const counts: Record<MessagesTab, number> = {
-    all: conversations.length + groupDms.length,
-    unread: unreadCount,
-    direct: conversations.length,
-    groups: groupDms.length,
-    requests: incoming.length,
+  // «Убрать из списка» — локально, история на сервере остаётся: прячем диалог, пока в
+  // нём не появится сообщение свежее момента скрытия.
+  const [hidden, setHidden] = useState<Record<string, string>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('hiddenConvos') || '{}')
+    } catch {
+      return {}
+    }
+  })
+  function hideConvo(id: string) {
+    setHidden((prev) => {
+      const next = { ...prev, [id]: new Date().toISOString() }
+      localStorage.setItem('hiddenConvos', JSON.stringify(next))
+      return next
+    })
   }
+
+  const query = q.trim().toLocaleLowerCase('ru-RU')
+  const unreadTotal = conversations.filter((c) => unreadDms[c.user.id]).length
+    + Object.keys(unreadGroupDms).length
+
+  const rows = useMemo<Row[]>(() => {
+    const out: Row[] = []
+    for (const convo of conversations) {
+      const hiddenAt = hidden[convo.user.id]
+      if (hiddenAt && new Date(convo.lastAt).getTime() <= new Date(hiddenAt).getTime()) continue
+      if (query && !nameOf(convo.user).toLocaleLowerCase('ru-RU').includes(query)) continue
+      if (tab === 'unread' && !unreadDms[convo.user.id]) continue
+      out.push({ kind: 'dm', id: convo.user.id, at: convo.lastAt, convo })
+    }
+    for (const group of groupDms) {
+      if (query && !group.name.toLocaleLowerCase('ru-RU').includes(query)) continue
+      if (tab === 'unread' && !unreadGroupDms[group.id]) continue
+      out.push({ kind: 'group', id: group.id, at: group.lastMessage?.createdAt || group.updatedAt, group })
+    }
+    return out.sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime())
+  }, [conversations, groupDms, hidden, query, tab, unreadDms, unreadGroupDms, nameOf])
+
+  const visible = expanded ? rows : rows.slice(0, SHOWN_AT_FIRST)
   const newFriends = friends.filter((f) => !newQ.trim() || nameOf(f).toLowerCase().includes(newQ.trim().toLowerCase()))
 
-  function pickTab(tab: MessagesTab) {
-    if (onTabChange) onTabChange(tab)
-    else nav('/messages', { state: { tab } })
+  function isActive(row: Row): boolean {
+    return location.pathname === (row.kind === 'dm' ? `/messages/${row.id}` : `/messages/group/${row.id}`)
+  }
+
+  function open(row: Row) {
+    nav(row.kind === 'dm' ? `/messages/${row.id}` : `/messages/group/${row.id}`)
+  }
+
+  function preview(row: Row) {
+    if (row.kind === 'dm') {
+      const { convo } = row
+      return convo.lastContent
+        ? renderPreview(convo.lastContent, convo.user.id)
+        : attachmentPreview({
+            attachmentUrl: convo.lastAttachmentUrl,
+            attachmentName: convo.lastAttachmentName,
+            attachmentType: convo.lastAttachmentType,
+          }) || '—'
+    }
+    const last = row.group.lastMessage
+    if (!last) return 'Группа создана'
+    // В группе важно, КТО написал: без имени непонятно, тебя зовут или обсуждают.
+    return (
+      <>
+        <span className="ms-row-sender">{nameOf(last.sender)}:</span>{' '}
+        {last.content ? renderPreview(last.content, last.id) : attachmentPreview(last) || '—'}
+      </>
+    )
+  }
+
+  function renderRow(row: Row) {
+    const unread = row.kind === 'dm' ? unreadDms[row.id] : unreadGroupDms[row.id]
+    const name = row.kind === 'dm' ? nameOf(row.convo.user) : row.group.name
+    return (
+      <div className={cx('ms-row', isActive(row) && 'active', !!unread && 'unread')} key={`${row.kind}:${row.id}`}>
+        <button
+          type="button"
+          className="ms-row-main"
+          onClick={() => open(row)}
+          onContextMenu={(event) => {
+            event.preventDefault()
+            setMenuFor((current) => (current === `${row.kind}:${row.id}` ? null : `${row.kind}:${row.id}`))
+          }}
+        >
+          <Avatar
+            name={name}
+            url={row.kind === 'dm' ? row.convo.user.avatarUrl : row.group.avatarUrl}
+            size={44}
+            online={row.kind === 'dm' ? online.has(row.id) : undefined}
+          />
+          <span className="ms-row-body">
+            <span className="ms-row-top">
+              <span className="ms-row-name">{name}</span>
+              {row.kind === 'dm' && favorites.has(row.id) && <Icon name="star" size={12} className="ms-row-star" />}
+              <span className="ms-row-time">{convoTime(row.at)}</span>
+            </span>
+            <span className="ms-row-bottom">
+              <span className="ms-row-last">{preview(row)}</span>
+              {unread ? <span className="ms-row-unread">{unread > 99 ? '99+' : unread}</span> : null}
+            </span>
+          </span>
+        </button>
+
+        <button
+          type="button"
+          className={cx('ms-row-more', menuFor === `${row.kind}:${row.id}` && 'active')}
+          title="Ещё"
+          aria-label={`Действия: ${name}`}
+          aria-haspopup="menu"
+          aria-expanded={menuFor === `${row.kind}:${row.id}`}
+          onClick={() => setMenuFor((current) => (current === `${row.kind}:${row.id}` ? null : `${row.kind}:${row.id}`))}
+        >
+          <Icon name="dots" size={16} />
+        </button>
+
+        {menuFor === `${row.kind}:${row.id}` && (
+          <>
+            <div className="ms-header-menu-backdrop" onClick={() => setMenuFor(null)} />
+            <div className="ms-header-menu ms-row-menu" role="menu" aria-label={`Действия: ${name}`}>
+              {row.kind === 'dm' ? (
+                <>
+                  <button type="button" role="menuitem" onClick={() => { openUserProfile(row.convo.user); setMenuFor(null) }}>
+                    <Icon name="friends" size={16} /> Открыть профиль
+                  </button>
+                  <button type="button" role="menuitem" onClick={() => { voice.startCall(row.convo.user); setMenuFor(null) }}>
+                    <Icon name="phone" size={16} /> Позвонить
+                  </button>
+                  <button type="button" role="menuitem" onClick={() => { toggleFavorite(row.id); setMenuFor(null) }}>
+                    <Icon name="star" size={16} className={favorites.has(row.id) ? 'ms-menu-star-pinned' : undefined} />
+                    {favorites.has(row.id) ? ' Открепить' : ' Закрепить'}
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="ms-header-menu-danger"
+                    onClick={() => { hideConvo(row.id); setMenuFor(null) }}
+                  >
+                    <Icon name="trash" size={16} /> Убрать из списка
+                  </button>
+                </>
+              ) : (
+                <button type="button" role="menuitem" onClick={() => { open(row); setMenuFor(null) }}>
+                  <Icon name="chat" size={16} /> Открыть беседу
+                </button>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    )
   }
 
   return (
@@ -58,21 +213,52 @@ export default function MessagesSidebar({
             <Icon name="edit" size={18} />
           </button>
         </div>
-        <button className="ms-new-btn" onClick={() => setNewOpen(true)}>
-          <Icon name="edit" size={18} /> Новое сообщение
-        </button>
-        <nav className="ms-filters">
-          {FILTERS.map((f) => (
-            <button key={f.key} className={cx('ms-filter', activeTab === f.key && 'active')} onClick={() => pickTab(f.key)}>
-              {f.key === 'unread' ? <span className="ms-dot" /> : <Icon name={f.icon} size={18} />}
-              <span className="ms-filter-label">{f.label}</span>
-              <span className="ms-filter-count">{counts[f.key]}</span>
-            </button>
-          ))}
-        </nav>
+
+        <div className="ms-side-search">
+          <Icon name="search" size={16} />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Поиск" aria-label="Поиск по диалогам" />
+        </div>
+
+        <div className="ms-chips" role="tablist" aria-label="Фильтр диалогов">
+          <button
+            role="tab"
+            aria-selected={tab === 'all'}
+            className={cx('ms-chip', tab === 'all' && 'active')}
+            onClick={() => setTab('all')}
+          >
+            Все
+          </button>
+          <button
+            role="tab"
+            aria-selected={tab === 'unread'}
+            className={cx('ms-chip', tab === 'unread' && 'active')}
+            onClick={() => setTab('unread')}
+          >
+            Непрочитанные
+            {unreadTotal > 0 && <span className="ms-chip-count">{unreadTotal}</span>}
+          </button>
+        </div>
+
+        <div className="ms-rows">
+          {visible.length === 0 ? (
+            <div className="ms-rows-empty">
+              {query ? 'Ничего не нашлось' : tab === 'unread' ? 'Непрочитанных нет' : 'Диалогов пока нет'}
+            </div>
+          ) : (
+            visible.map(renderRow)
+          )}
+        </div>
+
+        {rows.length > SHOWN_AT_FIRST && (
+          <button type="button" className="ms-rows-more" onClick={() => setExpanded((value) => !value)}>
+            {expanded ? 'Свернуть' : 'Показать больше'}
+            <Icon name="chevron" size={14} className={cx('ms-rows-more-ic', expanded && 'up')} />
+          </button>
+        )}
+
         <div className="ms-side-note">
-          <Icon name="lock" size={18} />
-          <span>Ваши сообщения защищены — их видят только участники диалога.</span>
+          <Icon name="lock" size={16} />
+          <span>Сообщения видят только участники диалога.</span>
         </div>
       </div>
 

@@ -522,6 +522,291 @@
   color: var(--brand);
 }
 
+/* --- Левая колонка: список диалогов --- */
+.ms-side-search {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 0 var(--sp-3);
+  height: 36px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--text-muted);
+  margin-bottom: var(--sp-3);
+}
+.ms-side-search:focus-within {
+  border-color: var(--brand);
+}
+.ms-side-search > svg {
+  flex: none;
+}
+.ms-side-search input {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: 0;
+  outline: none;
+  color: var(--text-bright);
+  font: inherit;
+  font-size: var(--fs-sm);
+}
+.ms-chips {
+  display: flex;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-3);
+}
+.ms-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+.ms-chip:hover,
+.ms-chip:focus-visible {
+  color: var(--text-bright);
+}
+.ms-chip.active {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #fff;
+}
+.ms-chip-count {
+  font-weight: 700;
+  font-size: var(--fs-xs);
+  opacity: 0.85;
+}
+
+/* Список прокручивается сам, а не тянет за собой всю колонку: поиск и чипы должны
+   оставаться на виду, иначе искать диалог приходится вслепую. */
+.ms-rows {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 calc(-1 * var(--sp-2));
+  padding: 0 var(--sp-2);
+}
+.ms-rows-empty {
+  padding: var(--sp-5) var(--sp-2);
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  text-align: center;
+}
+.ms-row {
+  position: relative;
+  border-radius: var(--r-md);
+}
+.ms-row:hover {
+  background: var(--surface);
+}
+.ms-row.active {
+  background: color-mix(in srgb, var(--brand) 16%, transparent);
+}
+.ms-row-main {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  width: 100%;
+  padding: var(--sp-2);
+  background: none;
+  border: 0;
+  text-align: left;
+  cursor: pointer;
+  border-radius: var(--r-md);
+  min-width: 0;
+}
+.ms-row-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.ms-row-top {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+.ms-row-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--text-bright);
+}
+.ms-row.unread .ms-row-name {
+  font-weight: 800;
+}
+.ms-row-star {
+  flex: none;
+  color: var(--warning, #f0b429);
+}
+.ms-row-time {
+  flex: none;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+.ms-row-bottom {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.ms-row-last {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.ms-row.unread .ms-row-last {
+  color: var(--text);
+}
+.ms-row-sender {
+  color: var(--text);
+}
+.ms-row-unread {
+  flex: none;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--brand);
+  color: #fff;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+}
+/* Кнопка «ещё» появляется по наведению: в макете строка чистая, а прятать действие
+   совсем — значит оставить его только за правой кнопкой мыши, о которой не догадаются.
+   Стоит НА МЕСТЕ времени и подменяет его: посаженная сбоку по центру, она накрывала
+   время своим фоном, и в строке было не понять, когда написали. */
+.ms-row-more {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--r-sm);
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  opacity: 0;
+}
+.ms-row:hover .ms-row-time,
+.ms-row:has(.ms-row-more.active) .ms-row-time {
+  opacity: 0;
+}
+.ms-row:hover .ms-row-more,
+.ms-row-more:focus-visible,
+.ms-row-more.active {
+  opacity: 1;
+}
+.ms-row-more:hover,
+.ms-row-more.active {
+  color: var(--text-bright);
+}
+/* Колонка узкая: общая ширина меню (250px) вылезала за её левый край. */
+.ms-row-menu {
+  top: 32px;
+  right: 6px;
+  left: auto;
+  width: min(230px, 100%);
+}
+.ms-rows-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  margin-top: var(--sp-2);
+  padding: var(--sp-2);
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  cursor: pointer;
+  border-radius: var(--r-md);
+}
+.ms-rows-more:hover,
+.ms-rows-more:focus-visible {
+  background: var(--surface);
+  color: var(--text-bright);
+}
+.ms-rows-more-ic.up {
+  transform: rotate(180deg);
+}
+
+/* --- Центр без выбранного диалога --- */
+.ms-blank {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-3);
+  text-align: center;
+  color: var(--text-muted);
+}
+.ms-blank-ic {
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--brand);
+}
+.ms-blank h1 {
+  margin: 0;
+  font-size: var(--fs-xl);
+  color: var(--text-bright);
+}
+.ms-blank p {
+  margin: 0;
+  max-width: 42ch;
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+.ms-blank-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: var(--sp-2);
+  padding: 8px 16px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text-bright);
+  font-weight: 600;
+  cursor: pointer;
+}
+.ms-blank-btn:hover,
+.ms-blank-btn:focus-visible {
+  border-color: var(--brand);
+}
+
 /* --- Список: центр --- */
 .ms-head h1 {
   font-size: var(--fs-2xl);
