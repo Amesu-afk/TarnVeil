@@ -1,0 +1,238 @@
+import workletUrl from './smartnetWorklet.ts?worker&url'
+import { appOrigin } from './api'
+import { SMARTNET_RATE } from './smartnetDsp'
+import { waitForWorkletReady, workletBlobUrl } from './workletLoader'
+
+const NODE_NAME = 'tarnveil-smartnet'
+// Which checkpoint the Smart mode («Умное») runs. stage3 was trained and scored on scenes whose
+// median ratio was -5.4 dB - the noise louder than the speaker - a regime a call
+// never reaches; measured at a realistic ratio it made noise under speech worse
+// by 2.2 dB. This one is trained on realistic ratios with the transient peaks
+// left alone, on 25 hours of clean speech rather than 1.6, and at 8.5M
+// parameters rather than 1.5M - the width was what mattered. Measured on real
+// recordings against the shipped stage3: keyboard clicks 1.8 -> 6.8 dB, breath
+// 0.2 -> 11.8 dB, past DeepFilterNet 3's 9.3 while leaving the voice alone
+// (0.00 dB against its -1.18). The same corpus at the old width scored 2.8 and
+// 0.1: capacity, not data, was the ceiling. Mouse clicks measure 6.6 dB on
+// clips it never trained on - the corpus gained a real mouse class here, where
+// before it held one recording.
+//
+// Every transient in the corpus had been recorded a hand's width from a
+// microphone, so a click from across the room was a sound the model had never
+// met - reported as a mouse that is suppressed up close and audible further
+// away. Convolving the transient tracks with 72 measured room responses, one
+// to fifteen feet, moved keyboard clicks 6.8 -> 8.8 dB and breath 11.8 -> 13.0.
+//
+// Mining the corpus for what the previous model kept failing on found no weak
+// ingredient: every category of click scored within 2.8 dB of every other, flat
+// against level and against how far the speaker sat above the noise. What it
+// found instead was a tail - about one scene in ten where the model does
+// nothing at all - spread evenly through all of them, which says the difficulty
+// is in how a click happens to land on a phoneme rather than in any sound the
+// corpus is short of. Weighting those examples as they arrive, by the model's
+// own error on the frames where a click sits on top of speech, moved the
+// keyboard under speech 2.6 -> 3.3 dB, in pauses 7.9 -> 8.9, breath 13.0 ->
+// 13.3, and lifted the worst tenth of scenes 0.59 -> 0.77, without costing the
+// voice (+0.04 -> +0.01 dB).
+//
+// The control matters more than the numbers: the same 24k steps from the same
+// parent with the corpus and loss untouched made the real recordings clearly
+// worse - keyboard 2.6 -> 0.9, breath 13.0 -> 9.9 - while still improving on
+// the generator's own scenes. Training longer overfits the scene generator, and
+// the generator's metric cannot see it happening. Judge on the recordings.
+//
+// Raising the share of room-convolved transients from 45 to 70 % was the other
+// half of this run and it failed at what it was for: a keyboard heard across a
+// room still scores 1.5 dB under the same keyboard up close, exactly as before.
+// Distance is not a shortage of examples, and why it costs what it does is not
+// yet known.
+//
+// Cost, measured on the wasm build the worker runs rather than guessed from
+// native timings: 3.9 ms per frame, 4.5 ms at the 95th, against a 10 ms hop -
+// unchanged, the architecture is the same. Comfortable on a desktop; a phone is
+// a different machine and this has not been measured there. The narrower x2
+// (4.3M, 2.2 ms, half the file) is kept beside it in smartnet-assets, as are
+// the older models.
+export const SMARTNET_MODEL = 'smartnet-v7-hardmine'
+const READY_TIMEOUT_MS = 20_000
+const CHANNEL_TIMEOUT_MS = 5_000
+const IDLE_WORKER_TTL_MS = 60_000
+const registered = new WeakSet<BaseAudioContext>()
+
+let idleWorker: Worker | null = null
+let idleWorkerTimer: ReturnType<typeof setTimeout> | null = null
+
+function dropIdleWorker(): void {
+  if (idleWorkerTimer) clearTimeout(idleWorkerTimer)
+  idleWorkerTimer = null
+  idleWorker?.terminate()
+  idleWorker = null
+}
+
+function parkWorker(worker: Worker): void {
+  worker.onmessage = null
+  if (idleWorker) {
+    worker.terminate()
+    return
+  }
+  idleWorker = worker
+  idleWorkerTimer = setTimeout(dropIdleWorker, IDLE_WORKER_TTL_MS)
+}
+
+function takeIdleWorker(): Worker | null {
+  const worker = idleWorker
+  if (!worker) return null
+  idleWorker = null
+  if (idleWorkerTimer) clearTimeout(idleWorkerTimer)
+  idleWorkerTimer = null
+  worker.postMessage({ type: 'reset' })
+  return worker
+}
+
+function runtimeOrigin(): string {
+  // Electron/Tauri development still renders from Vite. Use that origin so a
+  // locally trained model can be tested without publishing it first.
+  return import.meta.env.DEV ? window.location.origin : appOrigin()
+}
+
+export interface SmartNetNode {
+  node: AudioWorkletNode
+  onFailure(listener: (reason: SmartNetRuntimeFailureReason) => void): () => void
+  dispose(): void
+}
+
+export type SmartNetRuntimeFailureReason =
+  | 'overrun'
+  | 'inference'
+  | 'startup-timeout'
+  | 'unknown'
+
+function runtimeFailureReason(value: unknown): SmartNetRuntimeFailureReason {
+  return value === 'overrun' || value === 'inference' || value === 'startup-timeout'
+    ? value
+    : 'unknown'
+}
+
+export async function createSmartNetNode(ctx: BaseAudioContext): Promise<SmartNetNode | null> {
+  if (ctx.sampleRate !== SMARTNET_RATE || typeof AudioWorkletNode === 'undefined' || !ctx.audioWorklet) {
+    return null
+  }
+  let worker: Worker | null = null
+  try {
+    if (!registered.has(ctx)) {
+      await ctx.audioWorklet.addModule(await workletBlobUrl(workletUrl))
+      registered.add(ctx)
+    }
+    const node = new AudioWorkletNode(ctx, NODE_NAME, {
+      numberOfInputs: 1,
+      numberOfOutputs: 1,
+      outputChannelCount: [1],
+    })
+    if (!await waitForWorkletReady(node, 5_000)) {
+      node.disconnect()
+      return null
+    }
+
+    worker = takeIdleWorker()
+    if (!worker) {
+      worker = new Worker(new URL('./smartnetWorker.ts', import.meta.url), { type: 'module' })
+      const modelReady = new Promise<boolean>((resolve) => {
+        const timer = setTimeout(() => resolve(false), READY_TIMEOUT_MS)
+        worker!.onmessage = (event: MessageEvent) => {
+          const data = event.data as { type?: string }
+          if (data?.type === 'ready') {
+            clearTimeout(timer)
+            resolve(true)
+          } else if (data?.type === 'error') {
+            clearTimeout(timer)
+            resolve(false)
+          }
+        }
+      })
+      const origin = runtimeOrigin()
+      worker.postMessage({
+        type: 'init',
+        modelUrl: `${origin}/smartnet/${SMARTNET_MODEL}.onnx`,
+        ortBase: `${origin}/gtcrn/ort/`,
+      })
+      if (!await modelReady) {
+        worker.terminate()
+        node.disconnect()
+        return null
+      }
+    }
+
+    const activeWorker = worker
+    const failureListeners = new Set<(reason: SmartNetRuntimeFailureReason) => void>()
+    let runtimeFailed = false
+    let failureReason: SmartNetRuntimeFailureReason = 'unknown'
+    let disposed = false
+    const notifyFailure = (reason: unknown) => {
+      if (runtimeFailed || disposed) return
+      runtimeFailed = true
+      failureReason = runtimeFailureReason(reason)
+      for (const listener of failureListeners) listener(failureReason)
+    }
+
+    const channel = new MessageChannel()
+    let workletConnected = false
+    let workerConnected = false
+    let finishChannel: ((ready: boolean) => void) | null = null
+    const channelReady = new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => {
+        finishChannel = null
+        resolve(false)
+      }, CHANNEL_TIMEOUT_MS)
+      finishChannel = (ready) => {
+        clearTimeout(timer)
+        finishChannel = null
+        resolve(ready)
+      }
+    })
+    const confirmChannel = () => {
+      if (workletConnected && workerConnected) finishChannel?.(true)
+    }
+    node.port.onmessage = (event: MessageEvent) => {
+      const data = event.data as { type?: string; reason?: unknown }
+      if (data?.type === 'channel-ready') {
+        workletConnected = true
+        confirmChannel()
+      } else if (data?.type === 'runtime-failure') notifyFailure(data.reason)
+    }
+    activeWorker.onmessage = (event: MessageEvent) => {
+      const data = event.data as { type?: string; reason?: unknown }
+      if (data?.type === 'channel-ready') {
+        workerConnected = true
+        confirmChannel()
+      } else if (data?.type === 'runtime-failure') notifyFailure(data.reason)
+    }
+    activeWorker.postMessage({ type: 'connect', port: channel.port1 }, [channel.port1])
+    node.port.postMessage({ type: 'connect', port: channel.port2 }, [channel.port2])
+    if (!await channelReady) {
+      node.port.onmessage = null
+      activeWorker.onmessage = null
+      activeWorker.terminate()
+      node.disconnect()
+      return null
+    }
+
+    return {
+      node,
+      onFailure(listener) {
+        failureListeners.add(listener)
+        if (runtimeFailed) queueMicrotask(() => listener(failureReason))
+        return () => failureListeners.delete(listener)
+      },
+      dispose() {
+        disposed = true
+        failureListeners.clear()
+        node.port.onmessage = null
+        node.disconnect()
+        parkWorker(activeWorker)
+      },
+    }
+  } catch {
+    worker?.terminate()
+    return null
+  }
+}

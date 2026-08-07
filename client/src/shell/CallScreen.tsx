@@ -28,7 +28,7 @@ function qualityInfo(q: string | null): { label: string; cls: string } {
 const CALL_NOISE_MODES: { value: NoiseSuppressionMode; label: string }[] = [
   { value: 'off', label: 'Выкл' },
   { value: 'browser', label: 'Обычное' },
-  { value: 'neural', label: 'Умное' },
+  { value: 'smartnet', label: 'Умное' },
   { value: 'deep', label: 'Сильное' },
 ]
 
@@ -521,6 +521,9 @@ export default function CallScreen() {
     if (ap.noiseSuppression === 'deep') return v.noiseSuppressor
       ? 'Сильный нейрофильтр работает и убирает стук и щелчки.'
       : 'Максимальная очистка, но выше нагрузка на процессор и задержка.'
+    if (ap.noiseSuppression === 'smartnet') return v.noiseSuppressor
+      ? 'Наша SmartNet работает без RNNoise и GTCRN.'
+      : 'Экспериментальная собственная модель для сравнения с «Умным».'
     return v.noiseSuppressor
       ? 'Умный нейрофильтр работает.'
       : 'Умная очистка речи с умеренной нагрузкой на процессор.'

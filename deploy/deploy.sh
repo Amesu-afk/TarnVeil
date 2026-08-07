@@ -26,18 +26,31 @@ fi
 COMMIT=$(git -C "$ROOT" rev-parse --short HEAD)
 echo "== Деплой коммита $COMMIT на $SITE =="
 
-# GTCRN-модель и wasm-рантайм намеренно не лежат в Git и не входят в установщики.
-# Без них «Умное» шумоподавление молча откатится на браузерное, поэтому релиз не должен
+# Рантайм onnxruntime намеренно не лежит в Git и не входит в установщики. Без него
+# «Умное» шумоподавление молча откатится на браузерное, поэтому релиз не должен
 # продолжаться с пустой папкой ассетов.
 GTCRN_ASSETS="$ROOT/client/gtcrn-assets"
 for asset in \
   gtcrn_simple.onnx \
   gtcrn_simple.onnx.br \
+  nearfield_refiner.onnx \
+  nearfield_refiner.onnx.br \
+  rnnoise.mjs \
+  rnnoise.wasm \
+  rnnoise.wasm.br \
   ort/ort-wasm-simd-threaded.mjs \
   ort/ort-wasm-simd-threaded.wasm \
   ort/ort-wasm-simd-threaded.wasm.br; do
   [ -f "$GTCRN_ASSETS/$asset" ] || fail "нет $GTCRN_ASSETS/$asset; запусти npm --prefix client run gtcrn:assets"
 done
+
+# Наша модель — тоже вне git, и она ЕДИНСТВЕННОЕ, чем работает режим по умолчанию.
+# Имя берём из клиента, чтобы смена чекпоинта не разошлась с тем, что уезжает на сервер.
+SMARTNET_ASSETS="$ROOT/client/smartnet-assets"
+SMARTNET_MODEL=$(sed -n "s/^export const SMARTNET_MODEL = '\(.*\)'.*//p" "$ROOT/client/src/lib/smartnet.ts")
+[ -n "$SMARTNET_MODEL" ] || fail "не удалось прочитать SMARTNET_MODEL из client/src/lib/smartnet.ts"
+[ -f "$SMARTNET_ASSETS/$SMARTNET_MODEL.onnx" ]   || fail "нет $SMARTNET_ASSETS/$SMARTNET_MODEL.onnx — «Умное» шумоподавление на проде не заработает"
+echo "-- модель шумоподавления: $SMARTNET_MODEL ($(du -h "$SMARTNET_ASSETS/$SMARTNET_MODEL.onnx" | cut -f1))"
 
 echo "== [1/6] Локальные проверки типов и тесты =="
 (cd "$ROOT/server" && npm run typecheck)
@@ -66,6 +79,8 @@ git -C "$ROOT" ls-files | ssh -i "$SSH_KEY" "$HOST" "cat > $APP/.tracked-files"
 scp -i "$SSH_KEY" "$MEDIA_BINARY" "$HOST:/tmp/tarnmedia.new"
 # Ассеты живут вне git archive, но являются обязательной частью этого релиза.
 tar -cf - -C "$GTCRN_ASSETS" . | ssh -i "$SSH_KEY" "$HOST" "mkdir -p $APP/server/gtcrn && tar xf - -C $APP/server/gtcrn"
+# Только текущий чекпоинт: в папке лежат все прежние (177 МБ), на сервере нужен один.
+tar -cf - -C "$SMARTNET_ASSETS" "$SMARTNET_MODEL.onnx"   | ssh -i "$SSH_KEY" "$HOST" "mkdir -p $APP/server/smartnet && tar xf - -C $APP/server/smartnet"
 
 echo "== [4/6] Сборка, миграции и рестарт на сервере =="
 ssh -i "$SSH_KEY" "$HOST" bash -s <<'REMOTE'
@@ -167,6 +182,9 @@ done
 
 for GTCRN_ASSET in \
   '/gtcrn/gtcrn_simple.onnx' \
+  '/gtcrn/nearfield_refiner.onnx' \
+  '/gtcrn/rnnoise.mjs' \
+  '/gtcrn/rnnoise.wasm' \
   '/gtcrn/ort/ort-wasm-simd-threaded.mjs' \
   '/gtcrn/ort/ort-wasm-simd-threaded.wasm'; do
   GTCRN_CODE=$(curl -fsSI -o /dev/null -w '%{http_code}' "$SITE$GTCRN_ASSET" || true)

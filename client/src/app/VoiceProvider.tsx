@@ -52,6 +52,9 @@ interface VoiceCtxValue {
   // Нейросетевой шумодав: null — режим не выбран, true — работает, false — выбран, но
   // среда не потянула (тогда микрофон захвачен с браузерным шумодавом).
   noiseSuppressor: boolean | null
+  // Отдельный transient-фильтр щелчков: null — выключен, true — AudioWorklet работает,
+  // false — тумблер включён, но узел на этом устройстве не поднялся.
+  clickSuppressor: boolean | null
   participants: CallParticipant[]
   speaking: Set<string>
   // видео / демонстрация экрана / качество
@@ -109,8 +112,8 @@ const DEFAULT_AUDIO_PROCESSING: AudioProcessing = {
   // не существует — а разница слышна каждому собеседнику. Не 'deep': тот тянет 24 МБ
   // ассетов и заметно тяжелее, его выбирают осознанно.
   // Если среда не потянет (нет AudioWorklet, не та частота, ассеты не загрузились),
-  // createGtcrnNode вернёт null и транспорт сам откатится на браузерный.
-  noiseSuppression: 'neural',
+  // createSmartNetNode вернёт null и транспорт сам откатится на браузерный.
+  noiseSuppression: 'smartnet',
   autoGainControl: true,
   // Гейт «только мой голос» — по умолчанию выключен, в отличие от шумодава. Шумодав
   // ошибается в сторону «шум остался», а гейт — в сторону «твоя тихая фраза стала
@@ -130,7 +133,7 @@ const DEFAULT_AUDIO_PROCESSING: AudioProcessing = {
 
 // Прежний дефолт. Тем, кто его никогда не менял, поднимаем режим до нейросетевого
 // один раз: в хранилище лежит ровно то же значение, что ставилось молча по умолчанию,
-// и отличить его от осознанного выбора нельзя. Флаг не даёт вернуть 'neural' тому,
+// и отличить его от осознанного выбора нельзя. Флаг не даёт вернуть «умное» тому,
 // кто после миграции сам предпочёл браузерный.
 const PREVIOUS_DEFAULT_NS: NoiseSuppressionMode = 'browser'
 const NS_DEFAULT_MIGRATION_KEY = 'audioProcessing.neuralDefault'
@@ -160,14 +163,15 @@ function normalizeAudioProcessing(processing: AudioProcessing): AudioProcessing 
 // (браузерный) и rnnoise (нейросетевой) — их можно было включить одновременно.
 // Разворачиваем старую пару в один режим, отдавая приоритет нейросетевому.
 function migrateNoiseSuppression(stored: unknown, rnnoise: unknown): NoiseSuppressionMode {
-  if (stored === 'off' || stored === 'browser' || stored === 'neural' || stored === 'deep') {
+  if (stored === 'off' || stored === 'browser' || stored === 'smartnet' || stored === 'deep') {
     return stored
   }
-  // Тестовый режим 'gtcrn' прожил один день (2026-07-30…31) и стал самим 'neural':
-  // RNNoise под этим именем заменён на GTCRN. У тех, кто успел его выбрать, в хранилище
-  // осталось старое значение — переводим молча, режим для них тот же самый.
-  if (stored === 'gtcrn') return 'neural'
-  if (rnnoise === true) return 'neural'
+  // Все прежние имена «умного» ведут в 'smartnet' — единственный оставшийся умный режим.
+  // 'neural' — каскад RNNoise + GTCRN, проигравший сравнение и убранный; 'gtcrn' — его
+  // же однодневное имя (2026-07-30…31); rnnoise: true — ещё более ранняя пара флагов.
+  // Ни одному из них уже нечего включать, а молчаливый откат на браузерный означал бы
+  // для человека, выбравшего «умное», тихую потерю того, что он выбрал.
+  if (stored === 'neural' || stored === 'gtcrn' || rnnoise === true) return 'smartnet'
   if (stored === false) return 'off'
   // Ничего сохранённого (или мусор) — это новый пользователь, ему полагается
   // текущий дефолт. Раньше здесь стояло 'browser', и зашитый тут прежний дефолт
@@ -231,7 +235,7 @@ function readVoiceTuning(): VoiceTuning {
 
 export function VoiceProvider({ children }: { children: ReactNode }) {
   const { token, user } = useAppCtx()
-  const { socket, servers } = useAppData()
+  const { socket, servers, nameOf } = useAppData()
 
   const [voiceChannelId, setVoiceChannelId] = useState<string | null>(null)
   const [voiceLabel, setVoiceLabel] = useState('')
@@ -343,11 +347,33 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const spatial = useSpatial(socket, voiceChannelId, user.id, v.setSpatialGains, v.isConnected)
 
   // --- голосовые каналы ---
+  // Личный звонок и голосовая комната — это один микрофон и одна медиа-комната: войти во
+  // вторую, не выйдя из первой, нельзя. Раньше вход в комнату молча уводил туда звук, а
+  // звонок оставался «живым» и в интерфейсе, и на сервере: собеседник висел в опустевшей
+  // комнате, а мы для всех остальных числились занятыми (call_unavailable: busy).
+  // Возвращает false, если пользователь передумал выходить из звонка.
+  function endCallBeforeRoom(): boolean {
+    if (!callPeer) return true
+    if (!window.confirm(`Сейчас идёт звонок с ${nameOf(callPeer)}. Завершить его и войти в голосовую комнату?`)) {
+      return false
+    }
+    // Комнату звонка берём ДО переключения: сервер снимает нас именно с неё.
+    if (callStatus === 'outgoing') {
+      socket?.emit('call_cancel', { toUserId: callPeer.id, room: voiceChannelId })
+    } else {
+      socket?.emit('call_end', { toUserId: callPeer.id, room: voiceChannelId })
+    }
+    endCallLocal()
+    setVoiceLabel('')
+    return true
+  }
+
   function joinChannel(channelId: string, label: string) {
     if (!socket?.connected) {
       alert('Нет связи с сервером')
       return
     }
+    if (!endCallBeforeRoom()) return
     socket.timeout(5000).emit('voice_join', channelId, (error: Error | null, result?: MediaJoinAck) => {
       if (error || !result?.ok) {
         alert(result && !result.ok ? result.error : 'Сервер не подтвердил вход в голосовую комнату')
@@ -365,6 +391,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       alert('Нет связи с сервером')
       return
     }
+    if (!endCallBeforeRoom()) return
     socket.timeout(5000).emit(
       'spatial_join',
       { room: roomId, x: 0.5, y: 0.5 },
@@ -554,6 +581,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     micError: v.micError,
     feedbackGuard: v.feedbackGuard,
     noiseSuppressor: v.noiseSuppressor,
+    clickSuppressor: v.clickSuppressor,
     participants,
     speaking: v.speaking,
     cameraOn: v.cameraOn,

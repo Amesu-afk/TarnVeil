@@ -63,6 +63,7 @@ const mockVoice = {
   },
   setAudioProcessing: vi.fn(),
   noiseSuppressor: null,
+  clickSuppressor: null,
 }
 
 vi.mock('../app/AppContext', () => ({
@@ -164,7 +165,7 @@ describe('CallScreen - кнопка открытия чата в личном з
     fireEvent.click(screen.getByRole('button', { name: 'Умное' }))
     expect(mockVoice.setAudioProcessing).toHaveBeenCalledWith({
       echoCancellation: true,
-      noiseSuppression: 'neural',
+      noiseSuppression: 'smartnet',
       autoGainControl: true,
     })
   })

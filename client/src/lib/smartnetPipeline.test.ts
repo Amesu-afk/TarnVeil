@@ -1,0 +1,57 @@
+import { describe, expect, it } from 'vitest'
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import * as ort from 'onnxruntime-web/wasm'
+import { SMARTNET_BINS } from './smartnetDsp'
+import { SMARTNET_MODEL } from './smartnet'
+
+// The contract is only worth checking against the checkpoint actually shipped,
+// so this follows the client instead of naming a file of its own.
+const MODEL = join(process.cwd(), 'smartnet-assets', `${SMARTNET_MODEL}.onnx`)
+const READY = existsSync(MODEL)
+
+function finite(values: Float32Array<ArrayBufferLike>): boolean {
+  for (const value of values) if (!Number.isFinite(value)) return false
+  return true
+}
+
+describe('SmartNet streaming ONNX contract', () => {
+  it.skipIf(!READY)('runs consecutive frames and returns recurrent state', async () => {
+    ort.env.wasm.wasmPaths = pathToFileURL(
+      join(process.cwd(), 'node_modules', 'onnxruntime-web', 'dist') + '/',
+    ).href
+    ort.env.wasm.numThreads = 1
+    ort.env.logLevel = 'error'
+    const session = await ort.InferenceSession.create(readFileSync(MODEL))
+    // The recurrent width comes from the model, the way the worker reads it.
+    // Writing it here as a number turns a checkpoint swap into a silent
+    // mismatch rather than a failure.
+    const meta = session.inputMetadata[session.inputNames.indexOf('hidden')]
+    const shape = 'shape' in meta ? meta.shape : []
+    const hiddenSize = shape[shape.length - 1]
+    expect(typeof hiddenSize).toBe('number')
+    let hidden: Float32Array<ArrayBufferLike> = new Float32Array(hiddenSize as number)
+    let previous: Float32Array<ArrayBufferLike> = new Float32Array(SMARTNET_BINS)
+
+    for (let frame = 0; frame < 12; frame++) {
+      const spectrum = new Float32Array(SMARTNET_BINS * 2)
+      for (let i = 0; i < spectrum.length; i++) {
+        spectrum[i] = Math.sin((frame * spectrum.length + i) * 0.013) * 0.08
+      }
+      const outputs = await session.run({
+        spectrum: new ort.Tensor('float32', spectrum, [1, 1, SMARTNET_BINS, 2]),
+        hidden: new ort.Tensor('float32', hidden, [1, 1, hiddenSize as number]),
+        previous_log_magnitude: new ort.Tensor('float32', previous, [1, SMARTNET_BINS]),
+      })
+      hidden = outputs.hidden_out.data as Float32Array<ArrayBufferLike>
+      previous = outputs.log_magnitude_out.data as Float32Array<ArrayBufferLike>
+      expect(outputs.enhanced.dims).toEqual([1, 1, SMARTNET_BINS, 2])
+      expect(outputs.hidden_out.dims).toEqual([1, 1, hiddenSize])
+      expect(outputs.log_magnitude_out.dims).toEqual([1, SMARTNET_BINS])
+      expect(finite(outputs.enhanced.data as Float32Array<ArrayBufferLike>)).toBe(true)
+      expect(finite(hidden)).toBe(true)
+      expect(finite(previous)).toBe(true)
+    }
+  }, 120_000)
+})

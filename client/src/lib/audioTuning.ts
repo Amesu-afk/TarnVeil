@@ -7,24 +7,56 @@
 // та обучена на сыром шуме: на выходе металлический призвук и съеденные хвосты слов,
 // плюс лишний процессор. Поэтому нейросетевые режимы ЗАМЕНЯЮТ браузерный.
 //
-//   'neural' — GTCRN (ICASSP 2024): 48 тыс. параметров, считает комплексную маску по
-//              спектру, поэтому берёт и щелчки под речью. Модель работает на 16 кГц, но
-//              полоса не теряется: всё выше 8 кГц идёт мимо неё вторым путём и
-//              приглушается заодно с её верхним краем (см. HighBandPath в gtcrnDsp.ts).
-//              До 2026-07-31 здесь был RNNoise (полосовые множители, 22 полосы); он
-//              не мог снять щелчок под речью — в этот момент полосы открыты под голос, —
-//              и уступал по DNSMOS при вдвое большей модели, поэтому убран целиком.
-//              Плата за GTCRN — задержка: onnxruntime не запускается в AudioWorklet,
-//              инференс живёт в Worker. Подробности — в gtcrnWorker.ts.
+//   'smartnet' — «Умное», наша полнодиапазонная SmartNet: 48 кГц, окно 20 мс, шаг 10 мс,
+//                собственные веса и потоковое состояние. Заменила прежний каскад
+//                'neural' (RNNoise + GTCRN + near-field refiner) — тот сравнение
+//                проиграл и убран, чтобы не держать два «умных» режима рядом.
+//                Сохранённый выбор 'neural' переносится сюда (см. VoiceProvider).
 //   'deep'   — DeepFilterNet 3: фильтрация по бинам, вытягивает нестационарный шум,
 //              но 24 МБ ассетов и задержка около 40 мс.
 //
 // Оба требуют прогона звука через Web Audio (см. micGraphNeeded).
-export type NoiseSuppressionMode = 'off' | 'browser' | 'neural' | 'deep'
+export type NoiseSuppressionMode = 'off' | 'browser' | 'smartnet' | 'deep'
+export type ClickSuppressionProfile = 'balanced' | 'smart' | 'smartnet-v2' | 'strong'
 
 // Режимы, которые считает нейросеть внутри приложения, а не браузер на захвате.
 export function isNeuralMode(mode: NoiseSuppressionMode): boolean {
-  return mode === 'neural' || mode === 'deep'
+  return mode === 'smartnet' || mode === 'deep'
+}
+
+export function hasIntegratedNoiseFeatures(mode: NoiseSuppressionMode): boolean {
+  return mode === 'smartnet'
+}
+
+// Отдельный transient-фильтр подстраиваем под тот сигнал, который он получает.
+// После GTCRN фон уже очищен, поэтому можно увереннее ловить короткие удары и чуть
+// глубже приглушать их тело. DeepFilterNet получает самый агрессивный профиль, но
+// ставит его до модели (см. clickSuppressorRunsBeforeDenoiser), а браузерный/выключенный
+// тракт оставляем осторожным, чтобы не портить необработанную речь.
+export function clickSuppressionProfile(mode: NoiseSuppressionMode): ClickSuppressionProfile {
+  if (mode === 'deep') return 'strong'
+  if (mode === 'smartnet') return 'smartnet-v2'
+  return 'balanced'
+}
+
+// «Умное» ведёт собственный подавитель ударов (профиль smartnet-v2) и включает его
+// всегда: отдельный тумблер там ничего не решает. Остальные режимы слушаются его.
+export function effectiveClickSuppression(
+  mode: NoiseSuppressionMode,
+  requested: boolean,
+): boolean {
+  if (mode === 'smartnet') return true
+  return requested
+}
+
+// «Умное» само отделяет близкую речь от дальней. Прежняя эвристика по уровню и яркости
+// поверх неё резала бы речь дважды. Остальные режимы сохраняют явный тумблер, включая
+// «Сильное»/DeepFilterNet.
+export function effectiveOwnVoiceGate(
+  mode: NoiseSuppressionMode,
+  requested: boolean,
+): boolean {
+  return !hasIntegratedNoiseFeatures(mode) && requested
 }
 
 export interface AudioProcessingOptions {
@@ -111,7 +143,7 @@ export function clickSuppressorRunsBeforeDenoiser(
   denoiserActive: boolean,
   clickSuppressorActive: boolean,
 ): boolean {
-  return mode === 'deep' && denoiserActive && clickSuppressorActive
+  return (mode === 'deep' || mode === 'smartnet') && denoiserActive && clickSuppressorActive
 }
 
 // forceVoiceProcessing включает эходав/шумодав/АРУ поверх пользовательских настроек:
@@ -148,6 +180,63 @@ export function cameraConstraints(deviceId?: string): MediaTrackConstraints {
 // раньше или позже, чем её видят остальные.
 export const SPEAKING_RMS = 0.035
 export const SPEAKING_HOLD_MS = 480
+
+// Фиксированного порога мало. Замерено на настоящей речи (окно анализатора 42 мс,
+// опрос 25 мс, та же выдержка): при обычном уровне разговора −21 дБFS обводка горит
+// 98 % времени речи, но у тихого микрофона на −33 дБFS уже 80 %, а на −36 дБFS 39 %.
+// Со стороны это и есть «говорю без остановки, а индикация прыгает».
+//
+// Поэтому порог считается от СОБСТВЕННОЙ тишины говорящего: речь — это всегда
+// «заметно громче, чем когда он молчит». Оценка фона ползёт вверх очень медленно
+// (речь её не поднимает) и падает быстро (въехавший гул учитывается за пару секунд).
+// Запас 3 (≈9.5 дБ над собственной тишиной). Замерено на настоящей речи: и 3, и 4
+// дают 99 % ровной обводки на любом уровне, но 3 оставляет больше зазора там, где
+// у говорящего небольшой перепад между слогами.
+export const SPEAKING_FLOOR_MARGIN = 3
+export const SPEAKING_FLOOR_MIN = 0.004
+const FLOOR_RISE_MS = 42_000
+// Падение быстрое: оценка стартует с первого замера, а он вполне может прийтись на
+// пик речи, и до правды её надо довести за секунды, а не за полминуты. 700 мс против
+// 1250 вдвое сокращают этот разогрев и при этом ничего не меняют ни на речи, ни на
+// шуме (замерено); 400 мс уже начинают зажигать обводку от ровного фона.
+const FLOOR_FALL_MS = 700
+
+/** Порог обводки для одного говорящего, подстроенный под его собственный фон.
+ *
+ * Ограничен сверху нынешним SPEAKING_RMS, и это важно: без ограничения в шумной
+ * комнате фон поднимал бы порог ВЫШЕ речи, и обводка ломалась бы там, где сейчас
+ * работает (замерено: речь −21 дБFS при шуме −30 дБFS — 97 % → 56 %). С ограничением
+ * порог умеет только опускаться, поэтому ничего, что зажигается сегодня, не погаснет.
+ */
+export class SpeakingFloor {
+  private floor: number | null = null
+  private lastAt = 0
+  private threshold = SPEAKING_RMS
+
+  /** Обновить оценку фона новым замером и вернуть порог. */
+  update(level: number, now: number): number {
+    if (this.floor === null) {
+      this.floor = level
+    } else {
+      // Опрос своего микрофона идёт вчетверо чаще, чем чужих дорожек, поэтому
+      // сглаживание считается от времени, а не от числа замеров.
+      const elapsed = Math.max(0, Math.min(1000, now - this.lastAt))
+      const tau = level > this.floor ? FLOOR_RISE_MS : FLOOR_FALL_MS
+      this.floor += (level - this.floor) * (1 - Math.exp(-elapsed / tau))
+    }
+    this.lastAt = now
+    this.threshold = Math.min(
+      SPEAKING_RMS,
+      Math.max(this.floor * SPEAKING_FLOOR_MARGIN, SPEAKING_FLOOR_MIN),
+    )
+    return this.threshold
+  }
+
+  /** Последний порог без обновления фона — для второго потребителя того же замера. */
+  current(): number {
+    return this.threshold
+  }
+}
 
 export interface AudioEnergySnapshot {
   energy: number
@@ -191,8 +280,13 @@ export function speakingWithHold(
 // Показывать ли обводку САМОМУ говорящему. Недостаточно «уровень выше порога»: в mute
 // или при закрытом гейте (рация не нажата, активация голосом не сработала) голос наружу
 // не уходит, и обводка обманывала бы — человек думал бы, что его слышат.
-export function selfIsSpeaking(level: number, muted: boolean, gateOpen: boolean): boolean {
-  return !muted && gateOpen && level > SPEAKING_RMS
+export function selfIsSpeaking(
+  level: number,
+  muted: boolean,
+  gateOpen: boolean,
+  threshold = SPEAKING_RMS,
+): boolean {
+  return !muted && gateOpen && level > threshold
 }
 
 // Режим передачи микрофона: открытый, активация голосом, рация.

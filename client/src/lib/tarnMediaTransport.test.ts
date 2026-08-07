@@ -57,6 +57,7 @@ function fakeCapture() {
     denoiserOnFailure: null,
     denoiserFailureUnsubscribe: null,
     clickSuppressor: null,
+    clickSuppressorActive: null as boolean | null,
     clickSuppressorBeforeDenoiser: false,
     inputNoiseHintsDispose: null,
     sourceNode: null,
@@ -163,18 +164,18 @@ describe('TarnMediaTransport microphone restart', () => {
   })
 })
 
-describe('TarnMediaTransport GTCRN runtime fallback', () => {
+describe('TarnMediaTransport: откат «Умного» при сбое в рантайме', () => {
   it('один раз открывает браузерный fallback и честно обновляет состояние', () => {
     const onNoiseSuppressor = vi.fn()
     const transport = new TarnMediaTransport(session, createOptions({
-      audioProcessing: { ...processing, noiseSuppression: 'neural' },
+      audioProcessing: { ...processing, noiseSuppression: 'smartnet' },
       onNoiseSuppressor,
     }))
     const capture = fakeCapture()
     capture.noiseSuppressor = true
     const internal = transport as unknown as {
       microphoneCapture: ReturnType<typeof fakeCapture>
-      gtcrnRuntimeDisabled: boolean
+      smartnetRuntimeDisabled: boolean
       restartMicrophone: ReturnType<typeof vi.fn>
       handleDenoiserRuntimeFailure: (value: ReturnType<typeof fakeCapture>) => void
     }
@@ -184,7 +185,7 @@ describe('TarnMediaTransport GTCRN runtime fallback', () => {
     internal.handleDenoiserRuntimeFailure(capture)
     internal.handleDenoiserRuntimeFailure(capture)
 
-    expect(internal.gtcrnRuntimeDisabled).toBe(true)
+    expect(internal.smartnetRuntimeDisabled).toBe(true)
     expect(capture.noiseSuppressor).toBe(false)
     expect(onNoiseSuppressor).toHaveBeenCalledOnce()
     expect(onNoiseSuppressor).toHaveBeenCalledWith(false)

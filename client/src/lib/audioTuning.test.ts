@@ -4,10 +4,13 @@ import {
   asError,
   audioLevelFromStats,
   browserNoiseSuppression,
+  clickSuppressionProfile,
   clickSuppressorRunsBeforeDenoiser,
   cameraConstraints,
   clampUserVolume,
   configureVoiceLimiter,
+  effectiveClickSuppression,
+  effectiveOwnVoiceGate,
   hasActiveVoiceSession,
   isNeuralMode,
   mediaConstraints,
@@ -118,7 +121,7 @@ describe('standardDeviation как признак акустической за�
 // никогда не работают одновременно, но выключить оба «нечаянно» нельзя.
 describe('выбор шумодава', () => {
   it('различает нейросетевые режимы и остальные', () => {
-    expect(isNeuralMode('neural')).toBe(true)
+    expect(isNeuralMode('smartnet')).toBe(true)
     expect(isNeuralMode('deep')).toBe(true)
     expect(isNeuralMode('browser')).toBe(false)
     expect(isNeuralMode('off')).toBe(false)
@@ -136,14 +139,15 @@ describe('выбор шумодава', () => {
 
   // Ради этого всё и затевалось: два подавителя подряд давали металлический призвук.
   it('поднявшаяся нейросеть гасит браузерный — двойной обработки не будет', () => {
-    expect(browserNoiseSuppression('neural', true)).toBe(false)
+    expect(browserNoiseSuppression('smartnet', true)).toBe(false)
     expect(browserNoiseSuppression('deep', true)).toBe(false)
   })
 
   // Иначе неподнявшийся wasm (или недокачанные 24 МБ ассетов DFN3) оставил бы человека
   // вообще без шумоподавления.
   it('не поднявшаяся нейросеть откатывается на браузерный', () => {
-    expect(browserNoiseSuppression('neural', false)).toBe(true)
+    expect(browserNoiseSuppression('smartnet', false)).toBe(true)
+    expect(browserNoiseSuppression('smartnet', false)).toBe(true)
     expect(browserNoiseSuppression('deep', false)).toBe(true)
   })
 })
@@ -165,7 +169,7 @@ describe('mediaConstraints', () => {
   it('при работающей нейросети не просит браузерное шумоподавление', () => {
     const processing: AudioProcessingOptions = {
       echoCancellation: true,
-      noiseSuppression: 'neural',
+      noiseSuppression: 'smartnet',
       autoGainControl: true,
       ownVoiceOnly: false,
       clickSuppression: false,
@@ -201,14 +205,47 @@ describe('mediaConstraints', () => {
 })
 
 describe('порядок подавителя щелчков', () => {
-  it('ставит его перед DeepFilterNet, чтобы модель не размыла фронт клика', () => {
-    expect(clickSuppressorRunsBeforeDenoiser('deep', true, true)).toBe(true)
+  it('каждому тракту свой профиль', () => {
+    expect(clickSuppressionProfile('off')).toBe('balanced')
+    expect(clickSuppressionProfile('browser')).toBe('balanced')
+    expect(clickSuppressionProfile('smartnet')).toBe('smartnet-v2')
+    expect(clickSuppressionProfile('deep')).toBe('strong')
   })
 
-  it('сохраняет обработку после GTCRN и не меняет тракт без живых узлов', () => {
-    expect(clickSuppressorRunsBeforeDenoiser('neural', true, true)).toBe(false)
+  it('ставит его перед моделью, чтобы она не размыла фронт клика', () => {
+    // Оба нейросетевых тракта: DeepFilterNet сглаживает фронт, а у «Умного» окно 20 мс
+    // с шагом 10 — удар в 2.8 мс маска целиком не вырежет, его надо снять раньше.
+    expect(clickSuppressorRunsBeforeDenoiser('deep', true, true)).toBe(true)
+    expect(clickSuppressorRunsBeforeDenoiser('smartnet', true, true)).toBe(true)
+  })
+
+  it('без живых узлов порядок не меняем', () => {
     expect(clickSuppressorRunsBeforeDenoiser('deep', false, true)).toBe(false)
     expect(clickSuppressorRunsBeforeDenoiser('deep', true, false)).toBe(false)
+    expect(clickSuppressorRunsBeforeDenoiser('browser', true, true)).toBe(false)
+  })
+})
+
+describe('что «Умное» берёт на себя', () => {
+  it('подавитель щелчков включён всегда, тумблер там ничего не решает', () => {
+    expect(effectiveClickSuppression('smartnet', false)).toBe(true)
+    expect(effectiveClickSuppression('smartnet', true)).toBe(true)
+  })
+
+  it('остальные режимы слушаются тумблера', () => {
+    expect(effectiveClickSuppression('deep', false)).toBe(false)
+    expect(effectiveClickSuppression('deep', true)).toBe(true)
+    expect(effectiveClickSuppression('browser', false)).toBe(false)
+    expect(effectiveClickSuppression('browser', true)).toBe(true)
+  })
+
+  it('прежний гейт по расстоянию заменён только в «Умном»', () => {
+    // Своя близкая речь отделяется внутри модели; старая эвристика по уровню и
+    // яркости поверх неё резала бы речь дважды.
+    expect(effectiveOwnVoiceGate('smartnet', true)).toBe(false)
+    expect(effectiveOwnVoiceGate('smartnet', false)).toBe(false)
+    expect(effectiveOwnVoiceGate('deep', true)).toBe(true)
+    expect(effectiveOwnVoiceGate('browser', true)).toBe(true)
   })
 })
 

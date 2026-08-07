@@ -28,6 +28,7 @@ import { gifRoutes } from './routes/gifs'
 import { emojiRoutes } from './routes/emoji'
 import { versionRoutes } from './routes/version'
 import { securityAlertRoutes } from './routes/securityAlerts'
+import { welcomeRoutes } from './routes/welcome'
 import { setupSocket } from './socket'
 import { uploadsGuard } from './lib/uploadsAcl'
 import fastifyStatic from '@fastify/static'
@@ -145,6 +146,7 @@ export async function buildApp() {
   fastify.register(emojiRoutes) // /emoji/<кодпоинты>.png (Apple-эмодзи, кэш-прокси к jsDelivr)
   fastify.register(versionRoutes) // /version (версия и коммит сборки — «О приложении»)
   fastify.register(securityAlertRoutes) // /security-alerts (вход с нового устройства)
+  fastify.register(welcomeRoutes) // /welcome, /welcome/join (экран первого входа)
 
   // Раздаём загруженные вложения по /uploads/<имя>. Папка должна существовать до регистрации.
   // Раздача ПРИВАТНАЯ: uploadsGuard пускает только с валидным медиа-токеном (?t=) и правами
@@ -211,6 +213,20 @@ export async function buildApp() {
   fastify.register(fastifyStatic, {
     root: GTCRN_DIR,
     prefix: '/gtcrn/',
+    decorateReply: false,
+    preCompressed: true,
+    maxAge: 31536000000, // 365 дней
+    immutable: true
+  })
+
+  // Наша модель шумоподавления («Умное»). Раздаётся отдельно от /gtcrn/, хотя рантайм
+  // onnxruntime воркер берёт именно оттуда: сама модель тяжёлая (33 МБ) и меняется от
+  // релиза к релизу, а рантайм — нет. Папка вне git, кладётся деплоем.
+  const SMARTNET_DIR = join(process.cwd(), 'smartnet')
+  if (!existsSync(SMARTNET_DIR)) mkdirSync(SMARTNET_DIR, { recursive: true })
+  fastify.register(fastifyStatic, {
+    root: SMARTNET_DIR,
+    prefix: '/smartnet/',
     decorateReply: false,
     preCompressed: true,
     maxAge: 31536000000, // 365 дней
