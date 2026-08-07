@@ -1,0 +1,421 @@
+/* ===== Экран первого входа (десктоп). Префикс wc-. =====
+   Живёт рядом с home.css и повторяет его каркас (две колонки, та же плотность),
+   чтобы переход «приветствие → обычная главная» не выглядел сменой приложения. */
+
+.page-3col.no-left.wc-shell {
+  grid-template-columns: minmax(0, 1fr) clamp(340px, 24.2vw, 418px);
+}
+@media (max-width: 1080px) {
+  .page-3col.no-left.wc-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.page-center.wc-center {
+  padding: 44px 76px 40px 52px;
+}
+.wc-shell .page-right {
+  margin: 20px 0 28px;
+  padding: var(--sp-5);
+}
+.wc-shell .page-right:not(.open) {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+:root:not([data-theme='light']) .wc-shell .page-right:not(.open) {
+  background: transparent;
+  box-shadow: none;
+}
+
+/* --- Приветствие --- */
+.wc-greet h1 {
+  font-size: 44px;
+  font-weight: 800;
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+  color: var(--text-bright);
+}
+.wc-greet p {
+  margin: 10px 0 var(--sp-6);
+  font-size: var(--fs-lg);
+  color: var(--text-muted);
+}
+.emoji-img.wc-greet-wave {
+  width: 38px;
+  height: 38px;
+  margin-left: 8px;
+  vertical-align: -0.1em;
+}
+
+/* --- Карточка-предупреждение (гостевой профиль / код восстановления) --- */
+.wc-alert {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-6);
+  padding: 26px 30px;
+  margin-bottom: var(--sp-8);
+  background:
+    radial-gradient(120% 140% at 12% 0%, var(--brand-bg-tint) 0%, transparent 62%),
+    var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-xl);
+}
+.wc-alert-ghost {
+  flex: none;
+}
+.wc-alert-body {
+  min-width: 0;
+}
+.wc-alert h2 {
+  max-width: 460px;
+  font-size: 23px;
+  font-weight: 700;
+  line-height: 1.28;
+  color: var(--text-bright);
+}
+.wc-alert-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 18px;
+  padding: 13px 26px;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  color: var(--brand-contrast);
+  background: var(--brand-grad);
+  border: 1px solid var(--brand-control-border);
+  border-radius: var(--r-md);
+  box-shadow: var(--brand-control-shadow);
+  cursor: pointer;
+  transition: background 0.14s, box-shadow 0.14s;
+}
+.wc-alert-btn:hover {
+  background: var(--brand-grad-hover);
+  box-shadow: var(--brand-control-shadow-hover);
+}
+
+/* --- Три шага --- */
+.wc-sec-title {
+  margin-bottom: var(--sp-5);
+  font-size: var(--fs-xl);
+  font-weight: 700;
+  color: var(--text-bright);
+}
+.wc-steps {
+  display: flex;
+  list-style: none;
+  margin: 0 0 var(--sp-8);
+  padding: 0;
+}
+.wc-step {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+/* Пунктир между кружками: тянем от центра предыдущего шага к центру текущего */
+.wc-step + .wc-step::before {
+  content: '';
+  position: absolute;
+  top: 21px;
+  right: 50%;
+  left: -50%;
+  border-top: 1.5px dashed var(--line-strong);
+}
+.wc-step button {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 0 8px;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.wc-step-num {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  font-size: var(--fs-md);
+  font-weight: 700;
+  color: var(--brand-contrast);
+  background: var(--brand-grad);
+  border: 1px solid var(--brand-control-border);
+  border-radius: 50%;
+  box-shadow: 0 0 0 6px var(--bg);
+  transition: transform 0.14s;
+}
+.wc-step button:hover .wc-step-num {
+  transform: translateY(-2px);
+}
+.wc-step.done .wc-step-num {
+  background: var(--success);
+  border-color: transparent;
+}
+.wc-step-label {
+  /* В подписях шагов есть «\n» — перенос заложен в текст, а не отдан ширине колонки */
+  white-space: pre-line;
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+  color: var(--text-muted);
+  text-align: center;
+}
+.wc-step.done .wc-step-label {
+  color: var(--text);
+}
+
+/* --- Приветственный чат --- */
+.wc-chat {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--sp-3);
+  padding: 20px 24px 20px 8px;
+  margin-bottom: var(--sp-6);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-xl);
+}
+.wc-chat-ghost {
+  flex: none;
+  margin-bottom: -6px;
+}
+.wc-chat-bubble {
+  flex: 1;
+  min-width: 0;
+  padding: 18px 20px;
+  background: var(--surface-2);
+  border-radius: var(--r-lg);
+  border-bottom-left-radius: var(--r-xs);
+}
+.wc-chat-title {
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  color: var(--text-bright);
+}
+.wc-chat-sub {
+  margin-top: 6px;
+  font-size: var(--fs-base);
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+.wc-chat-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  margin-top: 18px;
+}
+.wc-chat-meta {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+.wc-chat-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 20px;
+  font-size: var(--fs-base);
+  font-weight: 600;
+  color: var(--brand-contrast);
+  background: var(--brand-grad);
+  border: 1px solid var(--brand-control-border);
+  border-radius: var(--r-pill);
+  box-shadow: var(--brand-control-shadow);
+  cursor: pointer;
+}
+.wc-chat-btn:hover {
+  background: var(--brand-grad-hover);
+}
+.wc-chat-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.wc-skip {
+  display: block;
+  margin: 0 auto;
+  padding: 6px 10px;
+  background: none;
+  border: 0;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.wc-skip:hover {
+  color: var(--text-bright);
+  text-decoration: underline;
+}
+
+/* --- Правая панель: официальное сообщество --- */
+.wc-comm {
+  margin-bottom: var(--sp-5);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-xl);
+  overflow: hidden;
+}
+.wc-comm-banner {
+  position: relative;
+  height: 128px;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+.wc-comm-banner.empty {
+  display: grid;
+  place-items: center;
+  background: linear-gradient(135deg, #2b1d63 0%, #3a2585 45%, #1c1442 100%);
+}
+.wc-comm-banner-ghost {
+  opacity: 0.55;
+  transform: translateX(26px);
+}
+.wc-comm-badge {
+  position: absolute;
+  left: 20px;
+  bottom: -24px;
+  padding: 4px;
+  background: var(--surface);
+  border-radius: calc(var(--r-lg) + 4px);
+}
+.wc-comm-body {
+  padding: 38px 20px 20px;
+}
+.wc-comm-name {
+  font-size: var(--fs-xl);
+  font-weight: 700;
+  color: var(--text-bright);
+}
+.wc-comm-desc {
+  margin-top: 8px;
+  font-size: var(--fs-base);
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+.wc-comm-members {
+  display: flex;
+  align-items: center;
+  margin: 18px 0;
+}
+.ui-avatar.wc-comm-face {
+  border: 2px solid var(--surface);
+  margin-right: -10px;
+}
+.wc-comm-more {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-left: 14px;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-muted);
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+}
+.wc-comm-join {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  padding: 14px;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  color: var(--brand-contrast);
+  background: var(--brand-grad);
+  border: 1px solid var(--brand-control-border);
+  border-radius: var(--r-md);
+  box-shadow: var(--brand-control-shadow);
+  cursor: pointer;
+}
+.wc-comm-join:hover {
+  background: var(--brand-grad-hover);
+}
+.wc-comm-join:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.wc-error {
+  margin-top: 10px;
+  font-size: var(--fs-xs);
+  color: var(--danger);
+}
+
+/* --- Правая панель: что попробовать --- */
+.wc-try {
+  padding: var(--sp-5);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-xl);
+}
+.wc-try-title {
+  margin-bottom: var(--sp-3);
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  color: var(--text-bright);
+}
+.wc-try-item {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  width: 100%;
+  padding: 12px 8px;
+  background: none;
+  border: 0;
+  border-radius: var(--r-md);
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.14s;
+}
+.wc-try-item:hover {
+  background: var(--surface-2);
+}
+.wc-try-ic {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  color: var(--brand);
+  background: var(--brand-bg-tint);
+  border-radius: var(--r-md);
+}
+.wc-try-text {
+  display: block;
+  flex: 1;
+  min-width: 0;
+}
+.wc-try-name {
+  display: block;
+  font-size: var(--fs-base);
+  font-weight: 600;
+  color: var(--text-bright);
+}
+.wc-try-sub {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+.wc-try-arrow {
+  flex: none;
+  color: var(--text-muted);
+}
+
+/* Узкий десктоп: правая панель уезжает в оверлей, центру нужны поля поскромнее */
+@media (max-width: 1080px) {
+  .page-center.wc-center {
+    padding: 32px 28px 32px 24px;
+  }
+  .wc-greet h1 {
+    font-size: 34px;
+  }
+  .wc-alert {
+    flex-direction: column;
+    align-items: flex-start;
+    text-align: left;
+  }
+}

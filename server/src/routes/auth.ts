@@ -39,6 +39,7 @@ const ME_SELECT = {
   avatarUrl: true,
   isGuest: true,
   isGlobalAdmin: true,
+  welcomeCompletedAt: true,
   mustChangePassword: true,
   notifyDm: true,
   notifyMention: true,

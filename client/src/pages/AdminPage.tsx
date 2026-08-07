@@ -6,7 +6,7 @@ import PageShell from '../components/ui/PageShell'
 import Modal from '../components/ui/Modal'
 import Avatar from '../components/ui/Avatar'
 import { Icon } from '../components/ui/Icon'
-import { api, ApiError } from '../lib/api'
+import { api, ApiError, type AdminServer } from '../lib/api'
 import { issueRecoveryFromEscrow, readSealedRecoveryCode, rewrapEscrowedKey } from '../lib/e2ee'
 import { escrowStoreAvailable, forgetEscrowKey, loadEscrowKey, saveEscrowKey } from '../lib/escrowStore'
 import { cx } from '../lib/ui'
@@ -121,7 +121,9 @@ const ACTION_LABELS: Record<string, string> = {
   delete_user: 'Удаление пользователя',
   reset_password: 'Сброс пароля',
   restore_key: 'Восстановление ключа переписки',
-  resolve_report: 'Закрытие жалобы'
+  resolve_report: 'Закрытие жалобы',
+  mark_official: 'Сообщество отмечено официальным',
+  unmark_official: 'Снята отметка «официальное»'
 }
 
 function generateTemporaryPassword(): string {
@@ -200,7 +202,7 @@ function backupLevel(at: string | null | undefined): 'warn' | 'crit' | undefined
   return undefined
 }
 
-type Tab = 'overview' | 'users' | 'reports' | 'audit' | 'announcements'
+type Tab = 'overview' | 'users' | 'communities' | 'reports' | 'audit' | 'announcements'
 
 // Админ-панель: единое «пространство» для модерации платформы (только для администратора).
 export default function AdminPage() {
@@ -212,6 +214,9 @@ export default function AdminPage() {
   const [users, setUsers] = useState<AdminUser[] | null>(null)
   const [reports, setReports] = useState<ReportItem[] | null>(null)
   const [audit, setAudit] = useState<AuditItem[] | null>(null)
+  // Список сообществ и id того, у которого прямо сейчас переключают отметку «официальное»
+  const [adminServers, setAdminServers] = useState<AdminServer[] | null>(null)
+  const [officialBusy, setOfficialBusy] = useState<string | null>(null)
   const [announcements, setAnnouncements] = useState<AnnouncementItem[] | null>(null)
   const [annTitle, setAnnTitle] = useState('')
   const [annBody, setAnnBody] = useState('')
@@ -277,18 +282,20 @@ export default function AdminPage() {
     if (!user.isAdmin) return
     ;(async () => {
       try {
-        const [u, r, a, s, an] = await Promise.all([
+        const [u, r, a, s, an, srv] = await Promise.all([
           api.adminListUsers(token),
           api.adminListReports(token),
           api.adminAuditLog(token),
           api.adminStats(token),
-          api.listAnnouncements(token)
+          api.listAnnouncements(token),
+          api.adminListServers(token)
         ])
         setUsers(u.users)
         setReports(r.reports)
         setAudit(a.actions)
         setStats(s)
         setAnnouncements(an.announcements)
+        setAdminServers(srv.servers)
       } catch (e) {
         setErr(e instanceof Error ? e.message : 'Не удалось загрузить данные')
       }
@@ -338,6 +345,23 @@ export default function AdminPage() {
       setErr(e instanceof Error ? e.message : 'Не удалось забанить')
     } finally {
       setBanBusy(false)
+    }
+  }
+
+  // Отметка «официальное» — единственная на всю платформу: сервер снимает её с остальных,
+  // и локальный список обязан отразить это сразу, иначе в таблице окажется два «официальных».
+  async function toggleOfficial(s: AdminServer) {
+    if (officialBusy) return
+    setOfficialBusy(s.id)
+    setErr('')
+    try {
+      const next = !s.isOfficial
+      await api.adminSetServerOfficial(s.id, next, token)
+      setAdminServers((prev) => prev?.map((x) => ({ ...x, isOfficial: x.id === s.id ? next : false })) ?? null)
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Не удалось изменить отметку')
+    } finally {
+      setOfficialBusy(null)
     }
   }
 
@@ -692,6 +716,9 @@ export default function AdminPage() {
           <button className={cx('adm-tab', tab === 'users' && 'active')} onClick={() => setTab('users')}>
             Пользователи
           </button>
+          <button className={cx('adm-tab', tab === 'communities' && 'active')} onClick={() => setTab('communities')}>
+            Сообщества
+          </button>
           <button className={cx('adm-tab', tab === 'reports' && 'active')} onClick={() => setTab('reports')}>
             Жалобы {openReports > 0 && <span className="adm-tab-badge">{openReports}</span>}
           </button>
@@ -993,6 +1020,51 @@ export default function AdminPage() {
                     </div>
                   )
                 })}
+              </div>
+            )}
+          </>
+        )}
+
+        {/* --- Сообщества: отметка «официальное» для экрана первого входа --- */}
+        {tab === 'communities' && (
+          <>
+            <div className="adm-note">
+              Официальное сообщество видит новичок на экране первого входа и вступает в него одним
+              кликом, без приглашения. Приветственный чат — закреплённое обсуждение этого
+              сообщества (если закреплённых нет, берём самое живое).
+            </div>
+            {adminServers === null ? (
+              <div className="adm-empty">Загрузка…</div>
+            ) : adminServers.length === 0 ? (
+              <div className="adm-empty">Сообществ пока нет</div>
+            ) : (
+              <div className="adm-list">
+                {adminServers.map((s) => (
+                  <div className="adm-row" key={s.id}>
+                    <Avatar name={s.name} url={s.avatarUrl} size={44} />
+                    <div className="adm-meta">
+                      <div className="adm-name">
+                        {s.name}
+                        {s.isOfficial && <span className="adm-badge official">официальное</span>}
+                      </div>
+                      <div className="adm-sub2">
+                        {s.ownerName} · {s.memberCount}{' '}
+                        {plural(s.memberCount, 'участник', 'участника', 'участников')} · {s.discussionCount}{' '}
+                        {plural(s.discussionCount, 'обсуждение', 'обсуждения', 'обсуждений')}
+                      </div>
+                    </div>
+                    <label className="adm-official-toggle">
+                      <span>Официальное</span>
+                      <input
+                        type="checkbox"
+                        className="toggle-switch"
+                        checked={s.isOfficial}
+                        disabled={officialBusy === s.id}
+                        onChange={() => toggleOfficial(s)}
+                      />
+                    </label>
+                  </div>
+                ))}
               </div>
             )}
           </>

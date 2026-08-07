@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { api, fileUrl, setMediaToken, appOrigin, IS_DESKTOP } from '../lib/api'
 import logoUrl from '../assets/logo-ghost.svg'
 import { bootstrapWithPassword, recoveryCodeFileContents } from '../lib/e2ee'
+import { markRecoveryCodeSaved, markRecoveryCodeShown } from '../lib/recoveryCodeSaved'
 import { Capacitor } from '@capacitor/core'
 
 interface User {
@@ -53,6 +54,7 @@ export default function Login({ onAuth }: Props) {
   const [freshCode, setFreshCode] = useState<{
     code: string
     username: string
+    userId: string
     isNewAccount: boolean
   } | null>(null)
   const [pendingAuth, setPendingAuth] = useState<{ token: string; user: User } | null>(null)
@@ -73,6 +75,7 @@ export default function Login({ onAuth }: Props) {
     link.click()
     link.remove()
     window.setTimeout(() => URL.revokeObjectURL(url), 10_000)
+    markRecoveryCodeSaved(freshCode.userId)
   }
 
   async function submit(e: FormEvent) {
@@ -110,7 +113,16 @@ export default function Login({ onAuth }: Props) {
       // Код показываем ровно один раз и до входа в приложение: на сервере лежит только
       // обёртка, второй раз показать его будет неоткуда.
       if (recoveryCode) {
-        setFreshCode({ code: recoveryCode, username: data.user.username, isNewAccount: mode === 'register' })
+        setFreshCode({
+          code: recoveryCode,
+          username: data.user.username,
+          userId: data.user.id,
+          isNewAccount: mode === 'register'
+        })
+        // Пока не скачал и не скопировал — считаем, что прошёл мимо: «Я сохранил код»
+        // нажимается одним движением, а второго показа не будет. Экран первого входа
+        // по этой отметке напомнит.
+        markRecoveryCodeShown(data.user.id)
         setPendingAuth({ token: data.token, user: data.user })
         return
       }
@@ -172,6 +184,7 @@ export default function Login({ onAuth }: Props) {
                 try {
                   await navigator.clipboard.writeText(freshCode.code)
                   setCodeCopied(true)
+                  markRecoveryCodeSaved(freshCode.userId)
                 } catch {
                   setError('Не удалось скопировать — сохраните код вручную')
                 }

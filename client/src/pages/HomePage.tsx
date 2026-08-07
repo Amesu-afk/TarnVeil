@@ -1,10 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import PageShell from '../components/ui/PageShell'
 import Avatar from '../components/ui/Avatar'
 import ExpandableAvatar from '../components/ui/ExpandableAvatar'
 import EmojiImg from '../components/EmojiImg'
-import OnboardingChecklist from '../components/OnboardingChecklist'
 import { Icon } from '../components/ui/Icon'
 import { cx } from '../lib/ui'
 import { api } from '../lib/api'
@@ -14,8 +13,14 @@ import { useAppCtx } from '../app/AppContext'
 import { useAppData, type Conversation } from '../app/AppData'
 import { useVoiceCtx } from '../app/VoiceProvider'
 import { useIsMobile } from '../lib/useIsMobile'
+import { useIsNewcomer } from '../lib/useWelcome'
 import MobileHome from './mobile/MobileHome'
 import './home.css'
+
+// Экраны первого входа догружаются отдельно: их видит только новичок, а «Главная»
+// лежит в стартовом бандле у всех (Suspense — в AppShell вокруг маршрутов).
+const WelcomeHome = lazy(() => import('./WelcomeHome'))
+const MobileWelcome = lazy(() => import('./mobile/MobileWelcome'))
 
 interface UpcomingEvent {
   id: string
@@ -252,9 +257,13 @@ function DesktopHome() {
           <div className="hm-event-foot">
             <span className="hm-event-going">{nextEvent.going} идут</span>
             {nextEvent.channelId && (
-              <button className="hm-event-join" onClick={() => joinEvent(nextEvent)}>
-                Войти
-              </button>
+              voice.voiceChannelId === nextEvent.channelId ? (
+                <span className="hm-rp-here">Вы здесь</span>
+              ) : (
+                <button className="hm-event-join" onClick={() => joinEvent(nextEvent)}>
+                  Войти
+                </button>
+              )
             )}
           </div>
         </div>
@@ -293,9 +302,14 @@ function DesktopHome() {
                 </div>
               </div>
               {vi && vi.channel && (
-                <button className="hm-rp-join" onClick={() => voice.joinChannel(vi.channel!.id, vi.channel!.name)}>
-                  Зайти
-                </button>
+                voice.voiceChannelId === vi.channel.id ? (
+                  // Мы уже в этой комнате — звать нас туда же незачем.
+                  <span className="hm-rp-here">Вы здесь</span>
+                ) : (
+                  <button className="hm-rp-join" onClick={() => voice.joinChannel(vi.channel!.id, vi.channel!.name)}>
+                    Зайти
+                  </button>
+                )
               )}
             </div>
           )
@@ -315,8 +329,6 @@ function DesktopHome() {
         </h1>
         <p>Всё важное в одном месте</p>
       </div>
-
-      <OnboardingChecklist />
 
       <div className="hm-cards">
         <button className="hm-card" onClick={() => nav('/messages')}>
@@ -439,8 +451,11 @@ function DesktopHome() {
   )
 }
 
-// Диспетчер: на узких экранах отдаём отдельный мобильный экран, иначе — десктопный дашборд.
+// Диспетчер: новичку — экран первого входа, дальше на узких экранах отдельный
+// мобильный экран, иначе десктопный дашборд.
 export default function HomePage() {
   const isMobile = useIsMobile()
+  const isNewcomer = useIsNewcomer()
+  if (isNewcomer) return isMobile ? <MobileWelcome /> : <WelcomeHome />
   return isMobile ? <MobileHome /> : <DesktopHome />
 }

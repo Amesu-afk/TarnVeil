@@ -202,6 +202,10 @@
   background: rgba(148, 155, 164, 0.15);
   color: var(--text-muted);
 }
+.adm-badge.official {
+  background: var(--brand-soft);
+  color: var(--brand);
+}
 .adm-badge.password {
   background: rgba(230, 162, 60, 0.14);
   color: #e6b86d;
@@ -366,6 +370,17 @@
   padding: 40px 0;
   font-size: var(--fs-md);
 }
+/* Тумблер «официальное» в строке сообщества */
+.adm-official-toggle {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
 .adm-note {
   margin-top: 16px;
   padding: 12px 14px;

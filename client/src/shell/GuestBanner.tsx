@@ -1,6 +1,8 @@
 import { useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import { useAppCtx } from '../app/AppContext'
 import { Icon } from '../components/ui/Icon'
+import { useIsNewcomer } from '../lib/useWelcome'
 import SettingsModal from './SettingsModal'
 
 // Плашка над контентом для гостевого аккаунта: он живёт только на токене этого устройства,
@@ -9,14 +11,20 @@ import SettingsModal from './SettingsModal'
 // напоминание вернётся при следующем запуске, пока аккаунт не закреплён.
 export default function GuestBanner() {
   const { user } = useAppCtx()
+  const location = useLocation()
+  const isNewcomer = useIsNewcomer()
   const [hidden, setHidden] = useState(() => sessionStorage.getItem('guest-banner-hidden') === '1')
   const [settingsOpen, setSettingsOpen] = useState(false)
+
+  // На экране первого входа то же самое сказано крупной карточкой с той же кнопкой —
+  // две одинаковые просьбы подряд читаются как ошибка вёрстки, а не как настойчивость.
+  const duplicated = isNewcomer && location.pathname === '/'
 
   // Модалка живёт независимо от плашки: после закрепления isGuest гаснет и плашка
   // исчезает, но открытые настройки должны остаться — там сообщение «Аккаунт закреплён ✓».
   return (
     <>
-      {user.isGuest && !hidden && (
+      {user.isGuest && !hidden && !duplicated && (
         <div className="guest-banner">
           <span className="guest-banner-text">
             Гостевой аккаунт: он существует только на этом устройстве. Закрепи логин и пароль, чтобы не потерять его.

@@ -747,6 +747,75 @@ export async function adminRoutes(app: FastifyInstance) {
     return reply.send({ actions })
   })
 
+  // Список всех сообществ платформы — для вкладки «Сообщества» в админке.
+  // Нужен, чтобы выбрать официальное: экран первого входа показывает новичку именно его.
+  app.get('/admin/servers', async (request, reply) => {
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
+    if (!isAdmin(user)) return reply.code(403).send({ error: 'Только для администратора' })
+
+    const servers = await prisma.server.findMany({
+      orderBy: [{ isOfficial: 'desc' }, { createdAt: 'asc' }],
+      select: {
+        id: true,
+        name: true,
+        description: true,
+        avatarUrl: true,
+        isOfficial: true,
+        createdAt: true,
+        owner: { select: { id: true, username: true, displayName: true } },
+        _count: { select: { memberships: true, discussions: true } }
+      }
+    })
+    return reply.send({
+      servers: servers.map((s) => ({
+        id: s.id,
+        name: s.name,
+        description: s.description,
+        avatarUrl: s.avatarUrl,
+        isOfficial: s.isOfficial,
+        createdAt: s.createdAt,
+        ownerName: s.owner.displayName || s.owner.username,
+        memberCount: s._count.memberships,
+        discussionCount: s._count.discussions
+      }))
+    })
+  })
+
+  // Отметить сообщество официальным (или снять отметку). Официальное сообщество
+  // показывается новичкам на экране первого входа, и вступить в него можно без
+  // приглашения — поэтому рычаг только у глобального администратора.
+  app.post('/admin/servers/:serverId/official', async (request, reply) => {
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
+    if (!isAdmin(user)) return reply.code(403).send({ error: 'Только для администратора' })
+
+    const { serverId } = request.params as { serverId: string }
+    const { isOfficial } = (request.body ?? {}) as { isOfficial?: boolean }
+    if (typeof isOfficial !== 'boolean') return reply.code(400).send({ error: 'Нужен флаг isOfficial' })
+
+    const server = await prisma.server.findUnique({ where: { id: serverId }, select: { name: true } })
+    if (!server) return reply.code(404).send({ error: 'Сообщество не найдено' })
+
+    // Официальное сообщество ровно одно: иначе новичку пришлось бы объяснять, почему
+    // из двух отмеченных на экране первого входа показано именно это.
+    await prisma.$transaction(async (tx) => {
+      if (isOfficial) {
+        await tx.server.updateMany({ where: { isOfficial: true, NOT: { id: serverId } }, data: { isOfficial: false } })
+      }
+      await tx.server.update({ where: { id: serverId }, data: { isOfficial } })
+    })
+    await logAdminAction(
+      user,
+      isOfficial ? 'mark_official' : 'unmark_official',
+      'server',
+      serverId,
+      '',
+      server.name
+    )
+    return reply.send({ ok: true, isOfficial })
+  })
+
   // Удалить пользователя со всеми его данными (только админ).
   app.delete('/admin/users/:userId', async (request, reply) => {
     const user = await requireActiveUser(request, reply)

@@ -42,6 +42,38 @@ export interface Server {
   members: Membership[]
 }
 
+// Официальное сообщество платформы для экрана первого входа: карточка со составом
+// и приветственным чатом (закреплённое обсуждение). Отдельный тип от Server —
+// здесь не структура сообщества, а витрина: счётчик участников и несколько аватарок.
+export interface WelcomeCommunity {
+  id: string
+  name: string
+  description?: string | null
+  avatarUrl?: string | null
+  bannerUrl?: string | null
+  bannerFit?: 'contain' | 'cover' | 'stretch'
+  memberCount: number
+  members: Array<{ id: string; username: string; displayName?: string | null; avatarUrl?: string | null }>
+  isMember: boolean
+  welcomeDiscussionId: string | null
+  welcomeDiscussionTitle: string | null
+  welcomeDiscussionPosts: number
+  welcomeDiscussionUpdatedAt: string | null
+}
+
+// Строка списка сообществ в админке (вкладка «Сообщества»)
+export interface AdminServer {
+  id: string
+  name: string
+  description?: string | null
+  avatarUrl?: string | null
+  isOfficial: boolean
+  createdAt: string
+  ownerName: string
+  memberCount: number
+  discussionCount: number
+}
+
 
 // Обёртка над fetch для общения с сервером по HTTP.
 // Адрес сервера зависит от того, где запущен клиент:
@@ -324,6 +356,16 @@ export const api = {
   joinByCode: (code: string, token: string) =>
     request(`/invites/${code}/join`, { method: 'POST', body: JSON.stringify({}) }, token),
 
+  // --- Экран первого входа ---
+  // Официальное сообщество и приветственный чат; community: null — админ ничего не отметил
+  welcome: (token: string) => request('/welcome', {}, token) as Promise<{ community: WelcomeCommunity | null }>,
+  // Вступление в официальное сообщество без приглашения
+  joinWelcomeCommunity: (token: string) =>
+    request('/welcome/join', { method: 'POST', body: JSON.stringify({}) }, token) as Promise<{ server: Server }>,
+
+  completeWelcome: (token: string) =>
+    request('/welcome/complete', { method: 'POST', body: JSON.stringify({}) }, token) as Promise<{ welcomeCompletedAt: string }>,
+
   // Назначить роль участнику сообщества (администратор/модератор/участник)
   setMemberRole: (serverId: string, userId: string, role: 'admin' | 'moderator' | 'member', token: string) =>
     request(`/servers/${serverId}/members/${userId}/role`, { method: 'POST', body: JSON.stringify({ role }) }, token),
@@ -447,6 +489,11 @@ export const api = {
     ),
   adminAuditLog: (token: string) => request('/admin/audit', {}, token),
   adminStats: (token: string) => request('/admin/stats', {}, token),
+  // Все сообщества платформы и отметка «официальное» (вкладка «Сообщества» в админке)
+  adminListServers: (token: string) =>
+    request('/admin/servers', {}, token) as Promise<{ servers: AdminServer[] }>,
+  adminSetServerOfficial: (serverId: string, isOfficial: boolean, token: string) =>
+    request(`/admin/servers/${serverId}/official`, { method: 'POST', body: JSON.stringify({ isOfficial }) }, token),
   // Живые показатели сервера (CPU/ОЗУ/диск/онлайн) — карточка «Сервер» дашборда
   adminSystem: (token: string) => request('/admin/system', {}, token),
 

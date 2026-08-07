@@ -21,6 +21,10 @@ model User {
   // неизменяемому User.id; пользовательские API не могут её менять.
   isGlobalAdmin Boolean   @default(false)
   createdAt     DateTime  @default(now())
+  // Полноэкранное знакомство скрывается только по явному действию пользователя.
+  // Храним на сервере, чтобы состояние было отдельным для аккаунта и одинаковым
+  // на всех устройствах, а не зависело от localStorage конкретного компьютера.
+  welcomeCompletedAt DateTime?
   lastSeenAt    DateTime? // когда последний раз был онлайн (обновляем при отключении сокета)
   statusText    String? // кастомный статус («Играю в…», «Слушаю…»); показывается, пока онлайн
 
@@ -197,6 +201,11 @@ model Server {
   ownerId           String
   rules             String   @default("")
   onboardingEnabled Boolean  @default(false)
+  // Официальное сообщество платформы: его карточку видит новичок на экране первого входа
+  // и вступает в один клик, без приглашения. Ставится только глобальным администратором
+  // (админка → «Сообщества»). Приветственный чат новичка — закреплённое обсуждение
+  // такого сообщества (см. routes/welcome.ts).
+  isOfficial        Boolean  @default(false)
   createdAt         DateTime @default(now())
 
   owner       User         @relation("ServerOwner", fields: [ownerId], references: [id])

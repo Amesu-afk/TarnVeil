@@ -1,0 +1,220 @@
+/* ===== Экран первого входа на мобилке. Префикс mw-. =====
+   Одна колонка поверх общего .m-screen: приветствие → предупреждение → три шага →
+   приветственный чат → официальное сообщество. */
+
+/* Действий тут всего две — растягивать их на всю ширину, как на «Главной», нечего */
+.mw-screen .m-header-lg .m-header-actions {
+  justify-content: flex-end;
+}
+/* На 360px «Добро пожаловать, гость!» в 24px уже переносит эмодзи на вторую строку */
+.mw-screen .m-header-titles h1 {
+  font-size: 23px;
+  letter-spacing: -0.02em;
+}
+.emoji-img.mw-greet-wave {
+  width: 22px;
+  height: 22px;
+  margin-left: 4px;
+  vertical-align: -0.12em;
+}
+
+/* --- Предупреждение (гостевой профиль / код восстановления) --- */
+.mw-alert {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-4) var(--sp-4) var(--sp-4) var(--sp-2);
+  background:
+    radial-gradient(120% 140% at 10% 0%, var(--brand-bg-tint) 0%, transparent 60%),
+    var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+}
+.mw-alert-ghost {
+  flex: none;
+}
+.mw-alert-body {
+  min-width: 0;
+}
+.mw-alert-title {
+  font-size: var(--fs-md);
+  font-weight: 700;
+  line-height: 1.32;
+  color: var(--text-bright);
+}
+.mw-alert-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 11px 18px;
+  font-size: var(--fs-base);
+  font-weight: 600;
+  color: var(--brand-contrast);
+  background: var(--brand-grad);
+  border: 1px solid var(--brand-control-border);
+  border-radius: var(--r-md);
+  box-shadow: var(--brand-control-shadow);
+}
+
+/* --- Три шага --- */
+.mw-sec {
+  margin: var(--sp-6) 0 var(--sp-4);
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--text-bright);
+}
+.mw-steps {
+  display: flex;
+  list-style: none;
+  margin: 0 0 var(--sp-6);
+  padding: 0;
+}
+.mw-step {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.mw-step + .mw-step::before {
+  content: '';
+  position: absolute;
+  top: 17px;
+  right: 50%;
+  left: -50%;
+  border-top: 1.5px dashed var(--line-strong);
+}
+.mw-step button {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 0 4px;
+  background: none;
+  border: 0;
+}
+.mw-step-num {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--brand-contrast);
+  background: var(--brand-grad);
+  border: 1px solid var(--brand-control-border);
+  border-radius: 50%;
+  box-shadow: 0 0 0 5px var(--bg);
+}
+.mw-step.done .mw-step-num {
+  background: var(--success);
+  border-color: transparent;
+}
+.mw-step-ic {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  color: var(--brand);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 50%;
+}
+.mw-step.done .mw-step-ic {
+  color: var(--success);
+}
+.mw-step-label {
+  /* Перенос заложен в текст подписи, а не отдан ширине колонки */
+  white-space: pre-line;
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+/* --- Строки-карточки: приветственный чат и официальное сообщество --- */
+.mw-row {
+  display: flex;
+  /* По верху, а не по центру: описание сообщества занимает две строки, и при центровке
+     аватарка уезжала ниже заголовка, к которому относится. */
+  align-items: flex-start;
+  gap: var(--sp-3);
+  width: 100%;
+  margin-bottom: var(--sp-3);
+  padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-2);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  text-align: left;
+}
+.mw-row:disabled {
+  opacity: 0.7;
+}
+.mw-row-ghost,
+.mw-row-av {
+  flex: none;
+}
+.mw-row-av {
+  padding-left: 6px;
+}
+.mw-row-body {
+  flex: 1;
+  min-width: 0;
+}
+.mw-row-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-md);
+  font-weight: 700;
+  color: var(--text-bright);
+}
+.mw-row-badge {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 17px;
+  height: 17px;
+  color: #fff;
+  background: var(--brand);
+  border-radius: 50%;
+}
+.mw-row-sub {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  margin-top: 4px;
+  font-size: var(--fs-sm);
+  line-height: 1.42;
+  color: var(--text-muted);
+}
+.mw-row-meta {
+  display: block;
+  margin-top: 6px;
+  font-size: var(--fs-xs);
+  color: var(--brand);
+  font-weight: 600;
+}
+.mw-row-arrow {
+  flex: none;
+  color: var(--text-muted);
+}
+
+.mw-error {
+  margin-bottom: var(--sp-3);
+  font-size: var(--fs-sm);
+  color: var(--danger);
+}
+
+.mw-skip {
+  display: block;
+  width: 100%;
+  padding: var(--sp-3);
+  background: none;
+  border: 0;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
