@@ -874,6 +874,31 @@ export function secureStorage(): SecureStorageBridge | null {
 }
 
 // Сериализовать и зашифровать ключ с помощью ОС-хранилища (если доступно)
+// Ключ хранится ОТДЕЛЬНОЙ записью на каждого пользователя.
+//
+// Раньше запись была одна на весь браузер ('self' / 'self_encrypted'), и вход вторым
+// аккаунтом молча затирал ключ первого. Для обычного аккаунта это лечится входом с
+// паролем, а для ГОСТЯ — ничем: пароль у него случайный и не показывается, кода
+// восстановления у гостей нет. Двое гостей подряд в одном браузере = переписка первого
+// не читается никогда, с текстом «войдите заново», выполнить который он не может.
+// Воспроизведено: первый гость → ключ его, второй гость → ключ перезаписан, возврат к
+// первому → в базе лежит чужой ключ.
+const selfPlainKey = (uid: string) => `self:${uid}`
+const selfSealedKey = (uid: string) => `self_encrypted:${uid}`
+// Записи до перехода на пер-пользовательские ключи. Читаем, если своей ещё нет.
+const LEGACY_PLAIN = 'self'
+const LEGACY_SEALED = 'self_encrypted'
+
+async function idbDelete(key: string): Promise<void> {
+  try {
+    const db = await idb()
+    const tx = db.transaction(IDB_STORE, 'readwrite')
+    tx.objectStore(IDB_STORE).delete(key)
+  } catch {
+    /* нечего удалять */
+  }
+}
+
 async function saveKeySecurely(uid: string, privKey: CryptoKey): Promise<void> {
   const storage = secureStorage()
   if (storage) {
@@ -882,20 +907,16 @@ async function saveKeySecurely(uid: string, privKey: CryptoKey): Promise<void> {
       if (isAvail) {
         const jwk = await subtle().exportKey('jwk', privKey)
         const encrypted = await storage.encrypt(JSON.stringify(jwk))
-        await idbSet('self_encrypted', { uid, encryptedPriv: encrypted })
-        // Удаляем незашифрованную копию из соображений безопасности
-        try {
-          const db = await idb()
-          const tx = db.transaction(IDB_STORE, 'readwrite')
-          tx.objectStore(IDB_STORE).delete('self')
-        } catch {}
+        await idbSet(selfSealedKey(uid), { uid, encryptedPriv: encrypted })
+        // Незашифрованную копию этого же пользователя держать незачем.
+        await idbDelete(selfPlainKey(uid))
         return
       }
     } catch (e) {
       console.error('Failed to save key with safeStorage:', e)
     }
   }
-  await idbSet('self', { uid, priv: privKey })
+  await idbSet(selfPlainKey(uid), { uid, priv: privKey })
 }
 
 // Master Key храним рядом с приватным ключом и тем же способом. Он не секретнее того,
@@ -907,14 +928,14 @@ async function saveMasterSecurely(uid: string, umk: CryptoKey): Promise<void> {
   if (storage) {
     try {
       if (await storage.isAvailable()) {
-        await idbSet('master_encrypted', { uid, encrypted: await storage.encrypt(raw) })
+        await idbSet(`master_encrypted:${uid}`, { uid, encrypted: await storage.encrypt(raw) })
         return
       }
     } catch (e) {
       console.error('Failed to save master key with safeStorage:', e)
     }
   }
-  await idbSet('master', { uid, raw })
+  await idbSet(`master:${uid}`, { uid, raw })
 }
 
 async function loadMasterSecurely(uid: string): Promise<CryptoKey | null> {
@@ -922,8 +943,11 @@ async function loadMasterSecurely(uid: string): Promise<CryptoKey | null> {
   if (storage) {
     try {
       if (await storage.isAvailable()) {
-        const stored = await idbGet<{ uid: string; encrypted: string }>('master_encrypted')
-        if (stored && stored.uid === uid && stored.encrypted) {
+        const own = await idbGet<{ uid: string; encrypted: string }>(`master_encrypted:${uid}`)
+        const legacy = own ? null : await idbGet<{ uid: string; encrypted: string }>('master_encrypted')
+        const stored = own || (legacy && legacy.uid === uid ? legacy : null)
+        if (stored && stored.encrypted) {
+          if (!own) await idbSet(`master_encrypted:${uid}`, { uid, encrypted: stored.encrypted })
           return importMasterKey(ab(b64decode(await storage.decrypt(stored.encrypted))))
         }
       }
@@ -931,8 +955,13 @@ async function loadMasterSecurely(uid: string): Promise<CryptoKey | null> {
       console.error('Failed to load master key with safeStorage:', e)
     }
   }
+  const own = await idbGet<{ uid: string; raw: string }>(`master:${uid}`)
+  if (own && own.raw) return importMasterKey(ab(b64decode(own.raw)))
   const plain = await idbGet<{ uid: string; raw: string }>('master')
-  if (plain && plain.uid === uid && plain.raw) return importMasterKey(ab(b64decode(plain.raw)))
+  if (plain && plain.uid === uid && plain.raw) {
+    await idbSet(`master:${uid}`, { uid, raw: plain.raw })
+    return importMasterKey(ab(b64decode(plain.raw)))
+  }
   return null
 }
 
@@ -945,14 +974,14 @@ async function saveRetiredKeysSecurely(uid: string, privs: CryptoKey[]): Promise
   if (storage) {
     try {
       if (await storage.isAvailable()) {
-        await idbSet('retired_encrypted', { uid, encrypted: await storage.encrypt(JSON.stringify(jwks)) })
+        await idbSet(`retired_encrypted:${uid}`, { uid, encrypted: await storage.encrypt(JSON.stringify(jwks)) })
         return
       }
     } catch (e) {
       console.error('Failed to save retired keys with safeStorage:', e)
     }
   }
-  await idbSet('retired', { uid, jwks })
+  await idbSet(`retired:${uid}`, { uid, jwks })
 }
 
 async function loadRetiredKeysSecurely(uid: string): Promise<CryptoKey[]> {
@@ -964,8 +993,11 @@ async function loadRetiredKeysSecurely(uid: string): Promise<CryptoKey[]> {
   if (storage) {
     try {
       if (await storage.isAvailable()) {
-        const stored = await idbGet<{ uid: string; encrypted: string }>('retired_encrypted')
-        if (stored && stored.uid === uid && stored.encrypted) {
+        const own = await idbGet<{ uid: string; encrypted: string }>(`retired_encrypted:${uid}`)
+        const legacy = own ? null : await idbGet<{ uid: string; encrypted: string }>('retired_encrypted')
+        const stored = own || (legacy && legacy.uid === uid ? legacy : null)
+        if (stored && stored.encrypted) {
+          if (!own) await idbSet(`retired_encrypted:${uid}`, { uid, encrypted: stored.encrypted })
           return await importAll(JSON.parse(await storage.decrypt(stored.encrypted)))
         }
       }
@@ -973,8 +1005,13 @@ async function loadRetiredKeysSecurely(uid: string): Promise<CryptoKey[]> {
       console.error('Failed to load retired keys with safeStorage:', e)
     }
   }
+  const own = await idbGet<{ uid: string; jwks: JsonWebKey[] }>(`retired:${uid}`)
+  if (own && Array.isArray(own.jwks)) return importAll(own.jwks)
   const plain = await idbGet<{ uid: string; jwks: JsonWebKey[] }>('retired')
-  if (plain && plain.uid === uid && Array.isArray(plain.jwks)) return importAll(plain.jwks)
+  if (plain && plain.uid === uid && Array.isArray(plain.jwks)) {
+    await idbSet(`retired:${uid}`, { uid, jwks: plain.jwks })
+    return importAll(plain.jwks)
+  }
   return []
 }
 
@@ -985,20 +1022,30 @@ async function loadKeySecurely(uid: string): Promise<CryptoKey | null> {
     try {
       const isAvail = await storage.isAvailable()
       if (isAvail) {
-        const stored = await idbGet<{ uid: string; encryptedPriv: string }>('self_encrypted')
-        if (stored && stored.uid === uid && stored.encryptedPriv) {
+        // Своя запись, а если её ещё нет — общая, оставшаяся от прежней схемы.
+        const own = await idbGet<{ uid: string; encryptedPriv: string }>(selfSealedKey(uid))
+        const legacy = own ? null : await idbGet<{ uid: string; encryptedPriv: string }>(LEGACY_SEALED)
+        const stored = own || (legacy && legacy.uid === uid ? legacy : null)
+        if (stored && stored.encryptedPriv) {
           const decrypted = await storage.decrypt(stored.encryptedPriv)
           const jwk = JSON.parse(decrypted)
-          return await subtle().importKey('jwk', jwk, { name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey', 'deriveBits'])
+          const key = await subtle().importKey('jwk', jwk, { name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey', 'deriveBits'])
+          // Переносим на свою запись сразу: иначе вход другим аккаунтом затрёт общую,
+          // и этот ключ пропадёт ровно так же, как раньше.
+          if (!own) await idbSet(selfSealedKey(uid), { uid, encryptedPriv: stored.encryptedPriv })
+          return key
         }
       }
     } catch (e) {
       console.error('Failed to load key with safeStorage:', e)
     }
   }
-  const stored = await idbGet<{ uid: string; priv: CryptoKey }>('self')
-  if (stored && stored.uid === uid && stored.priv) {
-    return stored.priv
+  const own = await idbGet<{ uid: string; priv: CryptoKey }>(selfPlainKey(uid))
+  if (own && own.priv) return own.priv
+  const legacy = await idbGet<{ uid: string; priv: CryptoKey }>(LEGACY_PLAIN)
+  if (legacy && legacy.uid === uid && legacy.priv) {
+    await idbSet(selfPlainKey(uid), { uid, priv: legacy.priv })
+    return legacy.priv
   }
   return null
 }
@@ -1327,11 +1374,27 @@ export async function safetyCode(otherUserId: string): Promise<string | null> {
   }
 }
 
+// Почему не зашифровали. Разница принципиальна:
+//  - 'peer-not-ready' — у СОБЕСЕДНИКА нет ключа (не заходил после релиза E2EE). Ждать
+//    нечего, иначе с ним вообще не написаться; отправляем как есть, о чём говорит
+//    плашка в шапке диалога.
+//  - 'no-local-key'   — недоступен МОЙ ключ. Это сломанное состояние устройства, а не
+//    свойство собеседника, и отправлять открытым текстом нельзя: человек уверен, что
+//    переписка зашифрована, а она ляжет на сервер читаемой.
+//  - 'empty'          — шифровать нечего.
+export type DmSkipReason = 'peer-not-ready' | 'no-local-key' | 'empty'
+
 export type DmEncryptResult =
-  | { ok: true; encrypted: boolean; content: string } // encrypted:false — ключей нет, это ожидаемо
+  | { ok: true; encrypted: boolean; content: string; reason?: DmSkipReason }
   | { ok: false } // ключи были у обоих, но сама операция шифрования упала — вызывающий должен спросить пользователя
 
-// Зашифровать текст для собеседника. Отсутствие ключа (у меня или у него) — не ошибка,
+/** Отправлять ли этот результат наружу. false — только когда молчаливая отправка
+ *  открытым текстом была бы обманом: свой ключ недоступен. */
+export function safeToSend(outcome: DmEncryptResult): boolean {
+  return !outcome.ok || outcome.encrypted || outcome.reason !== 'no-local-key'
+}
+
+// Зашифровать текст для собеседника. Отсутствие ключа У СОБЕСЕДНИКА — не ошибка,
 // возвращаем как есть с encrypted:false. ok:false — только если ключ есть, но сам subtle.encrypt
 // неожиданно упал; это единственный случай, когда молча отправлять как есть нельзя.
 export async function encryptDmContent(otherUserId: string, plaintext: string): Promise<DmEncryptResult> {
@@ -1339,7 +1402,16 @@ export async function encryptDmContent(otherUserId: string, plaintext: string): 
   // сообщение в пару, которую он уже сменил, и прочитать его не сможет никто.
   await refreshPeerPub(otherUserId)
   const key = await getSharedKey(otherUserId)
-  if (!key || !plaintext) return { ok: true, encrypted: false, content: plaintext }
+  if (!plaintext) return { ok: true, encrypted: false, content: plaintext, reason: 'empty' }
+  if (!key) {
+    await ensureLoaded()
+    return {
+      ok: true,
+      encrypted: false,
+      content: plaintext,
+      reason: myPriv ? 'peer-not-ready' : 'no-local-key',
+    }
+  }
   try {
     const iv = crypto.getRandomValues(new Uint8Array(12))
     const ct = new Uint8Array(await subtle().encrypt({ name: 'AES-GCM', iv }, key, ab(enc.encode(plaintext))))

@@ -11,10 +11,15 @@ import {
 import type { Socket } from 'socket.io-client'
 import { api } from '../lib/api'
 import { connectSocket, disconnectSocket } from '../lib/socket'
-import { activate as e2eeActivate, configure as e2eeConfigure, encryptDmContent, decryptDmContent, decryptList } from '../lib/e2ee'
+import { activate as e2eeActivate, configure as e2eeConfigure, encryptDmContent, decryptDmContent, decryptList, safeToSend } from '../lib/e2ee'
 import { formatLastSeen } from '../lib/format'
 import { playNotification } from '../lib/sounds'
 import { useAppCtx } from './AppContext'
+
+// Не «попробуйте ещё раз»: повтор ничего не изменит, пока ключа на устройстве нет.
+// И не «войдите заново с паролем» — у гостя пароль случайный, он его не знает.
+const NO_LOCAL_KEY_MESSAGE =
+  'Ключ шифрования на этом устройстве недоступен. Сообщение не отправлено, чтобы оно не ушло открытым текстом.'
 
 export interface PersonUser {
   id: string
@@ -194,6 +199,9 @@ interface AppData {
   deleteDmConversation: (id: string) => Promise<void>
   reload: () => void
   reloadServers: () => Promise<void>
+  // Первичная загрузка сообществ и диалогов завершена: до этого пустые списки ничего
+  // не значат. Нужен экрану первого входа, чтобы не принять «ещё не загрузилось» за «пусто».
+  dataReady: boolean
   // личка
   socket: Socket | null
   conversations: Conversation[]
@@ -293,6 +301,15 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const [eventReminders, setEventReminders] = useState<EventReminder[]>([])
   const [securityAlerts, setSecurityAlerts] = useState<SecurityAlert[]>([])
   const [seenSecurityAlertsAt, setSeenSecurityAlertsAt] = useState<number>(0)
+  // Пустые списки на старте и пустые списки у нового пользователя выглядят одинаково.
+  // Флаг поднимается, когда сообщества и диалоги ЗАГРУЖЕНЫ хотя бы раз, — до этого
+  // экран первого входа не имеет права решать, что человек новичок (см. useWelcome).
+  const [dataReady, setDataReady] = useState(false)
+  const firstLoad = useRef({ servers: false, conversations: false })
+  const markLoaded = useCallback((what: 'servers' | 'conversations') => {
+    firstLoad.current[what] = true
+    if (firstLoad.current.servers && firstLoad.current.conversations) setDataReady(true)
+  }, [])
 
   const activeDmRef = useRef<string | null>(null)
   const activeGroupDmRef = useRef<string | null>(null)
@@ -348,8 +365,10 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       setConversations(convs)
     } catch {
       /* игнор */
+    } finally {
+      markLoaded('conversations')
     }
-  }, [token])
+  }, [token, markLoaded])
   const loadGroupDms = useCallback(async () => {
     try {
       const data = await api.listGroupDms(token)
@@ -368,8 +387,10 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       if (Array.isArray(d.servers)) setServers(d.servers)
     } catch {
       /* игнор */
+    } finally {
+      markLoaded('servers')
     }
-  }, [token])
+  }, [token, markLoaded])
   const loadAnnouncements = useCallback(async () => {
     try {
       const d = await api.listAnnouncements(token)
@@ -910,6 +931,13 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       // зашифрованного текста — иначе шифровать файл отдельно от сообщения было бы бессмысленно.
       const payload = attachmentKey ? JSON.stringify({ t: text, fk: attachmentKey }) : text
       const outcome = await encryptDmContent(peer.id, payload)
+      // Свой ключ недоступен — не отправляем вовсе. Раньше сообщение уходило открытым
+      // текстом и молча ложилось на сервер читаемым, хотя человек считал переписку
+      // зашифрованной. У собеседника ключа может не быть законно (не заходил после
+      // релиза E2EE) — этот случай по-прежнему уходит как есть, о чём говорит плашка.
+      if (!safeToSend(outcome)) {
+        throw new Error(NO_LOCAL_KEY_MESSAGE)
+      }
       // Если файл уже зашифрован, а конверт с его ключом — нет, отправлять ключ открытым текстом
       // нельзя. Трактуем как неудачу шифрования (редкий случай — статус почти не меняется между
       // выбором файла и отправкой).
@@ -962,6 +990,9 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       if (!text) throw new Error('Пустое сообщение')
       if (!socket?.connected) throw new Error('Нет соединения с сервером')
       const outcome = await encryptDmContent(peer.id, text)
+      if (!safeToSend(outcome)) {
+        throw new Error(NO_LOCAL_KEY_MESSAGE)
+      }
       let encrypted: string
       if (outcome.ok) {
         encrypted = outcome.content
@@ -1227,6 +1258,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     removeFriend,
     deleteDmConversation,
     reload,
+    dataReady,
     socket,
     conversations,
     unreadDms,
