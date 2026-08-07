@@ -2,12 +2,19 @@ import { fileUrl } from '../../lib/api'
 import { avatarColor, initial, cx } from '../../lib/ui'
 
 // Переиспользуемый аватар: цветная буква по хэшу имени или картинка,
-// со скруглением «как у Discord» (квадрат с большими углами) и опц. точкой онлайна.
+// круглый по умолчанию, с опц. точкой онлайна.
+//
+// Круг, а не «квадрат с большими углами как у Discord»: редактор аватара
+// (.avatar-crop-preview) показывает и обрезает строго по кругу — и для профиля,
+// и для сообщества. Пока здесь стоял квадрат, приложение обещало одну форму, а
+// рисовало другую, и картинка с прозрачным фоном читалась кружком с пустыми углами.
+// Форму квадрата повторяли обёртки в shell.css (.profile-avatar-button,
+// .expandable-avatar-button, кольца .incall-avatar-wrap) — менять только вместе с ними.
 export default function Avatar({
   name = '?',
   url,
   size = 40,
-  square = true,
+  square = false,
   online,
   className,
   style: extraStyle,

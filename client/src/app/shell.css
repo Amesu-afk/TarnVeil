@@ -779,7 +779,7 @@ button:is(
   flex: none;
   padding: 0;
   border: 0;
-  border-radius: 32%;
+  border-radius: 50%;
   background: transparent;
   cursor: zoom-in;
 }
@@ -855,7 +855,7 @@ button:is(
 .profile-avatar-button {
   display: inline-flex;
   flex: none;
-  border-radius: 32%;
+  border-radius: 50%;
 }
 .profile-avatar-button:hover .ui-avatar,
 .profile-name-button:hover {
@@ -1754,7 +1754,7 @@ button:is(
   content: '';
   position: absolute;
   inset: 0;
-  border-radius: 32%; /* повторяет скругление квадратного аватара (size * 0.32) */
+  border-radius: 50%; /* повторяет форму аватара — он круглый, см. Avatar.tsx */
   border: 2px solid var(--brand);
   animation: incallRing 1.4s ease-out infinite;
   pointer-events: none;
