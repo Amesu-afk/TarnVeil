@@ -77,10 +77,17 @@ git cat-file -e "$BRANCH:.github/workflows/ci.yml" 2>/dev/null \
   || fail "в экспорте нет .github/workflows/ci.yml (workflow должен лежать в $PREFIX/.github/)"
 
 # 4. Build and test exactly what will be published, from a clean checkout.
-echo "-- go test в экспортируемом дереве"
-GO=${GO_BIN:-go}
-command -v "$GO" >/dev/null || GO='/c/Program Files/Go/bin/go.exe'
-(cd "$WORKTREE" && "$GO" vet ./... && "$GO" test ./...)
+echo "-- проверка состава экспорта"
+# Типы здесь НЕ проверяем. Единственная зависимость пакета — peer, и её типы
+# разрешаются только при настоящей установке: копирование каталога из client/
+# даёт tsc половину картины и «ошибки», которых в реальной сборке нет. Настоящая
+# проверка типов живёт в CI пакета, где есть сеть и npm install.
+for f in src/index.ts src/worker.ts src/worklet.ts src/dsp.ts src/dsp-core.ts package.json tsconfig.json; do
+  [ -f "$WORKTREE/$f" ] || fail "в экспорте нет $f"
+done
+grep -q "createDenoiseNode" "$WORKTREE/src/index.ts" || fail "в экспорте нет публичной функции createDenoiseNode"
+grep -rq "appOrigin\|SMARTNET_MODEL" "$WORKTREE/src" && fail "в экспорт просочилась привязка к приложению"
+echo "   состав в порядке, типы проверит CI пакета"
 
 echo
 echo "Готово к публикации: $BRANCH @ ${HEAD_SHA:0:12}"
