@@ -24,8 +24,10 @@ function absolutizeRootImports(source: string): string {
 // сетевой заход и лишний объект в памяти не нужны.
 const blobUrls = new Map<string, Promise<string>>()
 
-// prefix подкладывается ПЕРЕД кодом модуля — им пользуется RNNoise, которому нужны
-// заглушки self/location до первой строки emscripten-склейки.
+// prefix подкладывается ПЕРЕД кодом модуля. Нужен он был RNNoise: emscripten-склейке
+// требовались заглушки self/location до самой первой строки. RNNoise убран вместе с
+// каскадом, и сейчас prefix не передаёт ни один вызывающий — параметр держится ради
+// следующей wasm-модели с тем же требованием.
 export function workletBlobUrl(moduleUrl: string, prefix = ''): Promise<string> {
   let pending = blobUrls.get(moduleUrl)
   if (!pending) {

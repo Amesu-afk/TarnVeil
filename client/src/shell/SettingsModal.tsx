@@ -550,8 +550,8 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
           : null
         const analyser = ctx.createAnalyser()
         analyser.fftSize = 512
-        // DeepFilterNet сглаживает фронт клика, поэтому в «Сильном» transient-фильтр
-        // стоит ДО модели. С GTCRN лучше прежний порядок — после шумодава.
+        // Нейросеть сглаживает фронт клика, поэтому в «Умном» и «Сильном» transient-фильтр
+        // стоит ДО модели. Браузерный и выключенный режимы держат прежний порядок — после.
         let head: AudioNode = src
         const clickBeforeDenoiser = clickSuppressorRunsBeforeDenoiser(
           ap.noiseSuppression,

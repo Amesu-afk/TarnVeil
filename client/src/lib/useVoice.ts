@@ -38,8 +38,8 @@ export interface CallParticipant {
 
 export interface AudioProcessing {
   echoCancellation: boolean
-  // Один режим на всё шумоподавление: 'neural' (свой RNNoise) заменяет 'browser',
-  // а не дополняет его — подробности в audioTuning.
+  // Один режим на всё шумоподавление: нейросетевые ('smartnet', 'deep') ЗАМЕНЯЮТ
+  // 'browser', а не дополняют его — подробности в audioTuning.
   noiseSuppression: NoiseSuppressionMode
   autoGainControl: boolean
   // Гейт «только мой голос»: приглушает разговоры вокруг, пока молчишь сам.

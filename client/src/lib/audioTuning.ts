@@ -29,10 +29,10 @@ export function hasIntegratedNoiseFeatures(mode: NoiseSuppressionMode): boolean 
 }
 
 // Отдельный transient-фильтр подстраиваем под тот сигнал, который он получает.
-// После GTCRN фон уже очищен, поэтому можно увереннее ловить короткие удары и чуть
-// глубже приглушать их тело. DeepFilterNet получает самый агрессивный профиль, но
-// ставит его до модели (см. clickSuppressorRunsBeforeDenoiser), а браузерный/выключенный
-// тракт оставляем осторожным, чтобы не портить необработанную речь.
+// «Умное» идёт со своим профилем smartnet-v2 (см. ClickSuppressorV2), DeepFilterNet —
+// с самым агрессивным. Оба ставят фильтр ДО модели (см. clickSuppressorRunsBeforeDenoiser),
+// а браузерный/выключенный тракт оставляем осторожным: там фильтр видит необработанную
+// речь и легко испортит её.
 export function clickSuppressionProfile(mode: NoiseSuppressionMode): ClickSuppressionProfile {
   if (mode === 'deep') return 'strong'
   if (mode === 'smartnet') return 'smartnet-v2'

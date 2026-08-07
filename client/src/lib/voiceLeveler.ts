@@ -6,8 +6,9 @@ export type VoiceLevelerProfile = 'balanced' | 'strong'
 
 const LEVELER_PROFILES = {
   balanced: { targetRms: 0.09, speechObserveRms: 0.025, minGain: 0.72, maxGain: 1.45 },
-  // После DeepFilterNet не поднимаем остаточный фон так же смело, как после GTCRN.
-  // Тихую речь замечаем раньше, но усиление ограничиваем +1,6 дБ.
+  // После DeepFilterNet не поднимаем остаточный фон так же смело, как в balanced
+  // (он работает после SmartNet и в необработанном тракте). Тихую речь замечаем
+  // раньше, но усиление ограничиваем +1,6 дБ.
   strong: { targetRms: 0.075, speechObserveRms: 0.015, minGain: 0.70, maxGain: 1.20 },
 } as const
 const RETURN_TO_UNITY_AFTER_MS = 1_500
