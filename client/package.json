@@ -18,6 +18,7 @@
     "icon:win": "node assets/make-ico.mjs",
     "dfn3:assets": "node scripts/fetch-dfn3-assets.mjs",
     "gtcrn:assets": "node scripts/fetch-gtcrn-assets.mjs",
+    "gtcrn:benchmark": "node scripts/benchmark-smart-audio.mjs",
     "dist:win": "vite build && npm run icon:win && electron-builder --win && node scripts/gen-desktop-hashes.cjs",
     "dist:tauri": "tauri build && node scripts/gen-tauri-update.cjs",
     "release:tauri": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/release-tauri.ps1",

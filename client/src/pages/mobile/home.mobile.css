@@ -299,6 +299,17 @@
 .m-today-join:active {
   background: var(--brand-hover);
 }
+/* Мы уже в этой комнате: вместо кнопки «Войти» — спокойная отметка. */
+.m-today-here {
+  flex: none;
+  padding: 8px 14px;
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--success) 16%, transparent);
+  color: var(--success);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  white-space: nowrap;
+}
 .m-today-empty {
   padding: var(--sp-5);
   text-align: center;

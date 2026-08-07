@@ -97,6 +97,9 @@ function useTarnMediaVoice(
   // Состояние своего шумодава: null — выключен, true — работает, false — включён,
   // но среда не потянула (нет AudioWorklet, не та частота, wasm не поднялся).
   const [noiseSuppressor, setNoiseSuppressor] = useState<boolean | null>(null)
+  // То же для отдельного transient-фильтра. Раньше UI показывал только сохранённый
+  // тумблер, даже если AudioWorklet тихо не загрузился.
+  const [clickSuppressor, setClickSuppressor] = useState<boolean | null>(null)
   const [isConnected, setIsConnected] = useState(false)
   const [speaking, setSpeaking] = useState<Set<string>>(new Set())
   const [cameraOn, setCameraOn] = useState(false)
@@ -306,6 +309,7 @@ function useTarnMediaVoice(
     setPing(null)
     setQuality(null)
     setNoiseSuppressor(null)
+    setClickSuppressor(null)
     participantsRef.current = new Map()
 
     async function acquireWakeLock() {
@@ -358,6 +362,7 @@ function useTarnMediaVoice(
       const previous = transportRef.current
       previous?.close()
       setNoiseSuppressor(null)
+      setClickSuppressor(null)
 
       let transport: TarnMediaTransport
       transport = new TarnMediaTransport(session, {
@@ -379,6 +384,9 @@ function useTarnMediaVoice(
         awaitCallAudioRoute: whenNativeCallAudioReady,
         onNoiseSuppressor: (active) => {
           if (!cancelled && transportRef.current === transport) setNoiseSuppressor(active)
+        },
+        onClickSuppressor: (active) => {
+          if (!cancelled && transportRef.current === transport) setClickSuppressor(active)
         },
         onFeedbackGuard: (active) => {
           if (cancelled || transportRef.current !== transport) return
@@ -483,6 +491,7 @@ function useTarnMediaVoice(
       setIsConnected(false)
       setFeedbackGuard(false)
       setNoiseSuppressor(null)
+      setClickSuppressor(null)
       if (audioContainerRef.current) audioContainerRef.current.innerHTML = ''
     }
   }, [voiceChannelId, authToken, mediaSession])
@@ -557,6 +566,7 @@ function useTarnMediaVoice(
     isConnected,
     feedbackGuard,
     noiseSuppressor,
+    clickSuppressor,
   }
 }
 

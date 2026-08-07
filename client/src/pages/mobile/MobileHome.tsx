@@ -276,15 +276,20 @@ export default function MobileHome() {
               </div>
             </div>
             {nextEvent.channelId && (
-              <button
-                className="m-today-join"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  voice.joinChannel(nextEvent.channelId!, nextEvent.title)
-                }}
-              >
-                Войти
-              </button>
+              voice.voiceChannelId === nextEvent.channelId ? (
+                // Мы уже в этой комнате — звать нас туда же незачем.
+                <span className="m-today-here">Вы здесь</span>
+              ) : (
+                <button
+                  className="m-today-join"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    voice.joinChannel(nextEvent.channelId!, nextEvent.title)
+                  }}
+                >
+                  Войти
+                </button>
+              )
             )}
           </div>
         ) : null}
@@ -487,15 +492,19 @@ export default function MobileHome() {
                       </div>
                     </div>
                     {ev.channelId && (
-                      <button
-                        className="m-today-join"
-                        onClick={() => {
-                          voice.joinChannel(ev.channelId!, ev.title)
-                          setCalOpen(false)
-                        }}
-                      >
-                        Войти
-                      </button>
+                      voice.voiceChannelId === ev.channelId ? (
+                        <span className="m-today-here">Вы здесь</span>
+                      ) : (
+                        <button
+                          className="m-today-join"
+                          onClick={() => {
+                            voice.joinChannel(ev.channelId!, ev.title)
+                            setCalOpen(false)
+                          }}
+                        >
+                          Войти
+                        </button>
+                      )
                     )}
                   </div>
                 ))}

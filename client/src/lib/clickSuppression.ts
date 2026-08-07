@@ -81,26 +81,73 @@ const GAIN_DOWN = 0.15
 const GAIN_UP = 0.004
 // Упреждение: столько сигнал ждёт, пока детектор смотрит вперёд.
 const LOOKAHEAD_MS = 1.33
+// DOM-событие мыши и соответствующий звук приходят в AudioWorklet разными путями.
+// Аудиозахват обычно отстаёт на несколько десятков миллисекунд, поэтому в Smart не
+// глушим голос сразу по событию, а на короткое время повышаем чувствительность и ждём
+// акустическое подтверждение. Так и задержка покрыта, и бесшумная мышь не делает дырку.
+const SMART_POINTER_ARM_MS = 60
 
-export type ClickSuppressionStrength = 'balanced' | 'strong'
+export type ClickSuppressionStrength = 'balanced' | 'smart' | 'smartnet-v2' | 'strong'
 export type InputNoiseKind = 'pointer' | 'keyboard'
 
 const CLICK_PROFILES = {
   balanced: {
     peakRiseRatio: PEAK_RISE_RATIO,
     speechPeakRiseRatio: PEAK_RISE_RATIO,
+    instantPeakRatio: 0,
     absoluteFloor: ABSOLUTE_FLOOR,
     speechPresentLevel: SPEECH_PRESENT_LEVEL,
     duckGain: DUCK_GAIN,
     silentBodyGain: BODY_DUCK_GAIN,
     speechBodyGain: 1,
     holdMs: HOLD_MS,
+    pointerDuckGain: DUCK_GAIN,
+    pointerSilentBodyGain: BODY_DUCK_GAIN,
+    pointerSpeechBodyGain: 1,
+    pointerHoldMs: HOLD_MS,
     // У подтверждённой клавиши можно безопасно приглушить и низ: это не догадка
     // акустического детектора, поэтому голос сам по себе такой режим не включит.
     keyboardDuckGain: 0.05,
     keyboardBodyGain: 0.52,
     keyboardHoldMs: 18,
     lookaheadMs: LOOKAHEAD_MS,
+  },
+  // GTCRN уже убрал большую часть стационарного фона и сгладил обычные речевые пики.
+  // На этом очищенном сигнале transient-детектор можно сделать чувствительнее и на
+  // несколько миллисекунд приглушать не только верх, но и низкое «ток» клавиши.
+  // Профиль намеренно отдельный от strong: strong стоит ДО DeepFilterNet и видит сырую
+  // импульсную речь, поэтому у него гораздо более высокий speechPeakRiseRatio.
+  smart: {
+    peakRiseRatio: 2.1,
+    // После GTCRN громкая речь заметно поднимает опорную огибающую, и порог 2.7×
+    // переставал видеть тихую мышь. 2.15× всё ещё выше обычных пиков обработанной речи,
+    // но не требует, чтобы клик был громче говорящего почти втрое.
+    speechPeakRiseRatio: 2.15,
+    // Дополнительный признак для тихой мыши поверх громкой речи: одиночный сырой пик
+    // может быть заметно выше огибающей, даже если усреднённая атака уже не обгоняет её.
+    instantPeakRatio: 2.15,
+    absoluteFloor: 0.0015,
+    speechPresentLevel: 0.006,
+    duckGain: 0.025,
+    silentBodyGain: 0.20,
+    // Живая проверка показала, что −2,9 дБ (0.72) оставляют мышь отчётливо слышимой
+    // под голосом. Детектор работает уже после GTCRN и прошёл защиту от импульсной
+    // речи, поэтому короткий провал можно углубить, не растягивая его на слово.
+    speechBodyGain: 0.35,
+    // В эти числа входит 6 мс look-ahead: фактически на выходе остаётся около 12–14 мс.
+    holdMs: 20,
+    // Pointer-событие подтверждает именно механический клик, а не согласный. Для него
+    // разрешён более глубокий, но ещё более короткий провал всей полосы.
+    pointerDuckGain: 0.012,
+    pointerSilentBodyGain: 0.16,
+    pointerSpeechBodyGain: 0.22,
+    pointerHoldMs: 20,
+    keyboardDuckGain: 0.02,
+    keyboardBodyGain: 0.28,
+    keyboardHoldMs: 24,
+    // Событие клавиши приходит из UI-потока позже акустического фронта. GTCRN уже
+    // добавляет больше этой задержки, поэтому 6 мс здесь не меняют класс тракта.
+    lookaheadMs: 6,
   },
   // «Сильное» выбирают осознанно ради максимальной чистоты. Здесь разрешён короткий
   // провал тела сигнала и под речью: −3 дБ на 18 мс заметно тише для низкого «тока»
@@ -111,12 +158,17 @@ const CLICK_PROFILES = {
     // Под уже обнаруженной речью требуем значительно более чужеродный фронт; в паузе
     // сохраняем высокую чувствительность к тихой мыши.
     speechPeakRiseRatio: 5.0,
+    instantPeakRatio: 0,
     absoluteFloor: 0.0015,
     speechPresentLevel: 0.006,
     duckGain: 0.04,
     silentBodyGain: 0.28,
     speechBodyGain: 0.70,
     holdMs: 18,
+    pointerDuckGain: 0.04,
+    pointerSilentBodyGain: 0.28,
+    pointerSpeechBodyGain: 0.70,
+    pointerHoldMs: 18,
     keyboardDuckGain: 0.02,
     keyboardBodyGain: 0.40,
     keyboardHoldMs: 22,
@@ -139,10 +191,15 @@ export class ClickSuppressor {
   private readonly speechCoef: number
   private readonly delay: Float32Array
   private readonly holdSamples: number
+  private readonly pointerHoldSamples: number
+  private readonly pointerArmSamples: number
   private readonly keyboardHoldSamples: number
-  private readonly profile: typeof CLICK_PROFILES[ClickSuppressionStrength]
+  private readonly profile: (typeof CLICK_PROFILES)[keyof typeof CLICK_PROFILES]
+  private readonly confirmSmartPointer: boolean
   private delayIndex = 0
   private hold = 0
+  private pointerHold = 0
+  private pointerArm = 0
   private keyboardHold = 0
   // Сколько раз детектор срабатывал. Нужен как обратная связь: без него нельзя отличить
   // «детектор слеп» от «сработал, но приглушения не хватило», а на слух это одно и то же —
@@ -162,7 +219,11 @@ export class ClickSuppressor {
   private bodyGain = 1
 
   constructor(sampleRate: number, strength: ClickSuppressionStrength = 'balanced') {
+    if (strength === 'smartnet-v2') {
+      throw new Error('smartnet-v2 must use ClickSuppressorV2')
+    }
     this.profile = CLICK_PROFILES[strength]
+    this.confirmSmartPointer = strength === 'smart'
     this.crossover = 1 - Math.exp((-2 * Math.PI * CROSSOVER_HZ) / sampleRate)
     this.fastCoef = onePole(FAST_MS, sampleRate)
     this.peakAttackCoef = onePole(PEAK_ATTACK_MS, sampleRate)
@@ -170,6 +231,8 @@ export class ClickSuppressor {
     this.speechCoef = onePole(SPEECH_ENV_MS, sampleRate)
     this.delay = new Float32Array(Math.max(1, Math.round((this.profile.lookaheadMs / 1000) * sampleRate)))
     this.holdSamples = Math.round((this.profile.holdMs / 1000) * sampleRate)
+    this.pointerHoldSamples = Math.round((this.profile.pointerHoldMs / 1000) * sampleRate)
+    this.pointerArmSamples = Math.round((SMART_POINTER_ARM_MS / 1000) * sampleRate)
     this.keyboardHoldSamples = Math.round((this.profile.keyboardHoldMs / 1000) * sampleRate)
   }
 
@@ -186,6 +249,8 @@ export class ClickSuppressor {
     this.gain = 1
     this.bodyGain = 1
     this.hold = 0
+    this.pointerHold = 0
+    this.pointerArm = 0
     this.keyboardHold = 0
     this.ducking = false
     this.detections = 0
@@ -197,8 +262,10 @@ export class ClickSuppressor {
   hintInputNoise(kind: InputNoiseKind = 'pointer'): void {
     if (kind === 'keyboard') {
       this.keyboardHold = Math.max(this.keyboardHold, this.keyboardHoldSamples)
+    } else if (this.confirmSmartPointer) {
+      this.pointerArm = Math.max(this.pointerArm, this.pointerArmSamples)
     } else {
-      this.hold = Math.max(this.hold, this.holdSamples)
+      this.pointerHold = Math.max(this.pointerHold, this.pointerHoldSamples)
     }
   }
 
@@ -227,12 +294,28 @@ export class ClickSuppressor {
       const peakRiseRatio = speechPresent
         ? this.profile.speechPeakRiseRatio
         : this.profile.peakRiseRatio
-      const clicking = this.fastEnv > this.profile.absoluteFloor
+      const envelopeClick = this.fastEnv > this.profile.absoluteFloor
         && this.fastEnv > this.peakEnv * peakRiseRatio
+      const instantClick = speechPresent
+        && this.profile.instantPeakRatio > 0
+        && detectHigh > this.profile.absoluteFloor * 1.5
+        && detectHigh > this.peakEnv * this.profile.instantPeakRatio
+      const clicking = envelopeClick || instantClick
       if (clicking) this.hold = this.holdSamples
       else if (this.hold > 0) this.hold--
+      if (this.pointerArm > 0) {
+        const confirmedPointer = this.fastEnv > this.profile.absoluteFloor * 0.55
+          && this.fastEnv > this.peakEnv * 1.15
+        if (confirmedPointer) {
+          this.pointerHold = this.pointerHoldSamples
+          this.pointerArm = 0
+        } else {
+          this.pointerArm--
+        }
+      }
+      const pointerHinted = this.pointerHold > 0
       const keyboardHinted = this.keyboardHold > 0
-      const ducking = clicking || this.hold > 0 || keyboardHinted
+      const ducking = clicking || this.hold > 0 || pointerHinted || keyboardHinted
       if (ducking && !this.ducking) this.detections++
       this.ducking = ducking
 
@@ -245,12 +328,18 @@ export class ClickSuppressor {
 
       const target = keyboardHinted
         ? this.profile.keyboardDuckGain
+        : pointerHinted
+          ? this.profile.pointerDuckGain
         : ducking
           ? this.profile.duckGain
           : 1
       this.gain += (target - this.gain) * (target < this.gain ? GAIN_DOWN : GAIN_UP)
       const bodyTarget = keyboardHinted
         ? this.profile.keyboardBodyGain
+        : pointerHinted
+          ? speechPresent
+            ? this.profile.pointerSpeechBodyGain
+            : this.profile.pointerSilentBodyGain
         : ducking
           ? !speechPresent
             ? this.profile.silentBodyGain
@@ -266,6 +355,7 @@ export class ClickSuppressor {
 
       const low = this.lowpass(this.outputLow, delayed)
       output[i] = (low + (delayed - low) * this.gain) * this.bodyGain
+      if (this.pointerHold > 0) this.pointerHold--
       if (this.keyboardHold > 0) this.keyboardHold--
     }
   }
@@ -274,5 +364,6 @@ export class ClickSuppressor {
 export const CLICK_SUPPRESSOR_NODE = 'tarnveil-click-suppressor'
 
 export function clickSuppressorLookaheadMs(strength: ClickSuppressionStrength): number {
+  if (strength === 'smartnet-v2') return 8
   return CLICK_PROFILES[strength].lookaheadMs
 }

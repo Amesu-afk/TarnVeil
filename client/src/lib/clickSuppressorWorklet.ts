@@ -7,6 +7,7 @@ import {
   type InputNoiseKind,
   type ClickSuppressionStrength,
 } from './clickSuppression'
+import { ClickSuppressorV2 } from './clickSuppressionV2'
 
 declare const sampleRate: number
 declare function registerProcessor(name: string, ctor: unknown): void
@@ -17,19 +18,27 @@ declare abstract class AudioWorkletProcessor {
 }
 
 class ClickSuppressorProcessor extends AudioWorkletProcessor {
-  private readonly suppressor: ClickSuppressor
+  private readonly suppressor: ClickSuppressor | ClickSuppressorV2
   private enabled = true
+  private reportedDetections = 0
 
   constructor(options?: {
     processorOptions?: { enabled?: boolean; strength?: ClickSuppressionStrength }
   }) {
     super()
     if (options?.processorOptions?.enabled === false) this.enabled = false
-    this.suppressor = new ClickSuppressor(sampleRate, options?.processorOptions?.strength)
+    const strength = options?.processorOptions?.strength ?? 'balanced'
+    this.suppressor = strength === 'smartnet-v2'
+      ? new ClickSuppressorV2(sampleRate)
+      : new ClickSuppressor(sampleRate, strength)
     this.port.onmessage = (event: MessageEvent) => {
       const data = event.data as { type?: string; enabled?: boolean; source?: InputNoiseKind }
       if (data?.type === 'enabled') this.enabled = data.enabled !== false
-      else if (data?.type === 'RESET') this.suppressor.reset()
+      else if (data?.type === 'RESET') {
+        this.suppressor.reset()
+        this.reportedDetections = 0
+        this.port.postMessage({ type: 'detections', count: 0 })
+      }
       else if (data?.type === 'input-noise') this.suppressor.hintInputNoise(data.source)
     }
     // Тот же протокол, что у шумодава: пока не пришло 'ready', вызывающий считает, что
@@ -50,6 +59,10 @@ class ClickSuppressorProcessor extends AudioWorkletProcessor {
       return true
     }
     this.suppressor.process(input, output)
+    if (this.suppressor.detections !== this.reportedDetections) {
+      this.reportedDetections = this.suppressor.detections
+      this.port.postMessage({ type: 'detections', count: this.reportedDetections })
+    }
     return true
   }
 }

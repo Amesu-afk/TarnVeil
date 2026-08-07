@@ -313,6 +313,18 @@ export function registerCallHandlers({ io, socket, user, displayName, on }: Sock
   })
 }
 
+// Личный звонок и голосовая комната делят один микрофон: быть в обоих сразу нельзя.
+// Новый клиент завершает звонок сам, но подстраховка нужна на сервере — установленные
+// сборки этого шага не знают, а «повисший» звонок держит собеседника в мёртвой комнате
+// и делает нас «занятыми» (call_unavailable: busy) для всех остальных.
+export function endActiveCallsForSocket({ io, socket, user }: SocketContext) {
+  for (const call of Array.from(activeCalls.values())) {
+    if (!call.sockets.has(socket.id)) continue
+    socket.leave(`call:${call.room}`)
+    handleParticipantLeft(io, socket, call, user.userId, user.username)
+  }
+}
+
 export function cleanupCallsOnDisconnect({ io, socket, user }: SocketContext) {
   for (const call of Array.from(activeCalls.values())) {
     if (!call.sockets.has(socket.id)) continue

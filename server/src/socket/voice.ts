@@ -1,6 +1,7 @@
 import { prisma } from '../lib/prisma'
 import { isAdmin } from '../lib/auth'
 import { grantMediaPresence } from '../lib/mediaPresence'
+import { endActiveCallsForSocket } from './calls'
 import type { SocketContext } from './context'
 import {
   broadcastVoiceState,
@@ -10,7 +11,8 @@ import {
   voiceRooms
 } from './mediaRooms'
 
-export function registerVoiceHandlers({ io, socket, user, displayName, on }: SocketContext) {
+export function registerVoiceHandlers(context: SocketContext) {
+  const { io, socket, user, displayName, on } = context
   on('voice_join', async (
     channelId?: string,
     acknowledge?: (result: { ok: true } | { ok: false; error: string }) => void
@@ -30,6 +32,8 @@ export function registerVoiceHandlers({ io, socket, user, displayName, on }: Soc
       })
       if (!member) return reject('Нет доступа к этой голосовой комнате')
     }
+    // Вход в голосовую комнату завершает личный звонок: один микрофон — одна комната.
+    endActiveCallsForSocket(context)
     if (voiceRooms.get(channelId)?.has(socket.id)) {
       grantMediaPresence(channelId, user.userId, socket.id)
       acknowledge?.({ ok: true })

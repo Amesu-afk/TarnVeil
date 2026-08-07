@@ -7,8 +7,8 @@ import { BINS, FRAME, highBandGain, HOP, StftFramer } from './gtcrnDsp'
 
 // Ассеты и эталон лежат вне git (см. scripts/fetch-gtcrn-assets.mjs). Там, где их не
 // качали — на чистой машине или в CI, — тест пропускается, а не падает.
-const MODEL = join(process.cwd(), 'gtcrn-assets', 'gtcrn_simple.onnx')
 const TESTDATA = join(process.cwd(), 'gtcrn-testdata')
+const MODEL = join(TESTDATA, 'gtcrn_reference.onnx')
 const READY = existsSync(MODEL) && existsSync(join(TESTDATA, 'mix.wav'))
 
 // Минимальный разбор 16-битного WAV: нужен только для сверки с эталоном.

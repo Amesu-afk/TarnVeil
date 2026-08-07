@@ -1,6 +1,7 @@
 import { prisma } from '../lib/prisma'
 import { isAdmin } from '../lib/auth'
 import { grantMediaPresence } from '../lib/mediaPresence'
+import { endActiveCallsForSocket } from './calls'
 import type { SocketContext } from './context'
 import {
   broadcastVoiceState,
@@ -15,7 +16,8 @@ import {
 
 // Вход: room = "spatial:<serverId>", участник только сообщества (или админ). Шлём всем в
 // комнате полный список позиций (spatial_state), новичок попадает в общую картину.
-export function registerSpatialHandlers({ io, socket, user, displayName, on }: SocketContext) {
+export function registerSpatialHandlers(context: SocketContext) {
+  const { io, socket, user, displayName, on } = context
   on('spatial_join', async (
     p?: { room?: string; x?: number; y?: number },
     acknowledge?: (result: { ok: true } | { ok: false; error: string }) => void
@@ -32,6 +34,8 @@ export function registerSpatialHandlers({ io, socket, user, displayName, on }: S
       if (!member) return reject('Нет доступа к этой комнате')
     }
 
+    // Вход в комнату завершает личный звонок: один микрофон — одна комната.
+    endActiveCallsForSocket(context)
     // Защита: ограничение на 50 участников в пространственной комнате
     if (!spatialRooms.has(room)) spatialRooms.set(room, new Map())
     const sRoom = spatialRooms.get(room)!

@@ -6,6 +6,68 @@ const https = require('https')
 const path = require('path')
 const fs = require('fs')
 
+const NOISE_DATASET_ROOT = 'E:\\TarnVeil_GTCRN_Training\\smartnet\\real-noise'
+const NOISE_DATASET_CATEGORIES = new Set(['mouse', 'keyboard', 'breath', 'room'])
+
+function requireNoiseDatasetCategory(value) {
+  if (typeof value !== 'string' || !NOISE_DATASET_CATEGORIES.has(value)) {
+    throw new Error('Неизвестная категория обучающего шума')
+  }
+  return value
+}
+
+async function ensureNoiseDatasetRoot() {
+  if (!fs.existsSync('E:\\')) throw new Error('Диск E: недоступен — подключите его и попробуйте снова')
+  await fs.promises.mkdir(NOISE_DATASET_ROOT, { recursive: true })
+  return NOISE_DATASET_ROOT
+}
+
+async function noiseDatasetStatus() {
+  const root = await ensureNoiseDatasetRoot()
+  const counts = { mouse: 0, keyboard: 0, breath: 0, room: 0 }
+  await Promise.all([...NOISE_DATASET_CATEGORIES].map(async (category) => {
+    const categoryDir = path.join(root, category)
+    const entries = await fs.promises.readdir(categoryDir, { withFileTypes: true }).catch((error) => {
+      if (error && error.code === 'ENOENT') return []
+      throw error
+    })
+    counts[category] = entries.filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith('.wav')).length
+  }))
+  return { root, counts }
+}
+
+function requireWavBytes(value) {
+  const bytes = Buffer.isBuffer(value)
+    ? value
+    : value instanceof ArrayBuffer
+      ? Buffer.from(value)
+      : ArrayBuffer.isView(value)
+        ? Buffer.from(value.buffer, value.byteOffset, value.byteLength)
+        : null
+  if (!bytes || bytes.length < 44 || bytes.length > 32 * 1024 * 1024) {
+    throw new Error('Некорректный размер WAV-записи')
+  }
+  if (bytes.toString('ascii', 0, 4) !== 'RIFF' || bytes.toString('ascii', 8, 12) !== 'WAVE') {
+    throw new Error('Запись не является WAV-файлом')
+  }
+  return bytes
+}
+
+function safeNoiseMetadata(value) {
+  const source = value && typeof value === 'object' ? value : {}
+  const finite = (key, fallback = 0) => Number.isFinite(Number(source[key])) ? Number(source[key]) : fallback
+  const optionalBoolean = (key) => typeof source[key] === 'boolean' ? source[key] : null
+  return {
+    sampleRate: Math.round(finite('sampleRate', 48000)),
+    durationMs: Math.round(finite('durationMs')),
+    peak: finite('peak'),
+    rms: finite('rms'),
+    echoCancellation: optionalBoolean('echoCancellation'),
+    noiseSuppression: optionalBoolean('noiseSuppression'),
+    autoGainControl: optionalBoolean('autoGainControl'),
+  }
+}
+
 // Единственный хост, с которого разрешено скачивать обновления (тот же PROD_API,
 // что и на клиенте) — рендерер передаёт URL, и без этой проверки скомпрометированная
 // страница могла бы попросить главный процесс скачать и запустить произвольный exe.
@@ -197,6 +259,48 @@ ipcMain.handle('safe-decrypt', async (event, ciphertextB64) => {
 
 ipcMain.handle('safe-is-available', async () => {
   return safeStorage.isEncryptionAvailable()
+})
+
+// ===== Локальные необработанные шумы для следующего этапа SmartNet =====
+ipcMain.handle('noise-dataset-status', () => noiseDatasetStatus())
+
+ipcMain.handle('noise-dataset-save', async (_event, categoryValue, wavValue, metadataValue) => {
+  const category = requireNoiseDatasetCategory(categoryValue)
+  const wav = requireWavBytes(wavValue)
+  const metadata = safeNoiseMetadata(metadataValue)
+  if (metadata.durationMs < 2000 || metadata.durationMs > 60_000) {
+    throw new Error('Допустимая длина записи — от 2 до 60 секунд')
+  }
+
+  const root = await ensureNoiseDatasetRoot()
+  const categoryDir = path.join(root, category)
+  await fs.promises.mkdir(categoryDir, { recursive: true })
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+  const nonce = crypto.randomBytes(4).toString('hex')
+  const baseName = `${category}-${stamp}-${nonce}`
+  const filePath = path.join(categoryDir, `${baseName}.wav`)
+  const metadataPath = path.join(categoryDir, `${baseName}.json`)
+  await fs.promises.writeFile(filePath, wav, { flag: 'wx' })
+  try {
+    await fs.promises.writeFile(metadataPath, JSON.stringify({
+      category,
+      capturedAt: new Date().toISOString(),
+      rawCaptureRequested: true,
+      ...metadata,
+    }, null, 2), { encoding: 'utf8', flag: 'wx' })
+  } catch (error) {
+    await fs.promises.rm(filePath, { force: true }).catch(() => {})
+    throw error
+  }
+  const status = await noiseDatasetStatus()
+  return { ...status, filePath }
+})
+
+ipcMain.handle('noise-dataset-open-folder', async () => {
+  const root = await ensureNoiseDatasetRoot()
+  const openError = await shell.openPath(root)
+  if (openError) throw new Error(openError)
+  return root
 })
 
 // ===== Обновление приложения (проверка версии — на странице, установка — здесь) =====

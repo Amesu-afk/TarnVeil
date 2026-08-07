@@ -12,7 +12,8 @@ import {
   replyPreviewText,
   withDeliveryFromRead,
 } from '../lib/dmMessages'
-import { formatTime, renderContent } from '../lib/format'
+import { formatDayLabel, formatTime, renderContent } from '../lib/format'
+import { highlight } from '../lib/highlight'
 import { copyText, cx } from '../lib/ui'
 import ChatMediaGallery, { hasChatMedia, type ChatMediaItem, type GalleryTab } from '../components/ChatMediaGallery'
 import DmAttachmentView from '../components/DmAttachmentView'
@@ -37,6 +38,9 @@ export const CALL_CHAT_MIN_HEIGHT = 240
 const CALL_CHAT_DEFAULT_HEIGHT = 320
 const CALL_CHAT_MAX_HEIGHT = 600
 const CALL_CHAT_MAX_VIEWPORT_RATIO = 0.45
+// Лента панели показывает хвост переписки: во время звонка листать всю историю незачем,
+// а вот перейти к найденному поиском сообщению — да, и тогда окно расширяется.
+const VISIBLE_MESSAGES_STEP = 50
 
 export function clampCallChatPanelHeight(height: number, viewportHeight: number): number {
   // Чат делит вертикальное место со сценой и контролами звонка.
@@ -62,6 +66,20 @@ export default function CallChatPanel({ peer, open }: Props) {
   const [editingBusy, setEditingBusy] = useState(false)
   const [editError, setEditError] = useState('')
   const [menuFor, setMenuFor] = useState<{ message: DMMessage; x: number; y: number } | null>(null)
+  // Поиск по переписке прямо во время разговора. Панель держит в ленте только последние
+  // сообщения, поэтому у поиска два дела: догрузить остальную историю и показать найденное.
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [searchLoading, setSearchLoading] = useState(false)
+  const [searchScanned, setSearchScanned] = useState(0)
+  const [searchError, setSearchError] = useState('')
+  const [searchRetryKey, setSearchRetryKey] = useState(0)
+  const [hasMore, setHasMore] = useState(false)
+  const [nextCursor, setNextCursor] = useState<string | null>(null)
+  // Сколько последних сообщений показываем в ленте. Растёт, когда переходим к найденному
+  // сообщению из глубины переписки, — иначе прыгать было бы некуда.
+  const [visibleCount, setVisibleCount] = useState(VISIBLE_MESSAGES_STEP)
+  const searchRunRef = useRef(0)
   const bottomRef = useRef<HTMLDivElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -118,6 +136,8 @@ export default function CallChatPanel({ peer, open }: Props) {
 
   useEffect(() => {
     if (open) return
+    closeSearch()
+    setVisibleCount(VISIBLE_MESSAGES_STEP)
     setActiveSection('chat')
     setGalleryTab('media')
     setReplyTo(null)
@@ -142,6 +162,9 @@ export default function CallChatPanel({ peer, open }: Props) {
         const decrypted = await decryptList<DMMessage>(peer.id, result.messages || [])
         if (!cancelled) {
           setMessages(withDeliveryFromRead(decrypted, user.id, result.peerReadAt ?? null))
+          setHasMore(!!result.hasMore)
+          setNextCursor(result.nextCursor || null)
+          setVisibleCount(VISIBLE_MESSAGES_STEP)
         }
       })
       .catch(() => { if (!cancelled) setError('Не удалось загрузить чат') })
@@ -465,6 +488,112 @@ export default function CallChatPanel({ peer, open }: Props) {
     return media
   }
 
+  // ── Поиск по переписке во время звонка ──
+  const sq = searchQuery.trim().toLocaleLowerCase('ru-RU')
+  const searchResults = sq
+    ? messages
+        .filter((message) => {
+          if (message.deletedAt) return false
+          const searchable = `${message.content}\n${message.attachmentName || ''}`.toLocaleLowerCase('ru-RU')
+          return searchable.includes(sq)
+        })
+        .reverse()
+    : []
+
+  // Личка сквозная-шифрованная, сервер искать не может: догружаем страницы, расшифровываем
+  // их здесь и ищем по памяти этой вкладки — тем же способом, что и на странице переписки.
+  useEffect(() => {
+    const runId = ++searchRunRef.current
+    if (!open || !searchOpen || sq.length < 2 || loading || !hasMore || !nextCursor) {
+      if (!searchOpen || sq.length < 2) {
+        setSearchLoading(false)
+        setSearchError('')
+      }
+      return
+    }
+
+    let cancelled = false
+    const requestedPeerId = peer.id
+    const initialCursor = nextCursor
+    setSearchLoading(true)
+    setSearchError('')
+    // Пауза, чтобы не дёргать сервер на каждую букву запроса.
+    const timer = setTimeout(() => {
+      void (async () => {
+        let cursor: string | null = initialCursor
+        let more = true
+        let totalScanned = messages.length
+        let older: DMMessage[] = []
+        setSearchScanned(totalScanned)
+
+        try {
+          while (cursor && more && !cancelled && searchRunRef.current === runId) {
+            const page = await api.getDmMessages(requestedPeerId, token, cursor, 100)
+            const decrypted = await decryptList<DMMessage>(requestedPeerId, page.messages || [])
+            const olderPage = withDeliveryFromRead(decrypted, user.id, page.peerReadAt ?? null)
+            older = [...olderPage, ...older]
+            totalScanned += olderPage.length
+            if (!cancelled && searchRunRef.current === runId) setSearchScanned(totalScanned)
+
+            more = !!page.hasMore
+            cursor = page.nextCursor || null
+            if (olderPage.length === 0) break
+          }
+
+          if (cancelled || searchRunRef.current !== runId) return
+          setMessages((current) => {
+            const known = new Set(current.map((message) => message.id))
+            return [...older.filter((message) => !known.has(message.id)), ...current]
+          })
+          setHasMore(more)
+          setNextCursor(cursor)
+        } catch {
+          if (!cancelled && searchRunRef.current === runId) setSearchError('Не удалось проверить всю историю')
+        } finally {
+          if (!cancelled && searchRunRef.current === runId) setSearchLoading(false)
+        }
+      })()
+    }, 300)
+
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+      if (searchRunRef.current === runId) setSearchLoading(false)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, searchOpen, sq, peer.id, token, user.id, loading, hasMore, nextCursor, searchRetryKey])
+
+  function openSearch() {
+    setSearchOpen(true)
+    setSearchQuery('')
+    setSearchError('')
+    setSearchScanned(messages.length)
+    setPickerTab(null)
+    setMenuFor(null)
+    setCopyAction(null)
+    setActiveSection('chat')
+  }
+
+  function closeSearch() {
+    searchRunRef.current += 1
+    setSearchOpen(false)
+    setSearchQuery('')
+    setSearchLoading(false)
+    setSearchError('')
+  }
+
+  // Переход к найденному сообщению: сначала раскрываем ленту до него (панель показывает
+  // только хвост переписки), потом подсвечиваем.
+  function openSearchResult(messageId: string) {
+    const index = messages.findIndex((message) => message.id === messageId)
+    closeSearch()
+    if (index >= 0) setVisibleCount((count) => Math.max(count, messages.length - index + 5))
+    // Лента могла только что раскрыться — если узла ещё нет, пробуем ещё раз после отрисовки.
+    requestAnimationFrame(() => {
+      if (!scrollToMessage(messageId)) window.setTimeout(() => scrollToMessage(messageId), 80)
+    })
+  }
+
   function focusComposer() {
     requestAnimationFrame(() => textareaRef.current?.focus())
   }
@@ -603,13 +732,14 @@ export default function CallChatPanel({ peer, open }: Props) {
     showMessageMenu(message, rect.left, rect.bottom + 4)
   }
 
-  function scrollToMessage(messageId: string) {
+  function scrollToMessage(messageId: string): boolean {
     const element = document.querySelector<HTMLElement>(`[data-call-message-id="${messageId}"]`)
-    if (!element) return
+    if (!element) return false
     element.scrollIntoView({ behavior: 'smooth', block: 'center' })
     element.classList.remove('flash')
     requestAnimationFrame(() => element.classList.add('flash'))
     window.setTimeout(() => element.classList.remove('flash'), 1100)
+    return true
   }
 
   useEffect(() => {
@@ -705,7 +835,97 @@ export default function CallChatPanel({ peer, open }: Props) {
             Материалы
           </button>
         </nav>
+        <button
+          type="button"
+          className={cx('cs-chat-search-btn', searchOpen && 'active')}
+          title="Поиск по переписке"
+          aria-label="Поиск по переписке"
+          aria-pressed={searchOpen}
+          onClick={() => (searchOpen ? closeSearch() : openSearch())}
+        >
+          <Icon name="search" size={16} />
+        </button>
       </header>
+
+      {searchOpen && (
+        <div className="ms-search-bar cs-chat-search-bar">
+          <Icon name="search" size={16} />
+          <input
+            autoFocus
+            value={searchQuery}
+            onChange={(event) => setSearchQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                event.preventDefault()
+                closeSearch()
+              }
+            }}
+            placeholder={`Поиск по переписке с ${nameOf(peer)}`}
+          />
+          {searchLoading ? (
+            <span className="ms-search-progress" title="История расшифровывается только на этом устройстве">
+              <span className="ms-search-spinner" /> {searchScanned}
+            </span>
+          ) : (
+            sq.length >= 2 && <span className="ms-search-count">{searchResults.length}</span>
+          )}
+          <button type="button" className="ms-search-x" title="Закрыть поиск" onClick={closeSearch}>
+            <Icon name="close" size={16} />
+          </button>
+        </div>
+      )}
+
+      {searchOpen && !!sq && (
+        <div className="ms-search-results cs-chat-search-results" aria-live="polite">
+          {sq.length < 2 ? (
+            <div className="ms-search-state">Введите хотя бы 2 символа</div>
+          ) : searchLoading ? (
+            <div className="ms-search-state">
+              <span className="ms-search-spinner" /> Проверяем переписку на этом устройстве…
+            </div>
+          ) : searchError ? (
+            <div className="ms-search-state error">
+              <span>{searchError}</span>
+              <button type="button" onClick={() => setSearchRetryKey((key) => key + 1)}>
+                Повторить
+              </button>
+            </div>
+          ) : searchResults.length === 0 ? (
+            <div className="ms-search-state">Ничего не найдено</div>
+          ) : (
+            <>
+              <div className="ms-search-summary">
+                Найдено: {searchResults.length}
+                {e2eStatus === 'active' && (
+                  <span>
+                    <Icon name="lock" size={12} /> поиск выполнен локально
+                  </span>
+                )}
+              </div>
+              <div className="ms-search-list">
+                {searchResults.map((message) => (
+                  <button
+                    type="button"
+                    className="ms-search-result"
+                    key={message.id}
+                    onClick={() => openSearchResult(message.id)}
+                  >
+                    <span className="ms-search-result-meta">
+                      {message.senderId === user.id ? 'Вы' : nameOf(peer)} · {formatDayLabel(message.createdAt)},{' '}
+                      {formatTime(message.createdAt)}
+                    </span>
+                    <span className="ms-search-result-text">
+                      {message.content.toLocaleLowerCase('ru-RU').includes(sq)
+                        ? highlight(message.content, sq)
+                        : `📎 ${message.attachmentName || 'Вложение'}`}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      )}
 
       <div className="cs-chat-layout" data-view={activeSection}>
         <div
@@ -716,7 +936,7 @@ export default function CallChatPanel({ peer, open }: Props) {
         <div className="cs-chat-messages" aria-live="polite">
         {loading && <div className="cs-chat-state">Загружаем сообщения…</div>}
         {!loading && messages.length === 0 && <div className="cs-chat-state">Сообщений пока нет</div>}
-        {messages.slice(-50).map((message) => {
+        {messages.slice(-visibleCount).map((message) => {
           const mine = message.senderId === user.id
           const senderName = mine ? 'Вы' : (message.sender?.displayName || message.sender?.username || nameOf(peer))
           const senderAvatar = mine ? user.avatarUrl : (message.sender?.avatarUrl ?? peer.avatarUrl)
@@ -731,13 +951,9 @@ export default function CallChatPanel({ peer, open }: Props) {
                 <Avatar name={senderName} url={senderAvatar} size={36} />
               </div>
               <div className="cs-chat-msg-col">
-                <div className="cs-chat-msg-meta">
-                  <span className="cs-chat-msg-author">{senderName}</span>
-                  <span className="cs-chat-msg-time">{formatTime(message.createdAt)}</span>
-                  {message.pinned && <Icon name="pin" size={12} />}
-                  {message.delivery === 'sending' && <span className="cs-chat-msg-status"> · отправка…</span>}
-                  {message.delivery === 'error' && <span className="cs-chat-msg-status error"> · ошибка</span>}
-                </div>
+                {/* Ни имени автора, ни отдельной строки над пузырём: в личке собеседников
+                    двое, их различает аватар, а время и состояние отправки ушли внутрь
+                    пузыря — в низкой панели звонка каждая строка на счету. */}
                 {copyAction?.messageId === message.id && (
                   <button
                     type="button"
@@ -785,9 +1001,15 @@ export default function CallChatPanel({ peer, open }: Props) {
                           name={message.attachmentName || 'файл'}
                         />
                       )}
-                      {message.editedAt && <small className="cs-chat-edited">изменено</small>}
                     </>
                   )}
+                  <div className="cs-chat-msg-foot">
+                    {message.editedAt && !message.deletedAt && <small className="cs-chat-edited">изменено</small>}
+                    {message.pinned && <Icon name="pin" size={11} />}
+                    <span className="cs-chat-msg-time">{formatTime(message.createdAt)}</span>
+                    {message.delivery === 'sending' && <span className="cs-chat-msg-status">отправка…</span>}
+                    {message.delivery === 'error' && <span className="cs-chat-msg-status error">ошибка</span>}
+                  </div>
                 </div>
                 {!message.deletedAt && (
                   <MessageReactions reactions={message.reactions} onToggle={(emoji) => void toggleReaction(message, emoji)} />

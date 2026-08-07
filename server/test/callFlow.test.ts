@@ -190,4 +190,48 @@ describe('доступ к звонку от приглашения до отбо
     callerSocket.close()
     friendSocket.close()
   })
+
+  // Микрофон один: уйдя из звонка в голосовую комнату сообщества, в звонке остаться
+  // нельзя. Раньше сервер этого не знал — собеседник висел в опустевшей комнате, а
+  // ушедший числился занятым и не принимал новых звонков.
+  it('вход в голосовую комнату завершает личный звонок', async () => {
+    const server = await prisma.server.create({ data: { name: `call_voice_${Date.now()}`, ownerId: caller.id } })
+    await prisma.membership.create({ data: { userId: caller.id, serverId: server.id, role: 'member' } })
+    const channel = await prisma.channel.create({
+      data: { name: 'Голосовая', type: 'voice', serverId: server.id },
+    })
+
+    const callerSocket = await connect(caller)
+    const friendSocket = await connect(friend)
+    const room = `dmcall:${[caller.id, friend.id].sort().join('_')}`
+
+    const incoming = waitFor(friendSocket, 'incoming_call')
+    callerSocket.emit('call_invite', { toUserId: friend.id })
+    await incoming
+    friendSocket.emit('call_accept', { toUserId: caller.id, room })
+    await waitFor(callerSocket, 'call_accepted')
+    expect((await mediaSession(caller, room)).statusCode).toBe(200)
+
+    // Уходим в голосовую комнату — собеседнику должно прийти завершение звонка.
+    const ended = waitFor(friendSocket, 'call_ended')
+    const joined: Promise<unknown> = new Promise((resolve) =>
+      callerSocket.emit('voice_join', channel.id, resolve)
+    )
+    expect(await joined).toEqual({ ok: true })
+    expect(await ended).not.toBeNull()
+
+    // Грант на комнату звонка снят у обоих: звонка больше нет.
+    expect((await mediaSession(caller, room)).statusCode).toBe(403)
+    expect((await mediaSession(friend, room)).statusCode).toBe(403)
+
+    // И мы снова свободны: новый входящий звонок доходит, а не отбивается «занято».
+    const second = waitFor(callerSocket, 'incoming_call')
+    friendSocket.emit('call_invite', { toUserId: caller.id })
+    expect(await second).not.toBeNull()
+    friendSocket.emit('call_cancel', { toUserId: caller.id })
+    await waitFor(callerSocket, 'call_canceled')
+
+    callerSocket.close()
+    friendSocket.close()
+  })
 })

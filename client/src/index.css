@@ -624,6 +624,130 @@ button.link:hover {
   color: var(--text-muted);
   margin-top: 6px;
 }
+.mic-test-diagnostics {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-input);
+}
+.mic-test-status-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px 14px;
+  align-items: center;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.mic-test-status-grid strong {
+  color: var(--text-bright);
+  text-align: right;
+}
+.mic-test-status-grid strong[data-state='ok'] {
+  color: var(--success, #3ba55d);
+}
+.mic-test-status-grid strong[data-state='error'] {
+  color: var(--danger, #e06c75);
+}
+.mic-test-ab {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+.mic-test-ab .ghost-btn {
+  flex: 1;
+}
+.mic-test-ab .ghost-btn.active {
+  color: var(--text-bright);
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, var(--bg-input));
+}
+.noise-dataset-card {
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-input);
+}
+.noise-dataset-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.noise-dataset-head > div,
+.noise-dataset-task-copy {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+}
+.noise-dataset-head strong,
+.noise-dataset-task strong {
+  color: var(--text-bright);
+  font-size: 14px;
+}
+.noise-dataset-head span,
+.noise-dataset-task-copy span {
+  color: var(--text-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.noise-dataset-warning {
+  margin-top: 12px;
+  padding: 9px 11px;
+  border: 1px solid rgba(250, 166, 26, 0.34);
+  border-radius: 9px;
+  background: rgba(250, 166, 26, 0.08);
+  color: var(--text-bright);
+  font-size: 12px;
+}
+.noise-dataset-tasks {
+  margin-top: 10px;
+}
+.noise-dataset-task {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(88px, auto);
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+}
+.noise-dataset-task:not(:last-child) {
+  border-bottom: 1px solid var(--border);
+}
+.noise-dataset-count {
+  color: var(--text-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.noise-dataset-progress {
+  height: 6px;
+  margin-top: 9px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--surface-inset);
+}
+.noise-dataset-progress span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--brand);
+  transition: width 0.1s linear;
+}
+.noise-dataset-message {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+  .noise-dataset-head {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .noise-dataset-task {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .noise-dataset-task-copy {
+    grid-column: 1 / -1;
+  }
+}
 /* Метка «это устройство» рядом с названием текущей сессии в списке входов */
 .settings-badge {
   margin-left: 8px;

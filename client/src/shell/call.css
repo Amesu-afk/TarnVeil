@@ -1183,7 +1183,7 @@ html.call-screen-open .page-right.open {
 }
 .cs-filter-modes {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 6px;
   padding: 4px;
   border: 1px solid var(--line);
@@ -1435,6 +1435,31 @@ html.call-screen-open .page-right.open {
   align-items: flex-end;
   gap: 18px;
 }
+/* Поиск по переписке прямо в разговоре — справа в шапке панели. */
+.cs-chat-search-btn {
+  flex: none;
+  margin-left: auto;
+  margin-bottom: 6px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--r-sm);
+  color: var(--text-muted);
+  transition: background 0.14s, color 0.14s;
+}
+.cs-chat-search-btn:hover,
+.cs-chat-search-btn.active {
+  background: var(--surface-3);
+  color: var(--text-bright);
+}
+.cs-chat-search-bar {
+  padding-inline: 18px;
+}
+/* Панель звонка низкая: список найденного не должен съедать ленту целиком. */
+.cs-chat-search-results .ms-search-list {
+  max-height: 160px;
+}
 .cs-chat-nav-tab {
   position: relative;
   min-height: 40px;
@@ -1612,9 +1637,16 @@ html.call-screen-open .page-right.open {
 .cs-chat-msg-row.flash {
   background: color-mix(in srgb, var(--brand) 16%, transparent);
 }
+/* Аватарка стоит у НИЗА сообщения, на уровне хвостика: у длинных сообщений
+   аватарка сверху и хвостик снизу расходились на всю высоту пузыря. */
 .cs-chat-msg-av {
   flex: none;
-  margin-top: 2px;
+  align-self: flex-end;
+}
+/* Реакции лежат в одной колонке с пузырём и утянули бы аватарку вниз за собой,
+   мимо хвостика. Поднимаем её ровно на высоту строки реакций. */
+.cs-chat-msg-row:has(.ms-reactions) .cs-chat-msg-av {
+  margin-bottom: calc(27px + 4px); /* пилюля + gap колонки */
 }
 .cs-chat-msg-col {
   flex: 0 1 auto;
@@ -1623,22 +1655,25 @@ html.call-screen-open .page-right.open {
   flex-direction: column;
   gap: 4px;
 }
-.cs-chat-msg-meta {
+/* Время, «изменено», закрепление и состояние отправки. Встают СБОКУ последней
+   строки текста и чуть ниже её базовой линии, а не отдельной строкой под ней:
+   в низкой панели звонка каждая строка на счету.
+   float, а не flex-строка: только float умеет попасть в уже начатую строку
+   текста, если в ней осталось место, и съехать вниз, если не осталось. */
+.cs-chat-msg-foot {
+  float: right;
   display: flex;
-  align-items: baseline;
-  gap: 8px;
+  align-items: center;
+  gap: 6px;
+  margin: 7px 0 0 10px;
+  line-height: 1;
 }
-.cs-chat-msg-author {
-  font-size: var(--fs-xs);
-  font-weight: 700;
-  color: var(--text-bright);
+.cs-chat-msg-foot > svg {
+  color: var(--brand);
 }
 .cs-chat-msg-time {
   font-size: 11px;
   color: var(--text-muted);
-}
-.cs-chat-msg-meta > svg {
-  color: var(--brand);
 }
 .cs-chat-msg-status {
   font-size: 11px;
@@ -1662,6 +1697,28 @@ html.call-screen-open .page-right.open {
   user-select: text;
   -webkit-user-select: text;
 }
+/* Свои сообщения светлее чужих и с хвостиком у левого нижнего угла. Пузыри в
+   панели звонка идут одной колонкой слева (справа места нет — там сцена),
+   поэтому автора различал только аватар. */
+.cs-chat-msg-row.mine .cs-chat-bubble {
+  position: relative;
+  background: var(--surface-3);
+  border-bottom-left-radius: 3px;
+}
+.cs-chat-msg-row.mine .cs-chat-bubble::after {
+  content: '';
+  position: absolute;
+  left: -8px;
+  bottom: 0;
+  width: 9px;
+  height: 15px;
+  background: var(--surface-3);
+  /* Хвостик в сторону аватарки: внешняя грань — плавная кривая, а не срез.
+     clip-path: path() рисует его одним элементом — без второй фигуры цвета
+     панели, которая разъезжалась бы на подсветке найденного сообщения.
+     Правая грань на 1px заходит в пузырь, иначе на дробном масштабе видна щель. */
+  clip-path: path('M9,0 C9,8 5,15 0,15 L9,15 Z');
+}
 .cs-chat-bubble span,
 .cs-chat-bubble .msg-link {
   user-select: text;
@@ -1682,6 +1739,11 @@ html.call-screen-open .page-right.open {
 }
 .cs-chat-msg-row.mine .ms-reactions {
   justify-content: flex-start;
+}
+/* Свой margin-top реакции носят со страницы лички, где у колонки нет gap.
+   Здесь gap: 4px уже есть, и вдвоём они отрывали реакции от пузыря в отдельную строку. */
+.cs-chat-msg-col .ms-reactions {
+  margin-top: 0;
 }
 .cs-chat-message-more {
   align-self: flex-end;
@@ -2056,8 +2118,15 @@ html.call-screen-open .page-right.open {
     padding-inline: 14px;
   }
   .cs-chat-nav {
-    width: 100%;
+    flex: 1;
+    min-width: 0;
     gap: 0;
+  }
+  .cs-chat-search-bar {
+    padding-inline: 14px;
+  }
+  .cs-chat-search-results .ms-search-list {
+    max-height: 130px;
   }
   .cs-chat-nav-tab {
     flex: 1;

@@ -21,12 +21,14 @@ import {
   StftFramer,
   Upsampler,
 } from './gtcrnDsp'
+import { RNNOISE_FRAME, RnnoiseFrameAdapter } from './rnnoiseDsp'
 
 // Формы рекуррентных кэшей заданы экспортом модели (stream/gtcrn_stream.py в репозитории
 // GTCRN) и менять их нельзя: они часть контракта графа.
 const CONV_CACHE_DIMS = [2, 1, 16, 16, 33]
 const TRA_CACHE_DIMS = [2, 3, 1, 1, 16]
 const INTER_CACHE_DIMS = [2, 1, 33, 16]
+const NEAR_FIELD_CACHE_DIMS = [2, 1, 144]
 
 const size = (dims: number[]) => dims.reduce((product, dim) => product * dim, 1)
 
@@ -34,7 +36,26 @@ const size = (dims: number[]) => dims.reduce((product, dim) => product * dim, 1)
 // «дыхание» фона на каждой паузе.
 const HIGH_GAIN_RELEASE = 0.25
 
+interface RnnoiseWasmModule {
+  HEAPF32: Float32Array
+  _rnnoise_create(model: number): number
+  _rnnoise_destroy(state: number): void
+  _rnnoise_process_frame(state: number, output: number, input: number): number
+  _rnnoise_get_frame_size(): number
+  _malloc(bytes: number): number
+}
+
+type RnnoiseWasmFactory = (options: {
+  locateFile(path: string): string
+}) => Promise<RnnoiseWasmModule>
+
 let session: ort.InferenceSession | null = null
+let nearFieldSession: ort.InferenceSession | null = null
+let rnnoiseModule: RnnoiseWasmModule | null = null
+let rnnoiseState = 0
+let rnnoiseInputPointer = 0
+let rnnoiseOutputPointer = 0
+let rnnoiseAdapter: RnnoiseFrameAdapter | null = null
 const downsampler = new Downsampler()
 const upsampler = new Upsampler()
 const framer = new StftFramer()
@@ -43,11 +64,13 @@ let highGain = 1
 
 const spectrum = new Float32Array(BINS * 2)
 const modelBlock = new Float32Array(HOP)
+const rnnoiseBlock = new Float32Array(BLOCK_48K)
 // Тип с ArrayBufferLike, а не с ArrayBuffer: массивы кэшей приходят обратно из тензоров
 // onnxruntime, а те объявлены шире (буфер может быть и разделяемым).
 let convCache: Float32Array<ArrayBufferLike> = new Float32Array(size(CONV_CACHE_DIMS))
 let traCache: Float32Array<ArrayBufferLike> = new Float32Array(size(TRA_CACHE_DIMS))
 let interCache: Float32Array<ArrayBufferLike> = new Float32Array(size(INTER_CACHE_DIMS))
+let nearFieldCache: Float32Array<ArrayBufferLike> = new Float32Array(size(NEAR_FIELD_CACHE_DIMS))
 
 // Кадры приходят каждые 16 мс, инференс занимает считаные миллисекунды — но если он
 // вдруг отстанет, очередь обязана не расти, а рваться: лучше пропустить кадр, чем
@@ -66,6 +89,13 @@ function reportRuntimeFailure(reason: 'overrun' | 'inference'): void {
 }
 
 function resetState(): void {
+  const rnnoise = rnnoiseModule
+  if (rnnoise && rnnoiseAdapter) {
+    if (rnnoiseState) rnnoise._rnnoise_destroy(rnnoiseState)
+    rnnoiseState = rnnoise._rnnoise_create(0)
+    if (!rnnoiseState) throw new Error('RNNoise state allocation failed')
+    rnnoiseAdapter.reset()
+  }
   downsampler.reset()
   upsampler.reset()
   framer.reset()
@@ -74,6 +104,7 @@ function resetState(): void {
   convCache = new Float32Array(size(CONV_CACHE_DIMS))
   traCache = new Float32Array(size(TRA_CACHE_DIMS))
   interCache = new Float32Array(size(INTER_CACHE_DIMS))
+  nearFieldCache = new Float32Array(size(NEAR_FIELD_CACHE_DIMS))
 }
 
 async function initialize(assetBase: string): Promise<void> {
@@ -84,18 +115,61 @@ async function initialize(assetBase: string): Promise<void> {
   // COOP/COEP на весь сайт, которые ломают загрузку сторонних картинок и превью.
   ort.env.wasm.numThreads = 1
   ort.env.logLevel = 'error'
-  session = await ort.InferenceSession.create(`${assetBase}/gtcrn_simple.onnx`, {
-    executionProviders: ['wasm'],
-    graphOptimizationLevel: 'all',
+  const [gtcrn, rnnoiseFactoryModule] = await Promise.all([
+    ort.InferenceSession.create(`${assetBase}/gtcrn_simple.onnx`, {
+      executionProviders: ['wasm'],
+      graphOptimizationLevel: 'all',
+    }),
+    import(/* @vite-ignore */ `${assetBase}/rnnoise.mjs`) as Promise<{
+      default: RnnoiseWasmFactory
+    }>,
+  ])
+  session = gtcrn
+  rnnoiseModule = await rnnoiseFactoryModule.default({
+    locateFile: (path) => `${assetBase}/${path}`,
   })
+  if (rnnoiseModule._rnnoise_get_frame_size() !== RNNOISE_FRAME) {
+    throw new Error('Unsupported RNNoise frame size')
+  }
+  rnnoiseInputPointer = rnnoiseModule._malloc(RNNOISE_FRAME * Float32Array.BYTES_PER_ELEMENT)
+  rnnoiseOutputPointer = rnnoiseModule._malloc(RNNOISE_FRAME * Float32Array.BYTES_PER_ELEMENT)
+  if (!rnnoiseInputPointer || !rnnoiseOutputPointer) throw new Error('RNNoise buffer allocation failed')
+  rnnoiseAdapter = new RnnoiseFrameAdapter((input, output) => {
+    const active = rnnoiseModule
+    if (!active || !rnnoiseState) throw new Error('RNNoise is not initialized')
+    const inputOffset = rnnoiseInputPointer >> 2
+    for (let index = 0; index < input.length; index++) {
+      active.HEAPF32[inputOffset + index] = Math.max(-32768, Math.min(32767, input[index] * 32768))
+    }
+    active._rnnoise_process_frame(rnnoiseState, rnnoiseOutputPointer, rnnoiseInputPointer)
+    const outputOffset = rnnoiseOutputPointer >> 2
+    for (let index = 0; index < output.length; index++) {
+      output[index] = active.HEAPF32[outputOffset + index] / 32768
+    }
+  })
+  // Near-field is an optional second stage of Smart mode. The safe GTCRN must
+  // keep working when this newer asset is absent, unsupported, or temporarily
+  // fails to initialize on an older desktop.
+  try {
+    nearFieldSession = await ort.InferenceSession.create(`${assetBase}/nearfield_refiner.onnx`, {
+      executionProviders: ['wasm'],
+      graphOptimizationLevel: 'all',
+    })
+  } catch {
+    nearFieldSession = null
+  }
   resetState()
 }
 
 async function processBlock(input: Float32Array): Promise<Float32Array | null> {
   const active = session
-  if (!active) return null
+  const rnnoise = rnnoiseAdapter
+  if (!active || !rnnoise) return null
 
-  downsampler.process(input, modelBlock)
+  // Full-band RNNoise goes first: it removes stationary noise, breath and short
+  // keyboard/mouse transients before they can confuse the 16 kHz speech stages.
+  rnnoise.process(input, rnnoiseBlock)
+  downsampler.process(rnnoiseBlock, modelBlock)
   framer.analyze(modelBlock, spectrum)
 
   const outputs = await active.run({
@@ -110,7 +184,28 @@ async function processBlock(input: Float32Array): Promise<Float32Array | null> {
   traCache = outputs.tra_cache_out.data as Float32Array
   interCache = outputs.inter_cache_out.data as Float32Array
 
-  const enhanced = outputs.enh.data as Float32Array
+  let enhanced = outputs.enh.data as Float32Array
+  let nearProbability = 1
+  const activeNearField = nearFieldSession
+  if (activeNearField) {
+    try {
+      const refined = await activeNearField.run({
+        mixture_spec: new ort.Tensor('float32', spectrum, [1, BINS, 2]),
+        safe_spec: new ort.Tensor('float32', enhanced, [1, BINS, 2]),
+        hidden: new ort.Tensor('float32', nearFieldCache, NEAR_FIELD_CACHE_DIMS),
+      })
+      enhanced = refined.enhanced_spec.data as Float32Array
+      nearFieldCache = refined.hidden_out.data as Float32Array
+      nearProbability = Number(refined.near_probability.data[0])
+    } catch {
+      // Refiner failure is deliberately softer than GTCRN failure: drop only
+      // distant-voice refinement and continue the call on the proven Smart path.
+      nearFieldSession = null
+      nearFieldCache = new Float32Array(size(NEAR_FIELD_CACHE_DIMS))
+      audioPort?.postMessage({ type: 'nearfield-fallback' })
+      self.postMessage({ type: 'nearfield-fallback' })
+    }
+  }
   framer.synthesize(enhanced, modelBlock)
   const output = new Float32Array(BLOCK_48K)
   upsampler.process(modelBlock, output)
@@ -119,7 +214,7 @@ async function processBlock(input: Float32Array): Promise<Float32Array | null> {
   // же, насколько модель приглушила свой верхний край.
   const target = highBandGain(spectrum, enhanced)
   highGain = target < highGain ? target : highGain + (target - highGain) * HIGH_GAIN_RELEASE
-  highBand.mixInto(input, highGain, output)
+  highBand.mixInto(rnnoiseBlock, highGain, output, nearProbability)
   return output
 }
 

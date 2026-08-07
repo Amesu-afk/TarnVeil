@@ -532,6 +532,17 @@
 .hm-rp-join:hover {
   filter: brightness(1.1);
 }
+/* Мы уже в этой комнате: на месте кнопки «Зайти»/«Войти» — спокойная отметка. */
+.hm-rp-here {
+  flex: none;
+  padding: 5px 12px;
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--success) 16%, transparent);
+  color: var(--success);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  white-space: nowrap;
+}
 .hm-rp-empty {
   padding: var(--sp-2) 0;
   font-size: var(--fs-sm);

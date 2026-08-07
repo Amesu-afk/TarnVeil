@@ -10,6 +10,7 @@ import {
   JitterBuffer,
   LOW_PATH_DELAY,
   RATE_RATIO,
+  ResidualNoisePostFilter,
   StftFramer,
   Upsampler,
   sqrtHannWindow,
@@ -164,6 +165,65 @@ function bothBands(source: Float32Array, gain: number): Float32Array {
   return out
 }
 
+describe('постфильтр остаточного стационарного шума', () => {
+  it('запоминает белый остаток в паузе и не открывает его вместе с речью', () => {
+    const filter = new ResidualNoisePostFilter()
+    for (let frame = 0; frame < 80; frame++) {
+      const mixture = new Float32Array(BINS * 2)
+      const enhanced = new Float32Array(BINS * 2)
+      for (let bin = 2; bin < BINS; bin++) {
+        mixture[bin * 2] = 0.08
+        enhanced[bin * 2] = 0.02
+      }
+      filter.process(mixture, enhanced, 0.2)
+    }
+
+    let lastNoise = 0
+    let lastVoice = 0
+    for (let frame = 0; frame < 4; frame++) {
+      const mixture = new Float32Array(BINS * 2)
+      const enhanced = new Float32Array(BINS * 2)
+      for (let bin = 2; bin < BINS; bin++) {
+        mixture[bin * 2] = 0.08
+        enhanced[bin * 2] = 0.02
+      }
+      // Сильная гармоника ближней речи поверх того же остаточного пола.
+      enhanced[320] = 0.22
+      mixture[320] = 0.24
+      filter.process(mixture, enhanced, 0.9)
+      lastNoise = enhanced[400]
+      lastVoice = enhanced[320]
+    }
+    expect(Math.abs(lastNoise) / 0.02).toBeLessThan(0.2)
+    expect(Math.abs(lastVoice) / 0.22).toBeGreaterThan(0.95)
+  })
+
+  it('не учит близкий голос как шум, если до него не было шумовой паузы', () => {
+    const filter = new ResidualNoisePostFilter()
+    for (let frame = 0; frame < 20; frame++) {
+      const mixture = new Float32Array(BINS * 2)
+      const enhanced = new Float32Array(BINS * 2)
+      mixture[320] = 0.2
+      enhanced[320] = 0.2
+      filter.process(mixture, enhanced, 0.95)
+      expect(enhanced[320]).toBeCloseTo(0.2, 6)
+    }
+  })
+
+  it('никогда не принимает тихое тело речи до 4 кГц за остаточный шум', () => {
+    const filter = new ResidualNoisePostFilter()
+    for (let frame = 0; frame < 30; frame++) {
+      const mixture = new Float32Array(BINS * 2)
+      const enhanced = new Float32Array(BINS * 2)
+      // Bin 40 ≈ 1,25 кГц: тихая форманта, которую near-field ошибочно оценил низко.
+      mixture[80] = 0.04
+      enhanced[80] = 0.012
+      filter.process(mixture, enhanced, 0.2)
+      expect(enhanced[80]).toBeCloseTo(0.012, 6)
+    }
+  })
+})
+
 describe('верхняя полоса мимо модели', () => {
   // Задержка низкого пути — не оценка, а константа, по которой выравнивается верх.
   // Разъедься она хоть на пару отсчётов, полосы начнут вычитаться друг из друга на
@@ -251,6 +311,53 @@ describe('верхняя полоса мимо модели', () => {
     const to = source.length - BLOCK_48K
     const out = bothBands(source, 1)
     expect(rms(out, from, to) / rms(source, from, to)).toBeGreaterThan(0.9)
+  })
+
+  it('не возвращает изученное белое шипение при открытии модели на речи', () => {
+    const high = new HighBandPath()
+    const blocks = 150
+    const source = tone(BLOCK_48K * blocks, 12000, 48000, 0.06)
+    const out = new Float32Array(source.length)
+    for (let block = 0; block < blocks; block++) {
+      const offset = block * BLOCK_48K
+      const chunk = new Float32Array(BLOCK_48K)
+      const learning = block < 80
+      high.mixInto(
+        source.subarray(offset, offset + BLOCK_48K),
+        learning ? 0.2 : 1,
+        chunk,
+        learning ? 0.2 : 0.9,
+      )
+      out.set(chunk, offset)
+    }
+    const from = BLOCK_48K * 110
+    expect(rms(out, from) / rms(source, from)).toBeLessThan(0.22)
+  })
+
+  it('открывает сильный полезный верх поверх изученного шипения', () => {
+    const high = new HighBandPath()
+    const blocks = 140
+    const source = new Float32Array(BLOCK_48K * blocks)
+    const out = new Float32Array(source.length)
+    for (let i = 0; i < source.length; i++) {
+      const block = Math.floor(i / BLOCK_48K)
+      const amplitude = block < 80 ? 0.03 : 0.35
+      source[i] = amplitude * Math.sin((2 * Math.PI * 12000 * i) / 48000)
+    }
+    for (let block = 0; block < blocks; block++) {
+      const offset = block * BLOCK_48K
+      const chunk = new Float32Array(BLOCK_48K)
+      const learning = block < 80
+      high.mixInto(
+        source.subarray(offset, offset + BLOCK_48K),
+        learning ? 0.2 : 1,
+        chunk,
+        learning ? 0.2 : 0.9,
+      )
+      out.set(chunk, offset)
+    }
+    const from = BLOCK_48K * 105
+    expect(rms(out, from) / rms(source, from)).toBeGreaterThan(0.85)
   })
 
   // Усиление между блоками обязано меняться плавно: скачок в 16 мс слышен щелчком, а

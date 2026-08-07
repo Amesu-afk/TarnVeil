@@ -11,6 +11,47 @@ const READY_TIMEOUT_MS = 20_000
 const CHANNEL_TIMEOUT_MS = 5_000
 const registered = new WeakSet<BaseAudioContext>()
 
+// Сколько держим отпущенный Worker прогретым. Рантайм onnx (13 МБ wasm) и модель
+// поднимаются секундами, а при переходе из звонка в голосовую комнату (или между
+// комнатами) захват пересобирается целиком: гасить их там и поднимать заново — это и
+// секунды немого микрофона, и риск не уложиться в READY_TIMEOUT_MS и молча уехать на
+// браузерное шумоподавление, то есть на слышимо другой звук. Держать же рантайм вечно
+// незачем: вышел из голоса — через минуту память освобождается.
+const IDLE_WORKER_TTL_MS = 60_000
+let idleWorker: Worker | null = null
+let idleWorkerTimer: ReturnType<typeof setTimeout> | null = null
+
+function dropIdleWorker(): void {
+  if (idleWorkerTimer) clearTimeout(idleWorkerTimer)
+  idleWorkerTimer = null
+  idleWorker?.terminate()
+  idleWorker = null
+}
+
+// Отпустить Worker в «прогретый» резерв. Держим ровно один: второй в резерве не нужен,
+// а память занимает.
+function parkWorker(worker: Worker): void {
+  worker.onmessage = null
+  if (idleWorker) {
+    worker.terminate()
+    return
+  }
+  idleWorker = worker
+  idleWorkerTimer = setTimeout(dropIdleWorker, IDLE_WORKER_TTL_MS)
+}
+
+// Забрать прогретый Worker, если он свободен. Состояние модели потоковое, поэтому
+// новому захвату он достаётся сброшенным.
+function takeIdleWorker(): Worker | null {
+  const worker = idleWorker
+  if (!worker) return null
+  idleWorker = null
+  if (idleWorkerTimer) clearTimeout(idleWorkerTimer)
+  idleWorkerTimer = null
+  worker.postMessage({ type: 'reset' })
+  return worker
+}
+
 // Модель (0,5 МБ) и рантайм onnxruntime (~13 МБ, отдаётся сжатым brotli) лежат вне git
 // и раздаются своим сервером, как ассеты DeepFilterNet: см. префикс /gtcrn/ в
 // server/src/app.ts и скрипт client/scripts/fetch-gtcrn-assets.mjs.
@@ -45,25 +86,30 @@ export async function createGtcrnNode(ctx: BaseAudioContext): Promise<GtcrnNode 
       return null
     }
 
-    worker = new Worker(new URL('./gtcrnWorker.ts', import.meta.url), { type: 'module' })
-    const modelReady = new Promise<boolean>((resolve) => {
-      const timer = setTimeout(() => resolve(false), READY_TIMEOUT_MS)
-      worker!.onmessage = (event: MessageEvent) => {
-        const data = event.data as { type?: string }
-        if (data?.type === 'ready') {
-          clearTimeout(timer)
-          resolve(true)
-        } else if (data?.type === 'error') {
-          clearTimeout(timer)
-          resolve(false)
+    // Прогретый рантайм от предыдущего захвата инициализировать заново не нужно —
+    // именно это и делает переход между комнатами незаметным для звука.
+    worker = takeIdleWorker()
+    if (!worker) {
+      worker = new Worker(new URL('./gtcrnWorker.ts', import.meta.url), { type: 'module' })
+      const modelReady = new Promise<boolean>((resolve) => {
+        const timer = setTimeout(() => resolve(false), READY_TIMEOUT_MS)
+        worker!.onmessage = (event: MessageEvent) => {
+          const data = event.data as { type?: string }
+          if (data?.type === 'ready') {
+            clearTimeout(timer)
+            resolve(true)
+          } else if (data?.type === 'error') {
+            clearTimeout(timer)
+            resolve(false)
+          }
         }
+      })
+      worker.postMessage({ type: 'init', assetBase: assetBase() })
+      if (!await modelReady) {
+        worker.terminate()
+        node.disconnect()
+        return null
       }
-    })
-    worker.postMessage({ type: 'init', assetBase: assetBase() })
-    if (!await modelReady) {
-      worker.terminate()
-      node.disconnect()
-      return null
     }
 
     const activeWorker = worker
@@ -135,9 +181,11 @@ export async function createGtcrnNode(ctx: BaseAudioContext): Promise<GtcrnNode 
         disposed = true
         failureListeners.clear()
         node.port.onmessage = null
-        activeWorker.onmessage = null
-        activeWorker.terminate()
         node.disconnect()
+        // Worker не гасим, а откладываем прогретым: следующий захват (смена комнаты,
+        // устройства, фильтра) подхватит его мгновенно. Свой конец канала он закроет
+        // сам, когда получит порт нового узла.
+        parkWorker(activeWorker)
       },
     }
   } catch {

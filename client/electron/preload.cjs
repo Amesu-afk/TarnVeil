@@ -18,3 +18,11 @@ contextBridge.exposeInMainWorld('electronApp', {
     return () => ipcRenderer.removeListener('update-download-progress', listener)
   }
 })
+
+// Локальный набор шумов для дообучения SmartNet. Renderer передаёт только WAV и
+// фиксированную категорию; путь выбирает и проверяет main process.
+contextBridge.exposeInMainWorld('electronNoiseDataset', {
+  status: () => ipcRenderer.invoke('noise-dataset-status'),
+  saveSample: (category, wav, metadata) => ipcRenderer.invoke('noise-dataset-save', category, wav, metadata),
+  openFolder: () => ipcRenderer.invoke('noise-dataset-open-folder')
+})

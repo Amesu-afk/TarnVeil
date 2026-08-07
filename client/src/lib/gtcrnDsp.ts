@@ -250,6 +250,82 @@ export function highBandGain(mix: Float32Array, enhanced: Float32Array): number 
   return Math.min(1, Math.sqrt(enhancedEnergy / mixEnergy))
 }
 
+// GTCRN и near-field refiner хорошо убирают основной шум, но небольшой стационарный
+// остаток остаётся слышен между гармониками голоса. Этот постфильтр запоминает остаток
+// только на кадрах, где рядом нет говорящего или сама модель уже сильно закрыла вход,
+// и затем вычитает его по каждой частотной ячейке. Поэтому белый шум не открывается
+// целиком вместе с голосом, а сильные речевые гармоники быстро проходят поверх пола.
+// Тело речи до 4 кГц намеренно не трогаем: живая проверка показала, что тихий голос
+// near-field классификатор иногда принимает за дальний, и полный спектральный гейт
+// делал его ещё тише. Основной GTCRN эту полосу уже обработал.
+const RESIDUAL_NOISE_FROM_BIN = Math.round((4000 * FRAME) / MODEL_RATE)
+
+export class ResidualNoisePostFilter {
+  private readonly noisePower = new Float64Array(BINS)
+  private readonly gains = new Float32Array(BINS).fill(1)
+  private learnFrames = 0
+
+  reset(): void {
+    this.noisePower.fill(0)
+    this.gains.fill(1)
+    this.learnFrames = 0
+  }
+
+  process(
+    mixture: Float32Array,
+    enhanced: Float32Array,
+    nearProbability: number,
+  ): void {
+    let mixtureEnergy = 0
+    let enhancedEnergy = 0
+    for (let bin = 2; bin < BINS; bin++) {
+      mixtureEnergy += mixture[bin * 2] ** 2 + mixture[bin * 2 + 1] ** 2
+      enhancedEnergy += enhanced[bin * 2] ** 2 + enhanced[bin * 2 + 1] ** 2
+    }
+    const modelGain = mixtureEnergy > 1e-12
+      ? Math.sqrt(enhancedEnergy / mixtureEnergy)
+      : 0
+    const canLearnNoise = nearProbability < 0.58 || modelGain < 0.45
+    this.learnFrames = canLearnNoise ? this.learnFrames + 1 : 0
+    // Не принимаем одиночную атаку слова или щелчок за стационарный шум. Четыре кадра
+    // — 64 мс: белый шум переживёт их, согласный или мышь — нет.
+    const learnNoise = this.learnFrames >= 4
+
+    for (let bin = RESIDUAL_NOISE_FROM_BIN; bin < BINS; bin++) {
+      const reIndex = bin * 2
+      const imIndex = reIndex + 1
+      const power = enhanced[reIndex] ** 2 + enhanced[imIndex] ** 2
+      let floor = this.noisePower[bin]
+      if (learnNoise) {
+        if (floor <= 1e-14) floor = power
+        else {
+          // Вниз адаптируемся быстрее, чтобы исчезнувший шум не продолжал резать речь;
+          // вверх — медленно, иначе протяжная гласная сама станет «полом шума».
+          floor += (power - floor) * (power < floor ? 0.12 : 0.012)
+        }
+        this.noisePower[bin] = floor
+      } else if (floor > 0 && power < floor * 0.35) {
+        floor += (power - floor) * 0.04
+        this.noisePower[bin] = floor
+      }
+
+      let target = 1
+      if (floor > 1e-14) {
+        // При уровне около запомненного пола оставляем 12% амплитуды (−18,4 дБ).
+        // При восьмикратной мощности над полом ячейка полностью открывается.
+        const amount = Math.max(0, Math.min(1, (power / floor - 1.15) / 6.85))
+        const smooth = amount * amount * (3 - 2 * amount)
+        target = 0.12 + 0.88 * smooth
+      }
+      const current = this.gains[bin]
+      const next = current + (target - current) * (target < current ? 0.42 : 0.70)
+      this.gains[bin] = next
+      enhanced[reIndex] *= next
+      enhanced[imIndex] *= next
+    }
+  }
+}
+
 // Насколько глушится верх на щелчке (−22 дБ). Глубже, чем у общего подавителя щелчков:
 // здесь под ножом только полоса выше 8 кГц, тело голоса лежит ниже и не задето вовсе.
 // В ноль всё равно нельзя — у щелчка и шипящих общий спектр.
@@ -272,6 +348,18 @@ const TRANSIENT_UP = 0.004
 // Упреждение: детектор смотрит на сигнал, который дойдёт до выхода через 1,33 мс, и
 // приглушение успевает встать ДО фронта. Достаётся даром — линия задержки уже есть.
 const TRANSIENT_LOOKAHEAD_MS = 1.33
+
+// Белое шипение выше 8 кГц модель физически не видит: эта полоса идёт мимо 16-кГц
+// GTCRN. Запоминаем её огибающую в паузах и открываем обратно лишь сигнал, заметно
+// выступающий над стационарным полом (обычно «с»/«ш»). Это не жёсткий low-pass:
+// полезный верх остаётся, а постоянный шум не распахивается на каждой гласной.
+const STATIONARY_ENV_MS = 12
+const STATIONARY_FLOOR_UP_MS = 350
+const STATIONARY_FLOOR_DOWN_MS = 90
+const STATIONARY_GATE_DOWN_MS = 8
+const STATIONARY_GATE_UP_MS = 4
+const STATIONARY_LEARN_MS = 64
+const STATIONARY_GAIN_FLOOR = 0.10
 
 // Верхняя полоса, 8–24 кГц. Модель GTCRN обучена на 16 кГц и всё выше 8 кГц не видит
 // вовсе; если отдать наружу только её выход, голос станет глухим, как в телефонной
@@ -307,6 +395,15 @@ export class HighBandPath {
   private mediumEnv = 0
   private hold = 0
   private transientGain = 1
+  private readonly stationaryEnvCoef = 1 - Math.exp(-1 / ((STATIONARY_ENV_MS / 1000) * DEVICE_RATE))
+  private readonly stationaryFloorUpCoef = 1 - Math.exp(-1 / ((STATIONARY_FLOOR_UP_MS / 1000) * DEVICE_RATE))
+  private readonly stationaryFloorDownCoef = 1 - Math.exp(-1 / ((STATIONARY_FLOOR_DOWN_MS / 1000) * DEVICE_RATE))
+  private readonly stationaryGateDownCoef = 1 - Math.exp(-1 / ((STATIONARY_GATE_DOWN_MS / 1000) * DEVICE_RATE))
+  private readonly stationaryGateUpCoef = 1 - Math.exp(-1 / ((STATIONARY_GATE_UP_MS / 1000) * DEVICE_RATE))
+  private stationaryEnv = 0
+  private stationaryFloor = 0
+  private stationaryGain = 1
+  private stationaryLearnSamples = 0
 
   reset(): void {
     this.history.fill(0)
@@ -317,12 +414,21 @@ export class HighBandPath {
     this.mediumEnv = 0
     this.hold = 0
     this.transientGain = 1
+    this.stationaryEnv = 0
+    this.stationaryFloor = 0
+    this.stationaryGain = 1
+    this.stationaryLearnSamples = 0
   }
 
   // Прибавляет верхнюю полосу к уже готовому низу (output той же длины, что input).
   // Усиление между блоками меняется линейно: ступенька в 16 мс слышна как щелчок, а
   // подавитель щелчков, дающий щелчки, — худшее, что можно предложить.
-  mixInto(input: Float32Array, gain: number, output: Float32Array): void {
+  mixInto(
+    input: Float32Array,
+    gain: number,
+    output: Float32Array,
+    nearProbability = 1,
+  ): void {
     const taps = this.filter.length
     const from = this.gain
     const step = (gain - from) / input.length
@@ -348,7 +454,37 @@ export class HighBandPath {
       this.transientGain += (target - this.transientGain)
         * (target < this.transientGain ? TRANSIENT_DOWN : TRANSIENT_UP)
 
-      output[i] += aligned * (from + step * (i + 1)) * this.transientGain
+      this.stationaryEnv += (probe - this.stationaryEnv) * this.stationaryEnvCoef
+      const canLearnStationary = nearProbability < 0.58 || gain < 0.45
+      if (canLearnStationary) this.stationaryLearnSamples++
+      else this.stationaryLearnSamples = 0
+      if (this.stationaryLearnSamples >= (STATIONARY_LEARN_MS / 1000) * DEVICE_RATE) {
+        if (this.stationaryFloor <= 1e-8) this.stationaryFloor = this.stationaryEnv
+        else {
+          this.stationaryFloor += (this.stationaryEnv - this.stationaryFloor)
+            * (this.stationaryEnv < this.stationaryFloor
+              ? this.stationaryFloorDownCoef
+              : this.stationaryFloorUpCoef)
+        }
+      } else if (this.stationaryFloor > 0 && this.stationaryEnv < this.stationaryFloor * 0.35) {
+        this.stationaryFloor += (this.stationaryEnv - this.stationaryFloor) * this.stationaryFloorDownCoef
+      }
+
+      let stationaryTarget = 1
+      if (this.stationaryFloor > 1e-8) {
+        const amount = Math.max(0, Math.min(1,
+          (this.stationaryEnv / this.stationaryFloor - 1.15) / 3.35,
+        ))
+        const smooth = amount * amount * (3 - 2 * amount)
+        stationaryTarget = STATIONARY_GAIN_FLOOR + (1 - STATIONARY_GAIN_FLOOR) * smooth
+      }
+      this.stationaryGain += (stationaryTarget - this.stationaryGain)
+        * (stationaryTarget < this.stationaryGain
+          ? this.stationaryGateDownCoef
+          : this.stationaryGateUpCoef)
+
+      output[i] += aligned * (from + step * (i + 1))
+        * this.transientGain * this.stationaryGain
     }
     this.gain = gain
   }

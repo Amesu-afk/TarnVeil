@@ -46,6 +46,21 @@ function peak(data: Float32Array, from = 0, to = data.length): number {
   return max
 }
 
+function differenceRms(
+  left: Float32Array,
+  right: Float32Array,
+  leftFrom: number,
+  rightFrom: number,
+  length: number,
+): number {
+  let sum = 0
+  for (let i = 0; i < length; i++) {
+    const difference = left[leftFrom + i] - right[rightFrom + i]
+    sum += difference * difference
+  }
+  return Math.sqrt(sum / length)
+}
+
 function seconds(value: number): number {
   return Math.round(value * RATE)
 }
@@ -137,6 +152,105 @@ describe('подавитель щелчков', () => {
       rms(strong, strongTail, strongTail + seconds(0.1))
       / rms(balanced, balancedTail, balancedTail + seconds(0.1)),
     ).toBeGreaterThan(0.97)
+  })
+
+  it('в умном профиле заметнее balanced давит подтверждённую клавишу под речью', () => {
+    const noise = noiseSource(11)
+    const input = voice(seconds(0.5))
+    const clickAt = seconds(0.3)
+    for (let i = 0; i < seconds(0.008); i++) {
+      const envelope = Math.exp(-i / seconds(0.002))
+      input[clickAt + i] += envelope * (0.45 * noise() + 0.35 * Math.sin(2 * Math.PI * 650 * (i / RATE)))
+    }
+    const balanced = runWithInputHint(input, clickAt, 'balanced')
+    const smart = runWithInputHint(input, clickAt, 'smart')
+    const balancedFrom = clickAt + lookahead('balanced')
+    const smartFrom = clickAt + lookahead('smart')
+    expect(rms(smart, smartFrom, smartFrom + seconds(0.018)))
+      .toBeLessThan(rms(balanced, balancedFrom, balancedFrom + seconds(0.018)) * 0.82)
+
+    const balancedTail = balancedFrom + seconds(0.05)
+    const smartTail = smartFrom + seconds(0.05)
+    expect(rms(smart, smartTail, smartTail + seconds(0.1)) / rms(balanced, balancedTail, balancedTail + seconds(0.1)))
+      .toBeGreaterThan(0.97)
+  })
+
+  it('в умном профиле глубоко убирает подтверждённый клик мыши под речью', () => {
+    const noise = noiseSource(23)
+    const input = voice(seconds(0.5))
+    const clickAt = seconds(0.3)
+    for (let i = 0; i < seconds(0.006); i++) {
+      const envelope = Math.exp(-i / seconds(0.0015))
+      input[clickAt + i] += envelope * (0.45 * noise() + 0.35 * Math.sin(2 * Math.PI * 850 * (i / RATE)))
+    }
+    const unhinted = run(input, 'smart')
+    // Событие интерфейса может прийти раньше звука из-за буфера аудиозахвата.
+    const hinted = runWithInputHint(input, clickAt - seconds(0.025), 'smart', 'pointer')
+    const from = clickAt + lookahead('smart')
+    const to = from + seconds(0.016)
+    // В RMS окна входит и сам голос, поэтому абсолютный предел здесь не ноль. Даже с
+    // этим полом подтверждённая мышь должна убрать не меньше 30% общей энергии окна.
+    expect(rms(hinted, from, to)).toBeLessThan(rms(unhinted, from, to) * 0.70)
+
+    const clean = run(voice(seconds(0.5)), 'smart')
+    const tail = from + seconds(0.04)
+    expect(rms(hinted, tail, tail + seconds(0.08)) / rms(clean, tail, tail + seconds(0.08)))
+      .toBeGreaterThan(0.96)
+  })
+
+  it('в умном профиле бесшумная мышь не делает провал в слове', () => {
+    const input = voice(seconds(0.5))
+    const clean = run(input, 'smart')
+    const hinted = runWithInputHint(input, seconds(0.25), 'smart', 'pointer')
+    const from = seconds(0.25) + lookahead('smart')
+    expect(rms(hinted, from, from + seconds(0.08)) / rms(clean, from, from + seconds(0.08)))
+      .toBeGreaterThan(0.995)
+  })
+
+  it('в умном профиле акустически найденная мышь тише даже без pointer-подсказки', () => {
+    const noise = noiseSource(29)
+    const input = voice(seconds(0.5))
+    const clickAt = seconds(0.3)
+    for (let i = 0; i < seconds(0.004); i++) {
+      const envelope = Math.exp(-i / seconds(0.0008))
+      input[clickAt + i] += envelope * (0.6 * noise() + 0.25 * Math.sin(2 * Math.PI * 900 * (i / RATE)))
+    }
+    const balanced = run(input, 'balanced')
+    const smart = run(input, 'smart')
+    const balancedFrom = clickAt + lookahead('balanced')
+    const smartFrom = clickAt + lookahead('smart')
+    expect(rms(smart, smartFrom, smartFrom + seconds(0.014)))
+      .toBeLessThan(rms(balanced, balancedFrom, balancedFrom + seconds(0.014)) * 0.72)
+  })
+
+  it('в умном профиле находит негромкую мышь на фоне громкого голоса', () => {
+    const noise = noiseSource(31)
+    const length = seconds(0.5)
+    const clean = new Float32Array(length)
+    for (let i = 0; i < length; i++) {
+      const t = i / RATE
+      clean[i] = 0.46 * Math.sin(2 * Math.PI * 180 * t)
+        + 0.16 * Math.sin(2 * Math.PI * 900 * t)
+        + 0.10 * Math.sin(2 * Math.PI * 2600 * t)
+    }
+    const withClick = Float32Array.from(clean)
+    const clickAt = seconds(0.3)
+    for (let i = 0; i < seconds(0.004); i++) {
+      withClick[clickAt + i] += 0.32 * Math.exp(-i / seconds(0.0008)) * noise()
+    }
+    const output = run(withClick, 'smart')
+    const cleanOutput = run(clean, 'smart')
+    const shift = lookahead('smart')
+    const window = seconds(0.014)
+    const inputDifference = differenceRms(withClick, clean, clickAt, clickAt, window)
+    const outputDifference = differenceRms(
+      output,
+      cleanOutput,
+      clickAt + shift,
+      clickAt + shift,
+      window,
+    )
+    expect(outputDifference).toBeLessThan(inputDifference * 0.72)
   })
 
   it('точная подсказка ввода срабатывает без анализа содержимого клавиши', () => {
@@ -358,7 +472,7 @@ describe('подавитель щелчков', () => {
       input[i] = 0.4 * pulse * Math.sin((2 * Math.PI * 2600 * i) / RATE)
         + 0.25 * Math.sin((2 * Math.PI * 180 * i) / RATE)
     }
-    for (const strength of ['balanced', 'strong'] satisfies ClickSuppressionStrength[]) {
+    for (const strength of ['balanced', 'smart', 'strong'] satisfies ClickSuppressionStrength[]) {
       const suppressor = new ClickSuppressor(RATE, strength)
       const out = new Float32Array(length)
       const warmup = seconds(0.15)
