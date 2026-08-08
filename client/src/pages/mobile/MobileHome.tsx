@@ -9,7 +9,6 @@ import ThemePicker from '../../shell/ThemePicker'
 import { Capacitor } from '@capacitor/core'
 import { NotificationsList, useNotifCount } from '../../shell/Notifications'
 import SettingsModal from '../../shell/SettingsModal'
-import OnboardingChecklist from '../../components/OnboardingChecklist'
 import { api, fileUrl } from '../../lib/api'
 import { cx } from '../../lib/ui'
 import { formatAgo, formatEventWhen, formatTime, renderPreview, plural, convoTime, greetingWord } from '../../lib/format'
@@ -175,8 +174,6 @@ export default function MobileHome() {
   return (
     <div className="m-screen">
       <MobileHeader large title={`${greetingWord()}, ${meName}`} subtitle="Рады видеть вас снова!" actions={headerActions} />
-
-      <OnboardingChecklist />
 
       {/* Карточки-сводки */}
       <div className="m-stats">
