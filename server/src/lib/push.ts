@@ -3,6 +3,7 @@ import { getMessaging, type MulticastMessage } from 'firebase-admin/messaging'
 import { readFileSync, existsSync } from 'fs'
 import { join } from 'path'
 import { prisma } from './prisma'
+import { sendWebPushToUser, webPushEnabled } from './webPush'
 
 // Push-уведомления через Firebase Cloud Messaging (FCM).
 // Сервис-аккаунт берём из файла: путь в FIREBASE_SERVICE_ACCOUNT или ./firebase-service-account.json
@@ -25,6 +26,19 @@ try {
 
 export function pushEnabled(): boolean {
   return enabled
+}
+
+// Есть ли куда доставить уведомление ИМЕННО ЭТОМУ человеку: устройство с FCM-токеном
+// (Android) или подписанный браузер (веб, PWA). Звонки спрашивают это, а не «включён ли
+// канал вообще»: без адресата звонящий слышал бы гудки все 45 секунд впустую, хотя
+// вызываемому уже сейчас нечем зазвонить.
+export async function hasPushTarget(userId: string): Promise<boolean> {
+  if (!enabled && !webPushEnabled()) return false
+  const [tokens, subs] = await Promise.all([
+    enabled ? prisma.pushToken.count({ where: { userId } }) : Promise.resolve(0),
+    webPushEnabled() ? prisma.webPushSubscription.count({ where: { userId } }) : Promise.resolve(0)
+  ])
+  return tokens > 0 || subs > 0
 }
 
 interface PushPayload {
@@ -67,7 +81,7 @@ const PREF_FIELD: Record<PushCategory, 'notifyDm' | 'notifyMention' | 'notifyCal
 // поэтому ВСЁ тело — в одном try/catch: необработанный reject уронил бы весь процесс
 // (Node 24 по умолчанию завершает процесс на unhandledRejection), а не просто пропустил один пуш.
 export async function sendPushToUser(userId: string, payload: PushPayload, category: PushCategory): Promise<void> {
-  if (!enabled) return
+  if (!enabled && !webPushEnabled()) return
   try {
     const me = await prisma.user.findUnique({
       where: { id: userId },
@@ -82,7 +96,19 @@ export async function sendPushToUser(userId: string, payload: PushPayload, categ
     })
     const prefField = PREF_FIELD[category]
     if (!me || me.dndEnabled || (prefField !== null && !me[prefField])) return
-    if (me.pushTokens.length === 0) return
+
+    // Браузеру шлём то же уведомление, но без полей для локальной расшифровки на Android:
+    // service worker переписку расшифровать не может (ключ лежит в IndexedDB страницы и
+    // открыт паролем), поэтому шифротекст в браузере — мёртвый груз. Заголовок и текст
+    // формирует вызывающая сторона, и для E2EE это уже «🔒 Новое сообщение», без содержимого.
+    const webData = { ...(payload.data ?? {}) }
+    delete webData.content
+    delete webData.senderPubKey
+    await sendWebPushToUser(userId, { title: payload.title, body: payload.body, data: webData }).catch((e) =>
+      console.warn('web push error:', (e as Error).message)
+    )
+
+    if (!enabled || me.pushTokens.length === 0) return
     const tokens = me.pushTokens.map((t) => t.token)
 
     const data: Record<string, string> = { ...(payload.data ?? {}), title: payload.title, body: payload.body }

@@ -1,6 +1,6 @@
 import type { Server, Socket } from 'socket.io'
 import { areFriends } from '../lib/friendship'
-import { sendPushToUser, pushEnabled } from '../lib/push'
+import { sendPushToUser, hasPushTarget } from '../lib/push'
 import { grantCallAccess, revokeCallAccess, revokeCallRoom } from '../lib/callGrants'
 import { deleteMediaRoom, removeUserFromMediaRoom } from '../lib/mediaAdmin'
 import type { SocketContext } from './context'
@@ -196,7 +196,10 @@ export function registerCallHandlers({ io, socket, user, displayName, on }: Sock
       ).catch(() => {})
 
     if (!hasForeground(toUserId)) {
-      if (!pushEnabled()) {
+      // Разбудить можно только того, у кого есть куда постучаться: устройство с FCM-токеном
+      // или подписанный на Web Push браузер. Иначе честнее сразу сказать «недоступен», чем
+      // держать звонящего на гудках все 45 секунд.
+      if (!(await hasPushTarget(toUserId))) {
         clearCallInvite(call, toUserId)
         closeCall(io, call, user.userId, false)
         socket.emit('call_unavailable', { toUserId, reason: 'offline' })

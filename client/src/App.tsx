@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, ApiError, setAuthFailureHandler, setMediaToken } from './lib/api'
 import { initPush, stopPush } from './lib/push'
+import { detachWebPush, syncWebPush } from './lib/webPush'
 import Login from './components/Login'
 import ForcedPasswordChange from './components/ForcedPasswordChange'
 import AppRoutes from './app/AppRoutes'
@@ -126,6 +127,9 @@ export default function App() {
   useEffect(() => {
     if (!token || !user) return
     void initPush(token)
+    // Тот же браузер мог войти другим аккаунтом — подписку Web Push надо перепривязать,
+    // иначе уведомления продолжат уходить прежнему владельцу устройства.
+    void syncWebPush(token)
   }, [token, user])
 
   function handleAuth(newToken: string, newUser: User) {
@@ -138,6 +142,7 @@ export default function App() {
 
   function handleLogout() {
     if (token) void stopPush(token)
+    if (token) void detachWebPush(token)
     localStorage.removeItem('token')
     setToken(null)
     setUser(null)

@@ -151,6 +151,8 @@ model User {
   nicknamesGot           FriendNickname[]         @relation("NicknameTarget")
   // Токены устройств для push-уведомлений (FCM)
   pushTokens             PushToken[]
+  // Подписки браузеров на Web Push — второй канал доставки рядом с FCM
+  webPushSubs            WebPushSubscription[]
   // Форум (Фаза 2): мои обсуждения, посты и реакции
   discussions            Discussion[]             @relation("DiscussionAuthor")
   forumPosts             Post[]                   @relation("PostAuthor")
@@ -461,6 +463,26 @@ model PushToken {
   token     String   @unique
   platform  String   @default("android")
   createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// Подписка браузера на Web Push. Ключи p256dh/auth выдаёт сам браузер — сервер ими
+// только шифрует полезную нагрузку и без них отправить ничего не может.
+// endpoint уникален: один браузер = одна подписка, при входе другим аккаунтом
+// она перепривязывается, а не задваивается.
+model WebPushSubscription {
+  id         String   @id @default(cuid())
+  userId     String
+  endpoint   String   @unique
+  p256dh     String
+  auth       String
+  // Чем подписались — чтобы человек в настройках понимал, что это за устройство
+  userAgent  String?
+  createdAt  DateTime @default(now())
+  lastUsedAt DateTime @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 

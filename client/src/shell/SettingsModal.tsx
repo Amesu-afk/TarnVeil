@@ -8,6 +8,7 @@ import AvatarCropModal from '../components/AvatarCropModal'
 import { Icon } from '../components/ui/Icon'
 import { api, appOrigin, setMediaToken, IS_DESKTOP, IS_ELECTRON, IS_TAURI } from '../lib/api'
 import { formatAgo } from '../lib/format'
+import { disableWebPush, enableWebPush, webPushState, type WebPushState } from '../lib/webPush'
 import {
   countRetiredOnServer,
   createRecoveryCode,
@@ -98,6 +99,17 @@ const TABS: { id: SettingsTab; label: string; sub: string }[] = [
   { id: 'account', label: 'Аккаунт', sub: 'Пароль, сессия и удаление' },
 ]
 
+// Подпись под тумблером уведомлений браузера. Состояния честные: «запрещено» и «недоступно»
+// снаружи выглядят одинаково выключенными, но чинятся по-разному, и молчать об этом нельзя —
+// человек будет думать, что тумблер сломан.
+const WEB_PUSH_HINT: Record<WebPushState, string> = {
+  unsupported: '',
+  unavailable: 'Сервер пока не настроен на уведомления браузера',
+  denied: 'Запрещены в настройках браузера для этого сайта — включите их там',
+  off: 'Звонки и сообщения будут приходить, даже когда вкладка закрыта',
+  on: 'Приходят, даже когда вкладка закрыта или свёрнута'
+}
+
 // Где именно запущено приложение — веб, APK или десктопная оболочка. Считается один раз:
 // оболочка за время сессии не меняется.
 const PLATFORM_LABEL =
@@ -178,6 +190,8 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
   // который показываем ровно один раз — на сервере лежит только обёртка, повторно
   // показать его неоткуда.
   const [hasRecoveryCode, setHasRecoveryCode] = useState<boolean | null>(null)
+  const [webPush, setWebPush] = useState<WebPushState>('unsupported')
+  const [webPushBusy, setWebPushBusy] = useState(false)
   const [freshRecoveryCode, setFreshRecoveryCode] = useState('')
   const [recoveryBusy, setRecoveryBusy] = useState(false)
   const [recoveryMsg, setRecoveryMsg] = useState('')
@@ -687,6 +701,32 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
       onUserUpdate(d.user)
     } catch (e) {
       setMsg(e instanceof Error ? e.message : 'Не удалось сохранить настройки уведомлений')
+    }
+  }
+
+  // Состояние подписки браузера спрашиваем у самого браузера, а не храним у себя:
+  // разрешение человек может отозвать в настройках сайта мимо нас.
+  useEffect(() => {
+    if (tab !== 'notifications') return
+    let cancelled = false
+    void webPushState().then((state) => {
+      if (!cancelled) setWebPush(state)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [tab])
+
+  async function toggleWebPush() {
+    setWebPushBusy(true)
+    try {
+      const next = webPush === 'on' ? await disableWebPush(token) : await enableWebPush(token)
+      setWebPush(next)
+      if (next === 'denied') setMsg('Уведомления запрещены в настройках браузера для этого сайта')
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : 'Не удалось изменить уведомления браузера')
+    } finally {
+      setWebPushBusy(false)
     }
   }
 
@@ -1273,6 +1313,27 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
 
           {tab === 'notifications' && (
             <div className="settings-panel">
+              {webPush !== 'unsupported' && (
+                <>
+                  <label className="settings-label">Уведомления в браузере</label>
+                  <div className="settings-toggles">
+                    <label className="toggle-row">
+                      <span className="toggle-text">
+                        <span className="toggle-title">Показывать уведомления</span>
+                        <span className="toggle-sub">{WEB_PUSH_HINT[webPush]}</span>
+                      </span>
+                      <input
+                        type="checkbox"
+                        className="toggle-switch"
+                        checked={webPush === 'on'}
+                        disabled={webPush === 'denied' || webPush === 'unavailable' || webPushBusy}
+                        onChange={() => void toggleWebPush()}
+                      />
+                    </label>
+                  </div>
+                </>
+              )}
+
               <label className="settings-label">Push-уведомления</label>
               <div className="settings-toggles">
                 <label className="toggle-row">

@@ -4,10 +4,54 @@ import { requireActiveUser } from '../lib/requireActiveUser'
 import { decryptDM, encryptDM } from '../lib/dmCrypto'
 import { emitToUser } from '../lib/realtime'
 import { sendPushToUser } from '../lib/push'
+import { vapidPublicKey } from '../lib/webPush'
 import { userCardSelect } from '../lib/userSelect'
 
-// Регистрация/снятие токенов устройств для push-уведомлений (FCM).
+// Регистрация/снятие токенов устройств для push-уведомлений (FCM) и подписок браузеров
+// на Web Push.
 export async function pushRoutes(app: FastifyInstance) {
+  // Публичный ключ VAPID для подписки браузера. Не секрет — его и так видно в подписке,
+  // поэтому отдаём без авторизации: экран входа тоже вправе узнать, доступен ли канал.
+  // null — Web Push на сервере не настроен, клиенту подписываться не на что.
+  app.get('/push/web/key', async (_request, reply) => {
+    return reply.send({ key: vapidPublicKey() })
+  })
+
+  // Подписать браузер. endpoint уникален: тот же браузер, вошедший другим аккаунтом,
+  // перепривязывается, а не заводит вторую подписку — иначе прежний владелец продолжал бы
+  // получать чужие уведомления на это же устройство.
+  app.post('/push/web/subscribe', async (request, reply) => {
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
+    const { endpoint, keys } = (request.body ?? {}) as {
+      endpoint?: string
+      keys?: { p256dh?: string; auth?: string }
+    }
+    const url = (endpoint ?? '').trim()
+    const p256dh = (keys?.p256dh ?? '').trim()
+    const auth = (keys?.auth ?? '').trim()
+    if (!url || !p256dh || !auth) return reply.code(400).send({ error: 'Подписка неполная' })
+    if (!/^https:\/\//i.test(url)) return reply.code(400).send({ error: 'Некорректный адрес подписки' })
+
+    const userAgent = (request.headers['user-agent'] ?? '').slice(0, 200) || null
+    await prisma.webPushSubscription.upsert({
+      where: { endpoint: url },
+      create: { endpoint: url, p256dh, auth, userId: user.userId, userAgent },
+      update: { p256dh, auth, userId: user.userId, userAgent, lastUsedAt: new Date() }
+    })
+    return reply.send({ ok: true })
+  })
+
+  // Отписать браузер (выключили тумблер или вышли из аккаунта).
+  app.post('/push/web/unsubscribe', async (request, reply) => {
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
+    const { endpoint } = (request.body ?? {}) as { endpoint?: string }
+    const url = (endpoint ?? '').trim()
+    if (url) await prisma.webPushSubscription.deleteMany({ where: { endpoint: url, userId: user.userId } })
+    return reply.send({ ok: true })
+  })
+
   // Привязать токен устройства к текущему пользователю (вызывается клиентом после входа)
   app.post('/push/register', async (request, reply) => {
     const user = await requireActiveUser(request, reply)
