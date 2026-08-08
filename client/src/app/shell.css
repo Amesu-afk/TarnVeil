@@ -2203,29 +2203,109 @@ button:is(
 .settings-action-btn svg {
   flex-shrink: 0;
 }
-/* Узкий экран (мобилка): навигация горизонтальной прокручиваемой полосой сверху */
+/* Узкий экран (мобилка): настройки — отдельный экран, а не карточка посреди него.
+   Карточкой при 390×844 они занимали 358×620: сверху и снизу пустота, и при этом
+   содержимое разделов обрывалось на середине строки. Разделы длинные (голос,
+   аккаунт, история версий), прятать под них пол-экрана незачем. */
 @media (max-width: 640px) {
+  /* Колонка сетки задана явно: по умолчанию она auto и растягивается под инлайновую
+     ширину окна (<Modal width={720}>), а тогда и max-width: 100% считается от 720. */
+  .ui-modal-overlay.settings-overlay {
+    padding: 0;
+    place-items: stretch;
+    grid-template-columns: 100%;
+  }
+  .ui-modal.settings-modal {
+    max-width: 100%;
+    height: 100vh;
+    height: 100dvh;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+    padding: calc(var(--sp-4) + env(safe-area-inset-top)) var(--sp-4) 0;
+  }
+  /* Крестик закрывают пальцем, а не курсором: 40×40 вместо 30×30 */
+  .settings-modal .ui-modal-x {
+    top: calc(var(--sp-2) + env(safe-area-inset-top));
+    right: var(--sp-2);
+    padding: 11px;
+  }
+  /* «Настройки» тут — надпись экрана, а не заголовок карточки */
+  .settings-modal .ui-modal-title {
+    margin-bottom: var(--sp-3);
+    font-size: var(--fs-lg);
+  }
   .settings-layout {
     flex-direction: column;
     gap: var(--sp-3);
+    /* Полоса вкладок выходит за отступы окна отрицательными полями — обрезаем её
+       по колонке, иначе экран получает лишние 16px горизонтальной прокрутки. */
+    overflow-x: clip;
   }
+  /* Навигация — горизонтальная полоса от края до края экрана (отрицательные поля
+     гасят отступ окна). Семь вкладок вдвое шире экрана, поэтому края затухают:
+     без этого обрез читается как обрезанное слово, а не как «листай дальше».
+     Внутренние отступы подобраны под ширину затухания — крайние вкладки в начале
+     и в конце прокрутки видны целиком, а не бледнеют под градиентом. */
   .settings-nav {
     flex-direction: row;
     width: auto;
+    gap: var(--sp-1);
     overflow-x: auto;
     flex-shrink: 0;
-    padding-bottom: 2px;
+    margin: 0 calc(var(--sp-4) * -1);
+    padding: 0 var(--sp-8) 2px var(--sp-4);
+    scrollbar-width: none;
+    scroll-snap-type: x proximity;
+    /* Префикс — ради WebView старых Android: без него затухания просто не будет */
+    -webkit-mask-image: linear-gradient(
+      90deg,
+      transparent 0,
+      #000 12px,
+      #000 calc(100% - 28px),
+      transparent 100%
+    );
+    mask-image: linear-gradient(
+      90deg,
+      transparent 0,
+      #000 12px,
+      #000 calc(100% - 28px),
+      transparent 100%
+    );
+  }
+  .settings-nav::-webkit-scrollbar {
+    display: none;
   }
   .settings-nav-btn {
     white-space: nowrap;
-    padding: 8px 12px;
+    padding: 8px 14px;
+    border-radius: var(--r-pill);
+    scroll-snap-align: start;
   }
-  /* В горизонтальной полосе акцент снизу, а не слева */
+  /* В горизонтальной полосе полоса слева не читается — активную метим заливкой */
   .settings-nav-btn.active::before {
     display: none;
   }
-  .settings-nav-btn.active {
-    box-shadow: inset 0 -2px 0 var(--brand);
+  .settings-nav-btn.active,
+  .settings-nav-btn.active:hover {
+    background: var(--brand);
+    color: var(--brand-contrast);
+  }
+  /* Заголовок раздела дублирует подсвеченную вкладку — на 390px это лишняя строка
+     в 40px. Подпись оставляем: она объясняет, что внутри. */
+  .settings-head h3 {
+    display: none;
+  }
+  .settings-head {
+    margin-bottom: var(--sp-3);
+    padding-bottom: var(--sp-3);
+  }
+  .settings-head p {
+    margin: 0;
+  }
+  .settings-content {
+    padding-right: 0;
+    padding-bottom: calc(var(--sp-6) + env(safe-area-inset-bottom));
   }
 }
 .settings-panel {
