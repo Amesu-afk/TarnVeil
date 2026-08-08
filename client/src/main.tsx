@@ -4,6 +4,7 @@ import { AndroidUpdateProvider } from './components/AndroidUpdatePrompt'
 import { DesktopUpdateProvider } from './components/DesktopUpdatePrompt'
 import { initTheme } from './lib/theme'
 import { installTauriExternalLinks } from './lib/externalLinks'
+import { registerWebApp } from './lib/pwa'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import './index.css'
 import './design/tokens.css'
@@ -15,6 +16,9 @@ import './app/shell.css'
 initTheme()
 // В Tauri внешние ссылки уводим в системный браузер (WebView2 сам их глотает)
 installTauriExternalLinks()
+// В обычном браузере TarnVeil можно установить как PWA без загрузки EXE/APK.
+// Нативные оболочки не регистрируют service worker: у них собственные обновления.
+registerWebApp()
 
 ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
   <ErrorBoundary>

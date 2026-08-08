@@ -223,9 +223,16 @@ summary,
   line-height: 1.45;
 }
 
+.auth-intro-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 18px;
+  margin-top: 22px;
+}
+
 .auth-more {
   display: inline-block;
-  margin-top: 22px;
   color: #a998ff;
   font-size: 14px;
   font-weight: 600;
@@ -235,6 +242,21 @@ summary,
 .auth-more:hover {
   color: #c5baff;
   text-decoration: underline;
+}
+
+.auth-share {
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgba(30, 30, 30, 0.72);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.auth-share:hover {
+  border-color: var(--brand, #7c5cff);
+  color: var(--text-bright);
 }
 
 .auth-card {
@@ -466,6 +488,8 @@ button.link:hover {
   font-size: 14px;
   font-weight: 600;
   text-decoration: none;
+  border: 0;
+  cursor: pointer;
 }
 
 .download-app:hover {
@@ -479,6 +503,14 @@ button.link:hover {
 
 .download-app.windows:hover {
   background: #0a5fbb;
+}
+
+.download-app.pwa {
+  background: #6848d9;
+}
+
+.download-app.pwa:hover {
+  background: #7656ea;
 }
 
 .login-privacy {
@@ -551,6 +583,10 @@ button.link:hover {
 
   .auth-intro {
     text-align: center;
+  }
+
+  .auth-intro-actions {
+    justify-content: center;
   }
 
   .auth-intro-logo {

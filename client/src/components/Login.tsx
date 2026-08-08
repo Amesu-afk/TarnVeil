@@ -1,9 +1,15 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { api, fileUrl, setMediaToken, appOrigin, IS_DESKTOP } from '../lib/api'
 import logoUrl from '../assets/logo-ghost.svg'
 import { bootstrapWithPassword, recoveryCodeFileContents } from '../lib/e2ee'
 import { markRecoveryCodeSaved, markRecoveryCodeShown } from '../lib/recoveryCodeSaved'
 import { Capacitor } from '@capacitor/core'
+import { reachMarketingGoal } from '../lib/metrics'
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>
+}
 
 interface User {
   id: string
@@ -59,8 +65,68 @@ export default function Login({ onAuth }: Props) {
   } | null>(null)
   const [pendingAuth, setPendingAuth] = useState<{ token: string; user: User } | null>(null)
   const [codeCopied, setCodeCopied] = useState(false)
+  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null)
+  const [shareStatus, setShareStatus] = useState<'idle' | 'shared' | 'copied' | 'failed'>('idle')
   const isNative = Capacitor.isNativePlatform()
   const isInstalledApp = isNative || IS_DESKTOP
+
+  useEffect(() => {
+    if (isInstalledApp) return
+
+    const onBeforeInstall = (event: Event) => {
+      event.preventDefault()
+      setInstallPrompt(event as BeforeInstallPromptEvent)
+    }
+    const onInstalled = () => {
+      setInstallPrompt(null)
+      reachMarketingGoal('pwa_installed')
+    }
+
+    window.addEventListener('beforeinstallprompt', onBeforeInstall)
+    window.addEventListener('appinstalled', onInstalled)
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall)
+      window.removeEventListener('appinstalled', onInstalled)
+    }
+  }, [isInstalledApp])
+
+  // Подтверждение об отправке — временное: кнопкой можно поделиться ещё раз.
+  // Сообщение об ошибке оставляем висеть, в нём ссылка для ручного копирования.
+  useEffect(() => {
+    if (shareStatus !== 'shared' && shareStatus !== 'copied') return
+    const timer = setTimeout(() => setShareStatus('idle'), 3000)
+    return () => clearTimeout(timer)
+  }, [shareStatus])
+
+  async function installPwa() {
+    if (!installPrompt) return
+    reachMarketingGoal('pwa_install_clicked')
+    await installPrompt.prompt()
+    await installPrompt.userChoice
+    setInstallPrompt(null)
+  }
+
+  async function shareTarnVeil() {
+    const data = {
+      title: 'TarnVeil',
+      text: 'Попробуй TarnVeil — бесплатный мессенджер с сообществами, голосовыми комнатами и видеозвонками. Можно зайти гостем без регистрации.',
+      url: 'https://tarnveil.ru/',
+    }
+    reachMarketingGoal('share_clicked')
+
+    try {
+      if (navigator.share) {
+        await navigator.share(data)
+        setShareStatus('shared')
+        return
+      }
+      await navigator.clipboard.writeText(`${data.text} ${data.url}`)
+      setShareStatus('copied')
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return
+      setShareStatus('failed')
+    }
+  }
 
   function downloadFreshCode() {
     if (!freshCode) return
@@ -226,7 +292,18 @@ export default function Login({ onAuth }: Props) {
             <li><strong>Звонки</strong><span>Голосовая и видеосвязь, а также пространственные аудиокомнаты</span></li>
             <li><strong>На всех устройствах</strong><span>Веб-версия, приложения для Windows и Android</span></li>
           </ul>
-          <a className="auth-more" href="/about.html">Подробнее о возможностях TarnVeil →</a>
+          <div className="auth-intro-actions">
+            <a className="auth-more" href="/about.html">Подробнее о возможностях TarnVeil →</a>
+            <button type="button" className="auth-share" onClick={shareTarnVeil}>
+              {shareStatus === 'shared'
+                ? 'Отправлено ✓'
+                : shareStatus === 'copied'
+                  ? 'Ссылка скопирована ✓'
+                  : shareStatus === 'failed'
+                    ? 'Скопируйте: tarnveil.ru'
+                    : 'Поделиться TarnVeil'}
+            </button>
+          </div>
         </section>
       )}
       <form className="auth-card" onSubmit={submit}>
@@ -283,7 +360,15 @@ export default function Login({ onAuth }: Props) {
         <div className="auth-divider">
           <span>или</span>
         </div>
-        <button type="button" className="auth-guest-btn" onClick={enterAsGuest} disabled={busy}>
+        <button
+          type="button"
+          className="auth-guest-btn"
+          onClick={() => {
+            reachMarketingGoal('guest_started')
+            void enterAsGuest()
+          }}
+          disabled={busy}
+        >
           <img src={logoUrl} alt="" width={18} height={18} aria-hidden="true" />
           Заглянуть как гость — без регистрации
         </button>
@@ -292,6 +377,7 @@ export default function Login({ onAuth }: Props) {
           type="button"
           className="link"
           onClick={() => {
+            if (mode === 'login') reachMarketingGoal('registration_started')
             setMode(mode === 'login' ? 'register' : 'login')
             setError('')
           }}
@@ -299,9 +385,24 @@ export default function Login({ onAuth }: Props) {
           {mode === 'login' ? 'Нет аккаунта? Создать' : 'Уже есть аккаунт? Войти'}
         </button>
 
+        {/* PWA — бесплатный путь установки без EXE и предупреждений Windows Defender. */}
+        {installPrompt && !isInstalledApp && (
+          <button type="button" className="download-app pwa" onClick={() => void installPwa()}>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+              <path d="M12 3a1 1 0 0 1 1 1v8.59l2.3-2.3a1 1 0 1 1 1.4 1.42l-4 4a1 1 0 0 1-1.4 0l-4-4a1 1 0 1 1 1.4-1.42l2.3 2.3V4a1 1 0 0 1 1-1Z" />
+              <path d="M5 18a1 1 0 0 1 1-1h12a1 1 0 1 1 0 2H6a1 1 0 0 1-1-1Z" />
+            </svg>
+            Установить без скачивания
+          </button>
+        )}
         {/* Внутри десктопного приложения кнопка «для Windows» не нужна — оно уже установлено */}
         {!isNative && !IS_DESKTOP && (
-          <a className="download-app windows" href={fileUrl('/download/tarnveil-tauri-setup.exe')} download>
+          <a
+            className="download-app windows"
+            href={fileUrl('/download/tarnveil-tauri-setup.exe')}
+            download
+            onClick={() => reachMarketingGoal('windows_download')}
+          >
             <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
               <path d="M3 5.5 10.5 4.4v7.1H3V5.5Zm0 13 7.5 1.1v-7H3v5.9ZM11.5 4.25 21 3v8.5h-9.5v-7.25Zm0 15.5L21 21v-8.5h-9.5v7.25Z" />
             </svg>
@@ -309,7 +410,12 @@ export default function Login({ onAuth }: Props) {
           </a>
         )}
         {!isNative && (
-          <a className="download-app" href={fileUrl('/download/tarnveil.apk')} download>
+          <a
+            className="download-app"
+            href={fileUrl('/download/tarnveil.apk')}
+            download
+            onClick={() => reachMarketingGoal('android_download')}
+          >
             <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
               <path d="M12 3a1 1 0 0 1 1 1v9.59l3.3-3.3a1 1 0 1 1 1.4 1.42l-5 5a1 1 0 0 1-1.4 0l-5-5a1 1 0 1 1 1.4-1.42l3.3 3.3V4a1 1 0 0 1 1-1Z" />
               <path d="M5 19a1 1 0 0 1 1-1h12a1 1 0 1 1 0 2H6a1 1 0 0 1-1-1Z" />

@@ -1,0 +1,27 @@
+{
+  "id": "/",
+  "name": "TarnVeil — общение и сообщества",
+  "short_name": "TarnVeil",
+  "description": "Личные и групповые сообщения, сообщества, голосовые комнаты и видеозвонки.",
+  "lang": "ru-RU",
+  "start_url": "/?source=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#181818",
+  "theme_color": "#181818",
+  "categories": ["social", "communication"],
+  "icons": [
+    {
+      "src": "/favicon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
