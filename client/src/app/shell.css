@@ -88,6 +88,32 @@
 .nav-item svg {
   flex: none;
 }
+/* Счётчик непрочитанного на вкладке «Сообщения». Висит на значке, а не на подписи:
+   при узкой шапке подписи скрываются (см. медиазапрос ниже), а значок остаётся. */
+.nav-item-ic {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.nav-item-badge {
+  position: absolute;
+  top: -6px;
+  left: 10px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--r-pill);
+  background: var(--danger);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: 0 0 0 2px var(--bg-topnav);
+  pointer-events: none;
+}
 
 /* ===== Кнопка и меню «Создать» ===== */
 .topnav-create {
@@ -2767,7 +2793,9 @@ button:is(
   /* Навигацию и «Создать» делаем иконочными — подписи не помещаются.
      Поиск НЕ ужимаем сильнее ≤1180-правила (там clamp с 22vw): иконочная
      навигация и так освобождает место, а узкое поле обрезало плейсхолдер. */
-  .topnav-nav .nav-item span,
+  /* Прячем именно ПОДПИСЬ вкладки, а не любой span внутри: значок непрочитанного
+     тоже span, и общее правило убирало бы вместе с ним и обёртку иконки. */
+  .topnav-nav .nav-item .nav-item-label,
   .btn-create span {
     display: none;
   }

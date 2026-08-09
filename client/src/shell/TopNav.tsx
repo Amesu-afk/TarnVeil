@@ -18,9 +18,12 @@ import GuestLogoutConfirm from '../components/GuestLogoutConfirm'
 import { NotificationsList, useNotifCount } from './Notifications'
 import { useQuickSearch } from '../lib/useQuickSearch'
 
+// badge: 'dms' — на вкладке показываем счётчик непрочитанного в личке и группах.
+// Такой же значок давно есть в нижней навигации телефона (MobileNav); на десктопе
+// его не было, и о пришедшем сообщении узнавали, только зайдя в «Сообщения».
 const NAV = [
   { to: '/', label: 'Главная', icon: 'home', end: true },
-  { to: '/messages', label: 'Сообщения', icon: 'chat' },
+  { to: '/messages', label: 'Сообщения', icon: 'chat', badge: 'dms' },
   { to: '/friends', label: 'Друзья', icon: 'friends' },
   { to: '/communities', label: 'Сообщества', icon: 'communities' },
 ] as const
@@ -28,7 +31,7 @@ const NAV = [
 // Верхняя панель навигации — общая для всех экранов нового интерфейса.
 export default function TopNav() {
   const { user, onLogout } = useAppCtx()
-  const { statusOf, setStatus, nameOf } = useAppData()
+  const { statusOf, setStatus, nameOf, unreadDms, unreadGroupDms } = useAppData()
   const nav = useNavigate()
   const [createOpen, setCreateOpen] = useState(false)
   const [createFlow, setCreateFlow] = useState<CreateFlow | null>(null)
@@ -145,6 +148,11 @@ export default function TopNav() {
 
   const name = user.displayName || user.username
   const myStatus = statusOf(user.id)
+  // Сумма по всем диалогам: на вкладке важно «есть непрочитанное и сколько», а не в каком
+  // именно чате — это видно уже внутри. Групповые считаем вместе с личными: вкладка одна.
+  const unreadTotal =
+    Object.values(unreadDms).reduce((sum, n) => sum + n, 0) +
+    Object.values(unreadGroupDms).reduce((sum, n) => sum + n, 0)
 
   function openUserMenu() {
     setStatusDraft(statusOf(user.id) || '')
@@ -173,17 +181,24 @@ export default function TopNav() {
       </div>
 
       <nav className="topnav-nav">
-        {NAV.map((n) => (
-          <NavLink
-            key={n.to}
-            to={n.to}
-            end={'end' in n ? n.end : undefined}
-            className={({ isActive }) => cx('nav-item', isActive && 'active')}
-          >
-            <Icon name={n.icon} />
-            <span>{n.label}</span>
-          </NavLink>
-        ))}
+        {NAV.map((n) => {
+          const count = 'badge' in n && n.badge === 'dms' ? unreadTotal : 0
+          return (
+            <NavLink
+              key={n.to}
+              to={n.to}
+              end={'end' in n ? n.end : undefined}
+              className={({ isActive }) => cx('nav-item', isActive && 'active')}
+              aria-label={count > 0 ? `${n.label}: непрочитанных ${count}` : undefined}
+            >
+              <span className="nav-item-ic">
+                <Icon name={n.icon} />
+                {count > 0 && <span className="nav-item-badge">{count > 99 ? '99+' : count}</span>}
+              </span>
+              <span className="nav-item-label">{n.label}</span>
+            </NavLink>
+          )
+        })}
       </nav>
 
       <div className="topnav-create" ref={createWrap}>

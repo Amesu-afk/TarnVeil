@@ -1,0 +1,97 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, render, screen } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+import TopNav from './TopNav'
+
+// Значок непрочитанного на вкладке «Сообщения». До него о пришедшем сообщении на
+// десктопе можно было узнать, только зайдя в раздел: в нижней навигации телефона
+// значок был, в верхней панели — нет.
+
+const unread: { dms: Record<string, number>; groups: Record<string, number> } = { dms: {}, groups: {} }
+
+vi.mock('../app/AppContext', () => ({
+  useAppCtx: () => ({ user: { id: 'me', username: 'me', displayName: null, avatarUrl: null }, onLogout: vi.fn() }),
+}))
+vi.mock('../app/AppData', () => ({
+  useAppData: () => ({
+    statusOf: () => '',
+    setStatus: vi.fn(),
+    nameOf: (u: { username: string }) => u.username,
+    unreadDms: unread.dms,
+    unreadGroupDms: unread.groups,
+  }),
+}))
+vi.mock('../lib/useQuickSearch', () => ({
+  useQuickSearch: () => ({ peopleHits: [], convoHits: [], serverHits: [], contentHits: [], hasHits: false }),
+}))
+vi.mock('./Notifications', () => ({ NotificationsList: () => null, useNotifCount: () => 0 }))
+vi.mock('./CreateMenu', () => ({ default: () => null }))
+vi.mock('./CreateFlows', () => ({ default: () => null }))
+vi.mock('./ThemePicker', () => ({ default: () => null }))
+vi.mock('./SettingsModal', () => ({ default: () => null }))
+vi.mock('../components/GuestLogoutConfirm', () => ({ default: () => null }))
+vi.mock('../lib/api', () => ({ fileUrl: (u: string) => u }))
+vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => false } }))
+
+function show() {
+  return render(
+    <MemoryRouter>
+      <TopNav />
+    </MemoryRouter>
+  )
+}
+
+const badge = () => document.querySelector('.topnav-nav .nav-item-badge')
+
+beforeEach(() => {
+  // Панель спрашивает ширину окна ради длины плейсхолдера поиска; в jsdom API нет.
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    value: vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })),
+  })
+})
+
+afterEach(() => {
+  unread.dms = {}
+  unread.groups = {}
+  cleanup()
+})
+
+describe('верхняя панель: значок непрочитанного', () => {
+  it('когда всё прочитано — значка нет', () => {
+    show()
+    expect(badge()).toBeNull()
+  })
+
+  it('личное сообщение зажигает значок', () => {
+    unread.dms = { u1: 2 }
+    show()
+    expect(badge()?.textContent).toBe('2')
+  })
+
+  it('личные и групповые складываются: вкладка-то одна', () => {
+    unread.dms = { u1: 2, u2: 1 }
+    unread.groups = { g1: 3 }
+    show()
+    expect(badge()?.textContent).toBe('6')
+  })
+
+  it('трёхзначное не растягивает панель', () => {
+    unread.dms = { u1: 245 }
+    show()
+    expect(badge()?.textContent).toBe('99+')
+  })
+
+  it('счётчик проговаривается для читалки с экрана', () => {
+    unread.dms = { u1: 3 }
+    show()
+    expect(screen.getByLabelText('Сообщения: непрочитанных 3')).toBeTruthy()
+  })
+
+  it('значок висит только на «Сообщениях», а не на каждой вкладке', () => {
+    unread.dms = { u1: 1 }
+    show()
+    expect(document.querySelectorAll('.topnav-nav .nav-item-badge')).toHaveLength(1)
+  })
+})
