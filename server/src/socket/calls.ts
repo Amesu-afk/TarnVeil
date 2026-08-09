@@ -1,6 +1,7 @@
 import type { Server, Socket } from 'socket.io'
 import { areFriends } from '../lib/friendship'
 import { sendPushToUser, hasPushTarget } from '../lib/push'
+import { recordMissedCall } from '../lib/missedCall'
 import { grantCallAccess, revokeCallAccess, revokeCallRoom } from '../lib/callGrants'
 import { deleteMediaRoom, removeUserFromMediaRoom } from '../lib/mediaAdmin'
 import type { SocketContext } from './context'
@@ -82,6 +83,8 @@ function cancelInvitesFrom(io: Server, call: CallState, inviterId: string) {
     if (senderId !== inviterId) continue
     io.to(`user:${inviteeId}`).emit('call_canceled', { from: inviterId, room: call.room })
     clearCallInvite(call, inviteeId)
+    // Звонивший бросил трубку раньше ответа — для вызываемого это пропущенный.
+    void recordMissedCall(inviterId, inviteeId)
   }
 }
 
@@ -115,6 +118,7 @@ function scheduleInviteTimeout(io: Server, call: CallState, inviteeId: string, i
     clearCallInvite(call, inviteeId)
     io.to(`user:${inviterId}`).emit('call_unavailable', { toUserId: inviteeId, reason: 'timeout' })
     io.to(`user:${inviteeId}`).emit('call_canceled', { from: inviterId, room: call.room })
+    void recordMissedCall(inviterId, inviteeId)
     if (call.participants.size <= 1 && call.invites.size === 0) closeCall(io, call, inviterId, false)
   }, PENDING_CALL_TTL)
   call.inviteTimers.set(inviteeId, timer)
@@ -159,6 +163,8 @@ export function registerCallHandlers({ io, socket, user, displayName, on }: Sock
     )
     if (targetBusy) {
       socket.emit('call_unavailable', { toUserId, reason: 'busy' })
+      // Занят другим разговором — сам вызов до него не дошёл, но узнать о нём он должен.
+      void recordMissedCall(user.userId, toUserId)
       return
     }
 
@@ -203,6 +209,9 @@ export function registerCallHandlers({ io, socket, user, displayName, on }: Sock
         clearCallInvite(call, toUserId)
         closeCall(io, call, user.userId, false)
         socket.emit('call_unavailable', { toUserId, reason: 'offline' })
+        // Разбудить было нечем — тем более важно оставить след: иначе о звонке
+        // не узнает вообще никто, кроме звонившего.
+        void recordMissedCall(user.userId, toUserId)
         return
       }
       const timer = scheduleInviteTimeout(io, call, toUserId, user.userId)
@@ -284,6 +293,7 @@ export function registerCallHandlers({ io, socket, user, displayName, on }: Sock
     if (call.invites.get(toUserId) === user.userId) {
       clearCallInvite(call, toUserId)
       io.to(`user:${toUserId}`).emit('call_canceled', { from: user.userId, room })
+      void recordMissedCall(user.userId, toUserId)
       if (call.participants.size <= 1 && call.invites.size === 0) closeCall(io, call, user.userId, false)
       return
     }

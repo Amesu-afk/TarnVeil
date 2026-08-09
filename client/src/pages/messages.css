@@ -1443,6 +1443,51 @@ button.ms-e2e:hover {
   font-size: var(--fs-xs);
   color: var(--text-muted);
 }
+/* Отметка о событии в ленте (пропущенный звонок): по центру, как разделитель дня —
+   она рассказывает о том, что случилось, а не о том, что кто-то написал. */
+.ms-system {
+  align-self: center;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  max-width: 100%;
+  margin: var(--sp-2) 0;
+  padding: 6px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.ms-system-ic {
+  color: var(--danger);
+  flex: none;
+}
+.ms-system-time {
+  font-size: var(--fs-xs);
+  opacity: 0.75;
+}
+.ms-system-action {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brand);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ms-system-action:hover {
+  text-decoration: underline;
+}
+
+/* Пропущенный звонок в списке диалогов — той же интонации, что и в самой переписке */
+.convo-missed {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--danger);
+}
+
 .ms-row {
   display: flex;
   align-items: flex-end;

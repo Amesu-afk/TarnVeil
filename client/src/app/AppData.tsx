@@ -41,6 +41,7 @@ export interface Conversation {
   user: PersonUser
   lastMessageId: string
   lastContent: string
+  lastKind?: DMKind
   lastAt: string
   lastAttachmentUrl?: string | null
   lastAttachmentName?: string | null
@@ -65,12 +66,17 @@ export interface DMReactionSummary {
   mine: boolean
 }
 
+// Что за строка в переписке: обычное сообщение или системная отметка о пропущенном
+// звонке. Старые серверы поля не присылают — отсутствие значения читаем как 'text'.
+export type DMKind = 'text' | 'missed_call'
+
 export interface DMMessage {
   id: string
   clientId?: string | null
   replyToId?: string | null
   replyTo?: DMReplyPreview | null
   content: string
+  kind?: DMKind
   createdAt: string
   editedAt?: string | null
   deletedAt?: string | null
@@ -521,13 +527,15 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       const other = m.senderId === meId ? m.recipient : m.sender
       if (!other) return
       // содержимое может быть E2E-шифроблобом — расшифровываем для превью в списке диалогов
-      const preview = await decryptDmContent(other.id, m.content)
+      // (у системных отметок вроде пропущенного звонка содержимого нет вовсе)
+      const preview = m.kind === 'missed_call' ? '' : await decryptDmContent(other.id, m.content)
       // поднимаем диалог наверх списка
       setConversations((prev) => [
         {
           user: other,
           lastMessageId: m.id,
           lastContent: preview,
+          lastKind: m.kind,
           lastAt: m.createdAt,
           lastAttachmentUrl: m.attachmentUrl,
           lastAttachmentName: m.attachmentName,
@@ -539,8 +547,11 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       if (m.senderId !== meId && activeDmRef.current !== other.id) {
         setUnreadDms((prev) => ({ ...prev, [other.id]: (prev[other.id] || 0) + 1 }))
       }
-      // звук — и когда диалог открыт, но вкладка в фоне
-      if (m.senderId !== meId && (activeDmRef.current !== other.id || document.hidden)) playNotification(true)
+      // звук — и когда диалог открыт, но вкладка в фоне. Отметку о пропущенном звонке
+      // озвучивать нечем: рингтон только что отзвонил, второй сигнал вдогонку — шум.
+      if (m.senderId !== meId && m.kind !== 'missed_call' && (activeDmRef.current !== other.id || document.hidden)) {
+        playNotification(true)
+      }
     })
 
     sock.on('dm_message_updated', async (m: DMMessage) => {

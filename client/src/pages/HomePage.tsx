@@ -7,8 +7,8 @@ import EmojiImg from '../components/EmojiImg'
 import { Icon } from '../components/ui/Icon'
 import { cx } from '../lib/ui'
 import { api } from '../lib/api'
-import { formatEventWhen, formatTime, renderPreview, plural, convoTime, greetingWord } from '../lib/format'
-import { attachmentPreview } from '../lib/messagePreview'
+import { formatEventWhen, formatTime, plural, convoTime, greetingWord } from '../lib/format'
+import ConversationPreview from '../components/chat/ConversationPreview'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData, type Conversation } from '../app/AppData'
 import { useVoiceCtx } from '../app/VoiceProvider'
@@ -179,7 +179,7 @@ function DesktopHome() {
           </div>
           <div className="hm-convo-bottom">
             <span className="hm-convo-last">
-              {c.lastContent ? renderPreview(c.lastContent, id) : attachmentPreview({ attachmentUrl: c.lastAttachmentUrl, attachmentName: c.lastAttachmentName, attachmentType: c.lastAttachmentType }) || '—'}
+              <ConversationPreview convo={c} />
             </span>
             {unread ? <span className="hm-unread">{unread > 99 ? '99+' : unread}</span> : null}
           </div>

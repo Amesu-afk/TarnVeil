@@ -11,8 +11,8 @@ import { NotificationsList, useNotifCount } from '../../shell/Notifications'
 import SettingsModal from '../../shell/SettingsModal'
 import { api, fileUrl } from '../../lib/api'
 import { cx } from '../../lib/ui'
-import { formatAgo, formatEventWhen, formatTime, renderPreview, plural, convoTime, greetingWord } from '../../lib/format'
-import { attachmentPreview } from '../../lib/messagePreview'
+import { formatAgo, formatEventWhen, formatTime, plural, convoTime, greetingWord } from '../../lib/format'
+import ConversationPreview from '../../components/chat/ConversationPreview'
 import { useAppCtx } from '../../app/AppContext'
 import { useAppData, type Conversation, type PersonUser } from '../../app/AppData'
 import { useVoiceCtx } from '../../app/VoiceProvider'
@@ -158,7 +158,7 @@ export default function MobileHome() {
           </div>
           <div className="m-convo-text">
             <span className="m-convo-last">
-              {c.lastContent ? renderPreview(c.lastContent, c.user.id) : attachmentPreview({ attachmentUrl: c.lastAttachmentUrl, attachmentName: c.lastAttachmentName, attachmentType: c.lastAttachmentType }) || '—'}
+              <ConversationPreview convo={c} />
             </span>
             {unread ? <span className="m-badge">{unread > 99 ? '99+' : unread}</span> : null}
           </div>
@@ -398,7 +398,7 @@ export default function MobileHome() {
                         <div className="nt-item-body">
                           <div className="nt-item-name">{nameOf(c.user)}</div>
                           <div className="nt-item-sub">
-                            {c.lastContent ? renderPreview(c.lastContent, c.user.id) : attachmentPreview({ attachmentUrl: c.lastAttachmentUrl, attachmentName: c.lastAttachmentName, attachmentType: c.lastAttachmentType }) || '—'}
+                            <ConversationPreview convo={c} />
                           </div>
                         </div>
                       </button>

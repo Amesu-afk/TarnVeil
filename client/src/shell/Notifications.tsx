@@ -5,6 +5,7 @@ import Modal from '../components/ui/Modal'
 import { Icon } from '../components/ui/Icon'
 import { formatAgo, formatEventWhen, renderPreview } from '../lib/format'
 import { attachmentPreview } from '../lib/messagePreview'
+import ConversationPreview from '../components/chat/ConversationPreview'
 import { useAppData, type Announcement } from '../app/AppData'
 
 // Сколько «непрочитанного» висит на колокольчике: входящие заявки в друзья +
@@ -194,7 +195,7 @@ export function NotificationsList({ onClose }: { onClose: () => void }) {
               <div className="nt-item-body">
                 <div className="nt-item-name">{nameOf(c.user)}</div>
                 <div className="nt-item-sub">
-                  {c.lastContent ? renderPreview(c.lastContent, c.user.id) : attachmentPreview({ attachmentUrl: c.lastAttachmentUrl, attachmentName: c.lastAttachmentName, attachmentType: c.lastAttachmentType }) || '—'}
+                  <ConversationPreview convo={c} />
                 </div>
               </div>
               <span className="nt-badge">{unreadDms[c.user.id]}</span>

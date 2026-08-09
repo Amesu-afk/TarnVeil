@@ -1213,6 +1213,26 @@ export default function DmPage() {
       lastDay = day
     }
     const own = m.senderId === meId
+
+    // Пропущенный звонок — не сообщение, а отметка о событии: без пузыря, аватарки и
+    // действий (отвечать, реагировать и закреплять тут нечего). Зато с кнопкой
+    // «Перезвонить» — за ней сюда и приходят.
+    if (m.kind === 'missed_call') {
+      items.push(
+        <div className="ms-system" key={m.id} data-mid={m.id}>
+          <Icon name="phone" size={14} className="ms-system-ic" />
+          <span>{own ? 'Вы звонили — не дозвонились' : 'Пропущенный звонок'}</span>
+          <span className="ms-system-time">{formatTime(m.createdAt)}</span>
+          {!own && (
+            <button type="button" className="ms-system-action" onClick={() => voice.startCall(peer)}>
+              Перезвонить
+            </button>
+          )}
+        </div>
+      )
+      continue
+    }
+
     items.push(
       <div className={cx('ms-row', own && 'own', m.pinned && 'pinned')} key={m.id} data-mid={m.id}>
         {own && !m.deletedAt && m.delivery !== 'sending' && m.delivery !== 'error' && (

@@ -5,8 +5,8 @@ import Modal from '../components/ui/Modal'
 import { Icon } from '../components/ui/Icon'
 import UserAudioMenu, { type UserAudioMenuState } from '../components/ui/UserAudioMenu'
 import { cx } from '../lib/ui'
-import { renderPreview, formatDuration } from '../lib/format'
-import { attachmentPreview } from '../lib/messagePreview'
+import { formatDuration } from '../lib/format'
+import ConversationPreview from '../components/chat/ConversationPreview'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData, type PersonUser } from '../app/AppData'
 import { isAndroidAudioPath, useVoiceCtx } from '../app/VoiceProvider'
@@ -763,7 +763,7 @@ export default function CallScreen() {
               <div className="cs-convo-info">
                 <span className="cs-convo-name">{nameOf(c.user)}</span>
                 <span className="cs-convo-sub">
-                  {c.user.id === peer.id ? 'Личный звонок' : c.lastContent ? renderPreview(c.lastContent, c.user.id) : attachmentPreview({ attachmentUrl: c.lastAttachmentUrl, attachmentName: c.lastAttachmentName, attachmentType: c.lastAttachmentType })}
+                  {c.user.id === peer.id ? 'Личный звонок' : <ConversationPreview convo={c} />}
                 </span>
               </div>
             </button>

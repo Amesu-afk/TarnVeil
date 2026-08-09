@@ -50,6 +50,7 @@ export async function dmRoutes(app: FastifyInstance) {
       select: {
         id: true,
         content: true,
+        kind: true,
         createdAt: true,
         editedAt: true,
         deletedAt: true,
@@ -67,6 +68,7 @@ export async function dmRoutes(app: FastifyInstance) {
       user: { id: string; username: string; displayName: string | null; avatarUrl: string | null; lastSeenAt: Date | null }
       lastMessageId: string
       lastContent: string
+      lastKind: string
       lastAt: Date
       lastAttachmentUrl: string | null
       lastAttachmentName: string | null
@@ -80,6 +82,7 @@ export async function dmRoutes(app: FastifyInstance) {
         user: other,
         lastMessageId: m.id,
         lastContent: m.deletedAt ? 'Сообщение удалено' : decryptDM(m.content),
+        lastKind: m.kind,
         lastAt: m.createdAt,
         lastAttachmentUrl: m.attachmentUrl,
         lastAttachmentName: m.attachmentName,
@@ -126,6 +129,7 @@ export async function dmRoutes(app: FastifyInstance) {
         clientId: true,
         replyToId: true,
         content: true,
+        kind: true,
         createdAt: true,
         editedAt: true,
         deletedAt: true,

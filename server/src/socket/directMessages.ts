@@ -58,6 +58,7 @@ function dmMessageOutput(message: DmMessageWithRelations) {
     replyToId: message.replyToId,
     replyTo: deliveredReply,
     content: deliveredContent,
+    kind: message.kind,
     createdAt: message.createdAt,
     editedAt: message.editedAt,
     deletedAt: message.deletedAt,

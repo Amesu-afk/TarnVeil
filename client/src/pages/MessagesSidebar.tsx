@@ -9,6 +9,7 @@ import { useVoiceCtx } from '../app/VoiceProvider'
 import { cx } from '../lib/ui'
 import { convoTime, renderPreview } from '../lib/format'
 import { attachmentPreview } from '../lib/messagePreview'
+import ConversationPreview from '../components/chat/ConversationPreview'
 import CreateGroupDmModal from './CreateGroupDmModal'
 
 // Левая колонка вкладки «Сообщения»: сам список диалогов, а не навигация по фильтрам.
@@ -101,16 +102,7 @@ export default function MessagesSidebar() {
   }
 
   function preview(row: Row) {
-    if (row.kind === 'dm') {
-      const { convo } = row
-      return convo.lastContent
-        ? renderPreview(convo.lastContent, convo.user.id)
-        : attachmentPreview({
-            attachmentUrl: convo.lastAttachmentUrl,
-            attachmentName: convo.lastAttachmentName,
-            attachmentType: convo.lastAttachmentType,
-          }) || '—'
-    }
+    if (row.kind === 'dm') return <ConversationPreview convo={row.convo} />
     const last = row.group.lastMessage
     if (!last) return 'Группа создана'
     // В группе важно, КТО написал: без имени непонятно, тебя зовут или обсуждают.

@@ -315,6 +315,12 @@ model DirectMessage {
   deletedAt   DateTime?
   pinned      Boolean   @default(false)
 
+  // Что это за запись в переписке: "text" — обычное сообщение, "missed_call" — след
+  // непринятого звонка (content пустой, текст рисует клиент). Системная запись живёт
+  // среди сообщений намеренно: так пропущенный звонок сам попадает в счётчик
+  // непрочитанного и в строку диалога, без второго механизма индикации.
+  kind        String    @default("text")
+
   // Необязательное вложение (как у Message): метаданные, сам файл в server/uploads
   attachmentUrl  String?
   attachmentName String?

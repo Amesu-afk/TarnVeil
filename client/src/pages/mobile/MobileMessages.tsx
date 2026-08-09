@@ -7,6 +7,7 @@ import MobileHeader from '../../shell/MobileHeader'
 import { cx } from '../../lib/ui'
 import { formatTime, renderPreview, convoTime } from '../../lib/format'
 import { attachmentPreview } from '../../lib/messagePreview'
+import ConversationPreview from '../../components/chat/ConversationPreview'
 import { useAppData, type Conversation, type GroupDm } from '../../app/AppData'
 import { useVoiceCtx } from '../../app/VoiceProvider'
 import './mobile-ui.css'
@@ -72,7 +73,7 @@ export default function MobileMessages() {
             </div>
             <div className="mm-convo-bottom">
               <span className="mm-convo-last">
-                {c.lastContent ? renderPreview(c.lastContent, c.user.id) : attachmentPreview({ attachmentUrl: c.lastAttachmentUrl, attachmentName: c.lastAttachmentName, attachmentType: c.lastAttachmentType }) || '—'}
+                <ConversationPreview convo={c} />
               </span>
               {unread ? <span className="m-badge">{unread}</span> : null}
             </div>
