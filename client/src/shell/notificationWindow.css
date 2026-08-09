@@ -141,6 +141,52 @@ body,
   color: var(--success, var(--brand));
 }
 
+/* Звонок: вместо поля ответа две крупные кнопки — брать трубку надо одним движением,
+   а не целиться в мелкую надпись. Цвета те же, что на экране входящего звонка. */
+.nw-call-head {
+  cursor: default;
+}
+.nw-call-label {
+  display: block;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.nw-call .nw-name {
+  margin-top: 2px;
+  font-size: var(--fs-lg);
+}
+.nw-call-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--sp-2);
+  margin-top: var(--sp-3);
+}
+.nw-call-actions button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px;
+  border: 0;
+  border-radius: var(--r-md);
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.nw-decline {
+  background: var(--danger);
+}
+.nw-accept {
+  background: var(--success, #3ba55d);
+}
+.nw-call-actions button:hover {
+  filter: brightness(1.08);
+}
+
 .nw-read {
   width: 100%;
   margin-top: var(--sp-2);

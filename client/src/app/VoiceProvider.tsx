@@ -14,7 +14,7 @@ import { androidAudioProcessing, hasActiveVoiceSession } from '../lib/audioTunin
 import { useSpatial, type SpatialApi } from '../lib/useSpatial'
 import { startRingtone, stopRingtone } from '../lib/sounds'
 import { setNativeCallAudioActive } from '../lib/nativeCallAudio'
-import { appIsInFocus, showDesktopNotification } from '../lib/desktopNotifications'
+import { appIsInFocus, hideDesktopToast, showDesktopToast } from '../lib/desktopNotifications'
 import { useAppCtx } from './AppContext'
 import { useAppData, type PersonUser } from './AppData'
 
@@ -429,11 +429,18 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     }
     const onIncoming = (payload: IncomingCall) => {
       setIncomingCall(payload)
-      // Звонок ждать не будет: если окна не видно, о нём надо сказать системным
-      // уведомлением, иначе человек узнает о вызове уже после отбоя.
+      // Звонок ждать не будет: если окна не видно, о нём надо сказать своей плашкой
+      // поверх остальных окон — с «Принять» и «Отклонить», чтобы взять трубку можно
+      // было не разыскивая приложение.
       if (!appIsInFocus()) {
-        const who = payload.from.displayName || payload.from.username
-        void showDesktopNotification('Входящий звонок', `${who} звонит вам`)
+        void showDesktopToast({
+          kind: 'call',
+          id: payload.room,
+          userId: payload.from.id,
+          name: payload.from.displayName || payload.from.username,
+          avatarUrl: payload.from.avatarUrl ?? null,
+          text: 'Входящий звонок',
+        })
       }
     }
     const onCanceled = ({ room }: { room?: string } = {}) =>
@@ -510,7 +517,12 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   // «входящий», переживший этот срок, — это потерянный call_canceled, а не живой звонок.
   // Без предохранителя такой звонок звенел бы бесконечно, пока не перезагрузишь страницу.
   useEffect(() => {
-    if (!incomingCall) return
+    if (!incomingCall) {
+      // Звонка больше нет — убираем плашку десктопной сборки. Сама она не прячется:
+      // пока звонят, у неё нет причин исчезать, а отбой виден только здесь.
+      void hideDesktopToast()
+      return
+    }
     startRingtone()
     const failsafe = setTimeout(() => setIncomingCall(null), INCOMING_CALL_TTL_MS)
     return () => {

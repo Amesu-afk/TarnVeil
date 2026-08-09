@@ -63,8 +63,12 @@ const TOAST_WIDTH = 360
 // Высота под содержимое (замерена в самом окне: 149 при тексте в одну строку) плюс
 // запас на вторую строку сообщения — иначе длинный текст обрезается.
 const TOAST_HEIGHT = 168
+// У звонка своя раскладка: вместо поля ответа две крупные кнопки. Замерено в самом
+// окне — 123; лишняя высота дала бы пустую полосу под кнопками.
+const CALL_TOAST_HEIGHT = 126
 
 export interface DesktopToast {
+  kind?: 'message' | 'call'
   id: string
   userId: string
   name: string
@@ -81,7 +85,11 @@ export async function showDesktopToast(toast: DesktopToast): Promise<void> {
   if (!desktopNotificationsAvailable()) return
   try {
     const { invoke } = await import('@tauri-apps/api/core')
-    await invoke('notify_show', { payload: toast, width: TOAST_WIDTH, height: TOAST_HEIGHT })
+    await invoke('notify_show', {
+      payload: toast,
+      width: TOAST_WIDTH,
+      height: toast.kind === 'call' ? CALL_TOAST_HEIGHT : TOAST_HEIGHT,
+    })
   } catch {
     await showDesktopNotification(toast.name, toast.text)
   }
@@ -98,7 +106,7 @@ export async function hideDesktopToast(): Promise<void> {
 }
 
 export interface DesktopToastAction {
-  action: 'reply' | 'read' | 'open'
+  action: 'reply' | 'read' | 'open' | 'accept' | 'decline'
   userId: string
   text: string
 }

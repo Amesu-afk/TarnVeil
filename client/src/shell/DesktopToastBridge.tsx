@@ -1,6 +1,7 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAppData } from '../app/AppData'
+import { useVoiceCtx } from '../app/VoiceProvider'
 import {
   desktopNotificationsAvailable,
   hideDesktopToast,
@@ -16,38 +17,50 @@ import {
 
 export default function DesktopToastBridge() {
   const { sendDm, markDmRead, friends, conversations } = useAppData()
+  const voice = useVoiceCtx()
   const nav = useNavigate()
+
+  // Обработчик держим в ref и подписываемся ОДИН раз. Контекст голоса и список
+  // диалогов меняются на каждое сообщение, и подписка «по зависимостям» пересоздавалась
+  // бы постоянно — а в момент между отпиской и подпиской нажатие в плашке пропало бы.
+  const handler = useRef<(action: DesktopToastAction) => void>(() => {})
+  handler.current = (action: DesktopToastAction) => {
+    const peer =
+      friends.find((f) => f.id === action.userId) ||
+      conversations.find((c) => c.user.id === action.userId)?.user
+    if (action.action === 'accept') {
+      voice.acceptCall()
+      return
+    }
+    if (action.action === 'decline') {
+      voice.declineCall()
+      return
+    }
+    if (action.action === 'read') {
+      markDmRead(action.userId)
+      return
+    }
+    if (action.action === 'open') {
+      markDmRead(action.userId)
+      nav(`/messages/${action.userId}`)
+      return
+    }
+    if (action.action === 'reply' && action.text.trim() && peer) {
+      void sendDm(peer, action.text.trim())
+        .then(() => markDmRead(action.userId))
+        .catch(() => {
+          // Ответ не ушёл (нет связи, не открыт ключ) — открываем переписку, чтобы
+          // человек увидел это сам, а не считал сообщение отправленным.
+          nav(`/messages/${action.userId}`)
+        })
+    }
+  }
 
   useEffect(() => {
     if (!desktopNotificationsAvailable()) return
     let stop: (() => void) | undefined
     let cancelled = false
-
-    const handle = (action: DesktopToastAction) => {
-      const peer =
-        friends.find((f) => f.id === action.userId) ||
-        conversations.find((c) => c.user.id === action.userId)?.user
-      if (action.action === 'read') {
-        markDmRead(action.userId)
-        return
-      }
-      if (action.action === 'open') {
-        markDmRead(action.userId)
-        nav(`/messages/${action.userId}`)
-        return
-      }
-      if (action.action === 'reply' && action.text.trim() && peer) {
-        void sendDm(peer, action.text.trim())
-          .then(() => markDmRead(action.userId))
-          .catch(() => {
-            // Ответ не ушёл (нет связи, не открыт ключ) — открываем переписку, чтобы
-            // человек увидел это сам, а не считал сообщение отправленным.
-            nav(`/messages/${action.userId}`)
-          })
-      }
-    }
-
-    void onDesktopToastAction(handle).then((off) => {
+    void onDesktopToastAction((action) => handler.current(action)).then((off) => {
       if (cancelled) off()
       else stop = off
     })
@@ -55,7 +68,7 @@ export default function DesktopToastBridge() {
       cancelled = true
       stop?.()
     }
-  }, [friends, conversations, sendDm, markDmRead, nav])
+  }, [])
 
   // Вернулись в приложение — плашка больше не нужна: человек уже здесь.
   useEffect(() => {

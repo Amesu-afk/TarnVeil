@@ -11,6 +11,7 @@ import './notificationWindow.css'
 // отмечает прочитанным. Так во втором окне не заводится вторая копия авторизации.
 
 interface ToastData {
+  kind?: 'message' | 'call'
   id: string
   userId: string
   name: string
@@ -42,16 +43,34 @@ export default function NotificationWindow() {
 
   useEffect(() => {
     let unlisten: (() => void) | undefined
+    let unlistenClear: (() => void) | undefined
     void (async () => {
       const { listen } = await import('@tauri-apps/api/event')
+      // Окно спрятали (снаружи или отсюда) — забываем показанное, чтобы в следующий раз
+      // не мелькнуло прошлое уведомление.
+      unlistenClear = await listen('notify:clear', () => {
+        setToast(null)
+        setReply('')
+        setSent(false)
+      })
       unlisten = await listen<ToastData>('notify:data', (event) => {
         setToast(event.payload)
         setReply('')
         setSent(false)
-        scheduleHide()
+        // Звонок сам не прячем: он живёт, пока звонят, и убирает плашку главное окно —
+        // по отбою, по ответу или по истечении гудков. Спрятать её по таймеру значило бы
+        // отнять у человека возможность взять трубку.
+        if (event.payload.kind === 'call') {
+          if (hideTimer.current) clearTimeout(hideTimer.current)
+        } else {
+          scheduleHide()
+        }
       })
     })()
-    return () => unlisten?.()
+    return () => {
+      unlisten?.()
+      unlistenClear?.()
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -75,6 +94,45 @@ export default function NotificationWindow() {
     setSent(true)
     // Ответ отправлен — плашке незачем висеть, но подтверждение показать успеваем.
     scheduleHide(1400)
+  }
+
+  const isCall = toast.kind === 'call'
+
+  if (isCall) {
+    return (
+      <div className="nw nw-call">
+        <div className="nw-main nw-call-head">
+          <Avatar name={toast.name} url={toast.avatarUrl} size={44} />
+          <span className="nw-body">
+            <span className="nw-call-label">Входящий звонок</span>
+            <span className="nw-name">{toast.name}</span>
+          </span>
+        </div>
+        <div className="nw-call-actions">
+          <button
+            type="button"
+            className="nw-decline"
+            onClick={() => {
+              act('decline')
+              void call('notify_hide')
+            }}
+          >
+            <Icon name="leave" size={16} /> Отклонить
+          </button>
+          <button
+            type="button"
+            className="nw-accept"
+            onClick={() => {
+              act('accept')
+              void call('notify_focus_main')
+              void call('notify_hide')
+            }}
+          >
+            <Icon name="phone" size={16} /> Принять
+          </button>
+        </div>
+      </div>
+    )
   }
 
   return (

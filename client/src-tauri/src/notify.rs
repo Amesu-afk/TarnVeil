@@ -117,6 +117,9 @@ pub fn notify_show(
 pub fn notify_hide(app: AppHandle) -> Result<(), String> {
     if let Some(window) = app.get_webview_window(LABEL) {
         window.hide().map_err(|e| e.to_string())?;
+        // Содержимое сбрасываем вместе со скрытием: иначе при следующем показе кадр-другой
+        // видно прошлое уведомление — например, звонок, который давно отбили.
+        let _ = app.emit_to(LABEL, "notify:clear", ());
     }
     Ok(())
 }
