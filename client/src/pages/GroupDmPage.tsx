@@ -17,6 +17,7 @@ import ReplyQuote from '../components/chat/ReplyQuote'
 import { Icon } from '../components/ui/Icon'
 import Modal from '../components/ui/Modal'
 import { api, fileUrl } from '../lib/api'
+import { isVisualAttachment } from '../lib/messagePreview'
 import { downscaleImage } from '../lib/image'
 import { formatDayLabel, formatSize, formatTime, isGifOnly, isStickerOnly, isEmojiOnly, renderContent } from '../lib/format'
 import { copyText, cx } from '../lib/ui'
@@ -664,7 +665,9 @@ export default function GroupDmPage() {
               !message.deletedAt && !message.attachmentUrl && !message.replyTo && !!message.content && isGifOnly(message.content) && 'media-only',
               // Стикер компактнее гифки — пузырь не растягивается на мобильную ширину
               !message.deletedAt && !message.attachmentUrl && !message.replyTo && !!message.content && isStickerOnly(message.content) && 'sticker-only',
-              !message.deletedAt && !message.attachmentUrl && !message.replyTo && !!message.content && isEmojiOnly(message.content) && 'emoji-only'
+              !message.deletedAt && !message.attachmentUrl && !message.replyTo && !!message.content && isEmojiOnly(message.content) && 'emoji-only',
+              // Картинка/видео — от пузыря только тонкий контур (как в личке)
+              !message.deletedAt && isVisualAttachment(message) && 'slim'
             )}
             onClick={(event) => openMessageMenu(event, message)}
             onMouseUp={(event) => showCopyAction(event, message)}

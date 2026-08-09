@@ -1702,6 +1702,54 @@ button.ms-e2e:hover {
   color: var(--danger);
   cursor: pointer;
 }
+/* Пузырь-обводка: сообщение, в котором главное — не текст, а вложенная картинка или
+   карточка приглашения. Плотная заливка вокруг них выглядела рамкой в палец шириной и
+   спорила с содержимым за внимание; тут от пузыря остаётся тонкий контур.
+   Заливки нет, поэтому и у своих сообщений текст обычного цвета — белый по прозрачному
+   не читался бы. «Своё» узнаётся по цвету контура и по стороне ленты. */
+.ms-bubble.slim,
+.ms-row.own .ms-bubble.slim,
+.gdm-bubble.slim,
+.gdm-row.own .gdm-bubble.slim {
+  padding: 5px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--text-bright);
+}
+.ms-row.own .ms-bubble.slim,
+.gdm-row.own .gdm-bubble.slim {
+  border-color: var(--brand-ring);
+}
+.ms-bubble.slim img,
+.gdm-bubble.slim img {
+  margin-top: 0;
+}
+/* Время и «изменено» на прозрачном фоне — приглушённо, как у остальной служебной подписи */
+.ms-row.own .ms-bubble.slim .ms-time,
+.ms-row.own .ms-bubble.slim .ms-edited,
+.gdm-row.own .gdm-bubble.slim .gdm-time {
+  color: var(--text-muted);
+}
+.ms-bubble.slim .ms-time,
+.gdm-bubble.slim .gdm-time {
+  padding-left: 4px;
+}
+/* Текст рядом с картинкой не должен липнуть к контуру */
+.ms-bubble.slim > span,
+.gdm-bubble.slim > span {
+  display: inline-block;
+  padding: 2px 5px;
+}
+/* У карточки приглашения своя рамка — внутри пузыря-обводки вышла бы рамка в рамке.
+   Контур оставляем один, внешний; отступы карточки остаются при ней. */
+.ms-bubble.slim .invite-card {
+  width: 100%;
+  margin-top: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
 /* Сообщение из одной гифки/стикера — без пузыря (иначе вокруг картинки
    цветная рамка), время и галочки — тёмной плашкой поверх, как в Telegram */
 .ms-bubble.media-only,

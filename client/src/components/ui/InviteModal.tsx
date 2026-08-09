@@ -10,13 +10,11 @@ import { useAppData } from '../../app/AppData'
 // (кнопка на баннере). Код + ссылка + QR генерируются от одного и того же api.createInvite.
 export default function InviteModal({
   serverId,
-  serverName,
   memberIds,
   token,
   onClose,
 }: {
   serverId: string
-  serverName: string
   memberIds: string[]
   token: string
   onClose: () => void
@@ -80,13 +78,17 @@ export default function InviteModal({
   }, [friends, memberIds])
 
   // Приглашение уходит обычным личным сообщением: адресат получает его в переписке
-  // и в push, ссылка открывает /#/join/<код>. Никого не добавляем без спроса — человек
-  // сам решает, вступать ли (в отличие от «Добавить участников» в разделе участников).
+  // и в push. Никого не добавляем без спроса — человек сам решает, вступать ли
+  // (в отличие от «Добавить участников» в разделе участников).
+  //
+  // Шлём ОДНУ ссылку, без сопроводительной фразы: в переписке из неё вырастает карточка
+  // приглашения (см. lib/inviteLink), где и так написано, куда зовут и сколько там людей, —
+  // «Приглашаю тебя в сообщество «X»» над ней просто повторяло бы её заголовок.
   async function invite(friend: (typeof friends)[number]) {
     if (!link) return
     setInvited((prev) => ({ ...prev, [friend.id]: 'sending' }))
     try {
-      await sendDm(friend, `Приглашаю тебя в сообщество «${serverName}» — заходи: ${link}`)
+      await sendDm(friend, link)
       setInvited((prev) => ({ ...prev, [friend.id]: 'ok' }))
     } catch {
       setInvited((prev) => ({ ...prev, [friend.id]: 'err' }))

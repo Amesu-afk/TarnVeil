@@ -635,7 +635,6 @@ export default function CommunityLayout() {
         {inviteOpen && (
           <InviteModal
             serverId={community.id}
-            serverName={community.name}
             memberIds={community.members.map((m) => m.id)}
             token={token}
             onClose={() => setInviteOpen(false)}
@@ -718,7 +717,6 @@ export default function CommunityLayout() {
     {inviteOpen && (
           <InviteModal
             serverId={community.id}
-            serverName={community.name}
             memberIds={community.members.map((m) => m.id)}
             token={token}
             onClose={() => setInviteOpen(false)}

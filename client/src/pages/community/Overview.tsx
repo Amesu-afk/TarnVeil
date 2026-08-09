@@ -205,7 +205,6 @@ export default function Overview() {
       {inviteOpen && (
         <InviteModal
           serverId={community.id}
-          serverName={community.name}
           memberIds={community.members.map((m) => m.id)}
           token={token}
           onClose={() => setInviteOpen(false)}

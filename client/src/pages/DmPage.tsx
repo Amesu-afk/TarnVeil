@@ -30,6 +30,7 @@ import E2eeVerifyModal, { readSeenCode, readVerifiedCode, rememberSeenCode } fro
 import { downscaleImage } from '../lib/image'
 import { formatDayLabel, formatSize, formatTime, isGifOnly, isStickerOnly, isEmojiOnly, renderContent } from '../lib/format'
 import { findInviteInText } from '../lib/inviteLink'
+import { isVisualAttachment } from '../lib/messagePreview'
 import InviteCard from '../components/chat/InviteCard'
 import {
   applyMessageUpdate,
@@ -1263,7 +1264,9 @@ export default function DmPage() {
               // Стикер компактнее гифки — пузырь не растягивается на мобильную ширину
               !m.deletedAt && !m.attachmentUrl && !m.replyTo && !!m.content && isStickerOnly(m.content) && 'sticker-only',
               // Сообщение из одних эмодзи — тоже без фиолетового пузыря, только крупные эмодзи
-              !m.deletedAt && !m.attachmentUrl && !m.replyTo && !!m.content && isEmojiOnly(m.content) && 'emoji-only'
+              !m.deletedAt && !m.attachmentUrl && !m.replyTo && !!m.content && isEmojiOnly(m.content) && 'emoji-only',
+              // Картинка/видео и карточка приглашения — от пузыря только тонкий контур
+              !m.deletedAt && (!!invite || isVisualAttachment(m)) && 'slim'
             )}
             onClick={(event) => scheduleMessageMenu(event, m)}
             onMouseUp={(event) => showCopyAction(event, m)}
