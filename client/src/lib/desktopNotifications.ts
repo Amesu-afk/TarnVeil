@@ -56,3 +56,62 @@ export async function showDesktopNotification(title: string, body: string): Prom
     // Уведомление — удобство: его отказ не должен ломать приём сообщения.
   }
 }
+
+// Размер окна-плашки. Держим здесь, а не в Rust: содержимое рисует эта же страница,
+// и высота должна совпадать с ним, иначе плашка окажется обрезанной или с пустотой.
+const TOAST_WIDTH = 360
+// Высота под содержимое (замерена в самом окне: 149 при тексте в одну строку) плюс
+// запас на вторую строку сообщения — иначе длинный текст обрезается.
+const TOAST_HEIGHT = 168
+
+export interface DesktopToast {
+  id: string
+  userId: string
+  name: string
+  avatarUrl: string | null
+  text: string
+}
+
+/**
+ * Показать СВОЮ плашку — отдельным окном поверх остальных, как в Telegram и Discord.
+ * Системное уведомление остаётся запасным путём: если окно почему-то не поднялось,
+ * человек всё равно узнает о сообщении.
+ */
+export async function showDesktopToast(toast: DesktopToast): Promise<void> {
+  if (!desktopNotificationsAvailable()) return
+  try {
+    const { invoke } = await import('@tauri-apps/api/core')
+    await invoke('notify_show', { payload: toast, width: TOAST_WIDTH, height: TOAST_HEIGHT })
+  } catch {
+    await showDesktopNotification(toast.name, toast.text)
+  }
+}
+
+export async function hideDesktopToast(): Promise<void> {
+  if (!desktopNotificationsAvailable()) return
+  try {
+    const { invoke } = await import('@tauri-apps/api/core')
+    await invoke('notify_hide')
+  } catch {
+    /* нечего прятать */
+  }
+}
+
+export interface DesktopToastAction {
+  action: 'reply' | 'read' | 'open'
+  userId: string
+  text: string
+}
+
+/** Подписаться на действия из плашки. Выполняет их главное окно — там сессия и ключи. */
+export async function onDesktopToastAction(
+  handler: (action: DesktopToastAction) => void
+): Promise<() => void> {
+  if (!desktopNotificationsAvailable()) return () => {}
+  try {
+    const { listen } = await import('@tauri-apps/api/event')
+    return await listen<DesktopToastAction>('notify:action', (event) => handler(event.payload))
+  } catch {
+    return () => {}
+  }
+}

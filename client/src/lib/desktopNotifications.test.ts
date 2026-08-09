@@ -96,6 +96,36 @@ describe('уведомления десктопной сборки', () => {
     expect(core.invoke.mock.calls.some(([cmd]) => cmd === NOTIFY)).toBe(true)
   })
 
+  it('своя плашка показывается отдельным окном', async () => {
+    const { showDesktopToast } = await load()
+    const toast = { id: 'm1', userId: 'u1', name: 'anna', avatarUrl: null, text: 'привет' }
+    await showDesktopToast(toast)
+
+    const [cmd, args] = core.invoke.mock.calls.find(([c]) => c === 'notify_show') ?? []
+    expect(cmd).toBe('notify_show')
+    expect((args as { payload: unknown }).payload).toEqual(toast)
+  })
+
+  it('если окно не поднялось — уведомление всё равно доходит системным', async () => {
+    core.invoke.mockImplementation(async (cmd: string) => {
+      if (cmd === 'notify_show') throw new Error('окно не создано')
+      if (cmd === GRANTED) return true
+      return undefined
+    })
+    const { showDesktopToast } = await load()
+    await showDesktopToast({ id: 'm1', userId: 'u1', name: 'anna', avatarUrl: null, text: 'привет' })
+
+    // Запасной путь: человек узнает о сообщении, даже если своё окно подвело
+    expect(core.invoke).toHaveBeenCalledWith(NOTIFY, { options: { title: 'anna', body: 'привет' } })
+  })
+
+  it('в браузере своя плашка не показывается', async () => {
+    platform.IS_TAURI = false
+    const { showDesktopToast } = await load()
+    await showDesktopToast({ id: 'm1', userId: 'u1', name: 'anna', avatarUrl: null, text: 'привет' })
+    expect(core.invoke).not.toHaveBeenCalled()
+  })
+
   it('«окно на виду» требует и видимости, и фокуса', async () => {
     const { appIsInFocus } = await load()
     const setState = (hidden: boolean, focused: boolean) => {

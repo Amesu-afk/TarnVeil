@@ -1,0 +1,157 @@
+/* Окно-плашка десктопной сборки. Само окно прозрачное и без рамки, поэтому фон,
+   скругление и тень рисует эта разметка — отсюда и вид «как в приложении». */
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  background: transparent;
+  overflow: hidden;
+}
+
+.nw {
+  position: relative;
+  box-sizing: border-box;
+  /* По содержимому, а не на всю высоту окна: у сообщения в одну строку иначе оставалась
+     бы пустота снизу — окно одно, а текст бывает разной длины. */
+  max-height: 100%;
+  padding: var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 16px 44px rgba(0, 0, 0, 0.5);
+  font-family: inherit;
+  /* Плашка выезжает, а не появляется рывком — она приходит незваной, и резкое
+     появление поверх чужого окна дёргает внимание сильнее, чем нужно. */
+  animation: nwIn 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes nwIn {
+  from {
+    opacity: 0;
+    transform: translateX(20px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.nw-main {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-3);
+  width: 100%;
+  padding: 0 var(--sp-6) 0 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.nw-body {
+  min-width: 0;
+  flex: 1;
+}
+.nw-name {
+  display: block;
+  font-weight: 700;
+  color: var(--text-bright);
+}
+.nw-text {
+  display: -webkit-box;
+  margin-top: 2px;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.nw-x {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.nw-x:hover {
+  background: var(--surface-2);
+  color: var(--text-bright);
+}
+
+.nw-reply {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: var(--sp-3);
+  padding: 3px 3px 3px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+}
+.nw-reply input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  color: var(--text-bright);
+  font: inherit;
+  font-size: var(--fs-sm);
+  outline: none;
+}
+.nw-reply button {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--brand);
+  color: var(--brand-contrast);
+  cursor: pointer;
+}
+.nw-reply button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.nw-sent {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: var(--sp-3);
+  padding: 7px;
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  font-size: var(--fs-sm);
+  color: var(--success, var(--brand));
+}
+
+.nw-read {
+  width: 100%;
+  margin-top: var(--sp-2);
+  padding: 4px;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.nw-read:hover {
+  color: var(--text-bright);
+}

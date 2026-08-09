@@ -1,0 +1,69 @@
+import { useEffect } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { useAppData } from '../app/AppData'
+import {
+  desktopNotificationsAvailable,
+  hideDesktopToast,
+  onDesktopToastAction,
+  type DesktopToastAction,
+} from '../lib/desktopNotifications'
+
+// Мост между окном-плашкой десктопной сборки и приложением.
+//
+// Плашка живёт в отдельном окне и намеренно ничего не умеет сама: ни сессии, ни ключей
+// переписки там нет. Она присылает сюда «ответить / прочитано / открыть», а выполняет
+// их главное окно — то самое, где всё это уже есть.
+
+export default function DesktopToastBridge() {
+  const { sendDm, markDmRead, friends, conversations } = useAppData()
+  const nav = useNavigate()
+
+  useEffect(() => {
+    if (!desktopNotificationsAvailable()) return
+    let stop: (() => void) | undefined
+    let cancelled = false
+
+    const handle = (action: DesktopToastAction) => {
+      const peer =
+        friends.find((f) => f.id === action.userId) ||
+        conversations.find((c) => c.user.id === action.userId)?.user
+      if (action.action === 'read') {
+        markDmRead(action.userId)
+        return
+      }
+      if (action.action === 'open') {
+        markDmRead(action.userId)
+        nav(`/messages/${action.userId}`)
+        return
+      }
+      if (action.action === 'reply' && action.text.trim() && peer) {
+        void sendDm(peer, action.text.trim())
+          .then(() => markDmRead(action.userId))
+          .catch(() => {
+            // Ответ не ушёл (нет связи, не открыт ключ) — открываем переписку, чтобы
+            // человек увидел это сам, а не считал сообщение отправленным.
+            nav(`/messages/${action.userId}`)
+          })
+      }
+    }
+
+    void onDesktopToastAction(handle).then((off) => {
+      if (cancelled) off()
+      else stop = off
+    })
+    return () => {
+      cancelled = true
+      stop?.()
+    }
+  }, [friends, conversations, sendDm, markDmRead, nav])
+
+  // Вернулись в приложение — плашка больше не нужна: человек уже здесь.
+  useEffect(() => {
+    if (!desktopNotificationsAvailable()) return
+    const onFocus = () => void hideDesktopToast()
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
+  }, [])
+
+  return null
+}

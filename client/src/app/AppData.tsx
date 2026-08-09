@@ -16,7 +16,13 @@ import { formatLastSeen } from '../lib/format'
 import { attachmentPreview } from '../lib/messagePreview'
 import { playNotification } from '../lib/sounds'
 import { setTabBadge } from '../lib/tabBadge'
-import { appIsInFocus, desktopNotificationsAvailable, showDesktopNotification } from '../lib/desktopNotifications'
+import {
+  appIsInFocus,
+  desktopNotificationsAvailable,
+  hideDesktopToast,
+  onDesktopToastAction,
+  showDesktopToast,
+} from '../lib/desktopNotifications'
 import { useAppCtx } from './AppContext'
 
 // Не «попробуйте ещё раз»: повтор ничего не изменит, пока ключа на устройстве нет.
@@ -576,9 +582,15 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
         if (m.kind !== 'missed_call') {
           const text = preview || attachmentPreview(m) || 'Новое сообщение'
           if (!appIsInFocus() && desktopNotificationsAvailable()) {
-            // Десктоп и приложения не видно — системное уведомление Windows: его рисует
-            // сама система, поэтому оно выглядит родным. В браузере такого канала нет.
-            void showDesktopNotification(nameOf(other), text)
+            // Десктоп и приложения не видно — СВОЯ плашка отдельным окном поверх
+            // остальных: с аватаркой, ответом и «прочитано», как в приложении.
+            void showDesktopToast({
+              id: m.id,
+              userId: other.id,
+              name: nameOf(other),
+              avatarUrl: other.avatarUrl ?? null,
+              text,
+            })
           } else if (!document.hidden) {
             // Плашка внутри приложения — только когда окно на виду. В скрытой вкладке её
             // показывать некому: пока до неё доберутся, сообщение успеет устареть.

@@ -6,6 +6,7 @@ import { initTheme } from './lib/theme'
 import { installTauriExternalLinks } from './lib/externalLinks'
 import { registerWebApp } from './lib/pwa'
 import { ErrorBoundary } from './components/ErrorBoundary'
+import NotificationWindow from './shell/NotificationWindow'
 import './index.css'
 import './design/tokens.css'
 import './design/motion.css'
@@ -20,12 +21,23 @@ installTauriExternalLinks()
 // Нативные оболочки не регистрируют service worker: у них собственные обновления.
 registerWebApp()
 
+// Отдельное окно-плашка десктопной сборки живёт по адресу #/notify. Приложение там НЕ
+// поднимаем: ему не нужны ни сессия, ни сокет, ни данные — оно показывает присланное и
+// пересылает действия в главное окно (см. src-tauri/src/notify.rs).
+const isNotificationWindow = window.location.hash.startsWith('#/notify')
+
 ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
-  <ErrorBoundary>
-    <AndroidUpdateProvider>
-      <DesktopUpdateProvider>
-        <App />
-      </DesktopUpdateProvider>
-    </AndroidUpdateProvider>
-  </ErrorBoundary>,
+  isNotificationWindow ? (
+    <ErrorBoundary>
+      <NotificationWindow />
+    </ErrorBoundary>
+  ) : (
+    <ErrorBoundary>
+      <AndroidUpdateProvider>
+        <DesktopUpdateProvider>
+          <App />
+        </DesktopUpdateProvider>
+      </AndroidUpdateProvider>
+    </ErrorBoundary>
+  ),
 )
