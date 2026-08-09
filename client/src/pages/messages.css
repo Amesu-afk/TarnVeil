@@ -1750,7 +1750,7 @@ button.ms-e2e:hover {
   background: transparent;
 }
 
-/* Сообщение из одной гифки/стикера — без пузыря (иначе вокруг картинки
+/* Сообщение из одной гифки/стикера — без плотного пузыря (иначе вокруг картинки
    цветная рамка), время и галочки — тёмной плашкой поверх, как в Telegram */
 .ms-bubble.media-only,
 .ms-row.own .ms-bubble.media-only,
@@ -1761,6 +1761,35 @@ button.ms-e2e:hover {
   overflow: clip;
   padding: 0;
   background: transparent;
+}
+/* Гифке контур всё же нужен: без него она висит в ленте сама по себе, и непонятно,
+   где кончается одно сообщение и начинается другое. Стикер намеренно без рамки —
+   он с прозрачным фоном, и коробка вокруг него смотрелась бы наклейкой в рамке. */
+/* Свои селекторы перечислены явно: правило выше (.ms-row.own .ms-bubble.media-only)
+   специфичнее, и без них у своих гифок поля остались бы нулевыми — рамка легла бы
+   впритык к картинке. */
+.ms-bubble.media-only:not(.sticker-only),
+.ms-row.own .ms-bubble.media-only:not(.sticker-only),
+.gdm-bubble.media-only:not(.sticker-only),
+.gdm-row.own .gdm-bubble.media-only:not(.sticker-only) {
+  padding: 3px;
+  border: 1px solid var(--line);
+}
+.ms-row.own .ms-bubble.media-only:not(.sticker-only),
+.gdm-row.own .gdm-bubble.media-only:not(.sticker-only) {
+  border-color: var(--brand-ring);
+}
+/* Плашка времени отсчитывается от края картинки, а не пузыря — иначе она отъехала бы
+   на толщину поля и повисла над углом рамки. */
+.ms-bubble.media-only:not(.sticker-only) .ms-time,
+.gdm-bubble.media-only:not(.sticker-only) .gdm-time {
+  right: 9px;
+  bottom: 9px;
+}
+.ms-bubble.media-only:not(.sticker-only) .ms-delivery,
+.gdm-bubble.media-only:not(.sticker-only) > svg {
+  right: 14px;
+  bottom: 11px;
 }
 .ms-bubble.media-only .msg-gif-wrap,
 .gdm-bubble.media-only .msg-gif-wrap {
