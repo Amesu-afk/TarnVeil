@@ -201,31 +201,39 @@ export function registerCallHandlers({ io, socket, user, displayName, on }: Sock
         'call'
       ).catch(() => {})
 
-    if (!hasForeground(toUserId)) {
-      // Разбудить можно только того, у кого есть куда постучаться: устройство с FCM-токеном
-      // или подписанный на Web Push браузер. Иначе честнее сразу сказать «недоступен», чем
-      // держать звонящего на гудках все 45 секунд.
-      if (!(await hasPushTarget(toUserId))) {
-        clearCallInvite(call, toUserId)
-        closeCall(io, call, user.userId, false)
-        socket.emit('call_unavailable', { toUserId, reason: 'offline' })
-        // Разбудить было нечем — тем более важно оставить след: иначе о звонке
-        // не узнает вообще никто, кроме звонившего.
-        void recordMissedCall(user.userId, toUserId)
-        return
-      }
-      const timer = scheduleInviteTimeout(io, call, toUserId, user.userId)
-      pendingCalls.set(toUserId, { from, room, timer })
-      pushCall()
-      socket.emit('call_ringing', { toUserId, room })
+    // Куда стучаться: живое соединение и/или push. Это РАЗНЫЕ вопросы, и путать их нельзя.
+    //
+    // «Активно» (foreground) — не то же самое, что «может принять звонок». Клиент шлёт
+    // foreground: false для любой невидимой вкладки, а фоновая вкладка браузера прекрасно
+    // жива: она получит incoming_call и зазвонит, как только на неё посмотрят. Заморожен
+    // бывает свёрнутый Android-WebView — ради него и остаются push и отложенный звонок.
+    //
+    // Раньше здесь стоял гейт по одному только foreground, и звонок между двумя вкладками
+    // ОДНОГО браузера обрывался мгновенно: вкладка получателя скрыта, подписки на Web Push
+    // у неё нет — сервер отвечал «недоступен», хотя сокет был живой.
+    const connected = isConnected(toUserId)
+    const foreground = hasForeground(toUserId)
+
+    if (!connected && !(await hasPushTarget(toUserId))) {
+      // Ни соединения, ни устройства с push: честнее сказать «недоступен» сразу,
+      // чем держать звонящего на гудках все 45 секунд.
+      clearCallInvite(call, toUserId)
+      closeCall(io, call, user.userId, false)
+      socket.emit('call_unavailable', { toUserId, reason: 'offline' })
+      // Разбудить было нечем — тем более важно оставить след: иначе о звонке
+      // не узнает вообще никто, кроме звонившего.
+      void recordMissedCall(user.userId, toUserId)
       return
     }
 
-    // Foreground Android also gets a system notification; web/desktop clients
-    // have no registered FCM token, so this remains a no-op for them.
+    const timer = scheduleInviteTimeout(io, call, toUserId, user.userId)
+    // Приложение не на виду — придержим звонок: замороженный клиент событие мог не получить,
+    // и мы доставим его при возвращении (deliverPendingCall). Живой вкладке дубль не помешает.
+    if (!foreground) pendingCalls.set(toUserId, { from, room, timer })
+    // Android получает системное уведомление и в активном состоянии; у веба и десктопа
+    // FCM-токена нет, для них это отработает через Web Push или не сделает ничего.
     pushCall()
-    scheduleInviteTimeout(io, call, toUserId, user.userId)
-    io.to(`user:${toUserId}`).emit('incoming_call', { from, room })
+    if (connected) io.to(`user:${toUserId}`).emit('incoming_call', { from, room })
     socket.emit('call_ringing', { toUserId, room })
   })
 
