@@ -214,8 +214,12 @@ interface AppData {
   unreadDms: Record<string, number>
   groupDms: GroupDm[]
   unreadGroupDms: Record<string, number>
-  // Непрочитанные обсуждения сообществ (живой счётчик за сессию, по сокету discussion_activity).
+  // Непрочитанные обсуждения сообществ: приходят с сервера при загрузке (ReadState, то есть
+  // переживают перезагрузку) и растут живьём по сокету discussion_activity.
   unreadDiscussions: Record<string, { serverId: string; title: string; count: number }>
+  // То же самое, свёрнутое по сообществам: сколько нового в каждом. Считаем здесь один раз —
+  // иначе каждый список (карточки, мобильный экран, вкладка навигации) складывал бы сам.
+  unreadByServer: Record<string, number>
   // Объявления «что нового» (последние 20) + сколько из них ещё не просмотрено.
   announcements: Announcement[]
   unseenAnnouncementCount: number
@@ -516,7 +520,10 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       loadSecurityAlerts()
       api
         .getUnread(token)
-        .then((d) => setUnreadDms(d.dms || {}))
+        .then((d) => {
+          setUnreadDms(d.dms || {})
+          setUnreadDiscussions(d.discussions || {})
+        })
         .catch(() => {})
     }
     sock.on('connect', onConnect)
@@ -750,7 +757,10 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     loadFavorites()
     api
       .getUnread(token)
-      .then((d) => setUnreadDms(d.dms || {}))
+      .then((d) => {
+        setUnreadDms(d.dms || {})
+        setUnreadDiscussions(d.discussions || {})
+      })
       .catch(() => {})
 
     return () => {
@@ -1138,14 +1148,20 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const setActiveGroupDm = useCallback((groupId: string | null) => {
     activeGroupDmRef.current = groupId
   }, [])
-  const markDiscussionRead = useCallback((discussionId: string) => {
-    setUnreadDiscussions((prev) => {
-      if (!prev[discussionId]) return prev
-      const n = { ...prev }
-      delete n[discussionId]
-      return n
-    })
-  }, [])
+  const markDiscussionRead = useCallback(
+    (discussionId: string) => {
+      // Отметку кладём на сервер: раньше непрочитанное в обсуждениях жило только в памяти
+      // вкладки, и после перезагрузки индикатор обнулялся сам — «новое» терялось молча.
+      api.markRead('discussion', discussionId, token).catch(() => {})
+      setUnreadDiscussions((prev) => {
+        if (!prev[discussionId]) return prev
+        const n = { ...prev }
+        delete n[discussionId]
+        return n
+      })
+    },
+    [token]
+  )
   const setActiveDiscussion = useCallback((discussionId: string | null) => {
     activeDiscussionRef.current = discussionId
   }, [])
@@ -1253,6 +1269,15 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     setEventReminders((prev) => prev.filter((r) => r.eventId !== eventId))
   }, [])
 
+  // Сколько нового в каждом сообществе — сумма по его обсуждениям.
+  const unreadByServer = useMemo(() => {
+    const out: Record<string, number> = {}
+    for (const unread of Object.values(unreadDiscussions)) {
+      out[unread.serverId] = (out[unread.serverId] || 0) + unread.count
+    }
+    return out
+  }, [unreadDiscussions])
+
   const value: AppData = {
     online,
     voiceChannelOf,
@@ -1276,6 +1301,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     groupDms,
     unreadGroupDms,
     unreadDiscussions,
+    unreadByServer,
     announcements,
     securityAlerts,
     unseenSecurityAlertCount,

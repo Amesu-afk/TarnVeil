@@ -8,7 +8,11 @@ import TopNav from './TopNav'
 // десктопе можно было узнать, только зайдя в раздел: в нижней навигации телефона
 // значок был, в верхней панели — нет.
 
-const unread: { dms: Record<string, number>; groups: Record<string, number> } = { dms: {}, groups: {} }
+const unread: {
+  dms: Record<string, number>
+  groups: Record<string, number>
+  servers: Record<string, number>
+} = { dms: {}, groups: {}, servers: {} }
 
 vi.mock('../app/AppContext', () => ({
   useAppCtx: () => ({ user: { id: 'me', username: 'me', displayName: null, avatarUrl: null }, onLogout: vi.fn() }),
@@ -20,6 +24,7 @@ vi.mock('../app/AppData', () => ({
     nameOf: (u: { username: string }) => u.username,
     unreadDms: unread.dms,
     unreadGroupDms: unread.groups,
+    unreadByServer: unread.servers,
   }),
 }))
 vi.mock('../lib/useQuickSearch', () => ({
@@ -42,7 +47,8 @@ function show() {
   )
 }
 
-const badge = () => document.querySelector('.topnav-nav .nav-item-badge')
+const badge = () => document.querySelector('.topnav-nav a[href="/messages"] .nav-item-badge')
+const communityBadge = () => document.querySelector('.topnav-nav a[href="/communities"] .nav-item-badge')
 
 beforeEach(() => {
   // Панель спрашивает ширину окна ради длины плейсхолдера поиска; в jsdom API нет.
@@ -55,6 +61,7 @@ beforeEach(() => {
 afterEach(() => {
   unread.dms = {}
   unread.groups = {}
+  unread.servers = {}
   cleanup()
 })
 
@@ -89,9 +96,24 @@ describe('верхняя панель: значок непрочитанного
     expect(screen.getByLabelText('Сообщения: непрочитанных 3')).toBeTruthy()
   })
 
-  it('значок висит только на «Сообщениях», а не на каждой вкладке', () => {
+  it('значок висит только на своей вкладке, а не на каждой', () => {
     unread.dms = { u1: 1 }
     show()
     expect(document.querySelectorAll('.topnav-nav .nav-item-badge')).toHaveLength(1)
+  })
+
+  it('новое в обсуждениях зажигает «Сообщества», а не «Сообщения»', () => {
+    unread.servers = { s1: 4 }
+    show()
+    expect(communityBadge()?.textContent).toBe('4')
+    expect(badge()).toBeNull()
+  })
+
+  it('два раздела считаются раздельно', () => {
+    unread.dms = { u1: 1 }
+    unread.servers = { s1: 2, s2: 3 }
+    show()
+    expect(badge()?.textContent).toBe('1')
+    expect(communityBadge()?.textContent).toBe('5')
   })
 })

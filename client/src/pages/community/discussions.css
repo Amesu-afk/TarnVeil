@@ -142,9 +142,27 @@
   min-width: 0;
 }
 .ds-card-title {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
   font-size: var(--fs-lg);
   font-weight: 700;
   color: var(--text-bright);
+}
+/* Сколько новых сообщений в этой теме с моего последнего захода */
+.ds-card-unread {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--r-pill);
+  background: var(--danger);
+  color: #fff;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  line-height: 1;
 }
 .ds-card-preview {
   margin-top: 2px;

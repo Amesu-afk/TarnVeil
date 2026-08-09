@@ -21,7 +21,7 @@ export default function MobileCommunities() {
   const { token, user } = useAppCtx()
   const meId = user.id
   const data = useAppData()
-  const { servers, favorites, toggleFavorite, nameOf } = data
+  const { servers, favorites, toggleFavorite, nameOf, unreadByServer } = data
 
   const [tab, setTab] = useState<Tab>('all')
   const [q, setQ] = useState('')
@@ -115,6 +115,7 @@ export default function MobileCommunities() {
     const owner = s.ownerId === meId
     const fav = favorites.has(s.id)
     const disc = discCounts[s.id] || 0
+    const unread = unreadByServer[s.id] || 0
     const themed = Boolean(s.bannerUrl)
     const bannerFit = s.bannerFit || 'contain'
     return (
@@ -151,6 +152,11 @@ export default function MobileCommunities() {
                 <div className="mc-name">
                   {s.name}
                   {owner && <span className="mc-badge">управляю</span>}
+                  {unread > 0 && (
+                    <span className="cm-unread" title="Новое в обсуждениях">
+                      {unread > 99 ? '99+' : unread}
+                    </span>
+                  )}
                 </div>
                 <div className="mc-meta">
                   {s.members.length} {plural(s.members.length, 'участник', 'участника', 'участников')}

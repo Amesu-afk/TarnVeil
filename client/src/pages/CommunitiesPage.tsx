@@ -29,7 +29,7 @@ function DesktopCommunities() {
   const meId = user.id
   const data = useAppData()
   const voice = useVoiceCtx()
-  const { servers, nameOf } = data
+  const { servers, nameOf, unreadByServer } = data
 
   const [tab, setTab] = useState<Tab>('all')
   const [q, setQ] = useState('')
@@ -124,6 +124,7 @@ function DesktopCommunities() {
 
   function renderCard(s: Community) {
     const owner = s.ownerId === meId
+    const unread = unreadByServer[s.id] || 0
     const channelCount = s.channels.length
     const themed = Boolean(s.bannerUrl)
     const bannerFit = s.bannerFit || 'contain'
@@ -159,6 +160,11 @@ function DesktopCommunities() {
             <div className="cm-card-name">
               {s.name}
               {owner && <span className="cm-badge">управляю</span>}
+              {unread > 0 && (
+                <span className="cm-unread" title="Новое в обсуждениях">
+                  {unread > 99 ? '99+' : unread}
+                </span>
+              )}
             </div>
             <div className="cm-card-sub">
               {s.members.length} {plural(s.members.length, 'участник', 'участника', 'участников')} · {channelCount}{' '}

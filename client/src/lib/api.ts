@@ -685,6 +685,6 @@ export const api = {
 
   // --- Непрочитанное ---
   getUnread: (token: string) => request('/unread', {}, token),
-  markRead: (kind: 'dm', refId: string, token: string) =>
+  markRead: (kind: 'dm' | 'discussion', refId: string, token: string) =>
     request('/read', { method: 'POST', body: JSON.stringify({ kind, refId }) }, token)
 }

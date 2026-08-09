@@ -18,20 +18,20 @@ import GuestLogoutConfirm from '../components/GuestLogoutConfirm'
 import { NotificationsList, useNotifCount } from './Notifications'
 import { useQuickSearch } from '../lib/useQuickSearch'
 
-// badge: 'dms' — на вкладке показываем счётчик непрочитанного в личке и группах.
+// badge — что считаем на вкладке: 'dms' личка и группы, 'communities' новое в обсуждениях.
 // Такой же значок давно есть в нижней навигации телефона (MobileNav); на десктопе
-// его не было, и о пришедшем сообщении узнавали, только зайдя в «Сообщения».
+// его не было, и о пришедшем сообщении узнавали, только зайдя в раздел.
 const NAV = [
   { to: '/', label: 'Главная', icon: 'home', end: true },
   { to: '/messages', label: 'Сообщения', icon: 'chat', badge: 'dms' },
   { to: '/friends', label: 'Друзья', icon: 'friends' },
-  { to: '/communities', label: 'Сообщества', icon: 'communities' },
+  { to: '/communities', label: 'Сообщества', icon: 'communities', badge: 'communities' },
 ] as const
 
 // Верхняя панель навигации — общая для всех экранов нового интерфейса.
 export default function TopNav() {
   const { user, onLogout } = useAppCtx()
-  const { statusOf, setStatus, nameOf, unreadDms, unreadGroupDms } = useAppData()
+  const { statusOf, setStatus, nameOf, unreadDms, unreadGroupDms, unreadByServer } = useAppData()
   const nav = useNavigate()
   const [createOpen, setCreateOpen] = useState(false)
   const [createFlow, setCreateFlow] = useState<CreateFlow | null>(null)
@@ -153,6 +153,7 @@ export default function TopNav() {
   const unreadTotal =
     Object.values(unreadDms).reduce((sum, n) => sum + n, 0) +
     Object.values(unreadGroupDms).reduce((sum, n) => sum + n, 0)
+  const unreadCommunities = Object.values(unreadByServer).reduce((sum, n) => sum + n, 0)
 
   function openUserMenu() {
     setStatusDraft(statusOf(user.id) || '')
@@ -182,7 +183,8 @@ export default function TopNav() {
 
       <nav className="topnav-nav">
         {NAV.map((n) => {
-          const count = 'badge' in n && n.badge === 'dms' ? unreadTotal : 0
+          const badge = 'badge' in n ? n.badge : undefined
+          const count = badge === 'dms' ? unreadTotal : badge === 'communities' ? unreadCommunities : 0
           return (
             <NavLink
               key={n.to}

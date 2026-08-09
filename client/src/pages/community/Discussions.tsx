@@ -27,7 +27,7 @@ export default function Discussions() {
   const community = useOutletContext<Community>()
   const nav = useNavigate()
   const { token } = useAppCtx()
-  const { nameOf } = useAppData()
+  const { nameOf, unreadDiscussions } = useAppData()
 
   const [items, setItems] = useState<DiscussionItem[]>([])
   const [loading, setLoading] = useState(true)
@@ -128,7 +128,14 @@ export default function Discussions() {
             <Icon name="chat" size={20} />
           </span>
           <div className="ds-card-main">
-            <div className="ds-card-title">{d.title}</div>
+            <div className="ds-card-title">
+              {d.title}
+              {unreadDiscussions[d.id] && (
+                <span className="ds-card-unread" title="Есть непрочитанное">
+                  {unreadDiscussions[d.id].count > 99 ? '99+' : unreadDiscussions[d.id].count}
+                </span>
+              )}
+            </div>
             {d.preview && <div className="ds-card-preview">{d.preview}</div>}
             {d.tags.length > 0 && (
               <div className="ds-card-tags">

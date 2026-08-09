@@ -207,6 +207,24 @@
   font-weight: 700;
   text-transform: uppercase;
 }
+/* Сколько нового в обсуждениях этого сообщества. Тем же красным, что и непрочитанные
+   сообщения: «есть новое» человек уже узнаёт по цвету, не вчитываясь. Класс общий с
+   мобильным списком — интонация одна, дублировать правило незачем. */
+.cm-unread {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--r-pill);
+  background: var(--danger);
+  color: #fff;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  line-height: 1;
+}
+
 .cm-card-sub {
   margin-top: 2px;
   font-size: var(--fs-sm);

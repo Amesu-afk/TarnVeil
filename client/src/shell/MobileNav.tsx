@@ -13,18 +13,19 @@ const LEFT = [
 ] as const
 const RIGHT = [
   { to: '/friends', label: 'Друзья', icon: 'friends' },
-  { to: '/communities', label: 'Сообщества', icon: 'communities' },
+  { to: '/communities', label: 'Сообщества', icon: 'communities', badge: 'communities' },
 ] as const
 
 // Нижняя навигация мобильной версии: 4 вкладки + центральная FAB-кнопка «Создать».
 export default function MobileNav() {
-  const { unreadDms, unreadGroupDms } = useAppData()
+  const { unreadDms, unreadGroupDms, unreadByServer } = useAppData()
   const [createOpen, setCreateOpen] = useState(false)
   const [createFlow, setCreateFlow] = useState<CreateFlow | null>(null)
   const totalUnread = Object.values(unreadDms).reduce((a, b) => a + b, 0) + Object.values(unreadGroupDms).reduce((a, b) => a + b, 0)
+  const totalCommunities = Object.values(unreadByServer).reduce((a, b) => a + b, 0)
 
   function tab(n: { to: string; label: string; icon: string; end?: boolean; badge?: string }) {
-    const count = n.badge === 'dms' ? totalUnread : 0
+    const count = n.badge === 'dms' ? totalUnread : n.badge === 'communities' ? totalCommunities : 0
     return (
       <NavLink key={n.to} to={n.to} end={n.end} className={({ isActive }) => cx('m-tab', isActive && 'active')}>
         <span className="m-tab-ic">
