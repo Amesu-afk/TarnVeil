@@ -119,9 +119,13 @@ body,
   padding: 0;
   border: 0;
   border-radius: var(--r-pill);
-  background: var(--brand);
-  color: var(--brand-contrast);
+  /* Тоже приглушённо — по той же причине, что и кнопки звонка */
+  background: color-mix(in srgb, var(--brand) 26%, var(--surface-2));
+  color: var(--text-bright);
   cursor: pointer;
+}
+.nw-reply button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--brand) 40%, var(--surface-2));
 }
 .nw-reply button:disabled {
   opacity: 0.45;
@@ -164,27 +168,33 @@ body,
   gap: var(--sp-2);
   margin-top: var(--sp-3);
 }
+/* Заливка приглушённая, цвет держится в тексте и рамке: плашка выезжает поверх чужих
+   окон сама, без спроса, и сплошные яркие кнопки в ней бьют по глазам сильнее, чем
+   нужно. Смысл кнопок при этом читается — красная и зелёная различимы. */
 .nw-call-actions button {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
   padding: 10px;
-  border: 0;
+  border: 1px solid transparent;
   border-radius: var(--r-md);
-  color: #fff;
   font: inherit;
   font-weight: 600;
   cursor: pointer;
 }
 .nw-decline {
-  background: var(--danger);
+  background: color-mix(in srgb, var(--danger) 20%, var(--surface-2));
+  border-color: color-mix(in srgb, var(--danger) 40%, transparent);
+  color: var(--danger);
 }
 .nw-accept {
-  background: var(--success, #3ba55d);
+  background: color-mix(in srgb, var(--success, #3ba55d) 20%, var(--surface-2));
+  border-color: color-mix(in srgb, var(--success, #3ba55d) 40%, transparent);
+  color: var(--success, #3ba55d);
 }
 .nw-call-actions button:hover {
-  filter: brightness(1.08);
+  background: color-mix(in srgb, currentColor 28%, var(--surface-2));
 }
 
 .nw-read {
