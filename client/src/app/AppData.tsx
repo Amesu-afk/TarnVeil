@@ -16,6 +16,7 @@ import { formatLastSeen } from '../lib/format'
 import { attachmentPreview } from '../lib/messagePreview'
 import { playNotification } from '../lib/sounds'
 import { setTabBadge } from '../lib/tabBadge'
+import { appIsInFocus, desktopNotificationsAvailable, showDesktopNotification } from '../lib/desktopNotifications'
 import { useAppCtx } from './AppContext'
 
 // Не «попробуйте ещё раз»: повтор ничего не изменит, пока ключа на устройстве нет.
@@ -572,14 +573,20 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       // непрочитанное — только если сообщение не от меня и диалог не открыт
       if (m.senderId !== meId && activeDmRef.current !== other.id) {
         setUnreadDms((prev) => ({ ...prev, [other.id]: (prev[other.id] || 0) + 1 }))
-        // Плашка с сообщением — только на ВИДИМОЙ вкладке. В скрытой её показывать
-        // некому: пока до вкладки дойдут, сообщение успеет устареть, а системное
-        // уведомление за это время уже покажет Web Push.
-        if (m.kind !== 'missed_call' && !document.hidden) {
-          setMessageToasts((prev) => [
-            { id: m.id, user: other, text: preview, attachment: attachmentPreview(m), at: m.createdAt },
-            ...prev.filter((t) => t.user.id !== other.id),
-          ].slice(0, MAX_MESSAGE_TOASTS))
+        if (m.kind !== 'missed_call') {
+          const text = preview || attachmentPreview(m) || 'Новое сообщение'
+          if (!appIsInFocus() && desktopNotificationsAvailable()) {
+            // Десктоп и приложения не видно — системное уведомление Windows: его рисует
+            // сама система, поэтому оно выглядит родным. В браузере такого канала нет.
+            void showDesktopNotification(nameOf(other), text)
+          } else if (!document.hidden) {
+            // Плашка внутри приложения — только когда окно на виду. В скрытой вкладке её
+            // показывать некому: пока до неё доберутся, сообщение успеет устареть.
+            setMessageToasts((prev) => [
+              { id: m.id, user: other, text: preview, attachment: attachmentPreview(m), at: m.createdAt },
+              ...prev.filter((t) => t.user.id !== other.id),
+            ].slice(0, MAX_MESSAGE_TOASTS))
+          }
         }
       }
       // звук — и когда диалог открыт, но вкладка в фоне. Отметку о пропущенном звонке

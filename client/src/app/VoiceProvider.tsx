@@ -14,6 +14,7 @@ import { androidAudioProcessing, hasActiveVoiceSession } from '../lib/audioTunin
 import { useSpatial, type SpatialApi } from '../lib/useSpatial'
 import { startRingtone, stopRingtone } from '../lib/sounds'
 import { setNativeCallAudioActive } from '../lib/nativeCallAudio'
+import { appIsInFocus, showDesktopNotification } from '../lib/desktopNotifications'
 import { useAppCtx } from './AppContext'
 import { useAppData, type PersonUser } from './AppData'
 
@@ -426,7 +427,15 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
             : 'Пользователь не в сети'
       )
     }
-    const onIncoming = (payload: IncomingCall) => setIncomingCall(payload)
+    const onIncoming = (payload: IncomingCall) => {
+      setIncomingCall(payload)
+      // Звонок ждать не будет: если окна не видно, о нём надо сказать системным
+      // уведомлением, иначе человек узнает о вызове уже после отбоя.
+      if (!appIsInFocus()) {
+        const who = payload.from.displayName || payload.from.username
+        void showDesktopNotification('Входящий звонок', `${who} звонит вам`)
+      }
+    }
     const onCanceled = ({ room }: { room?: string } = {}) =>
       setIncomingCall((current) => (!room || current?.room === room ? null : current))
     const onEnded = ({ room }: { room?: string } = {}) => {
