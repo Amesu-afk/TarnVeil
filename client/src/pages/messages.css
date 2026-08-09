@@ -1711,8 +1711,8 @@ button.ms-e2e:hover {
 .ms-row.own .ms-bubble.slim,
 .gdm-bubble.slim,
 .gdm-row.own .gdm-bubble.slim {
-  padding: 5px;
-  border: 1px solid var(--line);
+  padding: 6px;
+  border: 2px solid var(--line);
   background: transparent;
   color: var(--text-bright);
 }
@@ -1772,8 +1772,8 @@ button.ms-e2e:hover {
 .ms-row.own .ms-bubble.media-only:not(.sticker-only),
 .gdm-bubble.media-only:not(.sticker-only),
 .gdm-row.own .gdm-bubble.media-only:not(.sticker-only) {
-  padding: 3px;
-  border: 1px solid var(--line);
+  padding: 4px;
+  border: 2px solid var(--line);
 }
 .ms-row.own .ms-bubble.media-only:not(.sticker-only),
 .gdm-row.own .gdm-bubble.media-only:not(.sticker-only) {
@@ -1783,13 +1783,13 @@ button.ms-e2e:hover {
    на толщину поля и повисла над углом рамки. */
 .ms-bubble.media-only:not(.sticker-only) .ms-time,
 .gdm-bubble.media-only:not(.sticker-only) .gdm-time {
-  right: 9px;
-  bottom: 9px;
+  right: 12px;
+  bottom: 12px;
 }
 .ms-bubble.media-only:not(.sticker-only) .ms-delivery,
 .gdm-bubble.media-only:not(.sticker-only) > svg {
-  right: 14px;
-  bottom: 11px;
+  right: 17px;
+  bottom: 14px;
 }
 .ms-bubble.media-only .msg-gif-wrap,
 .gdm-bubble.media-only .msg-gif-wrap {
