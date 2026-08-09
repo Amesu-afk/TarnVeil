@@ -97,32 +97,33 @@ export async function sendPushToUser(userId: string, payload: PushPayload, categ
     const prefField = PREF_FIELD[category]
     if (!me || me.dndEnabled || (prefField !== null && !me[prefField])) return
 
-    // Браузеру шлём то же уведомление, но без полей для локальной расшифровки на Android:
-    // service worker переписку расшифровать не может (ключ лежит в IndexedDB страницы и
-    // открыт паролем), поэтому шифротекст в браузере — мёртвый груз. Заголовок и текст
-    // формирует вызывающая сторона, и для E2EE это уже «🔒 Новое сообщение», без содержимого.
-    const webData = { ...(payload.data ?? {}) }
-    delete webData.content
-    delete webData.senderPubKey
+    // Для локальной расшифровки уведомления нужен открытый ключ отправителя: сам текст
+    // сервер прочитать не может. Достаём его ОДИН раз — он нужен и Android, и браузеру:
+    // service worker читает ту же IndexedDB, что и страница, и расшифровывает тем же
+    // приватным ключом (см. client/public/sw.js). Раньше браузеру шифротекст не слался
+    // вовсе, и в уведомлении вместо сообщения было безликое «🔒 Новое сообщение».
+    const data: Record<string, string> = { ...(payload.data ?? {}), title: payload.title, body: payload.body }
+    if (category === 'dm' && data.encrypted === '1' && data.fromUserId) {
+      const sender = await prisma.user.findUnique({ where: { id: data.fromUserId }, select: { pubKey: true } })
+      if (sender?.pubKey) data.senderPubKey = sender.pubKey
+    }
+    // Нагрузка ограничена ~4 КБ и у FCM, и у Web Push. Зашифрованный текст обрезать до
+    // расшифровки нельзя, поэтому в редком случае длинного сообщения оставляем только
+    // метаданные действия, а превью показываем общее.
+    if (Buffer.byteLength(JSON.stringify(data), 'utf8') > 3500) {
+      delete data.content
+      data.previewUnavailable = 'too_large'
+    }
+
+    const webData = { ...data }
+    delete webData.title
+    delete webData.body
     await sendWebPushToUser(userId, { title: payload.title, body: payload.body, data: webData }).catch((e) =>
       console.warn('web push error:', (e as Error).message)
     )
 
     if (!enabled || me.pushTokens.length === 0) return
     const tokens = me.pushTokens.map((t) => t.token)
-
-    const data: Record<string, string> = { ...(payload.data ?? {}), title: payload.title, body: payload.body }
-    if (category === 'dm' && data.encrypted === '1' && data.fromUserId) {
-      const sender = await prisma.user.findUnique({ where: { id: data.fromUserId }, select: { pubKey: true } })
-      if (sender?.pubKey) data.senderPubKey = sender.pubKey
-    }
-    // FCM data messages are limited to 4 KB. Long E2EE messages cannot be
-    // truncated before decryption, so keep the action metadata and fall back to
-    // a generic preview for that uncommon case.
-    if (Buffer.byteLength(JSON.stringify(data), 'utf8') > 3500) {
-      delete data.content
-      data.previewUnavailable = 'too_large'
-    }
 
     const dead: string[] = []
     const send = async (message: MulticastMessage) => {

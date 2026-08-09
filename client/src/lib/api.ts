@@ -104,6 +104,13 @@ export function appOrigin(): string {
   return Capacitor.isNativePlatform() || IS_DESKTOP ? PROD_API : window.location.origin
 }
 
+// Адрес сервера для тех, кто вне модуля и не может вычислить его сам. Нужен service
+// worker'у: в проде это тот же origin, а в разработке — отдельный порт, и «/read»
+// без базы ушёл бы в дев-сервер Vite.
+export function apiOrigin(): string {
+  return activeBase
+}
+
 function unique<T>(items: T[]): T[] {
   return [...new Set(items)]
 }

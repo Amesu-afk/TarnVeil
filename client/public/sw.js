@@ -4,6 +4,106 @@ self.addEventListener('install', () => self.skipWaiting())
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()))
 self.addEventListener('fetch', () => {})
 
+// --- Доступ к тому же хранилищу ключей, что и у страницы ---
+//
+// Приватный ключ переписки лежит в IndexedDB обычным CryptoKey (см. lib/e2ee), а SW
+// читает ту же базу того же origin. Поэтому уведомление умеет показать НАСТОЯЩИЙ текст
+// сообщения, а не безликое «🔒 Новое сообщение». Ровно так же это устроено на Android,
+// где ключ отдаётся системному слою уведомлений.
+//
+// Копий ключа мы не делаем и наружу его не отдаём: он только читается для расшифровки.
+const IDB_NAME = 'tarnveil-e2ee'
+const IDB_STORE = 'keys'
+const E2E_PREFIX = 'e2e:v1:'
+const PUSH_SESSION_KEY = 'push:session'
+
+function idbGet(key) {
+  return new Promise((resolve) => {
+    let settled = false
+    const done = (value) => {
+      if (!settled) {
+        settled = true
+        resolve(value)
+      }
+    }
+    try {
+      const req = indexedDB.open(IDB_NAME, 1)
+      req.onerror = () => done(null)
+      req.onupgradeneeded = () => {
+        // Базы ещё нет — значит, и ключей нет: создавать её здесь нечего.
+        try {
+          req.transaction.abort()
+        } catch {
+          /* уже закрыта */
+        }
+        done(null)
+      }
+      req.onsuccess = () => {
+        const db = req.result
+        if (!db.objectStoreNames.contains(IDB_STORE)) return done(null)
+        const get = db.transaction(IDB_STORE, 'readonly').objectStore(IDB_STORE).get(key)
+        get.onsuccess = () => done(get.result ?? null)
+        get.onerror = () => done(null)
+      }
+    } catch {
+      done(null)
+    }
+  })
+}
+
+function b64ToBytes(b64) {
+  const raw = atob(b64)
+  const out = new Uint8Array(raw.length)
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i)
+  return out
+}
+
+// Расшифровать текст сообщения тем же способом, что и страница: общий AES-ключ
+// выводится ECDH из моего приватного и открытого ключа отправителя.
+async function decryptMessage(data) {
+  const stored = data.content
+  if (!stored || !stored.startsWith(E2E_PREFIX) || !data.senderPubKey) return null
+  try {
+    const session = await idbGet(PUSH_SESSION_KEY)
+    if (!session || !session.userId) return null
+    const mine = await idbGet('self:' + session.userId)
+    if (!mine || !mine.priv) return null
+
+    const senderPub = await crypto.subtle.importKey(
+      'spki',
+      b64ToBytes(data.senderPubKey).buffer,
+      { name: 'ECDH', namedCurve: 'P-256' },
+      true,
+      []
+    )
+    const shared = await crypto.subtle.deriveKey(
+      { name: 'ECDH', public: senderPub },
+      mine.priv,
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['decrypt']
+    )
+    const raw = b64ToBytes(stored.slice(E2E_PREFIX.length))
+    const plain = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: raw.subarray(0, 12) },
+      shared,
+      raw.subarray(12)
+    )
+    const text = new TextDecoder().decode(plain)
+    // Вложение едет конвертом {"t":"…","fk":"…"} — показываем только текст.
+    try {
+      const parsed = JSON.parse(text)
+      if (parsed && typeof parsed.fk === 'string') return parsed.t || '📎 Вложение'
+    } catch {
+      /* обычный текст без конверта */
+    }
+    return text
+  } catch {
+    // Сообщение зашифровано другой парой (ключ сменили) — показываем что было.
+    return null
+  }
+}
+
 // Куда вести по клику. Сокет-события догонят сами, когда вкладка станет активной
 // (сервер придерживает звонок и досылает его на возврат из фона), поэтому здесь
 // достаточно открыть нужный раздел.
@@ -26,30 +126,61 @@ self.addEventListener('push', (event) => {
   }
   const data = payload.data || {}
   const isCall = data.type === 'call'
+  const isDm = data.type === 'dm'
 
   event.waitUntil(
-    self.registration.showNotification(payload.title || 'TarnVeil', {
-      body: payload.body || '',
-      icon: '/favicon-192.png',
-      badge: '/favicon-96.png',
-      // Звонок живёт 45 секунд и не должен теряться в шторке — держим его до реакции
-      // и разрешаем звук с вибрацией. Остальное поведение — обычное.
-      requireInteraction: isCall,
-      vibrate: isCall ? [200, 100, 200, 100, 200] : undefined,
-      // Одна метка на разговор: второе сообщение от того же человека заменяет прежнее
-      // уведомление, а не копится стопкой. Для звонка метка своя — он не должен
-      // затирать переписку и наоборот.
-      tag: isCall ? 'tarnveil-call' : `tarnveil-${data.type || 'msg'}-${data.fromUserId || data.discussionId || ''}`,
-      renotify: true,
-      data,
-    })
+    (async () => {
+      const decrypted = isDm ? await decryptMessage(data) : null
+      await self.registration.showNotification(payload.title || 'TarnVeil', {
+        body: decrypted || payload.body || '',
+        icon: '/favicon-192.png',
+        badge: '/favicon-96.png',
+        // Звонок живёт 45 секунд и не должен теряться в шторке — держим его до реакции
+        // и разрешаем звук с вибрацией. Остальное поведение — обычное.
+        requireInteraction: isCall,
+        vibrate: isCall ? [200, 100, 200, 100, 200] : undefined,
+        // Одна метка на разговор: второе сообщение от того же человека заменяет прежнее
+        // уведомление, а не копится стопкой. Для звонка метка своя — он не должен
+        // затирать переписку и наоборот.
+        tag: isCall ? 'tarnveil-call' : `tarnveil-${data.type || 'msg'}-${data.fromUserId || data.discussionId || ''}`,
+        renotify: true,
+        // Ответить текстом прямо в уведомлении браузер не умеет (это есть только у
+        // нативных приложений), поэтому «Ответить» открывает переписку. Зато «Прочитано»
+        // делает всё на месте — окно ради этого открывать не нужно.
+        actions: isDm
+          ? [
+              { action: 'open', title: 'Ответить' },
+              { action: 'read', title: 'Прочитано' },
+            ]
+          : undefined,
+        data,
+      })
+    })()
   )
 })
 
-self.addEventListener('notificationclick', (event) => {
-  event.notification.close()
-  const url = targetUrl(event.notification.data || {})
+// Отметить переписку прочитанной, не открывая приложение. Токен лежит рядом с ключом,
+// его кладёт страница при входе (см. lib/e2ee).
+async function markRead(fromUserId) {
+  const session = await idbGet(PUSH_SESSION_KEY)
+  if (!session || !session.token) return
+  await fetch((session.api || '') + '/read', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + session.token },
+    body: JSON.stringify({ kind: 'dm', refId: fromUserId }),
+  }).catch(() => {})
+}
 
+self.addEventListener('notificationclick', (event) => {
+  const data = event.notification.data || {}
+  event.notification.close()
+
+  if (event.action === 'read' && data.fromUserId) {
+    event.waitUntil(markRead(data.fromUserId))
+    return
+  }
+
+  const url = targetUrl(data)
   event.waitUntil(
     (async () => {
       const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })

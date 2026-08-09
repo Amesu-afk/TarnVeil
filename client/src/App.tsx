@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api, ApiError, setAuthFailureHandler, setMediaToken } from './lib/api'
 import { initPush, stopPush } from './lib/push'
 import { detachWebPush, syncWebPush } from './lib/webPush'
+import { forgetWebNotificationSession } from './lib/e2ee'
 import Login from './components/Login'
 import ForcedPasswordChange from './components/ForcedPasswordChange'
 import AppRoutes from './app/AppRoutes'
@@ -143,6 +144,9 @@ export default function App() {
   function handleLogout() {
     if (token) void stopPush(token)
     if (token) void detachWebPush(token)
+    // Уносим и подсказку для service worker: иначе он остался бы с чужим токеном
+    // и мог бы отметить прочитанным переписку ушедшего.
+    void forgetWebNotificationSession()
     localStorage.removeItem('token')
     setToken(null)
     setUser(null)
