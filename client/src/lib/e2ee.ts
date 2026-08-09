@@ -67,6 +67,19 @@ async function syncWebNotificationSession(): Promise<void> {
   }
 }
 
+// Медиа-токен живёт 12–24 часа и обновляется отдельно от входа, поэтому кладём его
+// не разом со всей записью, а по мере обновления. Без него service worker не покажет
+// аватарку отправителя: раздача /uploads закрыта подписью.
+export async function setWebNotificationMediaToken(mediaToken: string | null | undefined): Promise<void> {
+  try {
+    const current = await idbGet<{ userId: string; token: string; api: string }>(PUSH_SESSION_KEY)
+    if (!current) return
+    await idbSet(PUSH_SESSION_KEY, { ...current, media: mediaToken ?? null })
+  } catch {
+    /* уведомление просто останется с общим значком */
+  }
+}
+
 // Выход из аккаунта: уносим и подсказку для уведомлений. Приватный ключ остаётся
 // (по нему читается история при следующем входе), а вот токен — нет.
 export async function forgetWebNotificationSession(): Promise<void> {

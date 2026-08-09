@@ -104,6 +104,21 @@ async function decryptMessage(data) {
   }
 }
 
+// Полный адрес аватарки отправителя. Медиа-токен живёт 12–24 часа и обновляется
+// страницей; если он протух, браузер просто не покажет картинку — уведомление
+// останется с общим значком.
+async function avatarUrl(data) {
+  if (!data.senderAvatar) return null
+  try {
+    const session = await idbGet(PUSH_SESSION_KEY)
+    if (!session || !session.media) return null
+    const base = session.api || self.location.origin
+    return `${base}${data.senderAvatar}?t=${encodeURIComponent(session.media)}`
+  } catch {
+    return null
+  }
+}
+
 // Куда вести по клику. Сокет-события догонят сами, когда вкладка станет активной
 // (сервер придерживает звонок и досылает его на возврат из фона), поэтому здесь
 // достаточно открыть нужный раздел.
@@ -133,7 +148,9 @@ self.addEventListener('push', (event) => {
       const decrypted = isDm ? await decryptMessage(data) : null
       await self.registration.showNotification(payload.title || 'TarnVeil', {
         body: decrypted || payload.body || '',
-        icon: '/favicon-192.png',
+        // Аватарка отправителя вместо общего значка: видно, КТО написал, ещё до чтения.
+        // Раздача /uploads закрыта подписью, поэтому подставляем медиа-токен получателя.
+        icon: (await avatarUrl(data)) || '/favicon-192.png',
         badge: '/favicon-96.png',
         // Звонок живёт 45 секунд и не должен теряться в шторке — держим его до реакции
         // и разрешаем звук с вибрацией. Остальное поведение — обычное.

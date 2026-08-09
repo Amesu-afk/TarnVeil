@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { api, ApiError, setAuthFailureHandler, setMediaToken } from './lib/api'
 import { initPush, stopPush } from './lib/push'
 import { detachWebPush, syncWebPush } from './lib/webPush'
-import { forgetWebNotificationSession } from './lib/e2ee'
+import { forgetWebNotificationSession, setWebNotificationMediaToken } from './lib/e2ee'
 import Login from './components/Login'
 import ForcedPasswordChange from './components/ForcedPasswordChange'
 import AppRoutes from './app/AppRoutes'
@@ -65,6 +65,8 @@ export default function App() {
         // Медиа-токен ставим ДО setUser: первый рендер приложения уже строит
         // адреса картинок /uploads/ через fileUrl, без токена они дали бы 401
         setMediaToken(data.mediaToken)
+        // Тот же токен нужен service worker: он рисует аватарку отправителя в уведомлении.
+        void setWebNotificationMediaToken(data.mediaToken)
         setUser(data.user)
         setOffline(false)
         setLoading(false)
@@ -107,6 +109,7 @@ export default function App() {
       try {
         const data = await api.mediaToken(token)
         setMediaToken(data.mediaToken)
+        void setWebNotificationMediaToken(data.mediaToken)
         lastRefresh = Date.now()
       } catch {
         /* сеть/сервер — попробуем в следующий раз, старый токен ещё жив */

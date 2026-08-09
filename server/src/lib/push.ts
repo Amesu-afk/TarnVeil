@@ -103,9 +103,16 @@ export async function sendPushToUser(userId: string, payload: PushPayload, categ
     // приватным ключом (см. client/public/sw.js). Раньше браузеру шифротекст не слался
     // вовсе, и в уведомлении вместо сообщения было безликое «🔒 Новое сообщение».
     const data: Record<string, string> = { ...(payload.data ?? {}), title: payload.title, body: payload.body }
-    if (category === 'dm' && data.encrypted === '1' && data.fromUserId) {
-      const sender = await prisma.user.findUnique({ where: { id: data.fromUserId }, select: { pubKey: true } })
-      if (sender?.pubKey) data.senderPubKey = sender.pubKey
+    if (category === 'dm' && data.fromUserId) {
+      const sender = await prisma.user.findUnique({
+        where: { id: data.fromUserId },
+        select: { pubKey: true, avatarUrl: true }
+      })
+      if (sender?.pubKey && data.encrypted === '1') data.senderPubKey = sender.pubKey
+      // Аватарка отправителя вместо общего значка приложения: уведомление сразу
+      // говорит, КТО написал, ещё до чтения. Путь отдаём без подписи — доступ к
+      // /uploads закрыт медиа-токеном, и он есть у самого получателя (см. sw.js).
+      if (sender?.avatarUrl) data.senderAvatar = sender.avatarUrl
     }
     // Нагрузка ограничена ~4 КБ и у FCM, и у Web Push. Зашифрованный текст обрезать до
     // расшифровки нельзя, поэтому в редком случае длинного сообщения оставляем только
