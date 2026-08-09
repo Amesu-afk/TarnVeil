@@ -1300,6 +1300,28 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     setMessageToasts((prev) => prev.filter((toast) => toast.id !== id))
   }, [])
 
+  // «Прочитано» нажали в системном уведомлении: сам запрос уже сделал service worker,
+  // здесь только гасим счётчик. Сервер о прочтении не оповещает — счётчик живёт в памяти
+  // вкладки, и без этого сообщения значок продолжал бы гореть при отмеченной переписке.
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return
+    const onMessage = (event: MessageEvent) => {
+      const data = event.data as { type?: string; userId?: string } | null
+      if (data?.type !== 'dm-read' || !data.userId) return
+      const userId = data.userId
+      setUnreadDms((prev) => {
+        if (!prev[userId]) return prev
+        const next = { ...prev }
+        delete next[userId]
+        return next
+      })
+      // Плашка этого же собеседника после «прочитано» — уже неактуальна.
+      setMessageToasts((prev) => prev.filter((toast) => toast.user.id !== userId))
+    }
+    navigator.serviceWorker.addEventListener('message', onMessage)
+    return () => navigator.serviceWorker.removeEventListener('message', onMessage)
+  }, [])
+
   // Сколько нового в каждом сообществе — сумма по его обсуждениям.
   const unreadByServer = useMemo(() => {
     const out: Record<string, number> = {}

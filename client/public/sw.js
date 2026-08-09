@@ -181,11 +181,18 @@ self.addEventListener('push', (event) => {
 async function markRead(fromUserId) {
   const session = await idbGet(PUSH_SESSION_KEY)
   if (!session || !session.token) return
-  await fetch((session.api || '') + '/read', {
+  const res = await fetch((session.api || '') + '/read', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + session.token },
     body: JSON.stringify({ kind: 'dm', refId: fromUserId }),
-  }).catch(() => {})
+  }).catch(() => null)
+  if (!res || !res.ok) return
+
+  // Открытым вкладкам об этом никто больше не расскажет: счётчик непрочитанного живёт
+  // в их памяти, сервер о нём не оповещает. Без этой строчки человек нажимал «Прочитано»
+  // в уведомлении, на сервере всё отмечалось, а значок в приложении продолжал гореть.
+  const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+  for (const client of clients) client.postMessage({ type: 'dm-read', userId: fromUserId })
 }
 
 self.addEventListener('notificationclick', (event) => {
