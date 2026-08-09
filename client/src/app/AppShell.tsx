@@ -7,6 +7,7 @@ import VoiceBar from '../shell/VoiceBar'
 import CallBar from '../shell/CallBar'
 import CallScreen from '../shell/CallScreen'
 import IncomingCall from '../shell/IncomingCall'
+import MessageToasts from '../shell/MessageToasts'
 import { AppDataProvider } from './AppData'
 import { UserProfileProvider } from '../components/ui/UserProfile'
 import { VoiceProvider } from './VoiceProvider'
@@ -49,6 +50,7 @@ export default function AppShell() {
             <CallBar />
             <CallScreen />
             <IncomingCall />
+            <MessageToasts />
             {isMobile && !immersive && <MobileNav />}
           </div>
         </UserProfileProvider>

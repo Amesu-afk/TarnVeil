@@ -13,6 +13,7 @@ import { api } from '../lib/api'
 import { connectSocket, disconnectSocket } from '../lib/socket'
 import { activate as e2eeActivate, configure as e2eeConfigure, encryptDmContent, decryptDmContent, decryptList, safeToSend } from '../lib/e2ee'
 import { formatLastSeen } from '../lib/format'
+import { attachmentPreview } from '../lib/messagePreview'
 import { playNotification } from '../lib/sounds'
 import { useAppCtx } from './AppContext'
 
@@ -36,6 +37,19 @@ export interface FriendRequest {
   id: string
   user: PersonUser
 }
+
+// Плашка «пришло сообщение» поверх интерфейса. Живёт только в памяти вкладки:
+// это подсказка о происходящем ПРЯМО СЕЙЧАС, а не список — историю держит переписка.
+export interface MessageToast {
+  id: string
+  user: PersonUser
+  text: string
+  attachment: string
+  at: string
+}
+
+// Больше трёх плашек разом закрывают собой интерфейс, ради которого их и показывают.
+const MAX_MESSAGE_TOASTS = 3
 
 export interface Conversation {
   user: PersonUser
@@ -220,6 +234,9 @@ interface AppData {
   // То же самое, свёрнутое по сообществам: сколько нового в каждом. Считаем здесь один раз —
   // иначе каждый список (карточки, мобильный экран, вкладка навигации) складывал бы сам.
   unreadByServer: Record<string, number>
+  // Плашки «пришло сообщение» поверх интерфейса (см. shell/MessageToasts)
+  messageToasts: MessageToast[]
+  dismissMessageToast: (id: string) => void
   // Объявления «что нового» (последние 20) + сколько из них ещё не просмотрено.
   announcements: Announcement[]
   unseenAnnouncementCount: number
@@ -302,6 +319,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const [unreadDiscussions, setUnreadDiscussions] = useState<
     Record<string, { serverId: string; title: string; count: number }>
   >({})
+  const [messageToasts, setMessageToasts] = useState<MessageToast[]>([])
   const [socket, setSocket] = useState<Socket | null>(null)
   const [favorites, setFavorites] = useState<Set<string>>(new Set())
   const [announcements, setAnnouncements] = useState<Announcement[]>([])
@@ -553,6 +571,15 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       // непрочитанное — только если сообщение не от меня и диалог не открыт
       if (m.senderId !== meId && activeDmRef.current !== other.id) {
         setUnreadDms((prev) => ({ ...prev, [other.id]: (prev[other.id] || 0) + 1 }))
+        // Плашка с сообщением — только на ВИДИМОЙ вкладке. В скрытой её показывать
+        // некому: пока до вкладки дойдут, сообщение успеет устареть, а системное
+        // уведомление за это время уже покажет Web Push.
+        if (m.kind !== 'missed_call' && !document.hidden) {
+          setMessageToasts((prev) => [
+            { id: m.id, user: other, text: preview, attachment: attachmentPreview(m), at: m.createdAt },
+            ...prev.filter((t) => t.user.id !== other.id),
+          ].slice(0, MAX_MESSAGE_TOASTS))
+        }
       }
       // звук — и когда диалог открыт, но вкладка в фоне. Отметку о пропущенном звонке
       // озвучивать нечем: рингтон только что отзвонил, второй сигнал вдогонку — шум.
@@ -1269,6 +1296,10 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     setEventReminders((prev) => prev.filter((r) => r.eventId !== eventId))
   }, [])
 
+  const dismissMessageToast = useCallback((id: string) => {
+    setMessageToasts((prev) => prev.filter((toast) => toast.id !== id))
+  }, [])
+
   // Сколько нового в каждом сообществе — сумма по его обсуждениям.
   const unreadByServer = useMemo(() => {
     const out: Record<string, number> = {}
@@ -1302,6 +1333,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     unreadGroupDms,
     unreadDiscussions,
     unreadByServer,
+    messageToasts,
+    dismissMessageToast,
     announcements,
     securityAlerts,
     unseenSecurityAlertCount,
