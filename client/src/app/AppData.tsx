@@ -15,6 +15,7 @@ import { activate as e2eeActivate, configure as e2eeConfigure, encryptDmContent,
 import { formatLastSeen } from '../lib/format'
 import { attachmentPreview } from '../lib/messagePreview'
 import { playNotification } from '../lib/sounds'
+import { setTabBadge } from '../lib/tabBadge'
 import { useAppCtx } from './AppContext'
 
 // Не «попробуйте ещё раз»: повтор ничего не изменит, пока ключа на устройстве нет.
@@ -1321,6 +1322,17 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     navigator.serviceWorker.addEventListener('message', onMessage)
     return () => navigator.serviceWorker.removeEventListener('message', onMessage)
   }, [])
+
+  // Непрочитанное в заголовке вкладки и на её значке. Единственный способ узнать о
+  // сообщении, когда вкладка не на виду: уведомления браузера мы намеренно не
+  // показываем (см. lib/webPush), а вкладку человек видит в списке всегда.
+  const unreadMessages =
+    Object.values(unreadDms).reduce((sum, n) => sum + n, 0) +
+    Object.values(unreadGroupDms).reduce((sum, n) => sum + n, 0)
+  useEffect(() => {
+    setTabBadge(unreadMessages)
+  }, [unreadMessages])
+  useEffect(() => () => setTabBadge(0), [])
 
   // Сколько нового в каждом сообществе — сумма по его обсуждениям.
   const unreadByServer = useMemo(() => {

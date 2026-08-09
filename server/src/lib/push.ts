@@ -3,7 +3,6 @@ import { getMessaging, type MulticastMessage } from 'firebase-admin/messaging'
 import { readFileSync, existsSync } from 'fs'
 import { join } from 'path'
 import { prisma } from './prisma'
-import { sendWebPushToUser, webPushEnabled } from './webPush'
 
 // Push-уведомления через Firebase Cloud Messaging (FCM).
 // Сервис-аккаунт берём из файла: путь в FIREBASE_SERVICE_ACCOUNT или ./firebase-service-account.json
@@ -33,12 +32,11 @@ export function pushEnabled(): boolean {
 // канал вообще»: без адресата звонящий слышал бы гудки все 45 секунд впустую, хотя
 // вызываемому уже сейчас нечем зазвонить.
 export async function hasPushTarget(userId: string): Promise<boolean> {
-  if (!enabled && !webPushEnabled()) return false
-  const [tokens, subs] = await Promise.all([
-    enabled ? prisma.pushToken.count({ where: { userId } }) : Promise.resolve(0),
-    webPushEnabled() ? prisma.webPushSubscription.count({ where: { userId } }) : Promise.resolve(0)
-  ])
-  return tokens > 0 || subs > 0
+  // Только устройства с FCM: подписки браузера больше не в счёт — уведомления туда
+  // не отправляются, и считать их «куда постучаться» значило бы держать звонящего
+  // на гудках у человека, до которого звонок всё равно не дойдёт.
+  if (!enabled) return false
+  return (await prisma.pushToken.count({ where: { userId } })) > 0
 }
 
 interface PushPayload {
@@ -81,7 +79,7 @@ const PREF_FIELD: Record<PushCategory, 'notifyDm' | 'notifyMention' | 'notifyCal
 // поэтому ВСЁ тело — в одном try/catch: необработанный reject уронил бы весь процесс
 // (Node 24 по умолчанию завершает процесс на unhandledRejection), а не просто пропустил один пуш.
 export async function sendPushToUser(userId: string, payload: PushPayload, category: PushCategory): Promise<void> {
-  if (!enabled && !webPushEnabled()) return
+  if (!enabled) return
   try {
     const me = await prisma.user.findUnique({
       where: { id: userId },
@@ -97,24 +95,15 @@ export async function sendPushToUser(userId: string, payload: PushPayload, categ
     const prefField = PREF_FIELD[category]
     if (!me || me.dndEnabled || (prefField !== null && !me[prefField])) return
 
-    // Для локальной расшифровки уведомления нужен открытый ключ отправителя: сам текст
-    // сервер прочитать не может. Достаём его ОДИН раз — он нужен и Android, и браузеру:
-    // service worker читает ту же IndexedDB, что и страница, и расшифровывает тем же
-    // приватным ключом (см. client/public/sw.js). Раньше браузеру шифротекст не слался
-    // вовсе, и в уведомлении вместо сообщения было безликое «🔒 Новое сообщение».
+    // Открытый ключ отправителя нужен Android-приложению: сам текст сервер прочитать
+    // не может, а показать сообщение в уведомлении хочется — расшифровка происходит
+    // на устройстве (TarnVeilMessagingService).
     const data: Record<string, string> = { ...(payload.data ?? {}), title: payload.title, body: payload.body }
-    if (category === 'dm' && data.fromUserId) {
-      const sender = await prisma.user.findUnique({
-        where: { id: data.fromUserId },
-        select: { pubKey: true, avatarUrl: true }
-      })
-      if (sender?.pubKey && data.encrypted === '1') data.senderPubKey = sender.pubKey
-      // Аватарка отправителя вместо общего значка приложения: уведомление сразу
-      // говорит, КТО написал, ещё до чтения. Путь отдаём без подписи — доступ к
-      // /uploads закрыт медиа-токеном, и он есть у самого получателя (см. sw.js).
-      if (sender?.avatarUrl) data.senderAvatar = sender.avatarUrl
+    if (category === 'dm' && data.encrypted === '1' && data.fromUserId) {
+      const sender = await prisma.user.findUnique({ where: { id: data.fromUserId }, select: { pubKey: true } })
+      if (sender?.pubKey) data.senderPubKey = sender.pubKey
     }
-    // Нагрузка ограничена ~4 КБ и у FCM, и у Web Push. Зашифрованный текст обрезать до
+    // FCM ограничивает data-сообщение ~4 КБ. Зашифрованный текст обрезать до
     // расшифровки нельзя, поэтому в редком случае длинного сообщения оставляем только
     // метаданные действия, а превью показываем общее.
     if (Buffer.byteLength(JSON.stringify(data), 'utf8') > 3500) {
@@ -122,14 +111,13 @@ export async function sendPushToUser(userId: string, payload: PushPayload, categ
       data.previewUnavailable = 'too_large'
     }
 
-    const webData = { ...data }
-    delete webData.title
-    delete webData.body
-    await sendWebPushToUser(userId, { title: payload.title, body: payload.body, data: webData }).catch((e) =>
-      console.warn('web push error:', (e as Error).message)
-    )
-
-    if (!enabled || me.pushTokens.length === 0) return
+    // В БРАУЗЕР уведомления не шлём намеренно: показать их можно только системной
+    // плашкой ОС, у которой нет ни стилей, ни скругления, и выглядит она чужеродно.
+    // Вместо неё в вебе своя плашка в приложении, звук и счётчик в заголовке вкладки
+    // (client/src/lib/tabBadge). Android и десктоп не тронуты — там рисует оболочка.
+    // Цена решения: до ЗАКРЫТОЙ вкладки достучаться нечем, поэтому звонок такому
+    // человеку сразу отвечает «недоступен» (см. hasPushTarget и socket/calls.ts).
+    if (me.pushTokens.length === 0) return
     const tokens = me.pushTokens.map((t) => t.token)
 
     const dead: string[] = []

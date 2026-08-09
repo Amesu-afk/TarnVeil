@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
-import { api, apiOrigin } from './api'
+import { api } from './api'
 import { IS_TAURI } from './platform'
 import { ADMIN_ESCROW_PUBLIC_KEY, escrowEnabled } from './escrowKey'
 import { syncNativeNotificationSession } from './nativeNotifications'
@@ -47,43 +47,6 @@ async function syncNativeKey(): Promise<void> {
   } catch (error) {
     console.error('Failed to sync E2EE key with Android notification service:', error)
   }
-  await syncWebNotificationSession()
-}
-
-// То же самое для БРАУЗЕРА: service worker показывает уведомление, когда вкладки нет,
-// и ему нужно знать, чей ключ брать из этого же хранилища и чем авторизоваться, чтобы
-// отметить прочитанным. Сам приватный ключ никуда не копируем — он уже лежит рядом,
-// под ключом self:<uid>, и SW читает его напрямую (см. client/public/sw.js).
-export const PUSH_SESSION_KEY = 'push:session'
-
-async function syncWebNotificationSession(): Promise<void> {
-  if (!token || !meId) return
-  try {
-    // Адрес сервера кладём рядом: в разработке он на отдельном порту, и SW сам его
-    // не вычислит — «/read» ушёл бы в дев-сервер Vite.
-    await idbSet(PUSH_SESSION_KEY, { userId: meId, token, api: apiOrigin() })
-  } catch {
-    // Уведомление просто останется без расшифрованного текста — работу это не ломает.
-  }
-}
-
-// Медиа-токен живёт 12–24 часа и обновляется отдельно от входа, поэтому кладём его
-// не разом со всей записью, а по мере обновления. Без него service worker не покажет
-// аватарку отправителя: раздача /uploads закрыта подписью.
-export async function setWebNotificationMediaToken(mediaToken: string | null | undefined): Promise<void> {
-  try {
-    const current = await idbGet<{ userId: string; token: string; api: string }>(PUSH_SESSION_KEY)
-    if (!current) return
-    await idbSet(PUSH_SESSION_KEY, { ...current, media: mediaToken ?? null })
-  } catch {
-    /* уведомление просто останется с общим значком */
-  }
-}
-
-// Выход из аккаунта: уносим и подсказку для уведомлений. Приватный ключ остаётся
-// (по нему читается история при следующем входе), а вот токен — нет.
-export async function forgetWebNotificationSession(): Promise<void> {
-  await idbDelete(PUSH_SESSION_KEY)
 }
 
 // --- base64 ↔ bytes ---

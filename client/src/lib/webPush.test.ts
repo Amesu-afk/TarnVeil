@@ -1,150 +1,70 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-// Web Push в браузере: состояния тумблера и — главное — что мы НЕ спрашиваем разрешение
-// зря. Отказ браузер запоминает намертво, после него включить уведомления можно только
-// через настройки сайта, поэтому просить их, когда подписаться всё равно не на что
-// (сервер без ключей VAPID), — необратимая ошибка.
+// Уведомления браузера выключены намеренно (см. lib/webPush). Здесь проверяется уборка:
+// у тех, кто успел подписаться, подписка должна СНИМАТЬСЯ. Иначе сервер продолжал бы
+// слать им системные плашки, которых они больше не просили и выключить уже не могут —
+// тумблера в настройках нет.
 
-const api = vi.hoisted(() => ({
-  webPushKey: vi.fn(),
-  subscribeWebPush: vi.fn(),
-  unsubscribeWebPush: vi.fn(),
-}))
+const api = vi.hoisted(() => ({ unsubscribeWebPush: vi.fn() }))
 vi.mock('./api', () => ({ api }))
 vi.mock('./platform', () => ({ IS_DESKTOP: false }))
 vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => false } }))
 
-// Ключ VAPID — base64url, ровно как его отдаёт сервер
-const KEY = 'BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYSHBEIkryYaqIhLW4'
-
 const subscription = {
   endpoint: 'https://push.example.com/sub/1',
-  toJSON: () => ({ keys: { p256dh: 'p256dh-value', auth: 'auth-value' } }),
   unsubscribe: vi.fn().mockResolvedValue(true),
 }
 
-let pushManager: { getSubscription: ReturnType<typeof vi.fn>; subscribe: ReturnType<typeof vi.fn> }
-
-function setupBrowser(permission: NotificationPermission, existing: typeof subscription | null) {
-  pushManager = {
-    getSubscription: vi.fn().mockResolvedValue(existing),
-    subscribe: vi.fn().mockResolvedValue(subscription),
-  }
-  const registration = { pushManager }
+function setupBrowser(existing: typeof subscription | null) {
   Object.defineProperty(navigator, 'serviceWorker', {
     configurable: true,
-    value: {
-      ready: Promise.resolve(registration),
-      getRegistration: vi.fn().mockResolvedValue(registration),
-    },
+    value: { getRegistration: vi.fn().mockResolvedValue({ pushManager: { getSubscription: async () => existing } }) },
   })
-  const requestPermission = vi.fn().mockResolvedValue('granted')
-  vi.stubGlobal('Notification', { permission, requestPermission })
   vi.stubGlobal('PushManager', function PushManager() {})
-  return { requestPermission }
 }
 
 async function load() {
   return import('./webPush')
 }
 
-describe('уведомления браузера (Web Push)', () => {
+describe('уборка уведомлений браузера', () => {
   beforeEach(() => {
     vi.resetModules()
-    api.webPushKey.mockReset().mockResolvedValue({ key: KEY })
-    api.subscribeWebPush.mockReset().mockResolvedValue({ ok: true })
     api.unsubscribeWebPush.mockReset().mockResolvedValue({ ok: true })
     subscription.unsubscribe.mockClear()
   })
-
   afterEach(() => vi.unstubAllGlobals())
 
-  it('без подписки состояние — «выключено»', async () => {
-    setupBrowser('default', null)
-    const { webPushState } = await load()
-    expect(await webPushState()).toBe('off')
-  })
+  it('старая подписка снимается и на сервере, и в браузере', async () => {
+    setupBrowser(subscription)
+    const { cleanupWebPush } = await load()
 
-  it('с подпиской состояние — «включено»', async () => {
-    setupBrowser('granted', subscription)
-    const { webPushState } = await load()
-    expect(await webPushState()).toBe('on')
-  })
-
-  it('запрет в браузере виден отдельным состоянием, а не просто «выключено»', async () => {
-    setupBrowser('denied', null)
-    const { webPushState } = await load()
-    // Разница принципиальна: «выключено» чинится тумблером, «запрещено» — только
-    // настройками сайта, и человеку об этом надо сказать.
-    expect(await webPushState()).toBe('denied')
-  })
-
-  it('без ключей на сервере разрешение НЕ спрашиваем', async () => {
-    const { requestPermission } = setupBrowser('default', null)
-    api.webPushKey.mockResolvedValue({ key: null })
-    const { enableWebPush } = await load()
-
-    expect(await enableWebPush('token')).toBe('unavailable')
-    expect(requestPermission).not.toHaveBeenCalled()
-    expect(pushManager.subscribe).not.toHaveBeenCalled()
-  })
-
-  it('включение подписывает браузер и отправляет подписку на сервер', async () => {
-    setupBrowser('default', null)
-    const { enableWebPush } = await load()
-
-    expect(await enableWebPush('token')).toBe('on')
-    expect(pushManager.subscribe).toHaveBeenCalledWith(
-      expect.objectContaining({ userVisibleOnly: true })
-    )
-    expect(api.subscribeWebPush).toHaveBeenCalledWith(
-      { endpoint: subscription.endpoint, keys: { p256dh: 'p256dh-value', auth: 'auth-value' } },
-      'token'
-    )
-  })
-
-  it('уже разрешённые уведомления не спрашивают разрешение второй раз', async () => {
-    const { requestPermission } = setupBrowser('granted', null)
-    const { enableWebPush } = await load()
-
-    await enableWebPush('token')
-    expect(requestPermission).not.toHaveBeenCalled()
-  })
-
-  it('выключение снимает подписку и в браузере, и на сервере', async () => {
-    setupBrowser('granted', subscription)
-    const { disableWebPush } = await load()
-
-    await disableWebPush('token')
+    await cleanupWebPush('token')
     expect(api.unsubscribeWebPush).toHaveBeenCalledWith(subscription.endpoint, 'token')
     expect(subscription.unsubscribe).toHaveBeenCalled()
   })
 
-  it('вход в аккаунт перепривязывает уже существующую подписку', async () => {
-    setupBrowser('granted', subscription)
-    const { syncWebPush } = await load()
+  it('без подписки уборка ничего не делает', async () => {
+    setupBrowser(null)
+    const { cleanupWebPush } = await load()
 
-    await syncWebPush('token-другого-аккаунта')
-    // Иначе уведомления этого браузера продолжали бы уходить прежнему владельцу
-    expect(api.subscribeWebPush).toHaveBeenCalledWith(expect.anything(), 'token-другого-аккаунта')
+    await cleanupWebPush('token')
+    expect(api.unsubscribeWebPush).not.toHaveBeenCalled()
   })
 
-  it('без разрешения синхронизация молчит и сервер не трогает', async () => {
-    setupBrowser('default', subscription)
-    const { syncWebPush } = await load()
+  it('ошибка сервера не мешает входу', async () => {
+    setupBrowser(subscription)
+    api.unsubscribeWebPush.mockRejectedValue(new Error('нет сети'))
+    const { cleanupWebPush } = await load()
 
-    await syncWebPush('token')
-    expect(api.subscribeWebPush).not.toHaveBeenCalled()
+    await expect(cleanupWebPush('token')).resolves.toBeUndefined()
   })
 
-  it('выход из аккаунта снимает подписку на сервере, но оставляет её в браузере', async () => {
-    setupBrowser('granted', subscription)
-    const { detachWebPush } = await load()
-
-    await detachWebPush('token')
-    expect(api.unsubscribeWebPush).toHaveBeenCalledWith(subscription.endpoint, 'token')
-    // Разрешение уже дано — отбирать его и спрашивать заново при следующем входе незачем
-    expect(subscription.unsubscribe).not.toHaveBeenCalled()
+  it('подписаться больше нечем: функции включения нет', async () => {
+    setupBrowser(null)
+    const module = await load()
+    // Тумблер убран из настроек, и точка входа тоже — чтобы её не вернули случайно
+    expect('enableWebPush' in module).toBe(false)
   })
 })

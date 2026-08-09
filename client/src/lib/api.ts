@@ -651,10 +651,8 @@ export const api = {
   unregisterPush: (token: string, authToken: string) =>
     request('/push/unregister', { method: 'POST', body: JSON.stringify({ token }) }, authToken),
 
-  // --- Web Push (браузер и установленная PWA) ---
-  webPushKey: (): Promise<{ key: string | null }> => request('/push/web/key'),
-  subscribeWebPush: (subscription: { endpoint: string; keys: { p256dh: string; auth: string } }, authToken: string) =>
-    request('/push/web/subscribe', { method: 'POST', body: JSON.stringify(subscription) }, authToken),
+  // Уведомления браузера выключены (см. lib/webPush) — осталась только отписка,
+  // чтобы убрать подписки, созданные до этого решения.
   unsubscribeWebPush: (endpoint: string, authToken: string) =>
     request('/push/web/unsubscribe', { method: 'POST', body: JSON.stringify({ endpoint }) }, authToken),
 

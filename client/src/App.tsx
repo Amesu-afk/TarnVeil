@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, ApiError, setAuthFailureHandler, setMediaToken } from './lib/api'
 import { initPush, stopPush } from './lib/push'
-import { detachWebPush, syncWebPush } from './lib/webPush'
-import { forgetWebNotificationSession, setWebNotificationMediaToken } from './lib/e2ee'
+import { cleanupWebPush, detachWebPush } from './lib/webPush'
 import Login from './components/Login'
 import ForcedPasswordChange from './components/ForcedPasswordChange'
 import AppRoutes from './app/AppRoutes'
@@ -65,8 +64,6 @@ export default function App() {
         // Медиа-токен ставим ДО setUser: первый рендер приложения уже строит
         // адреса картинок /uploads/ через fileUrl, без токена они дали бы 401
         setMediaToken(data.mediaToken)
-        // Тот же токен нужен service worker: он рисует аватарку отправителя в уведомлении.
-        void setWebNotificationMediaToken(data.mediaToken)
         setUser(data.user)
         setOffline(false)
         setLoading(false)
@@ -109,7 +106,6 @@ export default function App() {
       try {
         const data = await api.mediaToken(token)
         setMediaToken(data.mediaToken)
-        void setWebNotificationMediaToken(data.mediaToken)
         lastRefresh = Date.now()
       } catch {
         /* сеть/сервер — попробуем в следующий раз, старый токен ещё жив */
@@ -131,9 +127,9 @@ export default function App() {
   useEffect(() => {
     if (!token || !user) return
     void initPush(token)
-    // Тот же браузер мог войти другим аккаунтом — подписку Web Push надо перепривязать,
-    // иначе уведомления продолжат уходить прежнему владельцу устройства.
-    void syncWebPush(token)
+    // Уведомления браузера выключены (см. lib/webPush): снимаем подписки, оставшиеся
+    // с тех пор, когда они были включены, — иначе сервер слал бы их и дальше.
+    void cleanupWebPush(token)
   }, [token, user])
 
   function handleAuth(newToken: string, newUser: User) {
@@ -147,9 +143,6 @@ export default function App() {
   function handleLogout() {
     if (token) void stopPush(token)
     if (token) void detachWebPush(token)
-    // Уносим и подсказку для service worker: иначе он остался бы с чужим токеном
-    // и мог бы отметить прочитанным переписку ушедшего.
-    void forgetWebNotificationSession()
     localStorage.removeItem('token')
     setToken(null)
     setUser(null)
