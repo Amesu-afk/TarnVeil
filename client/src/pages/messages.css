@@ -1711,7 +1711,12 @@ button.ms-e2e:hover {
 .ms-row.own .ms-bubble.slim,
 .gdm-bubble.slim,
 .gdm-row.own .gdm-bubble.slim {
-  padding: 6px;
+  /* Полей нет: контур должен идти ВПЛОТНУЮ по краю картинки, а не рамкой на отступе.
+     Отступы получают только текстовые куски внутри — им прижиматься к линии нельзя.
+     overflow: clip срезает углы картинки по радиусу пузыря, иначе она торчала бы
+     прямыми углами из-под скруглённой рамки. */
+  padding: 0;
+  overflow: clip;
   border: 2px solid var(--line);
   background: transparent;
   color: var(--text-bright);
@@ -1720,9 +1725,13 @@ button.ms-e2e:hover {
 .gdm-row.own .gdm-bubble.slim {
   border-color: var(--brand-ring);
 }
+/* Картинка занимает пузырь целиком: своё скругление ей больше не нужно — форму задаёт
+   сам пузырь, а лишний радиус оставлял бы просветы в углах между линией и изображением. */
 .ms-bubble.slim img,
 .gdm-bubble.slim img {
-  margin-top: 0;
+  display: block;
+  margin: 0;
+  border-radius: 0;
 }
 /* Время и «изменено» на прозрачном фоне — приглушённо, как у остальной служебной подписи */
 .ms-row.own .ms-bubble.slim .ms-time,
@@ -1732,13 +1741,13 @@ button.ms-e2e:hover {
 }
 .ms-bubble.slim .ms-time,
 .gdm-bubble.slim .gdm-time {
-  padding-left: 4px;
+  padding: 0 7px 4px;
 }
 /* Текст рядом с картинкой не должен липнуть к контуру */
 .ms-bubble.slim > span,
 .gdm-bubble.slim > span {
   display: inline-block;
-  padding: 2px 5px;
+  padding: 4px 7px;
 }
 /* У карточки приглашения своя рамка — внутри пузыря-обводки вышла бы рамка в рамке.
    Контур оставляем один, внешний; отступы карточки остаются при ней. */
@@ -1772,8 +1781,12 @@ button.ms-e2e:hover {
 .ms-row.own .ms-bubble.media-only:not(.sticker-only),
 .gdm-bubble.media-only:not(.sticker-only),
 .gdm-row.own .gdm-bubble.media-only:not(.sticker-only) {
-  padding: 4px;
+  padding: 0;
   border: 2px solid var(--line);
+}
+.ms-bubble.media-only:not(.sticker-only) img,
+.gdm-bubble.media-only:not(.sticker-only) img {
+  border-radius: 0;
 }
 .ms-row.own .ms-bubble.media-only:not(.sticker-only),
 .gdm-row.own .gdm-bubble.media-only:not(.sticker-only) {
@@ -1783,13 +1796,13 @@ button.ms-e2e:hover {
    на толщину поля и повисла над углом рамки. */
 .ms-bubble.media-only:not(.sticker-only) .ms-time,
 .gdm-bubble.media-only:not(.sticker-only) .gdm-time {
-  right: 12px;
-  bottom: 12px;
+  right: 8px;
+  bottom: 8px;
 }
 .ms-bubble.media-only:not(.sticker-only) .ms-delivery,
 .gdm-bubble.media-only:not(.sticker-only) > svg {
-  right: 17px;
-  bottom: 14px;
+  right: 13px;
+  bottom: 10px;
 }
 .ms-bubble.media-only .msg-gif-wrap,
 .gdm-bubble.media-only .msg-gif-wrap {
