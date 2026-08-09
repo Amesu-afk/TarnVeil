@@ -29,6 +29,57 @@ export async function inviteRoutes(app: FastifyInstance) {
     return reply.code(201).send({ code })
   })
 
+  // Что это за приглашение — БЕЗ вступления. Нужно карточке приглашения в переписке:
+  // получатель должен видеть, куда его зовут, до того как согласится. Отдаём ровно то,
+  // что и так видно на странице вступления (имя, описание, аватар, сколько участников),
+  // и состояние — иначе карточка предлагала бы «Присоединиться» к протухшему коду.
+  app.get('/invites/:code', async (request, reply) => {
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
+
+    const { code } = request.params as { code: string }
+    const invite = await prisma.invite.findUnique({
+      where: { code },
+      select: {
+        code: true,
+        maxUses: true,
+        uses: true,
+        expiresAt: true,
+        server: {
+          select: {
+            id: true,
+            name: true,
+            description: true,
+            avatarUrl: true,
+            _count: { select: { memberships: true } }
+          }
+        }
+      }
+    })
+    if (!invite) return reply.code(404).send({ error: 'Приглашение не найдено' })
+
+    const expired = Boolean(invite.expiresAt && invite.expiresAt < new Date())
+    const exhausted = invite.maxUses > 0 && invite.uses >= invite.maxUses
+    const member = await prisma.membership.findUnique({
+      where: { userId_serverId: { userId: user.userId, serverId: invite.server.id } },
+      select: { id: true }
+    })
+    // Бан не раскрываем отдельным состоянием: сам факт «тебя тут забанили» посторонним
+    // сообщать незачем, а при попытке вступить /join честно откажет.
+    return reply.send({
+      code: invite.code,
+      state: expired ? 'expired' : exhausted ? 'exhausted' : 'ok',
+      alreadyMember: Boolean(member),
+      server: {
+        id: invite.server.id,
+        name: invite.server.name,
+        description: invite.server.description,
+        avatarUrl: invite.server.avatarUrl,
+        members: invite.server._count.memberships
+      }
+    })
+  })
+
   // Вступить в сервер по коду приглашения (идемпотентно)
   app.post('/invites/:code/join', async (request, reply) => {
     const user = await requireActiveUser(request, reply)

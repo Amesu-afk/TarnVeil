@@ -1,0 +1,105 @@
+/* Карточка приглашения в сообщество внутри переписки.
+   Ширина ограничена: в пузыре сообщения она не должна растягивать ленту на всю колонку. */
+.invite-card {
+  width: min(320px, 100%);
+  margin-top: var(--sp-2);
+  padding: var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  text-align: left;
+}
+.invite-card.loading {
+  opacity: 0.6;
+}
+
+.invite-card-label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: var(--sp-2);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.invite-card-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+.invite-card-info {
+  min-width: 0;
+}
+.invite-card-name {
+  font-size: var(--fs-md);
+  font-weight: 700;
+  color: var(--text-bright);
+  overflow-wrap: anywhere;
+}
+.invite-card-meta {
+  margin-top: 2px;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.invite-card-desc {
+  margin-top: var(--sp-2);
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  /* Длинное описание не должно превращать карточку в простыню */
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.invite-card-btn {
+  width: 100%;
+  margin-top: var(--sp-3);
+  padding: 9px 12px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: var(--brand);
+  color: var(--brand-contrast);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.invite-card-btn:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+.invite-card-btn:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+.invite-card-btn.ghost {
+  background: var(--surface-2);
+  color: var(--text-bright);
+}
+
+.invite-card-dead {
+  margin-top: var(--sp-3);
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  text-align: center;
+}
+
+/* Заглушка на время загрузки — тех же размеров, чтобы лента не прыгала */
+.invite-card-skeleton-avatar {
+  width: 48px;
+  height: 48px;
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+}
+.invite-card-skeleton-lines {
+  flex: 1;
+  height: 34px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+}

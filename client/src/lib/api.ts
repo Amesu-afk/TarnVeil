@@ -683,6 +683,9 @@ export const api = {
   deleteEvent: (eventId: string, token: string) => request(`/events/${eventId}`, { method: 'DELETE' }, token),
   upcomingEvents: (token: string) => request('/events/upcoming', {}, token),
 
+  // Что за приглашение, без вступления — для карточки приглашения в переписке
+  invitePreview: (code: string, token: string) => request(`/invites/${encodeURIComponent(code)}`, {}, token),
+
   // --- Непрочитанное ---
   getUnread: (token: string) => request('/unread', {}, token),
   markRead: (kind: 'dm' | 'discussion', refId: string, token: string) =>

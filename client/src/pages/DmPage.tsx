@@ -29,6 +29,8 @@ import { decryptList, getStatus, encryptFile, safetyCode } from '../lib/e2ee'
 import E2eeVerifyModal, { readSeenCode, readVerifiedCode, rememberSeenCode } from '../components/E2eeVerifyModal'
 import { downscaleImage } from '../lib/image'
 import { formatDayLabel, formatSize, formatTime, isGifOnly, isStickerOnly, isEmojiOnly, renderContent } from '../lib/format'
+import { findInviteInText } from '../lib/inviteLink'
+import InviteCard from '../components/chat/InviteCard'
 import {
   applyMessageUpdate,
   applyReactionUpdate,
@@ -1213,6 +1215,9 @@ export default function DmPage() {
       lastDay = day
     }
     const own = m.senderId === meId
+    // Ищем приглашение только в живом тексте: у удалённого сообщения содержимого нет,
+    // а поиск по переписке подсвечивает совпадения в исходном тексте.
+    const invite = m.deletedAt || sq ? null : findInviteInText(m.content)
 
     // Пропущенный звонок — не сообщение, а отметка о событии: без пузыря, аватарки и
     // действий (отвечать, реагировать и закреплять тут нечего). Зато с кнопкой
@@ -1276,7 +1281,16 @@ export default function DmPage() {
             <span className="ms-deleted-text">Сообщение удалено</span>
           ) : (
             <>
-              {m.content && <span>{sq && m.content.toLocaleLowerCase('ru-RU').includes(sq) ? highlight(m.content, sq) : renderContent(m.content, membersMap, undefined, undefined, undefined, token)}</span>}
+              {invite ? (
+                // Приглашение показываем карточкой, а саму ссылку из текста убираем:
+                // длинный /#/join/КОД в переписке не читают, по нему щёлкают вслепую.
+                <>
+                  {invite.text && <span>{renderContent(invite.text, membersMap, undefined, undefined, undefined, token)}</span>}
+                  <InviteCard code={invite.code} />
+                </>
+              ) : (
+                m.content && <span>{sq && m.content.toLocaleLowerCase('ru-RU').includes(sq) ? highlight(m.content, sq) : renderContent(m.content, membersMap, undefined, undefined, undefined, token)}</span>
+              )}
               {m.attachmentUrl && (
                 <DmAttachmentView
                   url={m.attachmentUrl}
