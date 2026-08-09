@@ -1783,9 +1783,17 @@ button.ms-e2e:hover {
 .gdm-row.own .gdm-bubble.media-only:not(.sticker-only) {
   padding: 0;
   border: 2px solid var(--line);
+  /* Потолок ширины обязан стоять и на ПУЗЫРЕ, а не только на картинке. Ширину пузырь
+     берёт по собственному размеру гифки (проценты при этом не считаются), и у широкой
+     гифки он оставался во всю её ширину, пока картинку зажимало до 320 — справа
+     зияло пустое поле внутри рамки. 4px — те самые две линии. */
+  max-width: min(calc(320px + 4px), 100%);
 }
 .ms-bubble.media-only:not(.sticker-only) img,
 .gdm-bubble.media-only:not(.sticker-only) img {
+  /* margin-top: 4px достаётся картинке от общего правила .ms-bubble img — сверху
+     появлялась полоска, и рамка садилась несимметрично. */
+  margin: 0;
   border-radius: 0;
 }
 .ms-row.own .ms-bubble.media-only:not(.sticker-only),
@@ -2088,17 +2096,24 @@ button.ms-e2e:hover {
   .gdm-message {
     max-width: 84%;
   }
-  /* Гифка занимает фикс-ширину пузыря (но не шире потолка высоты 260px —
-     квадратная выйдет 260×260); стикер пузырь не растягивает, живёт в своих 160px */
+  /* Гифка не шире 260px (и не выше потолка 260px — квадратная выйдет 260×260);
+     стикер пузырь не растягивает, живёт в своих 160px.
+     Ширина именно ПОТОЛОК, а не фиксированная: раньше гифке задавалось width: 100%,
+     и высокая растягивалась до края, а object-fit: contain вписывал её обратно —
+     по бокам оставались серые поля. Пока рамки не было, их не замечали; теперь
+     обводка шла по краю пустого поля, а не по краю картинки. */
   .ms-bubble.media-only:not(.sticker-only),
-  .gdm-bubble.media-only:not(.sticker-only) {
-    width: min(260px, calc(100vw - 96px));
+  .ms-row.own .ms-bubble.media-only:not(.sticker-only),
+  .gdm-bubble.media-only:not(.sticker-only),
+  .gdm-row.own .gdm-bubble.media-only:not(.sticker-only) {
+    width: fit-content;
+    max-width: min(260px, calc(100vw - 96px));
   }
   .ms-bubble.media-only:not(.sticker-only) .msg-gif-wrap,
   .gdm-bubble.media-only:not(.sticker-only) .msg-gif-wrap,
   .ms-bubble.media-only:not(.sticker-only) .msg-gif,
   .gdm-bubble.media-only:not(.sticker-only) .msg-gif {
-    width: 100%;
+    width: auto;
     max-width: 100%;
   }
   .ms-bubble img,
