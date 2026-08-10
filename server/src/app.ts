@@ -3,6 +3,7 @@ import cors from '@fastify/cors'
 import helmet from '@fastify/helmet'
 import rateLimit from '@fastify/rate-limit'
 import { Server } from 'socket.io'
+import { healthRoutes } from './routes/health'
 import { authRoutes } from './routes/auth'
 import { communityRoutes } from './routes/communities'
 import { channelRoutes } from './routes/channels'
@@ -120,7 +121,7 @@ export async function buildApp() {
   })
 
   // HTTP-роуты
-  fastify.get('/health', async () => ({ status: 'ok', service: 'tarnveil-server' }))
+  fastify.register(healthRoutes) // /health (жив ли процесс) и /health/ready (работоспособен ли)
   fastify.register(authRoutes) // /auth/register, /auth/login, /auth/me
   fastify.register(communityRoutes) // /servers (список, создание, настройки, владение)
   fastify.register(channelRoutes) // /servers/:id/channels, /channels/:id, /categories (структура)
