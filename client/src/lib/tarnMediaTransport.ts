@@ -815,7 +815,11 @@ export class TarnMediaTransport {
 
   async resumeAudio(): Promise<void> {
     if (this.audioContext?.state === 'suspended') await this.audioContext.resume().catch(() => {})
-    await Promise.all([...this.remoteAudioTracks.values()].map((entry) => entry.element?.play().catch(() => {})))
+    await Promise.all(
+      [...this.remoteAudioTracks.values()].map(async (entry) => {
+        await entry.element?.play().catch(() => {})
+      })
+    )
   }
 
   // Поднимает нейросетевой шумодав, если он выбран в настройках. Возвращает узел или
@@ -1719,7 +1723,7 @@ export class TarnMediaTransport {
   }
 
   private async sampleFeedback() {
-    let level: number | null = null
+    let level: number | null
     try {
       level = await this.readInboundLevel()
     } catch {

@@ -329,9 +329,9 @@ export const api = {
       }))
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
-        throw new Error('Сервер слишком долго принимает файл')
+        throw new Error('Сервер слишком долго принимает файл', { cause: err })
       }
-      throw new Error('Не удалось загрузить файл на сервер')
+      throw new Error('Не удалось загрузить файл на сервер', { cause: err })
     }
     const data = await res.json().catch(() => ({}))
     if (!res.ok) throw new Error(data.error || `Ошибка ${res.status}`)

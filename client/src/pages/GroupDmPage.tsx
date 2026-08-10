@@ -599,7 +599,7 @@ export default function GroupDmPage() {
       setIsUpdating(true)
       const res = await api.uploadFile(file, token)
       setEditAvatarUrl(res.url)
-    } catch (err) {
+    } catch {
       alert('Не удалось загрузить аватар')
     } finally {
       setIsUpdating(false)

@@ -364,8 +364,7 @@ function useTarnMediaVoice(
       setNoiseSuppressor(null)
       setClickSuppressor(null)
 
-      let transport: TarnMediaTransport
-      transport = new TarnMediaTransport(session, {
+      const transport: TarnMediaTransport = new TarnMediaTransport(session, {
         micId: micIdRef.current,
         speakerId: spkIdRef.current,
         cameraId: camIdRef.current,

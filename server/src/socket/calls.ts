@@ -58,7 +58,7 @@ function closeCall(io: Server, call: CallState, fromUserId: string, notify = tru
 
   if (notify) io.to(`call:${call.room}`).emit('call_ended', { from: fromUserId, room: call.room })
   for (const socketId of call.sockets) {
-    io.sockets.sockets.get(socketId)?.leave(`call:${call.room}`)
+    void io.sockets.sockets.get(socketId)?.leave(`call:${call.room}`)
   }
   activeCalls.delete(call.room)
   revokeCallRoom(call.room)
@@ -232,7 +232,7 @@ export function registerCallHandlers({ io, socket, user, displayName, on }: Sock
     if (!foreground) pendingCalls.set(toUserId, { from, room, timer })
     // Android получает системное уведомление и в активном состоянии; у веба и десктопа
     // FCM-токена нет, для них это отработает через Web Push или не сделает ничего.
-    pushCall()
+    void pushCall()
     if (connected) io.to(`user:${toUserId}`).emit('incoming_call', { from, room })
     socket.emit('call_ringing', { toUserId, room })
   })
@@ -277,7 +277,7 @@ export function registerCallHandlers({ io, socket, user, displayName, on }: Sock
 
   on('call_decline', async (p?: { toUserId?: string; room?: string }) => {
     const toUserId = p?.toUserId
-    let room = p?.room || (toUserId ? dmRoom(user.userId, toUserId) : undefined)
+    const room = p?.room || (toUserId ? dmRoom(user.userId, toUserId) : undefined)
     if (!toUserId || !room) return
     if (!(await areFriends(user.userId, toUserId))) return
 
@@ -291,7 +291,7 @@ export function registerCallHandlers({ io, socket, user, displayName, on }: Sock
 
   on('call_cancel', async (p?: { toUserId?: string; room?: string }) => {
     const toUserId = p?.toUserId
-    let room = p?.room || (toUserId ? dmRoom(user.userId, toUserId) : undefined)
+    const room = p?.room || (toUserId ? dmRoom(user.userId, toUserId) : undefined)
     if (!toUserId || !room) return
     if (!(await areFriends(user.userId, toUserId))) return
 

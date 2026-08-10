@@ -373,7 +373,6 @@ export default function ChatMediaGallery({
   // Счётчики приходят после дозагрузки истории и меняют ширину вкладок
   useEffect(() => {
     updateTabsScroll()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [groups])
 
   return (

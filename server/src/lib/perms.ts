@@ -95,5 +95,5 @@ export async function isUserBanned(userId: string, serverId: string): Promise<{ 
 }
 
 export async function logAudit(serverId: string, adminId: string, adminName: string, action: string, targetType: string, targetId: string, targetName: string | null = null, details: string = '') {
-  try { await prisma.adminAction.create({ data: { serverId, adminId, adminName, action, targetType, targetId, targetName, details } }) } catch {}
+  try { await prisma.adminAction.create({ data: { serverId, adminId, adminName, action, targetType, targetId, targetName, details } }) } catch { /* журнал аудита не критичен: не даём ему сорвать само действие */ }
 }

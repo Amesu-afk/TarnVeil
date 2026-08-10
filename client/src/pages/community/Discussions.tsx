@@ -27,7 +27,7 @@ export default function Discussions() {
   const community = useOutletContext<Community>()
   const nav = useNavigate()
   const { token } = useAppCtx()
-  const { nameOf, unreadDiscussions } = useAppData()
+  const { unreadDiscussions } = useAppData()
 
   const [items, setItems] = useState<DiscussionItem[]>([])
   const [loading, setLoading] = useState(true)

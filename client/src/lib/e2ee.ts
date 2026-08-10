@@ -177,7 +177,6 @@ export async function unwrapPriv(blobB64: string, password: string): Promise<Cry
 // означала перешифровку данных, а невозможность её выполнить — право создать новую
 // пару, то есть уничтожить историю. Master Key разрывает эту связь: пароль оборачивает
 // его, а не данные, и открывается он ЛЮБОЙ живой обёрткой.
-const MASTER_KEY_VERSION = 1
 
 function generateMasterKey(): Promise<CryptoKey> {
   // extractable: обёртки делаются из сырых байтов ключа

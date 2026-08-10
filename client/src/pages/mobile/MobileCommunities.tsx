@@ -21,7 +21,7 @@ export default function MobileCommunities() {
   const { token, user } = useAppCtx()
   const meId = user.id
   const data = useAppData()
-  const { servers, favorites, toggleFavorite, nameOf, unreadByServer } = data
+  const { servers, favorites, toggleFavorite, unreadByServer } = data
 
   const [tab, setTab] = useState<Tab>('all')
   const [q, setQ] = useState('')

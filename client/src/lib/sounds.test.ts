@@ -9,6 +9,8 @@ import { startRingtone, stopRingtone } from './sounds'
 
 let element: HTMLAudioElement | null = null
 const play = vi.fn(function (this: HTMLAudioElement) {
+  // Захват this — здесь суть мока: нужно знать, НА КАКОМ элементе позвали play().
+  // eslint-disable-next-line @typescript-eslint/no-this-alias
   element = this
   return Promise.resolve()
 })

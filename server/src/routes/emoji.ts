@@ -38,7 +38,7 @@ export async function emojiRoutes(app: FastifyInstance) {
     if (missing.has(file)) return reply.code(404).header('Cache-Control', 'public, max-age=86400').send()
 
     const path = join(EMOJI_CACHE_DIR, file)
-    let buf: Buffer | null = null
+    let buf: Buffer | null
     try {
       buf = await readFile(path)
     } catch {

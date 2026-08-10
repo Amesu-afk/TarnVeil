@@ -9,6 +9,26 @@ permissions:
   contents: read
 
 jobs:
+  # Линтер один на весь репозиторий (eslint.config.mjs в корне), поэтому и зависимости
+  # нужны все: правила с проверкой типов читают настоящие типы из обоих пакетов.
+  # Клиента Prisma в репозитории нет — он генерируется, без него типы запросов к БД
+  # схлопнулись бы в any и часть правил замолчала бы.
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      - run: npm ci --no-audit --no-fund
+        working-directory: server
+      - run: npx prisma generate
+        working-directory: server
+      - run: npm ci --no-audit --no-fund
+        working-directory: client
+      - run: npm run lint
+
   server:
     runs-on: ubuntu-latest
     services:

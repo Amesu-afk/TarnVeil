@@ -13,6 +13,8 @@ export type MediaAuthorization =
   | { ok: false; status: number; error: string }
 
 export async function authorizeMediaRoom(room: string, user: ActiveUser): Promise<MediaAuthorization> {
+  // Управляющие символы в имени комнаты — ровно то, что здесь ОТСЕИВАЕТСЯ.
+  // eslint-disable-next-line no-control-regex
   if (!room || room.length > 180 || /[\u0000-\u001f\u007f]/.test(room)) {
     return { ok: false, status: 400, error: 'Некорректная комната звонка' }
   }

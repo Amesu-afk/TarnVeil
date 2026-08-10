@@ -242,7 +242,7 @@ ipcMain.handle('safe-encrypt', async (event, plaintext) => {
     if (!safeStorage.isEncryptionAvailable()) return plaintext
     const encryptedBuffer = safeStorage.encryptString(plaintext)
     return encryptedBuffer.toString('base64')
-  } catch (err) {
+  } catch {
     return plaintext
   }
 })
@@ -252,7 +252,7 @@ ipcMain.handle('safe-decrypt', async (event, ciphertextB64) => {
     if (!safeStorage.isEncryptionAvailable()) return ciphertextB64
     const encryptedBuffer = Buffer.from(ciphertextB64, 'base64')
     return safeStorage.decryptString(encryptedBuffer)
-  } catch (err) {
+  } catch {
     return ciphertextB64
   }
 })

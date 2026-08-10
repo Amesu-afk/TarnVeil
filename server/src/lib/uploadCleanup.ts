@@ -86,6 +86,8 @@ async function sweepOnce(uploadDir: string) {
 export function startUploadCleanup(uploadDir: string): void {
   setTimeout(() => {
     sweepOnce(uploadDir).catch((e) => console.error('uploads cleanup:', e))
-    setInterval(() => sweepOnce(uploadDir).catch((e) => console.error('uploads cleanup:', e)), SWEEP_INTERVAL)
+    setInterval(() => {
+      void sweepOnce(uploadDir).catch((e) => console.error('uploads cleanup:', e))
+    }, SWEEP_INTERVAL)
   }, 60 * 1000)
 }

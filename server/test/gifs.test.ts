@@ -7,7 +7,7 @@ import { makeApp, closeApp, registerUser, authHeader, type TestUser } from './he
 // Мок Klipy: отдаёт страницу в их формате и запоминает пришедшие URL —
 // проверяем и нормализацию ответа, и что прокси правильно строит запросы.
 let klipyMock: Server
-let klipyRequests: string[] = []
+const klipyRequests: string[] = []
 let klipyDelayMs = 0
 let klipyUnavailable = false
 let klipyMockOrigin = ''
