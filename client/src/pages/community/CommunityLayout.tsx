@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef, Suspense, type ChangeEvent, type FormEvent } from 'react'
+import { useEffect, useState, useRef, useCallback, Suspense, type ChangeEvent, type FormEvent } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router-dom'
 import Avatar from '../../components/ui/Avatar'
 import ExpandableAvatar from '../../components/ui/ExpandableAvatar'
@@ -24,7 +24,7 @@ export default function CommunityLayout() {
   const nav = useNavigate()
   const location = useLocation()
   const isMobile = useIsMobile()
-  const { servers, reload, reloadServers } = useAppData()
+  const { servers, reloadServers } = useAppData()
   const { token, user } = useAppCtx()
   const [menuOpen, setMenuOpen] = useState(false)
   const [inviteOpen, setInviteOpen] = useState(false)
@@ -47,6 +47,27 @@ export default function CommunityLayout() {
   const groupBannerRef = useRef<HTMLInputElement>(null)
   const mobileTabsRef = useRef<HTMLElement | null>(null)
   const [tabsScrollState, setTabsScrollState] = useState({ canScrollPrev: false, canScrollNext: false })
+
+  // Показывать ли стрелки прокрутки у мобильных вкладок. Объявлено ЗДЕСЬ, а не ниже
+  // по файлу: эффект прокрутки вызывает эту функцию, а она стояла после раннего
+  // выхода «сообщество не найдено» и работала только за счёт всплытия объявлений —
+  // достаточно было один раз заменить function на const, и вкладки падали бы на
+  // ровном месте. Читает только ref и сеттер, поэтому зависимостей нет и ссылка
+  // стабильна: эффект от неё не пересоздаётся.
+  const updateMobileTabsState = useCallback(() => {
+    const el = mobileTabsRef.current
+    if (!el) return
+    const maxScrollLeft = Math.max(0, el.scrollWidth - el.clientWidth)
+    const nextState = {
+      canScrollPrev: el.scrollLeft > 6,
+      canScrollNext: el.scrollLeft < maxScrollLeft - 6,
+    }
+    setTabsScrollState((current) =>
+      current.canScrollPrev === nextState.canScrollPrev && current.canScrollNext === nextState.canScrollNext
+        ? current
+        : nextState,
+    )
+  }, [])
 
   const community = servers.find((s) => s.id === id)
 
@@ -98,7 +119,7 @@ export default function CommunityLayout() {
       window.removeEventListener('resize', onResize)
       resizeObserver?.disconnect()
     }
-  }, [isMobile, location.pathname, community])
+  }, [isMobile, location.pathname, community, updateMobileTabsState])
 
   useEffect(() => {
     if (!community || new URLSearchParams(location.search).get('settings') !== 'general') return
@@ -149,21 +170,6 @@ export default function CommunityLayout() {
   if (canManageCommunity) {
     sections.push({ to: `${base}/audit`, label: 'Журнал', icon: 'shield', end: false })
   }
-  function updateMobileTabsState() {
-    const el = mobileTabsRef.current
-    if (!el) return
-    const maxScrollLeft = Math.max(0, el.scrollWidth - el.clientWidth)
-    const nextState = {
-      canScrollPrev: el.scrollLeft > 6,
-      canScrollNext: el.scrollLeft < maxScrollLeft - 6,
-    }
-    setTabsScrollState((current) =>
-      current.canScrollPrev === nextState.canScrollPrev && current.canScrollNext === nextState.canScrollNext
-        ? current
-        : nextState,
-    )
-  }
-
   function scrollMobileTabs(direction: 'prev' | 'next') {
     const el = mobileTabsRef.current
     if (!el) return

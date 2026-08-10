@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify'
+import type { Prisma } from '@prisma/client'
 import { prisma } from '../lib/prisma'
 import { isAdmin } from '../lib/auth'
 import { canManageServer } from '../lib/perms'
@@ -203,7 +204,9 @@ export async function communityRoutes(app: FastifyInstance) {
     if (!(await canManageServer(user, serverId)))
       return reply.code(403).send({ error: 'Недостаточно прав' })
 
-    const updateData: any = {}
+    // Тип от Prisma, а не any: опечатка в имени поля иначе компилируется молча
+    // и запрос просто ничего не меняет — сообщить об этом уже некому.
+    const updateData: Prisma.ServerUpdateInput = {}
     if (typeof name === 'string') {
       const trimmed = name.trim()
       if (trimmed.length >= 2) updateData.name = trimmed
@@ -227,7 +230,10 @@ export async function communityRoutes(app: FastifyInstance) {
       updateData.bannerFit = bannerFit
     }
     if (typeof onboardingEnabled === 'boolean') updateData.onboardingEnabled = onboardingEnabled
-    if (rules !== undefined) updateData.rules = rules
+    // В схеме rules — String с умолчанием "", а не String?. «Убрать правила» приходит
+    // как null, и без приведения к пустой строке Prisma падала бы уже в рантайме:
+    // под `any` эта несостыковка не была видна вообще.
+    if (rules !== undefined) updateData.rules = rules ?? ''
 
     if (Object.keys(updateData).length > 0) {
       const updated = await prisma.server.update({

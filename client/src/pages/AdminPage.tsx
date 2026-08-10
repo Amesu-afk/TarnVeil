@@ -319,9 +319,6 @@ export default function AdminPage() {
     }
   }, [token, user.isAdmin, tab])
 
-  // Не админ — на главную (на случай прямого захода по /#/admin)
-  if (!user.isAdmin) return <Navigate to="/" replace />
-
   async function doBan() {
     if (!banTarget || banBusy) return
     setBanBusy(true)
@@ -468,6 +465,16 @@ export default function AdminPage() {
       })
     return () => { cancelled = true }
   }, [recoverBackup, escrowKey, issuedCode, presetCode])
+
+  // Не админ — на главную (на случай прямого захода по /#/admin).
+  //
+  // Выход обязан стоять НИЖЕ всех хуков. Раньше он был сразу после загрузки данных,
+  // а два useEffect объявлялись после него: пока прав хватало, рендер шёл по полному
+  // списку хуков, но в момент снятия прав на живой странице React получал на два хука
+  // меньше и падал с «Rendered fewer hooks than expected» — вместо перехода на главную
+  // пользователь увидел бы сломанный экран. Сами эффекты ниже безопасны и без прав:
+  // они завязаны на accessTarget/recoverBackup, а те у неадмина пусты.
+  if (!user.isAdmin) return <Navigate to="/" replace />
 
   // Назад к выбору сценария: пока ничего не сделано, вернуться должно быть можно —
   // администратор нередко понимает, что нужен другой путь, уже открыв первый.

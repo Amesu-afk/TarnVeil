@@ -1,4 +1,4 @@
-import type { Server } from 'socket.io'
+import type { Server, Socket } from 'socket.io'
 import { prisma } from '../lib/prisma'
 import { verifyToken } from '../lib/auth'
 import { setIO, setRealtimeVoiceHandlers } from '../lib/realtime'
@@ -24,6 +24,63 @@ import { cleanupCallsOnDisconnect, deliverPendingCall, registerCallHandlers } fr
 import { registerDirectMessageHandlers } from './directMessages'
 import { registerGroupDmHandlers } from './groupDirectMessages'
 
+// Отказ в подключении с причиной, понятной клиенту (её текст разбирает lib/socket.ts:
+// 'banned' и 'password_change_required' он показывает отдельными экранами). Всё
+// остальное, что вылетит из проверки, — это уже сбой, а не отказ.
+class SocketAuthError extends Error {}
+
+// Проверка JWT и состояния учётной записи для нового соединения. Вынесена из io.use,
+// чтобы сам обработчик остался синхронным: io.use ждёт void, и async-функция отдавала
+// бы ему промис, отклонение которого никто не обрабатывает. Так и было — сбой БД
+// посреди проверки означал, что next() не позовут ВООБЩЕ: клиент висел бы на
+// подключении без ошибки и без соединения, а сам reject уходил бы в unhandledRejection
+// и ронял процесс. Для обработчиков событий такая защита давно стоит (см. `on` ниже),
+// а вход в систему оставался без неё.
+async function authenticateSocket(socket: Socket): Promise<void> {
+  const token = socket.handshake.auth?.token as string | undefined
+  const user = token ? verifyToken(token) : null
+  if (!user) throw new SocketAuthError('unauthorized')
+  const db = await prisma.user.findUnique({
+    where: { id: user.userId },
+    select: {
+      displayName: true,
+      avatarUrl: true,
+      statusText: true,
+      isGlobalAdmin: true,
+      bannedAt: true,
+      bannedUntil: true,
+      sessionVersion: true,
+      mustChangePassword: true
+    }
+  })
+  if (!db) throw new SocketAuthError('unauthorized')
+  // Бан проверяем раньше sessionVersion — бан тоже увеличивает версию (admin.ts),
+  // иначе забаненный всегда получал бы неспецифичный unauthorized вместо banned.
+  // Забаненный не подключается к реальному времени (чат/голос/звонки)
+  if (banActive(db)) throw new SocketAuthError('banned')
+  // Токен отозван (бан уже отловлен выше; тут — смена пароля после выпуска токена)
+  if ((user.sessionVersion ?? 0) !== db.sessionVersion) throw new SocketAuthError('unauthorized')
+  if (db.mustChangePassword) throw new SocketAuthError('password_change_required')
+  // Сессию этого устройства могли завершить из настроек на другом устройстве.
+  // Токены без sid выпущены до появления сессий — их пропускаем как раньше.
+  if (user.sid) {
+    const session = await prisma.session.findUnique({ where: { id: user.sid }, select: { userId: true } })
+    if (!session || session.userId !== user.userId) throw new SocketAuthError('unauthorized')
+  }
+  socket.data.user = { ...user, isGlobalAdmin: db.isGlobalAdmin } satisfies SocketUser
+  socket.data.displayName = db?.displayName || user.username
+  socket.data.avatarUrl = db?.avatarUrl ?? null
+  socket.data.statusText = db?.statusText ?? null
+  // JWT живёт 7 дней (auth.ts), а сокет иначе жил бы вечно и с протухшим токеном.
+  // По истечении рвём соединение — клиент перепроверит сессию через /auth/me (lib/socket.ts)
+  // и уйдёт на экран входа. Дальше ~24.8 дней setTimeout не умеет — такой таймер не ставим.
+  const ttlMs = user.exp ? user.exp * 1000 - Date.now() : 0
+  if (ttlMs > 0 && ttlMs <= 0x7fffffff) {
+    const expiryTimer = setTimeout(() => socket.disconnect(true), ttlMs)
+    socket.on('disconnect', () => clearTimeout(expiryTimer))
+  }
+}
+
 // Сборка сокет-слоя: аутентификация, общая обвязка соединения и раздача событий
 // по доменным модулям. Сама логика событий живёт в них, здесь только проводка.
 export function setupSocket(io: Server) {
@@ -37,50 +94,18 @@ export function setupSocket(io: Server) {
 
   // Аутентификация сокета: клиент передаёт JWT в handshake.auth.token.
   // Заодно достаём ник для отображения из БД (в токене его нет).
-  io.use(async (socket, next) => {
-    const token = socket.handshake.auth?.token as string | undefined
-    const user = token ? verifyToken(token) : null
-    if (!user) return next(new Error('unauthorized'))
-    const db = await prisma.user.findUnique({
-      where: { id: user.userId },
-      select: {
-        displayName: true,
-        avatarUrl: true,
-        statusText: true,
-        isGlobalAdmin: true,
-        bannedAt: true,
-        bannedUntil: true,
-        sessionVersion: true,
-        mustChangePassword: true
+  io.use((socket, next) => {
+    authenticateSocket(socket).then(
+      () => next(),
+      (e: unknown) => {
+        // Ожидаемый отказ несёт причину, понятную клиенту. Всё прочее — сбой (чаще
+        // всего БД): в лог, а наружу нейтральное unauthorized, чтобы не подсказывать
+        // подключающемуся, что именно у нас сломалось.
+        if (e instanceof SocketAuthError) return next(new Error(e.message))
+        console.error('socket auth:', e)
+        next(new Error('unauthorized'))
       }
-    })
-    if (!db) return next(new Error('unauthorized'))
-    // Бан проверяем раньше sessionVersion — бан тоже увеличивает версию (admin.ts),
-    // иначе забаненный всегда получал бы неспецифичный unauthorized вместо banned.
-    // Забаненный не подключается к реальному времени (чат/голос/звонки)
-    if (banActive(db)) return next(new Error('banned'))
-    // Токен отозван (бан уже отловлен выше; тут — смена пароля после выпуска токена)
-    if ((user.sessionVersion ?? 0) !== db.sessionVersion) return next(new Error('unauthorized'))
-    if (db.mustChangePassword) return next(new Error('password_change_required'))
-    // Сессию этого устройства могли завершить из настроек на другом устройстве.
-    // Токены без sid выпущены до появления сессий — их пропускаем как раньше.
-    if (user.sid) {
-      const session = await prisma.session.findUnique({ where: { id: user.sid }, select: { userId: true } })
-      if (!session || session.userId !== user.userId) return next(new Error('unauthorized'))
-    }
-    socket.data.user = { ...user, isGlobalAdmin: db.isGlobalAdmin } satisfies SocketUser
-    socket.data.displayName = db?.displayName || user.username
-    socket.data.avatarUrl = db?.avatarUrl ?? null
-    socket.data.statusText = db?.statusText ?? null
-    // JWT живёт 7 дней (auth.ts), а сокет иначе жил бы вечно и с протухшим токеном.
-    // По истечении рвём соединение — клиент перепроверит сессию через /auth/me (lib/socket.ts)
-    // и уйдёт на экран входа. Дальше ~24.8 дней setTimeout не умеет — такой таймер не ставим.
-    const ttlMs = user.exp ? user.exp * 1000 - Date.now() : 0
-    if (ttlMs > 0 && ttlMs <= 0x7fffffff) {
-      const expiryTimer = setTimeout(() => socket.disconnect(true), ttlMs)
-      socket.on('disconnect', () => clearTimeout(expiryTimer))
-    }
-    next()
+    )
   })
 
   io.on('connection', (socket) => {
@@ -123,7 +148,9 @@ export function setupSocket(io: Server) {
     // изменения структуры), которые рассылает emitToServer
     prisma.membership
       .findMany({ where: { userId: user.userId }, select: { serverId: true } })
-      .then((ms) => ms.forEach((m) => socket.join(`server:${m.serverId}`)))
+      .then((ms) => {
+        ms.forEach((m) => void socket.join(`server:${m.serverId}`))
+      })
       .catch(() => {})
 
     enterPresence(ctx)

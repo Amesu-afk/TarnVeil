@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify'
+import type { Prisma } from '@prisma/client'
 import { prisma } from '../lib/prisma'
 import { emitToUser } from '../lib/realtime'
 import { requireActiveUser } from '../lib/requireActiveUser'
@@ -195,7 +196,8 @@ export async function groupDmRoutes(app: FastifyInstance) {
     if (!group) return reply.code(404).send({ error: 'Группа не найдена' })
     if (group.ownerId !== user.userId) return reply.code(403).send({ error: 'Только владелец может изменять группу' })
 
-    const updateData: any = {}
+    // Тип от Prisma, а не any — см. тот же приём в communities.ts.
+    const updateData: Prisma.GroupDmUpdateInput = {}
     if (typeof name === 'string') {
       const cleanName = name.trim().slice(0, 50)
       if (cleanName.length >= 2) updateData.name = cleanName

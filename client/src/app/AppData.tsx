@@ -19,8 +19,6 @@ import { setTabBadge } from '../lib/tabBadge'
 import {
   appIsInFocus,
   desktopNotificationsAvailable,
-  hideDesktopToast,
-  onDesktopToastAction,
   showDesktopToast,
 } from '../lib/desktopNotifications'
 import { useAppCtx } from './AppContext'
@@ -91,6 +89,12 @@ export interface DMReactionSummary {
 // Что за строка в переписке: обычное сообщение или системная отметка о пропущенном
 // звонке. Старые серверы поля не присылают — отсутствие значения читаем как 'text'.
 export type DMKind = 'text' | 'missed_call'
+
+// Как показывать пользователя: заданное мной прозвище, иначе его имя. Тип вынесен
+// отдельно, потому что нужен и самой функции, и ref'у для обработчиков сокета.
+export type NameOf = (
+  u?: { id?: string; userId?: string; username?: string; displayName?: string | null } | null
+) => string
 
 export interface DMMessage {
   id: string
@@ -356,6 +360,13 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const onLogoutRef = useRef(onLogout)
   onLogoutRef.current = onLogout
 
+  // Имя собеседника нужно обработчикам сокета, а те подписываются ОДИН раз: их эффект
+  // не зависит от nicknames, иначе каждое переименование рвало бы подписку. Поэтому
+  // сам nameOf (он ниже, потому что читает nicknames) отдаём через ref — без него
+  // плашка на десктопе показывала бы имя, известное на момент подписки, и уже
+  // переименованный контакт приходил бы под старым.
+  const nameOfRef = useRef<NameOf>(() => 'Пользователь')
+
   // Относительные подписи «был 3 мин назад» должны идти сами, даже если в чате
   // больше ничего не происходит и React не получает других обновлений состояния.
   useEffect(() => {
@@ -587,7 +598,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
             void showDesktopToast({
               id: m.id,
               userId: other.id,
-              name: nameOf(other),
+              name: nameOfRef.current(other),
               avatarUrl: other.avatarUrl ?? null,
               text,
             })
@@ -890,14 +901,20 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   }, [voiceState])
   const voiceChannelOf = useCallback((id: string): string | null => voiceByUser.get(id) || null, [voiceByUser])
 
-  const nameOf = useCallback(
-    (u?: { id?: string; userId?: string; username?: string; displayName?: string | null } | null): string => {
+  const nameOf = useCallback<NameOf>(
+    (u) => {
       if (!u) return 'Пользователь'
       const id = u.id ?? u.userId
       return (id ? nicknames[id] : undefined) || u.displayName || u.username || 'Пользователь'
     },
     [nicknames]
   )
+
+  // Держим ref в ногу с актуальным nameOf — им пользуются обработчики сокета,
+  // подписанные один раз (см. nameOfRef выше).
+  useEffect(() => {
+    nameOfRef.current = nameOf
+  }, [nameOf])
 
   // Оптимистично переключаем сразу; запрос к серверу — в фоне. Ответный favorites_update
   // прилетит и на этот же таб (лишний, но безобидный refetchFavorites — Set уже совпадает).
