@@ -2147,6 +2147,12 @@ button:is(
 .ui-modal-overlay.avatar-crop-overlay {
   z-index: 230;
 }
+/* Подтверждение выхода из гостевого аккаунта — по той же причине: его открывает
+   кнопка «Выйти из аккаунта» ВНУТРИ настроек, и под их оверлеем гость не видит
+   диалога, а нажатие уходит в лист настроек. */
+.ui-modal-overlay.guest-logout-overlay {
+  z-index: 230;
+}
 .settings-layout {
   display: flex;
   gap: var(--sp-5);
@@ -2249,6 +2255,11 @@ button:is(
     border: 0;
     border-radius: 0;
     padding: calc(var(--sp-4) + env(safe-area-inset-top)) var(--sp-4) 0;
+    /* Обрезаем ЗДЕСЬ, а не на .settings-layout: клип по краю экрана даёт вкладкам
+       и содержимому выйти в поля окна своими отрицательными margin. Раньше клип
+       стоял по колонке содержимого, и подсветка кнопок у правого края срезалась
+       ровно по букве — выглядело как «кнопка заехала за пределы». */
+    overflow-x: clip;
   }
   /* Крестик закрывают пальцем, а не курсором: 40×40 вместо 30×30 */
   .settings-modal .ui-modal-x {
@@ -2264,9 +2275,10 @@ button:is(
   .settings-layout {
     flex-direction: column;
     gap: var(--sp-3);
-    /* Полоса вкладок выходит за отступы окна отрицательными полями — обрезаем её
-       по колонке, иначе экран получает лишние 16px горизонтальной прокрутки. */
-    overflow-x: clip;
+    /* Полоса вкладок и содержимое выходят за отступы окна отрицательными полями;
+       обрезает их сам лист (см. .settings-modal выше), иначе экран получал бы
+       лишние 16px горизонтальной прокрутки. */
+    overflow-x: visible;
   }
   /* Навигация — горизонтальная полоса от края до края экрана (отрицательные поля
      гасят отступ окна). Семь вкладок вдвое шире экрана, поэтому края затухают:
@@ -2283,6 +2295,10 @@ button:is(
     padding: 0 var(--sp-8) 2px var(--sp-4);
     scrollbar-width: none;
     scroll-snap-type: x proximity;
+    /* Без этого доводка примагничивает вкладку к КРАЮ полосы, а не к её отступу:
+       полоса сама подкручивалась на 16px, и активная «Профиль» при открытии
+       уезжала под левое затухание — читалось как обрезанная вкладка. */
+    scroll-padding-left: var(--sp-4);
     /* Префикс — ради WebView старых Android: без него затухания просто не будет */
     -webkit-mask-image: linear-gradient(
       90deg,
@@ -2329,9 +2345,55 @@ button:is(
   .settings-head p {
     margin: 0;
   }
+  /* Колонка содержимого раздвинута в поля окна отрицательными полями, а сами
+     элементы возвращены на место внутренним отступом. Разница в 16px — воздух
+     для теней и подсветки кнопок, стоящих вплотную к правому краю. */
   .settings-content {
-    padding-right: 0;
-    padding-bottom: calc(var(--sp-6) + env(safe-area-inset-bottom));
+    margin: 0 calc(var(--sp-4) * -1);
+    padding: 0 var(--sp-4) calc(var(--sp-6) + env(safe-area-inset-bottom));
+  }
+
+  /* Разделы идут сплошным потоком «метка — контрол — подсказка», и на узком
+     экране они сливались в одну простыню. Линия перед каждой следующей меткой
+     разбивает её на читаемые блоки без единой правки разметки. */
+  .settings-panel > .settings-label:not(:first-child) {
+    margin-top: var(--sp-5);
+    padding-top: var(--sp-4);
+    border-top: 1px solid var(--line);
+  }
+
+  /* Пальцем в кнопку высотой 31px рядом с полем в 39px попадать неудобно, да и
+     разнобой высот в строке выглядит неряшливо. Тянем всё в строке на высоту поля. */
+  .settings-row {
+    align-items: stretch;
+  }
+  .settings-row .primary.small,
+  .settings-row .btn-danger.small,
+  .settings-row .ghost-btn {
+    height: auto;
+    min-height: 40px;
+    padding: 0 var(--sp-4);
+    border-radius: var(--r-sm);
+    font-size: var(--fs-base);
+  }
+  .settings-login {
+    align-items: stretch;
+  }
+  .settings-login .ghost-btn {
+    height: auto;
+    min-height: 40px;
+  }
+  .settings-login-value,
+  .settings-login-hidden {
+    display: flex;
+    align-items: center;
+  }
+
+  /* Кнопкам под аватаром разрешаем перенос: «Загрузить картинку» и «Убрать» в одну
+     строку на 390px не влезают. Самого блока это касается только там, где ещё
+     жива общая раскладка — телефонный «Профиль» рисуется отдельно (.prof-m). */
+  .settings-av-actions {
+    flex-wrap: wrap;
   }
 }
 .settings-panel {
@@ -2347,6 +2409,195 @@ button:is(
 .settings-av-actions {
   display: flex;
   gap: var(--sp-2);
+}
+/* ===== Телефонный «Профиль» (SettingsModal, ветка narrow) =====
+   Рисуется только в узкой раскладке, поэтому без @media: на десктопе разметка
+   .prof-m просто не рендерится. Порог — SETTINGS_NARROW_QUERY в SettingsModal. */
+.prof-m {
+  gap: var(--sp-4);
+}
+/* Шапка: аватар, имя с подписью, действие с картинкой справа. */
+.prof-m-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-2) 0 var(--sp-1);
+}
+.prof-m-id {
+  flex: 1;
+  min-width: 0;
+}
+.prof-m-name {
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  color: var(--text-bright);
+  overflow-wrap: anywhere;
+}
+.prof-m-sub {
+  margin-top: 2px;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.prof-m-head-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.prof-m-edit {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--brand);
+  border-radius: var(--r-pill);
+  color: var(--brand);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  background: transparent;
+}
+.prof-m-edit:disabled {
+  opacity: 0.6;
+}
+.prof-m-remove {
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  background: transparent;
+}
+
+/* Раздел — карточка с заголовком-иконкой, внутри ячейки-поля. */
+.prof-m-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+}
+.prof-m-card-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0 0 2px;
+  font-size: var(--fs-base);
+  font-weight: 600;
+  color: var(--text-bright);
+}
+.prof-m-card-head svg {
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+/* Ячейка: мелкая подпись сверху, значение снизу, действие справа. */
+.prof-m-cell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 var(--sp-2);
+  padding: 10px var(--sp-3);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+}
+.prof-m-cell-label {
+  grid-column: 1;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+.prof-m-cell-value,
+.prof-m-cell-input {
+  grid-column: 1;
+  min-width: 0;
+  margin-top: 2px;
+  font-size: var(--fs-base);
+  color: var(--text-bright);
+  overflow-wrap: anywhere;
+}
+/* Поле имени редактируется прямо в ячейке — рамку и фон даёт сама ячейка. */
+.prof-m-cell-input {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  outline: none;
+  font-family: inherit;
+}
+.prof-m-cell-act {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: var(--r-sm);
+  color: var(--text-muted);
+  background: transparent;
+}
+.prof-m-cell-act:hover {
+  color: var(--text-bright);
+  background: var(--surface);
+}
+.prof-m-status {
+  padding: 12px var(--sp-3);
+  border: 0;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  color: var(--text-bright);
+  font-size: var(--fs-base);
+  font-family: inherit;
+  outline: none;
+}
+.prof-m-status:focus {
+  box-shadow: inset 0 0 0 1px var(--brand);
+}
+/* Плитки готовых статусов: иконка сверху, короткая подпись снизу, все равной
+   ширины. Четыре в ряд помещаются от 320px — ниже этого не поддерживаем. */
+.prof-m-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.prof-m-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 10px 4px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  transition: background 0.14s, color 0.14s;
+}
+.prof-m-tile.active {
+  background: var(--brand);
+  color: var(--brand-contrast);
+}
+.prof-m-save {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  min-height: 50px;
+  margin-top: var(--sp-1);
+  border-radius: var(--r-md);
+  background: var(--brand-grad);
+  color: #fff;
+  font-size: var(--fs-md);
+  font-weight: 700;
+}
+.prof-m-save:disabled {
+  opacity: 0.45;
+}
+
+/* Быстрые статусы («Играю», «Слушаю музыку»…). Был безымянный div на инлайновых
+   стилях — класс нужен, чтобы мобильная вёрстка могла собрать его в блок. */
+.settings-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: var(--sp-2);
 }
 
 /* Редактор аватара и обложки перед загрузкой. */

@@ -4,22 +4,29 @@ import { useEffect, useState } from 'react'
 // оболочки (AppShell) и CSS-правила (.app-root.mobile) всегда совпадали.
 export const MOBILE_QUERY = '(max-width: 768px)'
 
-// Реактивно сообщает, узкий ли сейчас экран (телефон / Capacitor / узкое окно).
-// На десктопе вернёт false — старый интерфейс не меняется.
-export function useIsMobile(): boolean {
-  const [isMobile, setIsMobile] = useState<boolean>(
-    () => typeof window !== 'undefined' && window.matchMedia(MOBILE_QUERY).matches
+// Реактивно сообщает, выполняется ли медиазапрос. Нужен там, где размер задаётся
+// из JS (инлайновым стилем) и CSS-правилом его не перебить: тогда порог обязан
+// совпасть с тем, что стоит в @media, иначе раскладка и размеры разъедутся.
+export function useMediaQuery(query: string): boolean {
+  const [matches, setMatches] = useState<boolean>(
+    () => typeof window !== 'undefined' && window.matchMedia(query).matches
   )
 
   useEffect(() => {
-    const mql = window.matchMedia(MOBILE_QUERY)
-    const onChange = () => setIsMobile(mql.matches)
+    const mql = window.matchMedia(query)
+    const onChange = () => setMatches(mql.matches)
     onChange()
     mql.addEventListener('change', onChange)
     return () => mql.removeEventListener('change', onChange)
-  }, [])
+  }, [query])
 
-  return isMobile
+  return matches
+}
+
+// Реактивно сообщает, узкий ли сейчас экран (телефон / Capacitor / узкое окно).
+// На десктопе вернёт false — старый интерфейс не меняется.
+export function useIsMobile(): boolean {
+  return useMediaQuery(MOBILE_QUERY)
 }
 
 // Портал-цель для мобильной кнопки «Панель»: сам элемент #community-mobile-actions

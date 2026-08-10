@@ -49,6 +49,7 @@ import {
 import { createVoiceLeveler, type VoiceLeveler } from '../lib/voiceLeveler'
 import { createComfortNoise, type ComfortNoise } from '../lib/comfortNoise'
 import { useAndroidUpdate } from '../components/AndroidUpdatePrompt'
+import { useMediaQuery } from '../lib/useIsMobile'
 
 // Лестница по силе: чем правее, тем чище звук и тем дороже он обходится.
 const NOISE_MODES: { value: NoiseSuppressionMode; label: string }[] = [
@@ -83,6 +84,20 @@ interface ServerBuild {
   commit: string | null
   startedAt: string
 }
+
+// Порог мобильной раскладки настроек. ОБЯЗАН совпадать с @media в shell.css:
+// там настройки превращаются в полноэкранный лист, а здесь по нему выбирается
+// размер аватара (он задаётся инлайновым стилем, и CSS-правило его не перебьёт).
+const SETTINGS_NARROW_QUERY = '(max-width: 640px)'
+
+// Готовые статусы. Значение — то, что увидят другие (с эмодзи, как было), подпись —
+// короткая, под плитку на телефоне; на десктопе плиток нет и показывается значение.
+const STATUS_PRESETS = [
+  { value: '🎮 Играю', label: 'Играю', icon: 'play' },
+  { value: '🎧 Слушаю музыку', label: 'Музыка', icon: 'headphones' },
+  { value: '💻 Работаю', label: 'Работаю', icon: 'monitor' },
+  { value: '😴 Отдыхаю', label: 'Отдыхаю', icon: 'sun' },
+]
 
 type SettingsTab = 'profile' | 'voice' | 'notifications' | 'privacy' | 'updates' | 'about' | 'account'
 
@@ -135,6 +150,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
   const voice = useVoiceCtx()
   const androidUpdate = useAndroidUpdate()
   const desktopUpdate = useDesktopUpdate()
+  const narrow = useMediaQuery(SETTINGS_NARROW_QUERY)
   const nav = useNavigate()
   // Должно совпадать с TarnMedia: мобильный Chrome на Android тоже использует
   // прямую дорожку микрофона, хотя Capacitor там сообщает platform = web.
@@ -144,6 +160,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
   const [tab, setTab] = useState<SettingsTab>(initialTab ?? 'profile')
 
   const [nick, setNick] = useState(user.displayName || '')
+  const [profileBusy, setProfileBusy] = useState(false)
   const [statusDraft, setStatusDraft] = useState(() => statusOf(user.id) || '')
   const [msg, setMsg] = useState('')
   const [avatarBusy, setAvatarBusy] = useState(false)
@@ -231,6 +248,11 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
   function switchTab(next: SettingsTab) {
     setTab(next)
     setMsg('')
+    // Логин прячем обратно: он раскрывается только по явному нажатию, и уход на
+    // другую вкладку — конец этого «сеанса показа». Иначе раскрытым он оставался
+    // до самого закрытия настроек, хотя показать его просили один раз.
+    setLoginRevealed(false)
+    setLoginCopied(false)
   }
 
   // У APK и десктопной оболочки версия своя (её знает нативная часть), у веба — вшитая
@@ -355,6 +377,31 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
       setMsg('Имя сохранено ✓')
     } catch (e) {
       setMsg(e instanceof Error ? e.message : 'Не удалось сохранить имя')
+    }
+  }
+
+  // Телефонный «Профиль» сохраняется одной кнопкой внизу вместо кнопки у каждого
+  // поля. Шлём только то, что реально изменилось: иначе одно нажатие всегда уходило
+  // бы двумя запросами и перезаписывало статус, которого никто не трогал.
+  const nickChanged = nick.trim() !== (user.displayName || '')
+  const statusChanged = statusDraft.trim() !== (statusOf(user.id) || '')
+  const profileDirty = nickChanged || statusChanged
+
+  async function saveProfile() {
+    if (!profileDirty || profileBusy) return
+    setProfileBusy(true)
+    setMsg('')
+    try {
+      if (nickChanged) {
+        const d = await api.changeDisplayName(nick.trim(), token)
+        onUserUpdate(d.user)
+      }
+      if (statusChanged) await setStatus(statusDraft.trim())
+      setMsg('Изменения сохранены ✓')
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : 'Не удалось сохранить изменения')
+    } finally {
+      setProfileBusy(false)
     }
   }
 
@@ -931,12 +978,128 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
         </nav>
 
         <div className="settings-content">
-          <header className="settings-head">
-            <h3>{activeMeta.label}</h3>
-            <p>{activeMeta.sub}</p>
-          </header>
+          {/* На телефонном «Профиле» шапка не нужна: заголовок там и так скрыт
+              (его дублирует подсвеченная вкладка), а подпись «Как вас видят другие»
+              ничего не добавляет к аватару с именем прямо под ней. У остальных
+              разделов подпись остаётся единственной поясняющей строкой. */}
+          {!(narrow && tab === 'profile') && (
+            <header className="settings-head">
+              <h3>{activeMeta.label}</h3>
+              <p>{activeMeta.sub}</p>
+            </header>
+          )}
 
-          {tab === 'profile' && (
+          {/* Телефонный «Профиль» — отдельная раскладка: шапка с аватаром, разделы
+              карточками и одна кнопка сохранения внизу. Десктопная версия ниже
+              оставлена как была: узкая раскладка её не касается, и наоборот. */}
+          {tab === 'profile' && narrow && (
+            <div className="settings-panel prof-m">
+              <input ref={avatarInput} type="file" accept="image/*" style={{ display: 'none' }} onChange={pickAvatar} />
+
+              <div className="prof-m-head">
+                <ExpandableAvatar name={user.displayName || user.username} url={user.avatarUrl} size={72} />
+                <div className="prof-m-id">
+                  <div className="prof-m-name">{user.displayName || user.username}</div>
+                  {user.isGuest && <div className="prof-m-sub">Гостевой аккаунт</div>}
+                </div>
+                <div className="prof-m-head-actions">
+                  <button
+                    type="button"
+                    className="prof-m-edit"
+                    onClick={() => avatarInput.current?.click()}
+                    disabled={avatarBusy}
+                  >
+                    <Icon name="edit" size={15} />
+                    {avatarBusy ? 'Загрузка…' : 'Изменить'}
+                  </button>
+                  {/* Удаление аватара в макете не нарисовано, но терять его нельзя:
+                      иначе поставленную картинку с телефона уже не снять. */}
+                  {user.avatarUrl && (
+                    <button type="button" className="prof-m-remove" onClick={removeAvatar} disabled={avatarBusy}>
+                      Убрать
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <section className="prof-m-card">
+                <h4 className="prof-m-card-head">
+                  <Icon name="friends" size={17} /> Личные данные
+                </h4>
+                <div className="prof-m-cell">
+                  <label className="prof-m-cell-label" htmlFor="prof-m-nick">
+                    Отображаемое имя
+                  </label>
+                  <input
+                    id="prof-m-nick"
+                    className="prof-m-cell-input"
+                    value={nick}
+                    onChange={(e) => setNick(e.target.value)}
+                    placeholder={user.username}
+                    maxLength={32}
+                  />
+                </div>
+                <div className="prof-m-cell">
+                  <span className="prof-m-cell-label">Ваш логин</span>
+                  <span className="prof-m-cell-value">{loginRevealed ? user.username : 'Логин скрыт'}</span>
+                  <button
+                    type="button"
+                    className="prof-m-cell-act"
+                    aria-label="Показать и скопировать логин"
+                    onClick={async () => {
+                      const ok = await copyText(user.username)
+                      setLoginRevealed(true)
+                      setLoginCopied(ok)
+                      if (!ok) setMsg('Не удалось скопировать — выделите логин и скопируйте вручную')
+                    }}
+                  >
+                    <Icon name={loginCopied ? 'check' : 'copy'} size={18} />
+                  </button>
+                </div>
+              </section>
+
+              <section className="prof-m-card">
+                <h4 className="prof-m-card-head">
+                  <Icon name="smile" size={17} /> Статус
+                </h4>
+                <input
+                  className="prof-m-status"
+                  value={statusDraft}
+                  onChange={(e) => setStatusDraft(e.target.value)}
+                  placeholder="Чем занят?"
+                  maxLength={80}
+                />
+                <div className="prof-m-tiles">
+                  {STATUS_PRESETS.map((p) => (
+                    <button
+                      key={p.value}
+                      type="button"
+                      className={cx('prof-m-tile', statusDraft === p.value && 'active')}
+                      // Повторное нажатие снимает выбор — это и есть «очистить»,
+                      // отдельной кнопки для него в макете нет.
+                      onClick={() => setStatusDraft(statusDraft === p.value ? '' : p.value)}
+                      aria-pressed={statusDraft === p.value}
+                    >
+                      <Icon name={p.icon} size={20} />
+                      <span>{p.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </section>
+
+              <button
+                type="button"
+                className="prof-m-save"
+                onClick={() => void saveProfile()}
+                disabled={!profileDirty || profileBusy}
+              >
+                <Icon name="check" size={18} />
+                {profileBusy ? 'Сохраняем…' : 'Сохранить изменения'}
+              </button>
+            </div>
+          )}
+
+          {tab === 'profile' && !narrow && (
             <div className="settings-panel">
               <label className="settings-label">Аватар</label>
               <div className="settings-av-wrap">
@@ -1015,10 +1178,10 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                   Сохранить
                 </button>
               </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
-                {['🎮 Играю', '🎧 Слушаю музыку', '💻 Работаю', '😴 Отдыхаю'].map((p) => (
-                  <button type="button" key={p} className="ghost-btn" onClick={() => setStatusDraft(p)}>
-                    {p}
+              <div className="settings-chips">
+                {STATUS_PRESETS.map((p) => (
+                  <button type="button" key={p.value} className="ghost-btn" onClick={() => setStatusDraft(p.value)}>
+                    {p.value}
                   </button>
                 ))}
                 <button
