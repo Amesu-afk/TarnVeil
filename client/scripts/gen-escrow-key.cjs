@@ -4,7 +4,7 @@
 //   node client/scripts/gen-escrow-key.cjs
 //
 // Открытая половина печатается в консоль — её надо вписать в
-// client/src/lib/escrowKey.ts и пересобрать клиент. Она не секретна.
+// client/src/lib/crypto/escrowKey.ts и пересобрать клиент. Она не секретна.
 //
 // Закрытая половина пишется в файл рядом (по умолчанию tarnveil-escrow.key) и
 // НЕ ДОЛЖНА попадать ни в git, ни на VPS, ни в браузер обычного пользователя.
@@ -39,7 +39,7 @@ async function main() {
 
   console.log('Закрытая половина сохранена:', out)
   console.log('  ХРАНИТЬ ОФЛАЙН. Не коммитить, не класть на сервер, не терять.\n')
-  console.log('Открытую половину вписать в client/src/lib/escrowKey.ts:\n')
+  console.log('Открытую половину вписать в client/src/lib/crypto/escrowKey.ts:\n')
   console.log(`export const ADMIN_ESCROW_PUBLIC_KEY = '${publicKey}'\n`)
 }
 
