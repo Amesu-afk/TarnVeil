@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useAppCtx } from '../app/AppContext'
-import { useAppData } from '../app/AppData'
+import { useLastSeenLabel } from '../app/AppData'
 import PageShell from '../components/ui/PageShell'
 import Modal from '../components/ui/Modal'
 import Avatar from '../components/ui/Avatar'
@@ -207,7 +207,7 @@ type Tab = 'overview' | 'users' | 'communities' | 'reports' | 'audit' | 'announc
 // Админ-панель: единое «пространство» для модерации платформы (только для администратора).
 export default function AdminPage() {
   const { user, token } = useAppCtx()
-  const { lastSeenLabel } = useAppData()
+  const lastSeenLabel = useLastSeenLabel()
   const [tab, setTab] = useState<Tab>('overview')
   const [stats, setStats] = useState<AdminStats | null>(null)
   const [sys, setSys] = useState<AdminSystem | null>(null)

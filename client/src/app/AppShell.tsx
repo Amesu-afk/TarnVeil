@@ -10,6 +10,7 @@ import IncomingCall from '../shell/IncomingCall'
 import MessageToasts from '../shell/MessageToasts'
 import DesktopToastBridge from '../shell/DesktopToastBridge'
 import { AppDataProvider } from './AppData'
+import { ClockProvider } from './Clock'
 import { UserProfileProvider } from '../components/ui/UserProfile'
 import { VoiceProvider } from './VoiceProvider'
 import { useIsMobile } from '../hooks/useIsMobile'
@@ -34,29 +35,31 @@ export default function AppShell() {
   // диалога или сообщества (там тот же раздел).
   const section = location.pathname.split('/')[1] || 'home'
   return (
-    <AppDataProvider>
-      <VoiceProvider>
-        <UserProfileProvider>
-          <div className={cx('app-root', isMobile && 'mobile')}>
-            {!isMobile && <TopNav />}
-            <GuestBanner />
-            <div className="app-main">
-              <div className="page-fade" key={section}>
-                <Suspense fallback={<div className="center route-loading">Загрузка…</div>}>
-                  <Outlet />
-                </Suspense>
+    <ClockProvider>
+      <AppDataProvider>
+        <VoiceProvider>
+          <UserProfileProvider>
+            <div className={cx('app-root', isMobile && 'mobile')}>
+              {!isMobile && <TopNav />}
+              <GuestBanner />
+              <div className="app-main">
+                <div className="page-fade" key={section}>
+                  <Suspense fallback={<div className="center route-loading">Загрузка…</div>}>
+                    <Outlet />
+                  </Suspense>
+                </div>
               </div>
+              <VoiceBar />
+              <CallBar />
+              <CallScreen />
+              <IncomingCall />
+              <MessageToasts />
+              <DesktopToastBridge />
+              {isMobile && !immersive && <MobileNav />}
             </div>
-            <VoiceBar />
-            <CallBar />
-            <CallScreen />
-            <IncomingCall />
-            <MessageToasts />
-            <DesktopToastBridge />
-            {isMobile && !immersive && <MobileNav />}
-          </div>
-        </UserProfileProvider>
-      </VoiceProvider>
-    </AppDataProvider>
+          </UserProfileProvider>
+        </VoiceProvider>
+      </AppDataProvider>
+    </ClockProvider>
   )
 }

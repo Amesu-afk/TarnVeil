@@ -44,7 +44,7 @@ import {
 import { highlight } from '../lib/highlight'
 import DmAttachmentView from '../components/DmAttachmentView'
 import { useAppCtx } from '../app/AppContext'
-import { useAppData, type Attachment, type DMMessage, type DMReactionSummary, type PersonUser } from '../app/AppData'
+import { useAppData, type Attachment, type DMMessage, type DMReactionSummary, type PersonUser, useLastSeenLabel } from '../app/AppData'
 import { useVoiceCtx } from '../app/VoiceProvider'
 import { useIsMobile } from '../hooks/useIsMobile'
 import { QUICK_REACTIONS } from '../lib/reactions'
@@ -64,7 +64,8 @@ export default function DmPage() {
   const { token, user } = useAppCtx()
   const meId = user.id
   const data = useAppData()
-  const { socket, friends, conversations, online, nameOf, nicknames, sendDm, editDm, deleteDm, markDmRead, setActiveDm, notifyDmTyping, setFriendNickname, favorites, toggleFavorite, removeFriend, deleteDmConversation, statusOf, lastSeenLabel } =
+  const lastSeenLabel = useLastSeenLabel()
+  const { socket, friends, conversations, online, nameOf, nicknames, sendDm, editDm, deleteDm, markDmRead, setActiveDm, notifyDmTyping, setFriendNickname, favorites, toggleFavorite, removeFriend, deleteDmConversation, statusOf } =
     data
   const voice = useVoiceCtx()
   const nav = useNavigate()

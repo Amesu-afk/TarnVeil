@@ -74,11 +74,13 @@ vi.mock('../app/AppContext', () => ({
 }))
 
 vi.mock('../app/AppData', () => ({
+  // Подпись «был недавно» теперь отдельным хуком: она зависит от часов, а те тикают
+  // в своём контексте, чтобы тик не перерисовывал всё приложение (см. app/Clock.tsx).
+  useLastSeenLabel: () => () => 'онлайн',
   useAppData: () => ({
     nameOf: (u: { displayName?: string; username: string }) => u.displayName || u.username,
     conversations: [],
     online: new Set(),
-    lastSeenLabel: () => 'онлайн',
     unreadDms: { 'user-2': 3 },
     friends: [],
     socket: null,

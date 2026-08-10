@@ -7,7 +7,7 @@ import Modal from '../components/ui/Modal'
 import { Icon } from '../components/ui/Icon'
 import { cx } from '../lib/ui'
 import { sortFriendsPinnedFirst } from '../lib/friendSort'
-import { useAppData, type FriendRequest, type PersonUser } from '../app/AppData'
+import { useAppData, type FriendRequest, type PersonUser, useLastSeenLabel } from '../app/AppData'
 import { useVoiceCtx } from '../app/VoiceProvider'
 import { useIsMobile } from '../hooks/useIsMobile'
 import MobileFriends from './mobile/MobileFriends'
@@ -34,6 +34,7 @@ function isFriendsTab(v: unknown): v is Tab {
 
 function DesktopFriends() {
   const data = useAppData()
+  const lastSeenLabel = useLastSeenLabel()
   const voice = useVoiceCtx()
   const nav = useNavigate()
   const location = useLocation()
@@ -174,7 +175,7 @@ function DesktopFriends() {
               {pinned && <Icon name="star" size={13} className="fr-star" />}
             </div>
             <div className={cx('fr-card-status', on && 'online')}>
-              {on ? data.statusOf(f.id) || 'в сети' : data.lastSeenLabel(f.id, f.lastSeenAt)}
+              {on ? data.statusOf(f.id) || 'в сети' : lastSeenLabel(f.id, f.lastSeenAt)}
             </div>
           </div>
         </button>
@@ -201,7 +202,7 @@ function DesktopFriends() {
               {fav && <Icon name="star" size={13} className="fr-star" />}
             </div>
             <div className={cx('fr-row-status', on && 'online')}>
-              {on ? data.statusOf(f.id) || 'в сети' : data.lastSeenLabel(f.id, f.lastSeenAt)}
+              {on ? data.statusOf(f.id) || 'в сети' : lastSeenLabel(f.id, f.lastSeenAt)}
             </div>
           </div>
         </button>
@@ -396,7 +397,7 @@ function DesktopFriends() {
             <ExpandableAvatar name={nameOf(profile)} url={profile.avatarUrl} size={72} online={online.has(profile.id)} />
             <div className="fr-profile-name">{nameOf(profile)}</div>
             <div className={cx('fr-profile-status', online.has(profile.id) && 'online')}>
-              {online.has(profile.id) ? data.statusOf(profile.id) || 'в сети' : data.lastSeenLabel(profile.id, profile.lastSeenAt)}
+              {online.has(profile.id) ? data.statusOf(profile.id) || 'в сети' : lastSeenLabel(profile.id, profile.lastSeenAt)}
             </div>
             <div className="fr-profile-actions">
               <button

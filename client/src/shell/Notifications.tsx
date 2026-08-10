@@ -6,7 +6,7 @@ import { Icon } from '../components/ui/Icon'
 import { formatAgo, formatEventWhen, renderPreview } from '../lib/format'
 import { attachmentPreview } from '../lib/messagePreview'
 import ConversationPreview from '../components/chat/ConversationPreview'
-import { useAppData, type Announcement } from '../app/AppData'
+import { useAppData, useActiveEventReminders, type Announcement } from '../app/AppData'
 
 // Сколько «непрочитанного» висит на колокольчике: входящие заявки в друзья +
 // непрочитанные ЛС + новые сообщения в обсуждениях сообществ + непросмотренные объявления.
@@ -19,9 +19,9 @@ export function useNotifCount(): number {
     unreadDiscussions,
     unseenAnnouncementCount,
     unseenSecurityAlertCount,
-    eventReminders,
   } =
     useAppData()
+  const eventReminders = useActiveEventReminders()
   const unread = Object.values(unreadDms).reduce((a, b) => a + b, 0) + Object.values(unreadGroupDms).reduce((a, b) => a + b, 0)
   const disc = Object.values(unreadDiscussions).reduce((a, d) => a + d.count, 0)
   return incoming.length + unread + disc + unseenAnnouncementCount + unseenSecurityAlertCount + eventReminders.length
@@ -44,13 +44,13 @@ export function NotificationsList({ onClose }: { onClose: () => void }) {
     securityAlerts,
     unseenSecurityAlertCount,
     markSecurityAlertsSeen,
-    eventReminders,
     dismissEventReminder,
     servers,
     nameOf,
     acceptRequest,
     declineRequest,
   } = useAppData()
+  const eventReminders = useActiveEventReminders()
   const unreadConvos = conversations.filter((c) => (unreadDms[c.user.id] || 0) > 0)
   const unreadGroups = groupDms.filter((group) => (unreadGroupDms[group.id] || 0) > 0)
   const unreadDiscList = Object.entries(unreadDiscussions)

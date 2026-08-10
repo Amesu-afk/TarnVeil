@@ -14,7 +14,7 @@ import { cx } from '../../lib/ui'
 import { formatAgo, formatEventWhen, plural, convoTime, greetingWord } from '../../lib/format'
 import ConversationPreview from '../../components/chat/ConversationPreview'
 import { useAppCtx } from '../../app/AppContext'
-import { useAppData, type Conversation, type PersonUser } from '../../app/AppData'
+import { useAppData, type Conversation, type PersonUser, useLastSeenLabel } from '../../app/AppData'
 import { useVoiceCtx } from '../../app/VoiceProvider'
 import { useQuickSearch } from '../../hooks/useQuickSearch'
 import './mobile-ui.css'
@@ -50,7 +50,8 @@ export default function MobileHome() {
   const nav = useNavigate()
   const { user, token } = useAppCtx()
   const voice = useVoiceCtx()
-  const { conversations, unreadDms, online, nameOf, friends, servers, statusOf, lastSeenLabel } = useAppData()
+  const { conversations, unreadDms, online, nameOf, friends, servers, statusOf } = useAppData()
+  const lastSeenLabel = useLastSeenLabel()
 
   const [events, setEvents] = useState<UpcomingEvent[]>([])
   useEffect(() => {

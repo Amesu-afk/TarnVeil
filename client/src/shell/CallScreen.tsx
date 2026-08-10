@@ -8,7 +8,7 @@ import { cx } from '../lib/ui'
 import { formatDuration } from '../lib/format'
 import ConversationPreview from '../components/chat/ConversationPreview'
 import { useAppCtx } from '../app/AppContext'
-import { useAppData, type PersonUser } from '../app/AppData'
+import { useAppData, type PersonUser, useLastSeenLabel } from '../app/AppData'
 import { isAndroidAudioPath, useVoiceCtx } from '../app/VoiceProvider'
 import { useIsMobile } from '../hooks/useIsMobile'
 import { MAX_USER_VOLUME, type NoiseSuppressionMode } from '../lib/audio/audioTuning'
@@ -196,7 +196,8 @@ export default function CallScreen() {
   const v = useVoiceCtx()
   const { user } = useAppCtx()
   const data = useAppData()
-  const { nameOf, conversations, online, lastSeenLabel, unreadDms } = data
+  const lastSeenLabel = useLastSeenLabel()
+  const { nameOf, conversations, online, unreadDms } = data
   const isMobile = useIsMobile()
   const nav = useNavigate()
   const location = useLocation()

@@ -9,7 +9,7 @@ import {
 } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAppCtx } from '../../app/AppContext'
-import { useAppData, type PersonUser } from '../../app/AppData'
+import { useAppData, type PersonUser, useLastSeenLabel } from '../../app/AppData'
 import { useVoiceCtx } from '../../app/VoiceProvider'
 import { copyText, cx } from '../../lib/ui'
 import Avatar from './Avatar'
@@ -33,6 +33,7 @@ export function UserProfileProvider({ children }: { children: ReactNode }) {
   const navigate = useNavigate()
   const { user } = useAppCtx()
   const data = useAppData()
+  const lastSeenLabel = useLastSeenLabel()
   const voice = useVoiceCtx()
   const [profile, setProfile] = useState<PersonUser | null>(null)
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null)
@@ -126,7 +127,7 @@ export function UserProfileProvider({ children }: { children: ReactNode }) {
               </button>
             </div>
             <div className={cx('user-profile-status', online && 'online')}>
-              {online ? data.statusOf(profile.id) || 'в сети' : data.lastSeenLabel(profile.id, profile.lastSeenAt)}
+              {online ? data.statusOf(profile.id) || 'в сети' : lastSeenLabel(profile.id, profile.lastSeenAt)}
             </div>
             {!me && (
               <div className="user-profile-actions">

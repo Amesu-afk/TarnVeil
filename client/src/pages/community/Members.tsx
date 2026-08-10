@@ -9,7 +9,7 @@ import { cx } from '../../lib/ui'
 import { api } from '../../lib/net/api'
 import { plural } from '../../lib/format'
 import { useAppCtx } from '../../app/AppContext'
-import { useAppData, type Community, type PersonUser } from '../../app/AppData'
+import { useAppData, type Community, type PersonUser, useLastSeenLabel } from '../../app/AppData'
 import CmSection from './CmSection'
 
 export default function Members() {
@@ -17,6 +17,7 @@ export default function Members() {
   const nav = useNavigate()
   const { token, user } = useAppCtx()
   const data = useAppData()
+  const lastSeenLabel = useLastSeenLabel()
   const { online, nameOf } = data
   const [q, setQ] = useState('')
   const [menuFor, setMenuFor] = useState<string | null>(null)
@@ -240,7 +241,7 @@ export default function Members() {
                   {role === 'moderator' && <span className="cmu-role mod">Модератор</span>}
                 </div>
                 <div className={cx('cmu-mrow-status', on && 'online')}>
-                  {on ? data.statusOf(m.id) || 'в сети' : data.lastSeenLabel(m.id, m.lastSeenAt)}
+                  {on ? data.statusOf(m.id) || 'в сети' : lastSeenLabel(m.id, m.lastSeenAt)}
                 </div>
               </div>
               {showMenu && (
@@ -313,7 +314,7 @@ export default function Members() {
             <ExpandableAvatar name={nameOf(profile)} url={profile.avatarUrl} size={72} online={online.has(profile.id)} />
             <div className="fr-profile-name">{nameOf(profile)}</div>
             <div className={cx('fr-profile-status', online.has(profile.id) && 'online')}>
-              {online.has(profile.id) ? data.statusOf(profile.id) || 'в сети' : data.lastSeenLabel(profile.id, profile.lastSeenAt)}
+              {online.has(profile.id) ? data.statusOf(profile.id) || 'в сети' : lastSeenLabel(profile.id, profile.lastSeenAt)}
             </div>
             {profile.id !== user.id && (
               <div className="fr-profile-actions">

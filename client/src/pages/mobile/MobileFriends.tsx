@@ -7,7 +7,7 @@ import { Icon } from '../../components/ui/Icon'
 import MobileHeader from '../../shell/MobileHeader'
 import { cx } from '../../lib/ui'
 import { sortFriendsPinnedFirst } from '../../lib/friendSort'
-import { useAppData, type FriendRequest, type PersonUser } from '../../app/AppData'
+import { useAppData, type FriendRequest, type PersonUser, useLastSeenLabel } from '../../app/AppData'
 import { useVoiceCtx } from '../../app/VoiceProvider'
 import './mobile-ui.css'
 import './friends.mobile.css'
@@ -23,9 +23,10 @@ const TILES: { key: Tab; label: string; icon: string }[] = [
 // Мобильный экран «Друзья». Данные и действия общие с десктопом.
 export default function MobileFriends() {
   const data = useAppData()
+  const lastSeenLabel = useLastSeenLabel()
   const voice = useVoiceCtx()
   const nav = useNavigate()
-  const { friends, incoming, outgoing, favorites, online, nameOf, statusOf, lastSeenLabel } = data
+  const { friends, incoming, outgoing, favorites, online, nameOf, statusOf } = data
 
   const [tab, setTab] = useState<Tab>('all')
   const [searchOpen, setSearchOpen] = useState(false)

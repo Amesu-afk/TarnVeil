@@ -22,6 +22,7 @@ import {
   showDesktopToast,
 } from '../lib/platform/desktopNotifications'
 import { useAppCtx } from './AppContext'
+import { useClock } from './Clock'
 
 // Не «попробуйте ещё раз»: повтор ничего не изменит, пока ключа на устройстве нет.
 // И не «войдите заново с паролем» — у гостя пароль случайный, он его не знает.
@@ -290,7 +291,8 @@ interface AppData {
   nicknames: Record<string, string>
   setFriendNickname: (userId: string, value: string) => void
   statusOf: (id: string) => string | null
-  lastSeenLabel: (id: string, fallback?: string | null) => string
+  // Сырое «когда видели» без форматирования; подпись строит useLastSeenLabel.
+  lastSeenAtOf: (id: string, fallback?: string | null) => string | null | undefined
   setStatus: (text: string) => Promise<void>
   reloadGroupDms: () => Promise<void>
 }
@@ -317,7 +319,6 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
 
   const [onlineUsers, setOnlineUsers] = useState<PersonUser[]>([])
   const [lastSeenById, setLastSeenById] = useState<Record<string, string>>({})
-  const [presenceNow, setPresenceNow] = useState(() => Date.now())
   const [voiceState, setVoiceState] = useState<Record<string, VoiceStateMember[]>>({})
   const [friends, setFriends] = useState<PersonUser[]>([])
   const [servers, setServers] = useState<Community[]>([])
@@ -366,13 +367,6 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   // плашка на десктопе показывала бы имя, известное на момент подписки, и уже
   // переименованный контакт приходил бы под старым.
   const nameOfRef = useRef<NameOf>(() => 'Пользователь')
-
-  // Относительные подписи «был 3 мин назад» должны идти сами, даже если в чате
-  // больше ничего не происходит и React не получает других обновлений состояния.
-  useEffect(() => {
-    const timer = window.setInterval(() => setPresenceNow(Date.now()), 30_000)
-    return () => window.clearInterval(timer)
-  }, [])
 
   const loadFriends = useCallback(async () => {
     try {
@@ -532,7 +526,6 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
         if (previous && new Date(previous).getTime() >= new Date(lastSeenAt).getTime()) return prev
         return { ...prev, [id]: lastSeenAt }
       })
-      setPresenceNow(Date.now())
     }
     sock.on('presence_last_seen', onPresenceLastSeen)
     sock.on('voice_state', (st: Record<string, VoiceStateMember[]>) => setVoiceState(st || {}))
@@ -541,7 +534,6 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     // висит подключённым, поэтому пуш сервер шлёт по «нет активного устройства», а не «оффлайн».
     const emitAppState = () => {
       sock.emit('app_state', { foreground: !document.hidden })
-      if (!document.hidden) setPresenceNow(Date.now())
     }
     // Socket.IO не буферизует события, пока соединение ещё не установлено или разорвано.
     // Поэтому синхронизируем серверное состояние после КАЖДОГО connect, включая самый первый:
@@ -878,17 +870,21 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     return m
   }, [friends, conversations, onlineUsers])
   const statusOf = useCallback((id: string): string | null => statuses.get(id) || null, [statuses])
-  const lastSeenLabel = useCallback(
-    (id: string, fallback?: string | null): string => {
+  // Когда человека видели в последний раз: свежее из двух — то, что принёс presence
+  // по сокету, и то, что пришло вместе с самим пользователем. Здесь только ФАКТ,
+  // без форматирования: подпись «был 3 минуты назад» зависит от текущего времени, а
+  // ему тикать внутри этого провайдера нельзя — тик перерисовывал бы всё приложение
+  // (см. Clock.tsx). Готовую подпись отдаёт useLastSeenLabel ниже.
+  const lastSeenAtOf = useCallback(
+    (id: string, fallback?: string | null): string | null | undefined => {
       const realtime = lastSeenById[id]
       const parsedRealtime = realtime ? new Date(realtime).getTime() : 0
       const parsedFallback = fallback ? new Date(fallback).getTime() : 0
       const realtimeAt = Number.isFinite(parsedRealtime) ? parsedRealtime : 0
       const fallbackAt = Number.isFinite(parsedFallback) ? parsedFallback : 0
-      const latest = realtimeAt >= fallbackAt ? realtime : fallback
-      return formatLastSeen(latest, presenceNow)
+      return realtimeAt >= fallbackAt ? realtime : fallback
     },
-    [lastSeenById, presenceNow]
+    [lastSeenById]
   )
 
   // Голос-presence: в каком голосовом канале/звонке сейчас пользователь (из voice_state сокета)
@@ -1323,12 +1319,6 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     }
   }, [unseenAnnouncementCount, token])
 
-  // Показываем только те напоминания, чьё событие ещё не началось: «now» берётся из
-  // тикающего каждую минуту таймера присутствия, так что список гаснет сам.
-  const activeEventReminders = useMemo(
-    () => eventReminders.filter((r) => new Date(r.startAt).getTime() > presenceNow),
-    [eventReminders, presenceNow]
-  )
   const dismissEventReminder = useCallback((eventId: string) => {
     setEventReminders((prev) => prev.filter((r) => r.eventId !== eventId))
   }, [])
@@ -1410,7 +1400,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     unseenSecurityAlertCount,
     markSecurityAlertsSeen,
     unseenAnnouncementCount,
-    eventReminders: activeEventReminders,
+    eventReminders,
     dismissEventReminder,
     markAnnouncementsSeen,
     sendDm,
@@ -1430,7 +1420,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     nicknames,
     setFriendNickname,
     statusOf,
-    lastSeenLabel,
+    lastSeenAtOf,
     setStatus,
     voiceState,
     reloadGroupDms: loadGroupDms,
@@ -1438,4 +1428,30 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   }
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
+}
+
+// Подпись «был 3 минуты назад». Отдельным хуком, а не полем контекста: она зависит
+// от текущего времени, и компонент, который её показывает, обязан перерисовываться
+// раз в полминуты. Раньше тик жил в самом провайдере — и перерисовывал ВСЕ 40+
+// компонентов, читающих AppData, хотя относительное время показывают девять.
+// Теперь на часы подписан только тот, кто позвал этот хук.
+export function useLastSeenLabel(): (id: string, fallback?: string | null) => string {
+  const { lastSeenAtOf } = useAppData()
+  const now = useClock()
+  return useCallback(
+    (id: string, fallback?: string | null) => formatLastSeen(lastSeenAtOf(id, fallback), now),
+    [lastSeenAtOf, now]
+  )
+}
+
+// Напоминания о событиях, которые ещё не начались. Отсев по времени — тоже подписка
+// на часы: список обязан гаснуть сам, даже если ничего больше не происходит. Раньше
+// он считался в провайдере и тянул за собой перерисовку всего приложения.
+export function useActiveEventReminders(): EventReminder[] {
+  const { eventReminders } = useAppData()
+  const now = useClock()
+  return useMemo(
+    () => eventReminders.filter((r) => new Date(r.startAt).getTime() > now),
+    [eventReminders, now]
+  )
 }
