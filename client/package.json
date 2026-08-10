@@ -1,6 +1,6 @@
 {
   "name": "tarnveil-client",
-  "version": "2.5.0",
+  "version": "2.5.1",
   "description": "TarnVeil — мессенджер: сообщества, голосовые комнаты и личные сообщения",
   "author": "TarnVeil",
   "private": true,
@@ -20,7 +20,7 @@
     "gtcrn:assets": "node scripts/fetch-gtcrn-assets.mjs",
     "gtcrn:benchmark": "node scripts/benchmark-smart-audio.mjs",
     "dist:win": "vite build && npm run icon:win && electron-builder --win && node scripts/gen-desktop-hashes.cjs",
-    "dist:tauri": "tauri build && node scripts/gen-tauri-update.cjs",
+    "dist:tauri": "tauri build && node scripts/gen-tauri-update.cjs && node scripts/gen-desktop-hashes.cjs",
     "release:tauri": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/release-tauri.ps1",
     "release:desktop": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/release-desktop.ps1",
     "release:android": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/release-android.ps1",

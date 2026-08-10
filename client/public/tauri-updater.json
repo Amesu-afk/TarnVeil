@@ -1,10 +1,10 @@
 {
-  "version": "2.5.0",
-  "notes": "Появились уведомления: с текстом сообщения, быстрым ответом и приёмом звонка прямо из плашки.\nПропущенный звонок теперь виден в переписке, а непрочитанное — на вкладках «Сообщения» и «Сообщества».\nПриглашение в сообщество приходит карточкой с кнопкой «Присоединиться», а картинки и гифки — в тонкой рамке.",
-  "pub_date": "2026-08-09T16:30:00Z",
+  "version": "2.5.1",
+  "notes": "Профиль в настройках на телефоне переделан: аватар, имя и статус на одном экране, сохранение одной кнопкой.\nПриложение стало плавнее — интерфейс больше не перерисовывается целиком каждые полминуты.\nВ уведомлении на компьютере переименованный собеседник больше не приходит под старым именем.",
+  "pub_date": "2026-08-10T17:30:00Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSbE42b1dKeHljb0pNNkpOanlsaGNyRTZPYytJbEVtclZWcms4TGdLbWR0ZGJzR2ZmMkthcmx4di8vK0p6SHhxVHN1eGZRVFhZWFVaRTA2RFJncytVY29wWkdHcDdKYndrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzg2MjkyOTUzCWZpbGU6VGFyblZlaWwgVGF1cmkgQmV0YV8yLjUuMF94NjQtc2V0dXAuZXhlCk4wODVOazdxZVEyeVFEQmYvUjhERnI0QVFsQkV0Tm5JaGNST1dScHpMcU9UTjJWbU9ORG9oWG5iZ01ZUkYzK3hld3ovY29QV2dXV2Q1L3YxUVVxaEJnPT0K",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSbE42b1dKeHljb0owTWphYTVwcWQ1YjFuRHBtVzV0ZWMxdzlZemJSRmdubGxlcHBRVmV2cnpDaTdjWE9hVmh4eEIxcHBoWDNIdVZNNHg5SEZ0Y1RVanVBYkw0ZjBvRndVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzg2MzcxNDI2CWZpbGU6VGFyblZlaWwgVGF1cmkgQmV0YV8yLjUuMV94NjQtc2V0dXAuZXhlCkdVWTV4TmRTaHJqWFkzZVZpM2RmNTBGM2E2cDBrN3B1dFoycDk1WVRlbEtXVVJ0dlpJRC90b0t0MjBIQzdwVzFRNWptNXFOSWFLNlQ4U3ZsWHBRRUR3PT0K",
       "url": "https://tarnveil.ru/download/tarnveil-tauri-setup.exe"
     }
   }
