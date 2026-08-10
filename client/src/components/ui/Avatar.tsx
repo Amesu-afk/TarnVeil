@@ -1,4 +1,4 @@
-import { fileUrl } from '../../lib/api'
+import { fileUrl } from '../../lib/net/api'
 import { avatarColor, initial, cx } from '../../lib/ui'
 
 // Переиспользуемый аватар: цветная буква по хэшу имени или картинка,

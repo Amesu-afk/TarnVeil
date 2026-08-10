@@ -1,5 +1,5 @@
 import workletUrl from './smartnetWorklet.ts?worker&url'
-import { appOrigin } from './api'
+import { appOrigin } from '../net/api'
 import { SMARTNET_RATE } from './smartnetDsp'
 import { waitForWorkletReady, workletBlobUrl } from './workletLoader'
 

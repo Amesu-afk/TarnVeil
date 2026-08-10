@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { api, ApiError } from '../lib/api'
+import { api, ApiError } from '../lib/net/api'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData } from '../app/AppData'
 

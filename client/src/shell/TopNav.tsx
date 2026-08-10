@@ -5,7 +5,7 @@ import { useAppCtx } from '../app/AppContext'
 import { useAppData } from '../app/AppData'
 import Avatar from '../components/ui/Avatar'
 import { Icon } from '../components/ui/Icon'
-import { fileUrl } from '../lib/api'
+import { fileUrl } from '../lib/net/api'
 // Логотип импортом через сборщик, а не src="/logo-ghost.svg": абсолютный путь
 // ломается в упакованном Electron (страница открыта с file://, корень — корень диска)
 import logoUrl from '../assets/logo-ghost.svg'
@@ -16,7 +16,7 @@ import ThemePicker from './ThemePicker'
 import SettingsModal from './SettingsModal'
 import GuestLogoutConfirm from '../components/GuestLogoutConfirm'
 import { NotificationsList, useNotifCount } from './Notifications'
-import { useQuickSearch } from '../lib/useQuickSearch'
+import { useQuickSearch } from '../hooks/useQuickSearch'
 
 // badge — что считаем на вкладке: 'dms' личка и группы, 'communities' новое в обсуждениях.
 // Такой же значок давно есть в нижней навигации телефона (MobileNav); на десктопе

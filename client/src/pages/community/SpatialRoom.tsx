@@ -7,7 +7,7 @@ import { useUserProfile } from '../../components/ui/UserProfile'
 import { cx } from '../../lib/ui'
 import { useAppCtx } from '../../app/AppContext'
 import { useVoiceCtx } from '../../app/VoiceProvider'
-import { tierOfDistance, HEAR_NEAR, HEAR_FAR, type SpatialPeer, type ProximityTier } from '../../lib/useSpatial'
+import { tierOfDistance, HEAR_NEAR, HEAR_FAR, type SpatialPeer, type ProximityTier } from '../../hooks/useSpatial'
 import { DeskArt, SofaArt, SpeakersArt, LibraryArt } from './spatialDecor'
 
 const TIER_LABEL: Record<ProximityTier, string> = { near: 'слышно громко', mid: 'тише', far: 'тихо' }

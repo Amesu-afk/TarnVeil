@@ -32,7 +32,7 @@ export default tseslint.config(
       'client/gtcrn-assets/**',
       'client/dfn3-assets/**',
       'client/smartnet-assets/**',
-      'client/src/lib/vendor/**',
+      'client/src/lib/audio/vendor/**',
       '**/*.min.js',
       // Go-часть медиасервера и подмодули со своими тулчейнами.
       'tarnmedia/**',

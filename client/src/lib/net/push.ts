@@ -1,7 +1,7 @@
 import { Capacitor } from '@capacitor/core'
 import { PushNotifications, type Token, type ActionPerformed } from '@capacitor/push-notifications'
 import { api } from './api'
-import { clearNativeNotificationSession, onNativeNotificationAction } from './nativeNotifications'
+import { clearNativeNotificationSession, onNativeNotificationAction } from '../platform/nativeNotifications'
 
 // Push-уведомления (FCM) для нативной Android-сборки. На вебе всё это — no-op
 // (Capacitor.isNativePlatform() === false), поэтому веб-клиент ведёт себя как раньше.

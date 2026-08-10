@@ -1,5 +1,5 @@
 import type { DeepFilterNet3Core } from './vendor/deepfilternet3'
-import { appOrigin } from './api'
+import { appOrigin } from '../net/api'
 
 // Подключение DeepFilterNet 3 к графу микрофона — сильный режим шумоподавления.
 // В отличие от GTCRN («Умное», см. gtcrn.ts) модель работает на полных 48 кГц: не маска

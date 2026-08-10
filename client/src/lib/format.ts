@@ -1,5 +1,5 @@
 import { createElement, useState, useEffect, type ReactNode } from 'react'
-import { api } from './api'
+import { api } from './net/api'
 import { emojiRegex, isEmojiOnly } from './emoji'
 import EmojiImg from '../components/EmojiImg'
 import ChatImage from '../components/ui/ChatImage'

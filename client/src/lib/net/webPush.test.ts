@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const api = vi.hoisted(() => ({ unsubscribeWebPush: vi.fn() }))
 vi.mock('./api', () => ({ api }))
-vi.mock('./platform', () => ({ IS_DESKTOP: false }))
+vi.mock('../platform/platform', () => ({ IS_DESKTOP: false }))
 vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => false } }))
 
 const subscription = {

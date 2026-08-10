@@ -12,9 +12,9 @@ import {
   type SavedGif,
 } from '../lib/mediaPrefs'
 import { useAppCtx } from '../app/AppContext'
-import { fileUrl } from '../lib/api'
+import { fileUrl } from '../lib/net/api'
 import { markSticker } from '../lib/format'
-import { useIsMobile } from '../lib/useIsMobile'
+import { useIsMobile } from '../hooks/useIsMobile'
 import EmojiImg from './EmojiImg'
 import { Icon } from './ui/Icon'
 

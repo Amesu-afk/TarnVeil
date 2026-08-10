@@ -9,7 +9,7 @@ import { cx } from '../lib/ui'
 import { sortFriendsPinnedFirst } from '../lib/friendSort'
 import { useAppData, type FriendRequest, type PersonUser } from '../app/AppData'
 import { useVoiceCtx } from '../app/VoiceProvider'
-import { useIsMobile } from '../lib/useIsMobile'
+import { useIsMobile } from '../hooks/useIsMobile'
 import MobileFriends from './mobile/MobileFriends'
 import './friends.css'
 

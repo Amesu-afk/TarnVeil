@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react'
 import ChatImage from './ui/ChatImage'
 import VoiceMessage from './VoiceMessage'
 import { Icon } from './ui/Icon'
-import { fileUrl } from '../lib/api'
-import { decryptFile } from '../lib/e2ee'
+import { fileUrl } from '../lib/net/api'
+import { decryptFile } from '../lib/crypto/e2ee'
 
 // Рендер вложения личного сообщения. Если у сообщения есть fileKey — файл зашифрован
 // (см. lib/e2ee encryptFile): вместо прямой ссылки на сервер сами качаем шифротекст,

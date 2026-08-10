@@ -9,18 +9,18 @@ import {
   type ReactNode,
 } from 'react'
 import type { Socket } from 'socket.io-client'
-import { api } from '../lib/api'
-import { connectSocket, disconnectSocket } from '../lib/socket'
-import { activate as e2eeActivate, configure as e2eeConfigure, encryptDmContent, decryptDmContent, decryptList, safeToSend } from '../lib/e2ee'
+import { api } from '../lib/net/api'
+import { connectSocket, disconnectSocket } from '../lib/net/socket'
+import { activate as e2eeActivate, configure as e2eeConfigure, encryptDmContent, decryptDmContent, decryptList, safeToSend } from '../lib/crypto/e2ee'
 import { formatLastSeen } from '../lib/format'
 import { attachmentPreview } from '../lib/messagePreview'
 import { playNotification } from '../lib/sounds'
-import { setTabBadge } from '../lib/tabBadge'
+import { setTabBadge } from '../lib/platform/tabBadge'
 import {
   appIsInFocus,
   desktopNotificationsAvailable,
   showDesktopToast,
-} from '../lib/desktopNotifications'
+} from '../lib/platform/desktopNotifications'
 import { useAppCtx } from './AppContext'
 
 // Не «попробуйте ещё раз»: повтор ничего не изменит, пока ключа на устройстве нет.

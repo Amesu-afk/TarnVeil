@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Icon } from './Icon'
 import { cx } from '../../lib/ui'
 import { useVoiceCtx } from '../../app/VoiceProvider'
-import { MAX_USER_VOLUME } from '../../lib/audioTuning'
+import { MAX_USER_VOLUME } from '../../lib/audio/audioTuning'
 import './useraudio.css'
 
 // Контекстное меню участника голоса/звонка: личная громкость (0–100%) и «заглушить для меня»

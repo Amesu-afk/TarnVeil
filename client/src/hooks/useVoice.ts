@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { api } from './api'
+import { api } from '../lib/net/api'
 import { Capacitor } from '@capacitor/core'
-import { whenNativeCallAudioReady } from './nativeCallAudio'
+import { whenNativeCallAudioReady } from '../lib/audio/nativeCallAudio'
 import {
   TarnMediaTransport,
   type AttachableMediaTrack,
@@ -9,8 +9,8 @@ import {
   type TarnMediaSession,
   type TarnMediaTransmitMode,
   type TarnMediaVideo,
-} from './tarnMediaTransport'
-import { clampUserVolume, type NoiseSuppressionMode } from './audioTuning'
+} from '../lib/net/tarnMediaTransport'
+import { clampUserVolume, type NoiseSuppressionMode } from '../lib/audio/audioTuning'
 
 export type { NoiseSuppressionMode }
 

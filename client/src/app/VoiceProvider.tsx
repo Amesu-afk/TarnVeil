@@ -9,12 +9,12 @@ import {
   type CallVideo,
   type VoiceConnectionQuality,
   type VoiceTuning,
-} from '../lib/useVoice'
-import { androidAudioProcessing, hasActiveVoiceSession } from '../lib/audioTuning'
-import { useSpatial, type SpatialApi } from '../lib/useSpatial'
+} from '../hooks/useVoice'
+import { androidAudioProcessing, hasActiveVoiceSession } from '../lib/audio/audioTuning'
+import { useSpatial, type SpatialApi } from '../hooks/useSpatial'
 import { startRingtone, stopRingtone } from '../lib/sounds'
-import { setNativeCallAudioActive } from '../lib/nativeCallAudio'
-import { appIsInFocus, hideDesktopToast, showDesktopToast } from '../lib/desktopNotifications'
+import { setNativeCallAudioActive } from '../lib/audio/nativeCallAudio'
+import { appIsInFocus, hideDesktopToast, showDesktopToast } from '../lib/platform/desktopNotifications'
 import { useAppCtx } from './AppContext'
 import { useAppData, type PersonUser } from './AppData'
 

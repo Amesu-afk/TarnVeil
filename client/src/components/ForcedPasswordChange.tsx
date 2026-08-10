@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { AppUser } from '../app/AppContext'
 import logoUrl from '../assets/logo-ghost.svg'
 import { Icon } from './ui/Icon'
-import { api, ApiError, setMediaToken } from '../lib/api'
+import { api, ApiError, setMediaToken } from '../lib/net/api'
 import {
   activate as e2eeActivate,
   configure as e2eeConfigure,
@@ -12,7 +12,7 @@ import {
   prepareRewrapForNewPassword,
   recoverWithCode,
   type RewrapOutlook
-} from '../lib/e2ee'
+} from '../lib/crypto/e2ee'
 import './forced-password-change.css'
 
 interface Props {

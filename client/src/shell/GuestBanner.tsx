@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { useAppCtx } from '../app/AppContext'
 import { Icon } from '../components/ui/Icon'
-import { useIsNewcomer } from '../lib/useWelcome'
+import { useIsNewcomer } from '../hooks/useWelcome'
 import SettingsModal from './SettingsModal'
 
 // Плашка над контентом для гостевого аккаунта: он живёт только на токене этого устройства,

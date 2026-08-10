@@ -16,7 +16,7 @@ const inspectRewrapOutlook = vi.fn(async () => ({
   hasEscrowBackup: false,
 }))
 
-vi.mock('../lib/e2ee', () => ({
+vi.mock('../lib/crypto/e2ee', () => ({
   activate: vi.fn(),
   prepareRewrapForNewPassword: (...args: unknown[]) => prepareRewrap(...args),
   recoverWithCode: (...args: unknown[]) => recoverWithCode(...args),
@@ -26,9 +26,9 @@ vi.mock('../lib/e2ee', () => ({
   extractRecoveryCode: (text: string) => text.trim(),
 }))
 
-vi.mock('../lib/api', async () => {
+vi.mock('../lib/net/api', async () => {
   // ApiError берём настоящий: компонент отличает по нему отказ сервера от прочих сбоев.
-  const actual = await vi.importActual<typeof import('../lib/api')>('../lib/api')
+  const actual = await vi.importActual<typeof import('../lib/net/api')>('../lib/net/api')
   return {
     ApiError: actual.ApiError,
     api: { changePassword: (...args: unknown[]) => changePassword(...args) },

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { api } from './api'
+import { api } from '../net/api'
 import {
   decryptFile,
   encryptFile,
@@ -29,7 +29,7 @@ import {
 
 // Единственная зависимость e2ee от сети — «мои ключи». Подменяем её, чтобы проверить
 // решение о судьбе пары; всё остальное в модуле — чистая криптография.
-vi.mock('./api', () => ({ api: { keysMe: vi.fn(), keysRetired: vi.fn(), keysOf: vi.fn() } }))
+vi.mock('../net/api', () => ({ api: { keysMe: vi.fn(), keysRetired: vi.fn(), keysOf: vi.fn() } }))
 
 // Покрыто ровно то, что самодостаточно: шифрование вложений личных сообщений
 // (ключ отдаётся и принимается напрямую) и предикат уже зашифрованной строки.

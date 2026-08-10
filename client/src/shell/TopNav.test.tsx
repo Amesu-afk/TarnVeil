@@ -27,7 +27,7 @@ vi.mock('../app/AppData', () => ({
     unreadByServer: unread.servers,
   }),
 }))
-vi.mock('../lib/useQuickSearch', () => ({
+vi.mock('../hooks/useQuickSearch', () => ({
   useQuickSearch: () => ({ peopleHits: [], convoHits: [], serverHits: [], contentHits: [], hasHits: false }),
 }))
 vi.mock('./Notifications', () => ({ NotificationsList: () => null, useNotifCount: () => 0 }))
@@ -36,7 +36,7 @@ vi.mock('./CreateFlows', () => ({ default: () => null }))
 vi.mock('./ThemePicker', () => ({ default: () => null }))
 vi.mock('./SettingsModal', () => ({ default: () => null }))
 vi.mock('../components/GuestLogoutConfirm', () => ({ default: () => null }))
-vi.mock('../lib/api', () => ({ fileUrl: (u: string) => u }))
+vi.mock('../lib/net/api', () => ({ fileUrl: (u: string) => u }))
 vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => false } }))
 
 function show() {

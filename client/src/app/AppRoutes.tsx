@@ -3,7 +3,7 @@ import { HashRouter, Navigate, Route, Routes, useNavigate } from 'react-router-d
 import { AppProvider, type AppUser } from './AppContext'
 import AppShell from './AppShell'
 import HomePage from '../pages/HomePage'
-import { onPushTap } from '../lib/push'
+import { onPushTap } from '../lib/net/push'
 
 // HomePage грузится сразу (первый экран после входа), остальные страницы — по клику:
 // раньше все 14 маршрутов уходили эагерли в стартовый бандл (см. память по оптимизации).

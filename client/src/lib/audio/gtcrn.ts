@@ -1,5 +1,5 @@
 import workletUrl from './gtcrnWorklet.ts?worker&url'
-import { appOrigin } from './api'
+import { appOrigin } from '../net/api'
 import { waitForWorkletReady, workletBlobUrl } from './workletLoader'
 
 // Сборка режима GTCRN: узел графа (AudioWorklet) и Worker с моделью соединяются

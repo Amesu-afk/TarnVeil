@@ -55,7 +55,7 @@ const mockGetDmMessages = vi.fn()
 const mockGetLinkPreview = vi.fn()
 const mockTogglePinDm = vi.fn()
 const mockWriteText = vi.fn()
-vi.mock('../lib/api', () => ({
+vi.mock('../lib/net/api', () => ({
   api: {
     getDmMessages: (...args: unknown[]) => mockGetDmMessages(...args),
     getLinkPreview: (...args: unknown[]) => mockGetLinkPreview(...args),
@@ -65,7 +65,7 @@ vi.mock('../lib/api', () => ({
   fileUrl: (url: string) => url,
 }))
 
-vi.mock('../lib/e2ee', () => ({
+vi.mock('../lib/crypto/e2ee', () => ({
   decryptList: async (_peerId: string, list: DMMessage[]) => list,
   decryptFile: vi.fn(),
   getStatus: vi.fn().mockResolvedValue('unavailable'),

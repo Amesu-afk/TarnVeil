@@ -7,8 +7,8 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { appOrigin } from '../lib/api'
-import { desktopApp, type DownloadProgress } from '../lib/desktopBridge'
+import { appOrigin } from '../lib/net/api'
+import { desktopApp, type DownloadProgress } from '../lib/platform/desktopBridge'
 import Modal from './ui/Modal'
 import type { UpdateCheckResult } from './AndroidUpdatePrompt'
 

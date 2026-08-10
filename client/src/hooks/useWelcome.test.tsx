@@ -33,7 +33,7 @@ vi.mock('../app/AppData', () => ({
   }),
 }))
 
-vi.mock('./api', () => ({ api: { completeWelcome: (token: string) => completeWelcome(token) } }))
+vi.mock('../lib/net/api', () => ({ api: { completeWelcome: (token: string) => completeWelcome(token) } }))
 
 function Probe() {
   return <span data-testid="verdict">{useIsNewcomer() ? 'новичок' : 'обычная главная'}</span>

@@ -1,9 +1,9 @@
-import { createClickSuppressorNode, installInputNoiseHints } from './clickSuppressor'
-import { createSmartNetNode } from './smartnet'
-import { createDeepFilterNode } from './deepFilterNet'
-import { createComfortNoise, type ComfortNoise } from './comfortNoise'
-import { createOwnVoiceGate, spectralBrightness, type OwnVoiceGate } from './ownVoiceGate'
-import { createVoiceLeveler, type VoiceLeveler } from './voiceLeveler'
+import { createClickSuppressorNode, installInputNoiseHints } from '../audio/clickSuppressor'
+import { createSmartNetNode } from '../audio/smartnet'
+import { createDeepFilterNode } from '../audio/deepFilterNet'
+import { createComfortNoise, type ComfortNoise } from '../audio/comfortNoise'
+import { createOwnVoiceGate, spectralBrightness, type OwnVoiceGate } from '../audio/ownVoiceGate'
+import { createVoiceLeveler, type VoiceLeveler } from '../audio/voiceLeveler'
 import {
   asError,
   audioLevelFromStats,
@@ -28,7 +28,7 @@ import {
   type AudioEnergySnapshot,
   type AudioProcessingOptions,
   type TransmitMode,
-} from './audioTuning'
+} from '../audio/audioTuning'
 
 export type TarnMediaVideoSource = 'camera' | 'screen'
 export type TarnMediaConnectionQuality = 'excellent' | 'good' | 'poor' | 'lost' | 'unknown'

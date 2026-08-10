@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { api, type WelcomeCommunity } from './api'
+import { api, type WelcomeCommunity } from '../lib/net/api'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData } from '../app/AppData'
-import { recoveryCodeState } from './recoveryCodeSaved'
+import { recoveryCodeState } from '../lib/crypto/recoveryCodeSaved'
 
 // Общая начинка экрана первого входа: одна и та же логика у десктопной и мобильной
 // вёрстки, различается только подача.

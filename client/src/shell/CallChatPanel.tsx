@@ -2,8 +2,8 @@ import { useEffect, useRef, useState, type FormEvent, type MouseEvent as ReactMo
 import { Icon } from '../components/ui/Icon'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData, type Attachment, type DMMessage, type DMReactionSummary, type PersonUser } from '../app/AppData'
-import { api } from '../lib/api'
-import { decryptList, encryptFile, getStatus } from '../lib/e2ee'
+import { api } from '../lib/net/api'
+import { decryptList, encryptFile, getStatus } from '../lib/crypto/e2ee'
 import {
   applyMessageUpdate,
   applyReactionUpdate,

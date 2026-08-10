@@ -11,7 +11,7 @@ import { cx } from '../../lib/ui'
 import { plural } from '../../lib/format'
 import { useAppCtx } from '../../app/AppContext'
 import { useAppData } from '../../app/AppData'
-import { useWelcome, useWelcomeSetup } from '../../lib/useWelcome'
+import { useWelcome, useWelcomeSetup } from '../../hooks/useWelcome'
 import './mobile-ui.css'
 import './welcome.mobile.css'
 

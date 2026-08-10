@@ -6,7 +6,7 @@ import {
   type TarnMediaSession,
   type TarnMediaTransportOptions,
 } from './tarnMediaTransport'
-import type { AudioProcessingOptions } from './audioTuning'
+import type { AudioProcessingOptions } from '../audio/audioTuning'
 
 const processing: AudioProcessingOptions = {
   echoCancellation: true,

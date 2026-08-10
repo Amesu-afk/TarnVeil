@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { VoiceScreenStage, VoiceScreenViewer } from './Voice'
-import type { CallParticipant, CallVideo } from '../../lib/useVoice'
+import type { CallParticipant, CallVideo } from '../../hooks/useVoice'
 
 const participants: CallParticipant[] = [
   {

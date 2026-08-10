@@ -13,7 +13,7 @@ import {
   registerPlugin,
   type PluginListenerHandle,
 } from '@capacitor/core'
-import { appOrigin } from '../lib/api'
+import { appOrigin } from '../lib/net/api'
 import Modal from './ui/Modal'
 
 interface AndroidRelease {

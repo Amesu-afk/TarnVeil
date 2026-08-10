@@ -1,8 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { api, fileUrl, setMediaToken, appOrigin, IS_DESKTOP } from '../lib/api'
+import { api, fileUrl, setMediaToken, appOrigin, IS_DESKTOP } from '../lib/net/api'
 import logoUrl from '../assets/logo-ghost.svg'
-import { bootstrapWithPassword, recoveryCodeFileContents } from '../lib/e2ee'
-import { markRecoveryCodeSaved, markRecoveryCodeShown } from '../lib/recoveryCodeSaved'
+import { bootstrapWithPassword, recoveryCodeFileContents } from '../lib/crypto/e2ee'
+import { markRecoveryCodeSaved, markRecoveryCodeShown } from '../lib/crypto/recoveryCodeSaved'
 import { Capacitor } from '@capacitor/core'
 import { reachMarketingGoal } from '../lib/metrics'
 

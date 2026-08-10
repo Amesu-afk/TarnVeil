@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ComponentProps, type PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { fileUrl } from '../../lib/api'
+import { fileUrl } from '../../lib/net/api'
 import Avatar from './Avatar'
 
 type Props = ComponentProps<typeof Avatar>

@@ -6,7 +6,7 @@ import Avatar from '../components/ui/Avatar'
 import ExpandableAvatar from '../components/ui/ExpandableAvatar'
 import AvatarCropModal from '../components/AvatarCropModal'
 import { Icon } from '../components/ui/Icon'
-import { api, appOrigin, setMediaToken, IS_DESKTOP, IS_ELECTRON, IS_TAURI } from '../lib/api'
+import { api, appOrigin, setMediaToken, IS_DESKTOP, IS_ELECTRON, IS_TAURI } from '../lib/net/api'
 import { formatAgo } from '../lib/format'
 import {
   countRetiredOnServer,
@@ -18,12 +18,12 @@ import {
   retiredKeyCount,
   unlockRetiredKeys,
   type RewrapOutlook
-} from '../lib/e2ee'
+} from '../lib/crypto/e2ee'
 import type { Release } from '../data/changelog'
 import GuestLogoutConfirm from '../components/GuestLogoutConfirm'
 import { useDesktopUpdate } from '../components/DesktopUpdatePrompt'
 import { copyText, cx } from '../lib/ui'
-import { markRecoveryCodeSaved, markRecoveryCodeShown } from '../lib/recoveryCodeSaved'
+import { markRecoveryCodeSaved, markRecoveryCodeShown } from '../lib/crypto/recoveryCodeSaved'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData } from '../app/AppData'
 import { isAndroidAudioPath, useVoiceCtx } from '../app/VoiceProvider'
@@ -38,18 +38,18 @@ import {
   isNeuralMode,
   voiceLimiterNeeded,
   type NoiseSuppressionMode,
-} from '../lib/audioTuning'
-import { createDeepFilterNode } from '../lib/deepFilterNet'
-import { createOwnVoiceGate, spectralBrightness, type OwnVoiceGate } from '../lib/ownVoiceGate'
-import { createClickSuppressorNode, installInputNoiseHints } from '../lib/clickSuppressor'
+} from '../lib/audio/audioTuning'
+import { createDeepFilterNode } from '../lib/audio/deepFilterNet'
+import { createOwnVoiceGate, spectralBrightness, type OwnVoiceGate } from '../lib/audio/ownVoiceGate'
+import { createClickSuppressorNode, installInputNoiseHints } from '../lib/audio/clickSuppressor'
 import {
   createSmartNetNode,
   type SmartNetNode,
-} from '../lib/smartnet'
-import { createVoiceLeveler, type VoiceLeveler } from '../lib/voiceLeveler'
-import { createComfortNoise, type ComfortNoise } from '../lib/comfortNoise'
+} from '../lib/audio/smartnet'
+import { createVoiceLeveler, type VoiceLeveler } from '../lib/audio/voiceLeveler'
+import { createComfortNoise, type ComfortNoise } from '../lib/audio/comfortNoise'
 import { useAndroidUpdate } from '../components/AndroidUpdatePrompt'
-import { useMediaQuery } from '../lib/useIsMobile'
+import { useMediaQuery } from '../hooks/useIsMobile'
 
 // Лестница по силе: чем правее, тем чище звук и тем дороже он обходится.
 const NOISE_MODES: { value: NoiseSuppressionMode; label: string }[] = [

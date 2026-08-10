@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import QRCode from 'qrcode'
 import Modal from './Modal'
 import Avatar from './Avatar'
-import { api, appOrigin } from '../../lib/api'
+import { api, appOrigin } from '../../lib/net/api'
 import { copyText, cx } from '../../lib/ui'
 import { useAppData } from '../../app/AppData'
 

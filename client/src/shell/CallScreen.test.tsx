@@ -93,17 +93,17 @@ vi.mock('../app/VoiceProvider', () => ({
   isAndroidAudioPath: () => false,
 }))
 
-vi.mock('../lib/useIsMobile', () => ({
+vi.mock('../hooks/useIsMobile', () => ({
   useIsMobile: () => mobileLayout,
 }))
 
-vi.mock('../lib/api', () => ({
+vi.mock('../lib/net/api', () => ({
   api: {
     getDmMessages: vi.fn().mockResolvedValue({ messages: [], peerReadAt: null }),
   },
 }))
 
-vi.mock('../lib/e2ee', () => ({
+vi.mock('../lib/crypto/e2ee', () => ({
   decryptList: async (_peerId: string, list: unknown[]) => list,
   getStatus: vi.fn().mockResolvedValue('unavailable'),
   encryptFile: vi.fn().mockResolvedValue({ blob: new Blob(), keyB64: 'key' }),

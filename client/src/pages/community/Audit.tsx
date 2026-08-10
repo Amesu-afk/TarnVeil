@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
-import { api } from '../../lib/api'
+import { api } from '../../lib/net/api'
 import { useAppCtx } from '../../app/AppContext'
 import type { Community } from '../../app/AppData'
 import { formatDayLabel, formatTime } from '../../lib/format'

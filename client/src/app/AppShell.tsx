@@ -12,7 +12,7 @@ import DesktopToastBridge from '../shell/DesktopToastBridge'
 import { AppDataProvider } from './AppData'
 import { UserProfileProvider } from '../components/ui/UserProfile'
 import { VoiceProvider } from './VoiceProvider'
-import { useIsMobile } from '../lib/useIsMobile'
+import { useIsMobile } from '../hooks/useIsMobile'
 import { cx } from '../lib/ui'
 import './mobile.css'
 

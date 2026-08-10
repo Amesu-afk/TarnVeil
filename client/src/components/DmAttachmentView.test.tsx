@@ -7,12 +7,12 @@ import DmAttachmentView from './DmAttachmentView'
 // ошибиться незаметно — зашифрованный файл до расшифровки не должен «протекать»
 // прямой ссылкой на сервер.
 
-vi.mock('../lib/api', () => ({
+vi.mock('../lib/net/api', () => ({
   fileUrl: (url: string) => `https://cdn.test${url}`,
 }))
 
 const decryptFile = vi.fn()
-vi.mock('../lib/e2ee', () => ({
+vi.mock('../lib/crypto/e2ee', () => ({
   decryptFile: (...args: unknown[]) => decryptFile(...args),
 }))
 

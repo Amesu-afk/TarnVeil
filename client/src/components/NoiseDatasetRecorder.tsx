@@ -5,7 +5,7 @@ import {
   type NoiseDatasetCategory,
   type NoiseDatasetCounts,
   type NoiseDatasetStatus,
-} from '../lib/noiseDataset'
+} from '../lib/audio/noiseDataset'
 
 interface Props {
   deviceId: string

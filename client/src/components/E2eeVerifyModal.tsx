@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import Modal from './ui/Modal'
 import { copyText } from '../lib/ui'
-import { safetyCode } from '../lib/e2ee'
-import { escrowEnabled } from '../lib/escrowKey'
+import { safetyCode } from '../lib/crypto/e2ee'
+import { escrowEnabled } from '../lib/crypto/escrowKey'
 
 // Отметка «сверено» лежит локально и хранит САМ код: если ключ собеседника сменится
 // (новое устройство, сброс пароля или подмена сервером), код станет другим и сверка

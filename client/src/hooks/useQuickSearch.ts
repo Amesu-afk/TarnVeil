@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData } from '../app/AppData'
-import { api } from './api'
+import { api } from '../lib/net/api'
 import { useDebouncedValue } from './useDebouncedValue'
 
 export interface ContentHit {

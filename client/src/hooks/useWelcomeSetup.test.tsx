@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import { useWelcomeSetup } from './useWelcome'
-import { markRecoveryCodeSaved, markRecoveryCodeShown } from './recoveryCodeSaved'
+import { markRecoveryCodeSaved, markRecoveryCodeShown } from '../lib/crypto/recoveryCodeSaved'
 
 // Шаг «сохраните код восстановления» и карточка-предупреждение на экране первого входа.
 // Это единственный шаг знакомства, который нельзя доделать задним числом: когда пароль
@@ -18,7 +18,7 @@ vi.mock('../app/AppContext', () => ({
   useAppCtx: () => ({ user: mockUser, token: 'test-token' }),
 }))
 
-vi.mock('./api', () => ({
+vi.mock('../lib/net/api', () => ({
   api: { keysMe: async () => ({ recoveryEncPrivKey: recoveryWrapper }) },
 }))
 

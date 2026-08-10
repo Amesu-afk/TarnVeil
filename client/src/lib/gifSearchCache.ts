@@ -1,4 +1,4 @@
-import { api } from './api'
+import { api } from './net/api'
 import type { GifKind, SavedGif } from './mediaPrefs'
 
 export type GifPage = { items: SavedGif[]; hasNext: boolean }

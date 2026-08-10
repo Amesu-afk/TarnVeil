@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import Modal from '../components/ui/Modal'
-import { api } from '../lib/api'
+import { api } from '../lib/net/api'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData } from '../app/AppData'
 

@@ -1,7 +1,7 @@
 import { Capacitor } from '@capacitor/core'
-import { IS_DESKTOP } from './platform'
+import { IS_DESKTOP } from '../platform/platform'
 
-export { IS_DESKTOP, IS_ELECTRON, IS_TAURI } from './platform'
+export { IS_DESKTOP, IS_ELECTRON, IS_TAURI } from '../platform/platform'
 
 export interface Category {
   id: string

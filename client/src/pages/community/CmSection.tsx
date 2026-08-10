@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { cx } from '../../lib/ui'
 import { Icon } from '../../components/ui/Icon'
-import { useIsMobile, useMobileActionsHost } from '../../lib/useIsMobile'
+import { useIsMobile, useMobileActionsHost } from '../../hooks/useIsMobile'
 
 // Two-column area for a community section: center content plus optional right panel.
 // On narrow screens the right panel becomes a drawer opened by a dedicated button.

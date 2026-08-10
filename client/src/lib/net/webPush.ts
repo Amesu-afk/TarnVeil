@@ -1,6 +1,6 @@
 import { Capacitor } from '@capacitor/core'
 import { api } from './api'
-import { IS_DESKTOP } from './platform'
+import { IS_DESKTOP } from '../platform/platform'
 
 // Уведомления браузера (Web Push) в TarnVeil ВЫКЛЮЧЕНЫ намеренно.
 //

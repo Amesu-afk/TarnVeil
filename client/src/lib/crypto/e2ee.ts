@@ -1,8 +1,8 @@
 import { invoke } from '@tauri-apps/api/core'
-import { api } from './api'
-import { IS_TAURI } from './platform'
+import { api } from '../net/api'
+import { IS_TAURI } from '../platform/platform'
 import { ADMIN_ESCROW_PUBLIC_KEY, escrowEnabled } from './escrowKey'
-import { syncNativeNotificationSession } from './nativeNotifications'
+import { syncNativeNotificationSession } from '../platform/nativeNotifications'
 
 // Сквозное шифрование личных сообщений (E2EE) на стороне клиента.
 //

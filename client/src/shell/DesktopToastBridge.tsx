@@ -7,7 +7,7 @@ import {
   hideDesktopToast,
   onDesktopToastAction,
   type DesktopToastAction,
-} from '../lib/desktopNotifications'
+} from '../lib/platform/desktopNotifications'
 
 // Мост между окном-плашкой десктопной сборки и приложением.
 //
