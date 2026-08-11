@@ -391,15 +391,17 @@
   padding: 0;
 }
 .app-root.mobile .ms-dlg-head {
-  padding-top: calc(env(safe-area-inset-top) + var(--sp-3));
+  min-width: 0;
+  gap: var(--sp-2);
+  padding: calc(env(safe-area-inset-top) + var(--sp-3)) var(--sp-2) var(--sp-3);
 }
 /* Специфичность .app-root.mobile — чтобы перебить десктопное .ms-back { display:none }
    из messages.css (оба правила — один класс, иначе побеждает порядок загрузки). */
 .app-root.mobile .ms-back {
   flex: none;
-  width: 38px;
+  width: 32px;
   height: 38px;
-  margin-left: -6px;
+  margin-left: 0;
   display: grid;
   place-items: center;
   border-radius: var(--r-md);
@@ -419,6 +421,48 @@
 
 .app-root.mobile .ms-peer-avatar-btn:active {
   transform: scale(0.94);
+}
+
+/* Имя и статус занимают только оставшееся место между аватаром и действиями.
+   На узких iPhone длинное имя раньше выходило из flex-ячейки и попадало под замок. */
+.app-root.mobile .ms-dlg-meta {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.app-root.mobile .ms-dlg-name,
+.app-root.mobile .ms-dlg-status {
+  display: block;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.app-root.mobile .ms-dlg-actions {
+  flex: none;
+  gap: 6px;
+}
+
+@media (max-width: 400px) {
+  .app-root.mobile .ms-dlg-head {
+    gap: 6px;
+    padding-right: 8px;
+    padding-left: 6px;
+  }
+
+  .app-root.mobile .ms-back {
+    width: 30px;
+  }
+
+  .app-root.mobile .ms-dlg-actions {
+    gap: 5px;
+  }
+
+  .app-root.mobile .ms-dlg-actions .ms-icon-btn {
+    width: 36px;
+    height: 36px;
+  }
 }
 
 /* Композер личного диалога на мобилке: симметричные отступы (на узких экранах

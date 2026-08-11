@@ -9,7 +9,8 @@ import { formatDuration } from '../lib/format'
 import ConversationPreview from '../components/chat/ConversationPreview'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData, type PersonUser, useLastSeenLabel } from '../app/AppData'
-import { isAndroidAudioPath, useVoiceCtx } from '../app/VoiceProvider'
+import { useVoiceCtx } from '../app/VoiceProvider'
+import { isMobileAudioPath } from '../lib/platform/mobileAudio'
 import { useIsMobile } from '../hooks/useIsMobile'
 import { MAX_USER_VOLUME, type NoiseSuppressionMode } from '../lib/audio/audioTuning'
 import type { CallVideo, CallParticipant } from '../hooks/useVoice'
@@ -210,7 +211,7 @@ export default function CallScreen() {
   const [focusKey, setFocusKey] = useState<string | null>(null) // раскрытый на весь экран участник
   const [audioMenu, setAudioMenu] = useState<UserAudioMenuState | null>(null) // правый клик по участнику
   const devices = useDevices(!!v.callPeer)
-  const androidAudioPath = isAndroidAudioPath()
+  const androidAudioPath = isMobileAudioPath()
 
   // Звонок продолжает работать в фоне, но при переходе по верхней навигации
   // полноэкранный слой сворачивается и больше не перекрывает выбранный раздел.
@@ -515,7 +516,7 @@ export default function CallScreen() {
 
   const ap = v.audioProcessing
   const noiseHint = (() => {
-    if (androidAudioPath) return 'На Android обработкой управляет система — она сохраняет аппаратное эхоподавление.'
+    if (androidAudioPath) return 'На мобильном устройстве обработкой управляет система — она сохраняет эхоподавление.'
     if (ap.noiseSuppression === 'off') return 'Фоновый шум передаётся без дополнительной обработки.'
     if (ap.noiseSuppression === 'browser') return 'Убирает ровный фон: гул, вентилятор и шипение.'
     if (v.noiseSuppressor === false) return 'Нейрофильтр не запустился на этом устройстве — используется обычное шумоподавление.'

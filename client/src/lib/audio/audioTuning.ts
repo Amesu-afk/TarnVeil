@@ -72,15 +72,15 @@ export interface AudioProcessingOptions {
   clickSuppression: boolean
 }
 
-// Android keeps the microphone on the direct WebRTC path. Its voice processing
-// is therefore a platform policy rather than three optional effects: disabling
-// any of them commonly reintroduces speaker echo or unstable input levels.
-export function androidAudioProcessing(): AudioProcessingOptions {
+// Mobile devices keep the microphone on the direct WebRTC path. Their voice
+// processing is therefore a platform policy rather than three optional effects:
+// disabling any of them commonly reintroduces speaker echo or unstable levels.
+export function mobileAudioProcessing(): AudioProcessingOptions {
   return {
     echoCancellation: true,
     noiseSuppression: 'browser',
     autoGainControl: true,
-    // Гейт и подавитель щелчков живут в графе Web Audio, а на Android микрофон идёт
+    // Гейт и подавитель щелчков живут в графе Web Audio, а на мобильных микрофон идёт
     // мимо него.
     ownVoiceOnly: false,
     clickSuppression: false,
@@ -298,7 +298,7 @@ export type TransmitMode = 'open' | 'vad' | 'ptt'
 // neuralActive — снова «нейросеть реально поднялась», а не «выбрана в настройках»:
 // не завёлся wasm — графу взяться неоткуда и незачем.
 export function micGraphNeeded(
-  androidAudioPath: boolean,
+  mobileAudioPath: boolean,
   micGain: number,
   mode: TransmitMode,
   vadThreshold: number,
@@ -306,7 +306,7 @@ export function micGraphNeeded(
   ownVoiceOnly = false,
   clickSuppression = false,
 ): boolean {
-  if (androidAudioPath) return false
+  if (mobileAudioPath) return false
   return neuralActive
     || ownVoiceOnly
     || clickSuppression

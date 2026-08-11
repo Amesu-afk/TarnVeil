@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../lib/net/api'
-import { Capacitor } from '@capacitor/core'
 import { whenNativeCallAudioReady } from '../lib/audio/nativeCallAudio'
 import {
   TarnMediaTransport,
@@ -11,11 +10,16 @@ import {
   type TarnMediaVideo,
 } from '../lib/net/tarnMediaTransport'
 import { clampUserVolume, type NoiseSuppressionMode } from '../lib/audio/audioTuning'
+import {
+  microphoneIssueFromError,
+  type MicrophoneIssue,
+} from '../lib/audio/microphoneIssue'
+import { isMobileAudioPath } from '../lib/platform/mobileAudio'
 
 export type { NoiseSuppressionMode }
+export type { MicrophoneIssue }
 
-const ANDROID_AUDIO_PATH = Capacitor.getPlatform() === 'android'
-  || (typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent))
+const MOBILE_AUDIO_PATH = isMobileAudioPath()
 
 export interface CallVideo {
   id: string
@@ -92,6 +96,7 @@ function useTarnMediaVoice(
   const transmitMode: TarnMediaTransmitMode = inputMode === 'ptt' ? 'ptt' : vadThreshold > 0 ? 'vad' : 'open'
   const [muted, setMuted] = useState(false)
   const [micError, setMicError] = useState(false)
+  const [micIssue, setMicIssue] = useState<MicrophoneIssue>(null)
   // Сторож заводки приглушил входящий звук — показываем это пользователю.
   const [feedbackGuard, setFeedbackGuard] = useState(false)
   // Состояние своего шумодава: null — выключен, true — работает, false — включён,
@@ -298,6 +303,7 @@ function useTarnMediaVoice(
 
     setMuted(false)
     setMicError(false)
+    setMicIssue(null)
     setFeedbackGuard(false)
     setIsConnected(false)
     setSpeaking(new Set())
@@ -379,7 +385,7 @@ function useTarnMediaVoice(
         // connected only to an AudioContext destination. Keep its native
         // HTMLAudioElement playback path; it is also resumed on each tap.
         webAudioMix: false,
-        androidAudioPath: ANDROID_AUDIO_PATH,
+        androidAudioPath: MOBILE_AUDIO_PATH,
         awaitCallAudioRoute: whenNativeCallAudioReady,
         onNoiseSuppressor: (active) => {
           if (!cancelled && transportRef.current === transport) setNoiseSuppressor(active)
@@ -399,7 +405,6 @@ function useTarnMediaVoice(
           reconnectAttempts = 0
           setIsConnected(true)
           setQuality('excellent')
-          setMicError(false)
           if (!successNotified) {
             successNotified = true
             onConnectSuccessRef.current?.()
@@ -450,7 +455,9 @@ function useTarnMediaVoice(
           setQuality(stats.quality)
         },
         onMicError: (error) => {
-          if (!cancelled) setMicError(Boolean(error))
+          if (cancelled) return
+          setMicError(Boolean(error))
+          setMicIssue(microphoneIssueFromError(error))
         },
         onError: (error) => console.warn('Ошибка сигналинга TarnMedia:', error),
       })
@@ -511,6 +518,18 @@ function useTarnMediaVoice(
     }
   }
 
+  async function retryMicrophone(): Promise<boolean> {
+    const transport = transportRef.current
+    if (!transport) return false
+    try {
+      await transport.restartMicrophone(micIdRef.current, audioProcRef.current)
+      return true
+    } catch {
+      // onMicError keeps the exact failure category in sync with the UI.
+      return false
+    }
+  }
+
   async function toggleDeafen() {
     const transport = transportRef.current
     if (!transport) return
@@ -545,6 +564,8 @@ function useTarnMediaVoice(
     muted,
     toggleMute,
     micError,
+    micIssue,
+    retryMicrophone,
     audioContainerRef,
     speaking,
     cameraOn,

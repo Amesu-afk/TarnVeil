@@ -26,7 +26,8 @@ import { copyText, cx } from '../lib/ui'
 import { markRecoveryCodeSaved, markRecoveryCodeShown } from '../lib/crypto/recoveryCodeSaved'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData } from '../app/AppData'
-import { isAndroidAudioPath, useVoiceCtx } from '../app/VoiceProvider'
+import { useVoiceCtx } from '../app/VoiceProvider'
+import { isMobileAudioPath } from '../lib/platform/mobileAudio'
 import {
   browserNoiseSuppression,
   clickSuppressionProfile,
@@ -152,9 +153,9 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
   const desktopUpdate = useDesktopUpdate()
   const narrow = useMediaQuery(SETTINGS_NARROW_QUERY)
   const nav = useNavigate()
-  // Должно совпадать с TarnMedia: мобильный Chrome на Android тоже использует
+  // Должно совпадать с TarnMedia: браузеры на телефонах и планшетах используют
   // прямую дорожку микрофона, хотя Capacitor там сообщает platform = web.
-  const androidAudioPath = isAndroidAudioPath()
+  const androidAudioPath = isMobileAudioPath()
   const voiceCallActive = !!voice.voiceChannelId || voice.callStatus !== null
 
   const [tab, setTab] = useState<SettingsTab>(initialTab ?? 'profile')
@@ -459,7 +460,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
   // нейросеть поднялась именно на этом устройстве.
   const noiseHint = (() => {
     if (androidAudioPath) {
-      return 'На Android шумодав, эходав и автоусиление управляются системой и всегда включены для защиты разговора от эха'
+      return 'На мобильном устройстве шумодав, эходав и автоусиление управляются системой и всегда включены для защиты разговора от эха'
     }
     if (ap.noiseSuppression === 'off') return 'Собеседники услышат фоновый шум как есть'
     if (ap.noiseSuppression === 'browser') return 'Убирает ровный фоновый шум: вентилятор, гул, шипение'
@@ -1342,7 +1343,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
 
               {androidAudioPath && (
                 <div className="settings-hint">
-                  На Android используется прямой микрофон с аппаратным эхоподавлением. Рация, VAD и программное усиление здесь отключены, чтобы не потерять звук в звонке.
+                  На телефоне или планшете используется прямой микрофон с системным эхоподавлением. Рация, VAD и программное усиление здесь отключены, чтобы не потерять звук в звонке.
                 </div>
               )}
 

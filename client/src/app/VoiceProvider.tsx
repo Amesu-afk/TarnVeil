@@ -1,5 +1,4 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
-import { Capacitor } from '@capacitor/core'
 import {
   useVoice,
   DEFAULT_VOICE_TUNING,
@@ -9,12 +8,14 @@ import {
   type CallVideo,
   type VoiceConnectionQuality,
   type VoiceTuning,
+  type MicrophoneIssue,
 } from '../hooks/useVoice'
-import { androidAudioProcessing, hasActiveVoiceSession } from '../lib/audio/audioTuning'
+import { hasActiveVoiceSession, mobileAudioProcessing } from '../lib/audio/audioTuning'
 import { useSpatial, type SpatialApi } from '../hooks/useSpatial'
 import { startRingtone, stopRingtone } from '../lib/sounds'
 import { setNativeCallAudioActive } from '../lib/audio/nativeCallAudio'
 import { appIsInFocus, hideDesktopToast, showDesktopToast } from '../lib/platform/desktopNotifications'
+import { isMobileAudioPath } from '../lib/platform/mobileAudio'
 import { useAppCtx } from './AppContext'
 import { useAppData, type PersonUser } from './AppData'
 
@@ -48,6 +49,8 @@ interface VoiceCtxValue {
   deafened: boolean
   toggleDeafen: () => void
   micError: boolean
+  micIssue: MicrophoneIssue
+  retryMicrophone: () => Promise<boolean>
   // Обнаружена акустическая заводка, входящий звук временно приглушён.
   feedbackGuard: boolean
   // Нейросетевой шумодав: null — режим не выбран, true — работает, false — выбран, но
@@ -139,18 +142,13 @@ const DEFAULT_AUDIO_PROCESSING: AudioProcessing = {
 const PREVIOUS_DEFAULT_NS: NoiseSuppressionMode = 'browser'
 const NS_DEFAULT_MIGRATION_KEY = 'audioProcessing.neuralDefault'
 
-// Этот предикат должен совпадать с прямым аудиопутём TarnMedia: Android WebView и
-// Android-браузер не пропускают микрофон через Web Audio, чтобы не потерять AEC.
-// Экспортируем его для настроек, чтобы UI не обещал режимы, которые транспорт не
-// сможет включить.
-export function isAndroidAudioPath(): boolean {
-  return Capacitor.getPlatform() === 'android'
-    || (typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent))
-}
-
+// Мобильные WebView и браузеры не пропускают микрофон через Web Audio, чтобы
+// сохранить системное эхоподавление и стабильный разговорный аудиотракт.
+// UI и транспорт используют один предикат из mobileAudio, поэтому настройки не
+// обещают режимы, которые реальный аудиотракт не сможет включить.
 function normalizeAudioProcessing(processing: AudioProcessing): AudioProcessing {
-  if (!isAndroidAudioPath()) return processing
-  const normalized = androidAudioProcessing()
+  if (!isMobileAudioPath()) return processing
+  const normalized = mobileAudioProcessing()
   return (
     processing.echoCancellation === normalized.echoCancellation
     && processing.noiseSuppression === normalized.noiseSuppression
@@ -208,7 +206,7 @@ function readAudioProcessing(): AudioProcessing {
     return { ...DEFAULT_AUDIO_PROCESSING }
   }
   const normalized = normalizeAudioProcessing(processing)
-  // Android-настройки нельзя оставлять расходящимися с прямым системным путём:
+  // Мобильные настройки нельзя оставлять расходящимися с прямым системным путём:
   // транспорт всё равно требует AEC/NS/AGC, а UI иначе покажет неработающий выбор.
   if (normalized !== processing) {
     try {
@@ -600,6 +598,8 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     deafened: v.deafened,
     toggleDeafen: v.toggleDeafen,
     micError: v.micError,
+    micIssue: v.micIssue,
+    retryMicrophone: v.retryMicrophone,
     feedbackGuard: v.feedbackGuard,
     noiseSuppressor: v.noiseSuppressor,
     clickSuppressor: v.clickSuppressor,

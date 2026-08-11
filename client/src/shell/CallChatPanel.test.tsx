@@ -149,6 +149,43 @@ describe('CallChatPanel (чат в звонке)', () => {
     expect(mockSocket.on).toHaveBeenCalledWith('dm_message_updated', expect.any(Function))
   })
 
+  it('показывает пропущенные звонки как системные плашки, а не пустые сообщения', async () => {
+    mockGetDmMessages.mockResolvedValue({
+      messages: [
+        {
+          id: 'missed-own',
+          kind: 'missed_call',
+          content: '',
+          createdAt: '2026-08-11T09:15:00.000Z',
+          senderId: mockUser.id,
+          recipientId: mockPeer.id,
+          sender: mockUser,
+          recipient: mockPeer,
+        },
+        {
+          id: 'missed-peer',
+          kind: 'missed_call',
+          content: '',
+          createdAt: '2026-08-11T09:24:00.000Z',
+          senderId: mockPeer.id,
+          recipientId: mockUser.id,
+          sender: mockPeer,
+          recipient: mockUser,
+        },
+      ],
+      peerReadAt: null,
+      hasMore: false,
+      nextCursor: null,
+    })
+
+    const { container } = render(<CallChatPanel peer={mockPeer} open={true} />)
+
+    await waitFor(() => expect(container.querySelectorAll('.ms-system')).toHaveLength(2))
+    expect(screen.getByText('Вы звонили — не дозвонились')).toBeTruthy()
+    expect(screen.getByText('Пропущенный звонок')).toBeTruthy()
+    expect(container.querySelectorAll('.cs-chat-msg-row')).toHaveLength(0)
+  })
+
   it('показывает кнопку копирования для текста и ссылки сообщения', async () => {
     mockGetDmMessages.mockResolvedValue({
       messages: [

@@ -17,8 +17,8 @@
 
 ### Подготовка
 
-- [ ] В Метрике создать JavaScript-цели: `guest_started`, `registration_started`, `pwa_install_clicked`, `pwa_installed`, `share_clicked`, `windows_download`, `android_download`.
-- [ ] Добавить `https://tarnveil.ru/sitemap.xml` в [Яндекс Вебмастер](https://webmaster.yandex.ru/welcome/) и проверить индексирование главной и `/about.html`.
+- [x] В Метрике создать JavaScript-цели: `guest_started`, `registration_started`, `pwa_install_clicked`, `pwa_installed`, `share_clicked`, `windows_download`, `android_download`. Сделано 2026-08-10 в счётчике 110766970, тип «Целевое событие», условие «Совпадает». Данные пойдут только после выката коммита `dc17653`.
+- [x] Добавить `https://tarnveil.ru/sitemap.xml` в [Яндекс Вебмастер](https://webmaster.yandex.ru/welcome/) и проверить индексирование главной и `/about.html`. Проверено 2026-08-10: sitemap сдан (статус «ок», 3 ссылки), все 3 страницы в поиске, ошибок и рекомендаций нет. Счётчик 110766970 привязан к Вебмастеру, обход по счётчикам Метрики включён.
 - [ ] Сделать три честных скриншота реального продукта: сообщества, голосовая комната, чат. Не использовать вымышленные счётчики как реальные показатели.
 - [ ] Подготовить одно официальное сообщество TarnVeil с приветственным обсуждением и расписанием коротких открытых голосовых встреч.
 

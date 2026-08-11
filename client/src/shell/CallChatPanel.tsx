@@ -941,6 +941,19 @@ export default function CallChatPanel({ peer, open }: Props) {
           const senderName = mine ? 'Вы' : (message.sender?.displayName || message.sender?.username || nameOf(peer))
           const senderAvatar = mine ? user.avatarUrl : (message.sender?.avatarUrl ?? peer.avatarUrl)
 
+          // A missed call is an event in the conversation, not an empty message. The
+          // regular DM page renders it as the same centered system marker; keep the
+          // in-call chat consistent and do not expose message actions for the event.
+          if (message.kind === 'missed_call') {
+            return (
+              <div className="ms-system" key={message.id} data-call-message-id={message.id}>
+                <Icon name="phone" size={14} className="ms-system-ic" />
+                <span>{mine ? 'Вы звонили — не дозвонились' : 'Пропущенный звонок'}</span>
+                <span className="ms-system-time">{formatTime(message.createdAt)}</span>
+              </div>
+            )
+          }
+
           return (
             <div
               className={cx('cs-chat-msg-row', mine && 'mine', message.pinned && 'pinned')}

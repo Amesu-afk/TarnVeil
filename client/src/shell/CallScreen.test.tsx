@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, fireEvent } from '@testing-library/react'
+import { cleanup, render, screen, fireEvent, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import CallScreen from './CallScreen'
 
 let mobileLayout = false
+const platform = vi.hoisted(() => ({ mobileAudioPath: false }))
 
 const mockUser = {
   id: 'user-1',
@@ -92,7 +93,10 @@ vi.mock('../app/AppData', () => ({
 
 vi.mock('../app/VoiceProvider', () => ({
   useVoiceCtx: () => mockVoice,
-  isAndroidAudioPath: () => false,
+}))
+
+vi.mock('../lib/platform/mobileAudio', () => ({
+  isMobileAudioPath: () => platform.mobileAudioPath,
 }))
 
 vi.mock('../hooks/useIsMobile', () => ({
@@ -114,6 +118,7 @@ vi.mock('../lib/crypto/e2ee', () => ({
 afterEach(() => {
   cleanup()
   mobileLayout = false
+  platform.mobileAudioPath = false
   vi.clearAllMocks()
 })
 
@@ -170,6 +175,21 @@ describe('CallScreen - кнопка открытия чата в личном з
       noiseSuppression: 'smartnet',
       autoGainControl: true,
     })
+  })
+
+  it('на мобильном аудиотракте оставляет только системную обработку', () => {
+    platform.mobileAudioPath = true
+    render(
+      <MemoryRouter>
+        <CallScreen />
+      </MemoryRouter>
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть настройки звонка' }))
+    const dialog = screen.getByRole('dialog', { name: 'Настройки звонка' })
+    expect(within(dialog).getByRole('button', { name: 'Системное' })).toBeTruthy()
+    expect(within(dialog).queryByRole('button', { name: 'Умное' })).toBeNull()
+    expect(within(dialog).queryByRole('button', { name: 'Сильное' })).toBeNull()
   })
 
   it('на узком экране показывает настройки только в нижней панели', () => {

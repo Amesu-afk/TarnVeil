@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  androidAudioProcessing,
+  mobileAudioProcessing,
   asError,
   audioLevelFromStats,
   browserNoiseSuppression,
@@ -35,8 +35,8 @@ const off: AudioProcessingOptions = {
 }
 
 describe('платформенная политика звука', () => {
-  it('на Android закрепляет эходав, шумодав и автоусиление', () => {
-    expect(androidAudioProcessing()).toEqual({
+  it('на мобильном аудиотракте закрепляет эходав, шумодав и автоусиление', () => {
+    expect(mobileAudioProcessing()).toEqual({
       echoCancellation: true,
       noiseSuppression: 'browser',
       autoGainControl: true,

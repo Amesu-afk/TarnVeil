@@ -1,0 +1,153 @@
+.mic-permission-prompt {
+  position: fixed;
+  top: calc(var(--topnav-h, 64px) + var(--sp-3));
+  left: 50%;
+  z-index: 210;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-3);
+  width: min(520px, calc(100vw - 24px));
+  padding: 16px 44px 16px 16px;
+  border: 1px solid color-mix(in srgb, var(--danger) 42%, var(--line));
+  border-radius: var(--r-lg);
+  background: var(--surface-pop);
+  color: var(--text-bright);
+  box-shadow: var(--sh-lg);
+  transform: translateX(-50%);
+  animation: micPermissionPromptIn var(--t-slow) var(--ease) both;
+}
+
+.mic-permission-prompt__icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--danger) 16%, transparent);
+  color: var(--danger);
+}
+
+.mic-permission-prompt__content {
+  min-width: 0;
+  flex: 1;
+}
+
+.mic-permission-prompt__content strong {
+  display: block;
+  font-size: var(--fs-md);
+  line-height: 1.35;
+}
+
+.mic-permission-prompt__content p {
+  margin: 5px 0 0;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+}
+
+.mic-permission-prompt__content .mic-permission-prompt__error {
+  color: var(--danger);
+}
+
+.mic-permission-prompt__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-top: var(--sp-3);
+}
+
+.mic-permission-prompt__actions button {
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: var(--r-sm);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.mic-permission-prompt__retry {
+  border: 1px solid var(--brand-control-border);
+  background: var(--brand-grad);
+  color: var(--brand-contrast);
+  box-shadow: var(--brand-control-shadow);
+}
+
+.mic-permission-prompt__retry:hover:not(:disabled) {
+  background: var(--brand-grad-hover);
+}
+
+.mic-permission-prompt__retry:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.mic-permission-prompt__dismiss {
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.mic-permission-prompt__dismiss:hover {
+  background: var(--surface-3);
+  color: var(--text-bright);
+}
+
+.mic-permission-prompt__close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.mic-permission-prompt__close:hover {
+  background: var(--surface-2);
+  color: var(--text-bright);
+}
+
+@keyframes micPermissionPromptIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -10px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%);
+  }
+}
+
+@media (max-width: 600px) {
+  .mic-permission-prompt {
+    top: calc(env(safe-area-inset-top, 0px) + 12px);
+    padding: 14px 40px 14px 14px;
+  }
+
+  .mic-permission-prompt__icon {
+    width: 36px;
+    height: 36px;
+  }
+
+  .mic-permission-prompt__actions {
+    flex-direction: column;
+  }
+
+  .mic-permission-prompt__actions button {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mic-permission-prompt {
+    animation: none;
+  }
+}

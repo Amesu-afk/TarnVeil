@@ -9,6 +9,7 @@ import CallScreen from '../shell/CallScreen'
 import IncomingCall from '../shell/IncomingCall'
 import MessageToasts from '../shell/MessageToasts'
 import DesktopToastBridge from '../shell/DesktopToastBridge'
+import MicrophonePermissionPrompt from '../shell/MicrophonePermissionPrompt'
 import { AppDataProvider } from './AppData'
 import { ClockProvider } from './Clock'
 import { UserProfileProvider } from '../components/ui/UserProfile'
@@ -53,6 +54,7 @@ export default function AppShell() {
               <CallBar />
               <CallScreen />
               <IncomingCall />
+              <MicrophonePermissionPrompt />
               <MessageToasts />
               <DesktopToastBridge />
               {isMobile && !immersive && <MobileNav />}
