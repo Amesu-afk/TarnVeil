@@ -73,6 +73,10 @@ if [ -f "$CADDYFILE" ] && ! grep -Fq "$CADDY_MARKER" "$CADDYFILE"; then
 fi
 cat > "$CADDYFILE" <<EOF
 $CADDY_MARKER
+www.$DOMAIN {
+    redir https://$DOMAIN{uri} permanent
+}
+
 $DOMAIN {
     encode zstd gzip
     # BEGIN tarnmedia

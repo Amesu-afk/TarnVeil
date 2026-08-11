@@ -12,6 +12,7 @@
     "dev:electron": "wait-on tcp:127.0.0.1:5173 && electron .",
     "dev:tauri": "tauri dev",
     "build": "vite build",
+    "seo:check": "node scripts/check-seo.cjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit -p tsconfig.json",
