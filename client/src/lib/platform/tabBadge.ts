@@ -1,3 +1,5 @@
+import { translateForCurrentLanguage } from '../../i18n/LanguageProvider'
+
 // Непрочитанное видно, даже когда вкладка не на виду: счётчик в её заголовке и точка
 // на значке сайта. Это замена уведомлениям браузера — системную плашку ОС мы намеренно
 // не показываем (см. lib/webPush), а знать о сообщении всё равно надо.
@@ -76,10 +78,12 @@ async function paintBadge(count: number): Promise<string | null> {
 export function setTabBadge(count: number): void {
   if (typeof document === 'undefined') return
   const safe = Math.max(0, Math.floor(count))
-  if (painted === safe) return
+  const baseTitle = translateForCurrentLanguage(BASE_TITLE)
+  const nextTitle = safe > 0 ? `(${safe > 99 ? '99+' : safe}) ${baseTitle}` : baseTitle
+  if (painted === safe && document.title === nextTitle) return
   painted = safe
 
-  document.title = safe > 0 ? `(${safe > 99 ? '99+' : safe}) ${BASE_TITLE}` : BASE_TITLE
+  document.title = nextTitle
 
   const links = iconLinks()
   if (links.length === 0) return

@@ -16,6 +16,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit -p tsconfig.json",
+    "i18n:generate-en": "node scripts/generate-en-catalog.mjs",
     "icon:win": "node assets/make-ico.mjs",
     "dfn3:assets": "node scripts/fetch-dfn3-assets.mjs",
     "gtcrn:assets": "node scripts/fetch-gtcrn-assets.mjs",

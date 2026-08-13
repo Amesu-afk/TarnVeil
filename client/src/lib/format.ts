@@ -253,6 +253,13 @@ export function LinkPreview({ url, token }: { url: string; token?: string | null
   )
 }
 
+// Служебные куски текста сообщения: ссылки и упоминания. Вынесено в константу, потому что
+// ровно по этим границам текст режет не только отрисовка, но и перевод сообщений
+// (lib/translate/segments.ts): переводчику такие куски отдавать нельзя — он расчленит
+// <@id> в обычные слова, и упоминание перестанет кликаться. Одно место на оба разбиения,
+// чтобы новый вид токена не пришлось помнить дважды.
+export const CONTENT_TOKENS = /(https?:\/\/[^\s]+|<@[a-zA-Z0-9_-]+>|<#[a-zA-Z0-9_-]+>|<@&[a-zA-Z0-9_-]+>)/
+
 // Текст сообщения → ReactNode[]: URL → ссылка, <@userId> → подсвеченный @ник, <#channelId> → канал, <@&role> → роль
 export function renderContent(
   text: string,
@@ -264,7 +271,7 @@ export function renderContent(
 ): ReactNode[] {
   // Сообщение целиком из эмодзи — рендерим их крупно (как в Telegram)
   const bigEmoji = isEmojiOnly(text)
-  return text.split(/(https?:\/\/[^\s]+|<@[a-zA-Z0-9_-]+>|<#[a-zA-Z0-9_-]+>|<@&[a-zA-Z0-9_-]+>)/g).flatMap((part, i) => {
+  return text.split(CONTENT_TOKENS).flatMap((part, i) => {
     if (/^https?:\/\//.test(part)) {
       const gif = gifEmbedUrl(part)
       if (gif) {

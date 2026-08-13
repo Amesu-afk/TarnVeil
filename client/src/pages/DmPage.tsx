@@ -20,6 +20,7 @@ import EmojiImg from '../components/EmojiImg'
 import ChatMediaGallery, { hasChatMedia, type ChatMediaItem } from '../components/ChatMediaGallery'
 import ComposerBanner from '../components/chat/ComposerBanner'
 import MessageReactions from '../components/chat/MessageReactions'
+import MessageText from '../components/chat/MessageText'
 import MobileInfoSheet from '../components/chat/MobileInfoSheet'
 import ReplyQuote from '../components/chat/ReplyQuote'
 import { Icon } from '../components/ui/Icon'
@@ -1289,11 +1290,21 @@ export default function DmPage() {
                 // Приглашение показываем карточкой, а саму ссылку из текста убираем:
                 // длинный /#/join/КОД в переписке не читают, по нему щёлкают вслепую.
                 <>
-                  {invite.text && <span>{renderContent(invite.text, membersMap, undefined, undefined, undefined, token)}</span>}
+                  {invite.text && <span data-i18n-skip>{renderContent(invite.text, membersMap, undefined, undefined, undefined, token)}</span>}
                   <InviteCard code={invite.code} />
                 </>
               ) : (
-                m.content && <span>{sq && m.content.toLocaleLowerCase('ru-RU').includes(sq) ? highlight(m.content, sq) : renderContent(m.content, membersMap, undefined, undefined, undefined, token)}</span>
+                // При поиске показываем оригинал: подсветка совпадений считается по
+                // исходному тексту, в переводе искомых слов может не быть вовсе.
+                m.content && (sq && m.content.toLocaleLowerCase('ru-RU').includes(sq) ? (
+                  <span data-i18n-skip>{highlight(m.content, sq)}</span>
+                ) : (
+                  <MessageText
+                    text={m.content}
+                    own={own}
+                    render={(value) => renderContent(value, membersMap, undefined, undefined, undefined, token)}
+                  />
+                ))
               )}
               {m.attachmentUrl && (
                 <DmAttachmentView

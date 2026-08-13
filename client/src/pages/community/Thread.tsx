@@ -5,6 +5,7 @@ import Avatar from '../../components/ui/Avatar'
 import { ProfileAvatar, ProfileName } from '../../components/ui/UserProfile'
 import MediaPicker, { type MediaTab } from '../../components/MediaPicker'
 import { Icon } from '../../components/ui/Icon'
+import MessageText from '../../components/chat/MessageText'
 import { cx } from '../../lib/ui'
 import { api, fileUrl } from '../../lib/net/api'
 import { replaceMentionsWithIds } from '../../lib/mentions'
@@ -378,21 +379,25 @@ export default function Thread() {
           </div>
           {p.content && (
             <div className="th-post-content">
-              {renderContent(
-                p.content,
-                membersMap,
-                channelsMap,
-                (userId) => nav(`/messages/${userId}`),
-                (channelId) => {
-                  const chan = community.channels.find(c => c.id === channelId)
-                  if (chan?.type === 'voice') {
-                    nav(`/communities/${community.id}/voice`)
-                  } else {
-                    nav(`/communities/${community.id}/discussions`)
-                  }
-                },
-                token
-              )}
+              <MessageText
+                text={p.content}
+                own={p.author.id === meId}
+                render={(value) => renderContent(
+                  value,
+                  membersMap,
+                  channelsMap,
+                  (userId) => nav(`/messages/${userId}`),
+                  (channelId) => {
+                    const chan = community.channels.find(c => c.id === channelId)
+                    if (chan?.type === 'voice') {
+                      nav(`/communities/${community.id}/voice`)
+                    } else {
+                      nav(`/communities/${community.id}/discussions`)
+                    }
+                  },
+                  token
+                )}
+              />
             </div>
           )}
           {p.attachmentUrl &&

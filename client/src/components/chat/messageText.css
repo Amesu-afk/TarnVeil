@@ -1,0 +1,49 @@
+/* Подпись под переведённым сообщением: «Перевод с английского · оригинал».
+   Отдельной строкой под текстом, а не в строке времени — иначе на узком экране она
+   выталкивает время и галочки доставки на вторую строку. */
+.msg-translation {
+  display: block;
+  margin-top: 3px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--fs-xs);
+  line-height: 1.3;
+  text-align: left;
+  color: var(--text-muted);
+  opacity: 0.85;
+}
+
+/* Переключатель «перевод ↔ оригинал» — кликабельный, поэтому курсор и подчёркивание
+   при наведении: без них подпись читается как статичная пометка. */
+button.msg-translation {
+  cursor: pointer;
+}
+button.msg-translation:hover {
+  opacity: 1;
+  text-decoration: underline;
+}
+
+/* «Перевести» — предложение действия, а не пометка о состоянии: акцентный цвет
+   отличает его от уже переведённого сообщения. */
+.msg-translation.action {
+  font-weight: 600;
+  color: var(--brand);
+  opacity: 1;
+}
+
+.msg-translation.muted {
+  opacity: 0.7;
+}
+
+/* В своём (фиолетовом) пузыре приглушённый серый почти не читается. Свои сообщения
+   не переводятся, но пометка о неудаче может выпасть и там. */
+.ms-row.own .msg-translation,
+.gdm-row.own .msg-translation {
+  color: rgba(255, 255, 255, 0.7);
+}
+.ms-row.own button.msg-translation:hover,
+.gdm-row.own button.msg-translation:hover {
+  color: rgba(255, 255, 255, 0.92);
+}

@@ -499,6 +499,65 @@ button:is(
   gap: var(--sp-2);
 }
 
+/* Переключатель языка один и тот же в навбаре, мобильных шапках и на экране входа. */
+.language-switcher {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--surface-inset);
+}
+.language-switcher button {
+  min-width: 31px;
+  height: 28px;
+  padding: 0 7px;
+  border-radius: var(--r-pill);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.035em;
+}
+.language-switcher button:hover {
+  color: var(--text-bright);
+  background: var(--surface-2);
+}
+.language-switcher button.active {
+  color: var(--brand-contrast);
+  background: var(--brand-grad);
+  box-shadow: 0 3px 10px var(--brand-glow);
+}
+.language-switcher--auth {
+  position: fixed;
+  top: max(16px, env(safe-area-inset-top));
+  right: max(16px, env(safe-area-inset-right));
+  z-index: 80;
+  background: var(--surface-pop);
+  box-shadow: var(--sh-sm);
+}
+.language-switcher-compact {
+  flex: none;
+  width: 38px;
+  height: 38px;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--surface-inset);
+  color: var(--brand);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.035em;
+}
+.language-switcher-compact:hover,
+.language-switcher-compact:active {
+  border-color: var(--brand-ring);
+  background: var(--brand-soft);
+  color: var(--text-bright);
+}
+
 .topnav-download {
   position: relative;
 }

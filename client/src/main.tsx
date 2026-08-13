@@ -7,6 +7,8 @@ import { installTauriExternalLinks } from './lib/platform/externalLinks'
 import { registerWebApp } from './lib/platform/pwa'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import NotificationWindow from './shell/NotificationWindow'
+import { LanguageProvider } from './i18n/LanguageProvider'
+import { TranslationProvider } from './i18n/TranslationProvider'
 import './index.css'
 import './design/tokens.css'
 import './design/motion.css'
@@ -27,17 +29,23 @@ registerWebApp()
 const isNotificationWindow = window.location.hash.startsWith('#/notify')
 
 ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
-  isNotificationWindow ? (
-    <ErrorBoundary>
-      <NotificationWindow />
-    </ErrorBoundary>
-  ) : (
-    <ErrorBoundary>
-      <AndroidUpdateProvider>
-        <DesktopUpdateProvider>
-          <App />
-        </DesktopUpdateProvider>
-      </AndroidUpdateProvider>
-    </ErrorBoundary>
-  ),
+  <LanguageProvider>
+    {/* Перевод сообщений читает язык интерфейса как язык по умолчанию — поэтому строго
+        внутри LanguageProvider. */}
+    <TranslationProvider>
+      {isNotificationWindow ? (
+        <ErrorBoundary>
+          <NotificationWindow />
+        </ErrorBoundary>
+      ) : (
+        <ErrorBoundary>
+          <AndroidUpdateProvider>
+            <DesktopUpdateProvider>
+              <App />
+            </DesktopUpdateProvider>
+          </AndroidUpdateProvider>
+        </ErrorBoundary>
+      )}
+    </TranslationProvider>
+  </LanguageProvider>,
 )

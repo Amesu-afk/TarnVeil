@@ -20,6 +20,7 @@ import DmAttachmentView from '../components/DmAttachmentView'
 import MediaPicker, { type MediaTab } from '../components/MediaPicker'
 import ComposerBanner from '../components/chat/ComposerBanner'
 import MessageReactions from '../components/chat/MessageReactions'
+import MessageText from '../components/chat/MessageText'
 import ReplyQuote from '../components/chat/ReplyQuote'
 import EmojiImg from '../components/EmojiImg'
 import { QUICK_REACTIONS } from '../lib/reactions'
@@ -1005,7 +1006,13 @@ export default function CallChatPanel({ peer, open }: Props) {
                           onClick={() => scrollToMessage(message.replyTo!.id)}
                         />
                       )}
-                      {message.content && <span>{renderContent(message.content, undefined, undefined, undefined, undefined, token)}</span>}
+                      {message.content && (
+                        <MessageText
+                          text={message.content}
+                          own={message.senderId === user.id}
+                          render={(value) => renderContent(value, undefined, undefined, undefined, undefined, token)}
+                        />
+                      )}
                       {message.attachmentUrl && (
                         <DmAttachmentView
                           url={message.attachmentUrl}

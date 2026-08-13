@@ -5,6 +5,8 @@ import { cleanupWebPush, detachWebPush } from './lib/net/webPush'
 import Login from './components/Login'
 import ForcedPasswordChange from './components/ForcedPasswordChange'
 import AppRoutes from './app/AppRoutes'
+import LanguageSwitcher from './i18n/LanguageSwitcher'
+import { startMetrika, stopMetrika } from './lib/metrics'
 
 interface User {
   id: string
@@ -43,6 +45,14 @@ export default function App() {
     })
     return () => setAuthFailureHandler(null)
   }, [])
+
+  // Метрика живёт только на публичных экранах (вход, лендинг). Токен из localStorage
+  // читается синхронно при инициализации состояния, поэтому у вернувшегося пользователя
+  // счётчик не поднимется ни на кадр. Момент самого входа закрывает handleAuth.
+  useEffect(() => {
+    if (token) stopMetrika()
+    else startMetrika()
+  }, [token])
 
   // При старте/смене токена проверяем его на сервере.
   // ВАЖНО: на экран входа уходим ТОЛЬКО при честном 401 (токен невалиден).
@@ -133,6 +143,10 @@ export default function App() {
   }, [token, user])
 
   function handleAuth(newToken: string, newUser: User) {
+    // Синхронно, ДО setToken: пассивные эффекты React отрабатывают уже после отрисовки,
+    // так что через эффект Вебвизор успел бы снять первый кадр приложения — а это главная
+    // с превью личной переписки.
+    stopMetrika()
     localStorage.setItem('token', newToken)
     setToken(newToken)
     setUser(newUser)
@@ -156,45 +170,61 @@ export default function App() {
     setToken(newToken)
   }
 
-  if (loading) return <div className="center">Загрузка…</div>
+  if (loading) {
+    return (
+      <>
+        <LanguageSwitcher className="language-switcher--auth" />
+        <div className="center">Загрузка…</div>
+      </>
+    )
+  }
   // Забанен — показываем причину/срок вместо страницы входа, пока не нажмут «Выйти»
   if (banned)
     return (
-      <div className="center">
-        <div className="reconnect">
-          <div className="banned-icon">!</div>
-          <div className="reconnect-title">Аккаунт заблокирован</div>
-          <div className="reconnect-sub">{banned}</div>
-          <button className="link" onClick={() => setBanned(null)}>
-            Выйти
-          </button>
+      <>
+        <LanguageSwitcher className="language-switcher--auth" />
+        <div className="center">
+          <div className="reconnect">
+            <div className="banned-icon">!</div>
+            <div className="reconnect-title">Аккаунт заблокирован</div>
+            <div className="reconnect-sub">{banned}</div>
+            <button className="link" onClick={() => setBanned(null)}>
+              Выйти
+            </button>
+          </div>
         </div>
-      </div>
+      </>
     )
   // Токен есть, но сервер не отвечает — «переподключение», а НЕ страница входа
   if (token && !user && offline)
     return (
-      <div className="center">
-        <div className="reconnect">
-          <div className="reconnect-spinner" />
-          <div className="reconnect-title">Связь с сервером потеряна</div>
-          <div className="reconnect-sub">Пробуем переподключиться…</div>
-          <button className="link" onClick={handleLogout}>
-            Выйти
-          </button>
+      <>
+        <LanguageSwitcher className="language-switcher--auth" />
+        <div className="center">
+          <div className="reconnect">
+            <div className="reconnect-spinner" />
+            <div className="reconnect-title">Связь с сервером потеряна</div>
+            <div className="reconnect-sub">Пробуем переподключиться…</div>
+            <button className="link" onClick={handleLogout}>
+              Выйти
+            </button>
+          </div>
         </div>
-      </div>
+      </>
     )
   if (!token || !user) return <Login onAuth={handleAuth} />
   if (user.mustChangePassword) {
     return (
-      <ForcedPasswordChange
-        token={token}
-        user={user}
-        onLogout={handleLogout}
-        onUserUpdate={setUser}
-        onTokenUpdate={handleTokenUpdate}
-      />
+      <>
+        <LanguageSwitcher className="language-switcher--auth" />
+        <ForcedPasswordChange
+          token={token}
+          user={user}
+          onLogout={handleLogout}
+          onUserUpdate={setUser}
+          onTokenUpdate={handleTokenUpdate}
+        />
+      </>
     )
   }
   return (

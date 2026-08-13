@@ -17,6 +17,7 @@ import SettingsModal from './SettingsModal'
 import GuestLogoutConfirm from '../components/GuestLogoutConfirm'
 import { NotificationsList, useNotifCount } from './Notifications'
 import { useQuickSearch } from '../hooks/useQuickSearch'
+import LanguageSwitcher from '../i18n/LanguageSwitcher'
 
 // badge — что считаем на вкладке: 'dms' личка и группы, 'communities' новое в обсуждениях.
 // Такой же значок давно есть в нижней навигации телефона (MobileNav); на десктопе
@@ -302,6 +303,7 @@ export default function TopNav() {
       </div>
 
       <div className="topnav-actions">
+        <LanguageSwitcher />
         {!Capacitor.isNativePlatform() && (
           <div className="topnav-download" ref={downloadWrap}>
             <button

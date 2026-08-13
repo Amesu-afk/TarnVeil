@@ -12,6 +12,7 @@ import EmojiImg from '../components/EmojiImg'
 import ChatMediaGallery, { hasChatMedia, type ChatMediaItem } from '../components/ChatMediaGallery'
 import ComposerBanner from '../components/chat/ComposerBanner'
 import MessageReactions from '../components/chat/MessageReactions'
+import MessageText from '../components/chat/MessageText'
 import MobileInfoSheet from '../components/chat/MobileInfoSheet'
 import ReplyQuote from '../components/chat/ReplyQuote'
 import { Icon } from '../components/ui/Icon'
@@ -688,7 +689,13 @@ export default function GroupDmPage() {
               <span className="ms-deleted-text">Сообщение удалено</span>
             ) : (
               <>
-                {message.content && <span>{renderContent(message.content, membersMap, undefined, undefined, undefined, token)}</span>}
+                {message.content && (
+                  <MessageText
+                    text={message.content}
+                    own={own}
+                    render={(value) => renderContent(value, membersMap, undefined, undefined, undefined, token)}
+                  />
+                )}
                 {message.attachmentUrl && (image ? (
                   <ChatImage src={fileUrl(message.attachmentUrl)} alt={message.attachmentName || 'Изображение'} />
                 ) : audio ? (
