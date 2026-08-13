@@ -1,3 +1,18 @@
+// Яндекс.Метрика поднимается ТОЛЬКО на публичных экранах — до входа в аккаунт.
+//
+// Причина: счётчик прописан в единственном index.html всего SPA, поэтому раньше он
+// работал и после авторизации. Вебвизор снимает DOM как есть, и в записи попадали
+// превью личной переписки (расшифрованные на клиенте), список пользователей в
+// админ-панели с логинами и прочая приватная начинка. Для мессенджера с E2EE это
+// прямое противоречие обещанию: сообщения шифруются от нашего же сервера, а затем
+// уезжали бы к третьей стороне открытым текстом.
+//
+// Отсюда правило: пока сессии нет — считаем (нужно для маркетинговых целей ниже),
+// как только появился токен — счётчик уничтожаем.
+
+const COUNTER_ID = 110766970
+const TAG_URL = `https://mc.yandex.ru/metrika/tag.js?id=${COUNTER_ID}`
+
 type MarketingGoal =
   | 'pwa_install_clicked'
   | 'pwa_installed'
@@ -7,9 +22,82 @@ type MarketingGoal =
   | 'windows_download'
   | 'android_download'
 
-type YandexMetrika = (counterId: number, method: 'reachGoal', goal: MarketingGoal) => void
+type YandexMetrika = {
+  (counterId: number, method: 'reachGoal', goal: MarketingGoal): void
+  (counterId: number, method: 'init', options: Record<string, unknown>): void
+  (counterId: number, method: 'destruct'): void
+  a?: unknown[][]
+  l?: number
+}
+
+type MetrikaWindow = Window & { ym?: YandexMetrika }
+
+let started = false
+// Однажды уничтожив счётчик, в этой вкладке его больше не поднимаем: повторная
+// инициализация после destruct Метрикой не поддерживается. Побочный эффект —
+// выход из аккаунта без перезагрузки страницы дальше не считается.
+let destroyed = false
+
+// Нативные оболочки (Android/Tauri/Electron) и локальная разработка живут на
+// localhost/file://. Их сессии в веб-статистику пускать незачем.
+function isPublicWebHost(): boolean {
+  const host = window.location.hostname
+  return host === 'tarnveil.ru' || host === 'www.tarnveil.ru'
+}
+
+// Официальный сниппет Метрики: до загрузки tag.js вызовы копятся в очереди ym.a.
+function ensureQueue(): YandexMetrika {
+  const target = window as MetrikaWindow
+  if (!target.ym) {
+    const queue = function (...args: unknown[]) {
+      ;(queue.a = queue.a || []).push(args)
+    } as YandexMetrika
+    queue.l = Date.now()
+    target.ym = queue
+  }
+  return target.ym
+}
+
+export function startMetrika(): void {
+  if (started || destroyed || !isPublicWebHost()) return
+  started = true
+
+  const ym = ensureQueue()
+  if (!document.querySelector(`script[src="${TAG_URL}"]`)) {
+    const script = document.createElement('script')
+    script.async = true
+    script.src = TAG_URL
+    script.dataset.metrika = 'tarnveil'
+    document.head.appendChild(script)
+  }
+
+  ym(COUNTER_ID, 'init', {
+    ssr: true,
+    webvisor: true,
+    clickmap: true,
+    ecommerce: 'dataLayer',
+    referrer: document.referrer,
+    url: window.location.href,
+    accurateTrackBounce: true,
+    trackLinks: true,
+  })
+}
+
+export function stopMetrika(): void {
+  destroyed = true
+  if (!started) return
+  started = false
+  const target = window as MetrikaWindow
+  try {
+    target.ym?.(COUNTER_ID, 'destruct')
+  } catch {
+    /* tag.js мог не успеть загрузиться — тогда и записывать было нечему */
+  }
+  document.querySelectorAll('script[data-metrika="tarnveil"]').forEach((node) => node.remove())
+}
 
 export function reachMarketingGoal(goal: MarketingGoal): void {
-  const ym = (window as Window & { ym?: YandexMetrika }).ym
-  if (typeof ym === 'function') ym(110766970, 'reachGoal', goal)
+  if (!started) return
+  const ym = (window as MetrikaWindow).ym
+  if (typeof ym === 'function') ym(COUNTER_ID, 'reachGoal', goal)
 }
