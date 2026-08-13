@@ -1,10 +1,10 @@
 {
-  "version": "2.5.1",
-  "notes": "Профиль в настройках на телефоне переделан: аватар, имя и статус на одном экране, сохранение одной кнопкой.\nПриложение стало плавнее — интерфейс больше не перерисовывается целиком каждые полминуты.\nВ уведомлении на компьютере переименованный собеседник больше не приходит под старым именем.",
-  "pub_date": "2026-08-10T17:30:00Z",
+  "version": "2.6.0",
+  "notes": "Сообщения на чужом языке показываются на вашем: перевод считается прямо на устройстве, оригинал открывается по клику.\nЗабыли пароль — теперь можно вернуться в аккаунт самому, по коду восстановления, и переписка останется на месте.\nСчётчик посещаемости больше не собирает статистику внутри приложения — только на экране входа.",
+  "pub_date": "2026-08-13T13:30:00Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSbE42b1dKeHljb0owTWphYTVwcWQ1YjFuRHBtVzV0ZWMxdzlZemJSRmdubGxlcHBRVmV2cnpDaTdjWE9hVmh4eEIxcHBoWDNIdVZNNHg5SEZ0Y1RVanVBYkw0ZjBvRndVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzg2MzcxNDI2CWZpbGU6VGFyblZlaWwgVGF1cmkgQmV0YV8yLjUuMV94NjQtc2V0dXAuZXhlCkdVWTV4TmRTaHJqWFkzZVZpM2RmNTBGM2E2cDBrN3B1dFoycDk1WVRlbEtXVVJ0dlpJRC90b0t0MjBIQzdwVzFRNWptNXFOSWFLNlQ4U3ZsWHBRRUR3PT0K",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSbE42b1dKeHljb1BkUnF1UlVDQW1oeHI3cW95R3QyaHNURURNemJMTFFjOU1ramcvRkxlRDJ4Z3ovR2diNHBuaVMzU1A1ZEZ2b1RaNkpvd2JpcCtDT3NHaDVVeUwzRHdFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzg2NjI2OTQ3CWZpbGU6VGFyblZlaWwgVGF1cmkgQmV0YV8yLjYuMF94NjQtc2V0dXAuZXhlClN1N3Q0UHJhdm9Nck1iQXZ5OUpXN2loNGJTQ3hzMUJHdVlYNEcrRW01Z3V1Z1NNUlVDaFJHZllNcHhtc05JZUVPVzRCVWpPR01sd2M5azZFaXNWekJnPT0K",
       "url": "https://tarnveil.ru/download/tarnveil-tauri-setup.exe"
     }
   }
