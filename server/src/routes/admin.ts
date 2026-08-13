@@ -374,11 +374,13 @@ export async function adminRoutes(app: FastifyInstance) {
       const { userId } = request.params as { userId: string }
       // retiredKeyId — код для АРХИВНОЙ пары: открывает переписку, зашифрованную до
       // очередной смены ключа. Без него код выдаётся для текущей пары.
-      const { recoveryEncPrivKey, retiredKeyId, adminRecoveryCodeSealed } = (request.body ?? {}) as {
-        recoveryEncPrivKey?: string
-        retiredKeyId?: string
-        adminRecoveryCodeSealed?: string
-      }
+      const { recoveryEncPrivKey, retiredKeyId, adminRecoveryCodeSealed, recoveryVerifier } =
+        (request.body ?? {}) as {
+          recoveryEncPrivKey?: string
+          retiredKeyId?: string
+          adminRecoveryCodeSealed?: string
+          recoveryVerifier?: string
+        }
       const looksSealed = (v: unknown): v is string =>
         typeof v === 'string' && !!v && v.length <= 4000 && /^[A-Za-z0-9+/=]+$/.test(v)
       if (!looksSealed(recoveryEncPrivKey)) {
@@ -420,7 +422,15 @@ export async function adminRoutes(app: FastifyInstance) {
           data: {
             adminRecoveryEncPrivKey: recoveryEncPrivKey,
             adminRecoveryCodeSealed,
-            adminRecoveryIssuedAt: new Date()
+            adminRecoveryIssuedAt: new Date(),
+            // Отпечаток выданного кода — чтобы человек мог войти им через «Забыли пароль?»,
+            // а не только расшифровать переписку уже изнутри аккаунта. Прежний отпечаток
+            // снимаем и когда нового не прислали (админка старой версии): иначе он пускал
+            // бы в аккаунт кодом, обёртка под который только что переписана.
+            adminRecoveryCodeHash:
+              typeof recoveryVerifier === 'string' && recoveryVerifier
+                ? await hashPassword(recoveryVerifier)
+                : null
           }
         })
       }

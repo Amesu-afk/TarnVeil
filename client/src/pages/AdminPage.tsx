@@ -509,7 +509,8 @@ export default function AdminPage() {
         issued.recoveryEncPrivKey,
         issued.adminRecoveryCodeSealed,
         token,
-        retiredKeyId
+        retiredKeyId,
+        issued.recoveryVerifier
       )
       if (result.audit) setAudit((previous) => [result.audit, ...(previous ?? [])])
       setIssuedCode(issued.code)
@@ -1508,8 +1509,18 @@ export default function AdminPage() {
                   </button>
                 </div>
                 <div className="adm-reset-warning">
-                  Пароль этим кодом не меняется. Если человек забыл и пароль тоже, сначала сбросьте
-                  пароль, а код он введёт на экране установки нового.
+                  {issuedForRetired ? (
+                    <>
+                      Код для архивной пары открывает только прежнюю переписку. Пароль им не меняется:
+                      в аккаунт человек должен войти сам, а код введёт в настройках.
+                    </>
+                  ) : (
+                    <>
+                      Этим кодом человек и войдёт, и вернёт переписку — на экране входа, по ссылке
+                      «Забыли пароль?». Сбрасывать пароль отдельно не нужно; все прежние сеансы при
+                      этом завершатся.
+                    </>
+                  )}
                 </div>
                 {recoverError && <div className="adm-reset-error" role="alert">{recoverError}</div>}
                 <div className="adm-banform-actions">

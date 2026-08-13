@@ -134,6 +134,30 @@ async function deriveWrapKey(password: string, salt: Uint8Array): Promise<Crypto
     ['encrypt', 'decrypt']
   )
 }
+// Проверочное значение кода восстановления — им сервер убеждается, что код у человека
+// действительно есть (/auth/recover), не зная самого кода.
+//
+// Соль ФИКСИРОВАННАЯ и своя, не такая, как у обёрток: те солятся случайными 16 байтами
+// на каждую обёртку. Благодаря этому выведенное здесь значение не совпадает ни с одним
+// ключом обёртки, и утечка базы с этими отпечатками не открывает переписку — она лишь
+// позволяет перебирать код в офлайне, а он длиной ≈124 бита.
+//
+// Сам код на сервер не уходит по-прежнему. Это важно: код открывает Master Key, и если
+// бы сервер видел код, он мог бы прочитать всю переписку — то есть E2EE бы кончилось.
+const RECOVERY_VERIFIER_SALT = 'tarnveil-recovery-verifier-v1'
+
+export async function deriveRecoveryVerifier(rawCode: string): Promise<string> {
+  const code = normalizeRecoveryCode(rawCode)
+  if (!code) throw new Error('Код восстановления введён не полностью')
+  const base = await subtle().importKey('raw', ab(enc.encode(code)), 'PBKDF2', false, ['deriveBits'])
+  const bits = await subtle().deriveBits(
+    { name: 'PBKDF2', salt: ab(enc.encode(RECOVERY_VERIFIER_SALT)), iterations: PBKDF2_ITERS, hash: 'SHA-256' },
+    base,
+    256
+  )
+  return b64encode(bits)
+}
+
 // Любые байты → base64(salt|iv|ciphertext) под ключом из секрета. Один формат на все
 // обёртки: приватный ключ под паролём, Master Key под паролём, кодом или чем угодно ещё.
 async function wrapBytes(payload: ArrayBuffer, secret: string): Promise<string> {
@@ -523,7 +547,10 @@ export async function createRecoveryCode(): Promise<string> {
   await ensureLoaded()
   if (!myPriv) throw new Error('Ключ переписки на этом устройстве недоступен — войдите заново с паролем')
   const code = generateRecoveryCode()
-  await api.keysBackups({ recoveryEncPrivKey: await wrapPriv(myPriv, code) }, token)
+  await api.keysBackups(
+    { recoveryEncPrivKey: await wrapPriv(myPriv, code), recoveryVerifier: await deriveRecoveryVerifier(code) },
+    token
+  )
   return code
 }
 
@@ -642,6 +669,9 @@ export interface IssuedRecovery {
   // Тот же код, запечатанный на ключ администратора. Уезжает вместе с обёрткой:
   // разойдясь, эта пара заставит админку показать прежний код как рабочий.
   adminRecoveryCodeSealed: string
+  // Отпечаток того же кода: по нему сервер пустит человека через «Забыли пароль?».
+  // Сам код на сервер по-прежнему не уходит — он открывает переписку.
+  recoveryVerifier: string
 }
 
 export async function issueRecoveryFromEscrow(
@@ -652,7 +682,8 @@ export async function issueRecoveryFromEscrow(
   return {
     code,
     recoveryEncPrivKey: await rewrapEscrowedKey(escrowPrivPkcs8B64, sealedB64, code),
-    adminRecoveryCodeSealed: await sealTextToEscrow(code, ADMIN_ESCROW_PUBLIC_KEY)
+    adminRecoveryCodeSealed: await sealTextToEscrow(code, ADMIN_ESCROW_PUBLIC_KEY),
+    recoveryVerifier: await deriveRecoveryVerifier(code)
   }
 }
 
@@ -1176,7 +1207,13 @@ export async function bootstrapWithPassword(
       if (options.issueRecoveryCode) {
         const code = generateRecoveryCode()
         try {
-          await api.keysBackups({ recoveryEncPrivKey: await wrapPriv(pair.privateKey, code) }, token)
+          await api.keysBackups(
+            {
+              recoveryEncPrivKey: await wrapPriv(pair.privateKey, code),
+              recoveryVerifier: await deriveRecoveryVerifier(code)
+            },
+            token
+          )
           recoveryCode = code
         } catch {
           /* не срослось — код предложим создать в настройках, вход из-за этого не рушим */
@@ -1192,7 +1229,13 @@ export async function bootstrapWithPassword(
     if (options.issueRecoveryCode && !recoveryCode && !mine.recoveryEncPrivKey && myPriv) {
       const code = generateRecoveryCode()
       try {
-        await api.keysBackups({ recoveryEncPrivKey: await wrapPriv(myPriv, code) }, token)
+        await api.keysBackups(
+          {
+            recoveryEncPrivKey: await wrapPriv(myPriv, code),
+            recoveryVerifier: await deriveRecoveryVerifier(code)
+          },
+          token
+        )
         recoveryCode = code
       } catch {
         /* не срослось — покажем при следующем входе, вход из-за этого не рушим */

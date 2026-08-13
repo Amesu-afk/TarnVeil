@@ -426,6 +426,16 @@ button.link:hover {
   text-decoration: underline;
 }
 
+/* Поясняющий текст на экране возврата доступа: что именно вводить и чем это кончится.
+   Мелкий и приглушённый — он объясняет, а не спорит за внимание с полями формы. */
+.auth-hint {
+  margin: 0 0 14px;
+  color: var(--text-muted, #9a9aab);
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: left;
+}
+
 /* Разделитель «или» между основной кнопкой входа и гостевой */
 .auth-divider {
   display: flex;

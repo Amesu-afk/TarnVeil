@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { registerFormError } from './Login'
+import { recoverFormError, registerFormError } from './loginForm'
 
 // Форма проверяет то же, что сервер (server/src/lib/auth.ts): иначе каждая опечатка
 // тратит лимит регистраций по IP и человек упирается в «слишком много попыток».
@@ -33,5 +33,41 @@ describe('проверка формы регистрации на месте', (
     // Кириллица — 2 байта на символ: 37 букв это 74 байта, дальше bcrypt молча обрежет.
     expect(registerFormError('alex', 'п'.repeat(37))).toMatch(/слишком длинный/)
     expect(registerFormError('alex', 'п'.repeat(36))).toBeNull()
+  })
+})
+
+// Форма возврата доступа — единственная дверь для забывшего пароль. Ошибиться в ней
+// дороже, чем в регистрации: лимит попыток жёсткий (5 за 15 минут), и каждая опечатка,
+// доехавшая до сервера, тратит одну из них.
+describe('проверка формы возврата доступа', () => {
+  const code = 'abcde-fghij-kmnpq-rstuv-wxyz2'
+
+  it('пропускает заполненную форму', () => {
+    expect(recoverFormError('alex', code, 'секрет123', 'секрет123')).toBeNull()
+  })
+
+  it('требует логин', () => {
+    expect(recoverFormError('', code, 'секрет123', 'секрет123')).toMatch(/логин/i)
+    expect(recoverFormError('   ', code, 'секрет123', 'секрет123')).toMatch(/логин/i)
+  })
+
+  it('ловит неполный код до отправки', () => {
+    expect(recoverFormError('alex', '', 'секрет123', 'секрет123')).toMatch(/не полностью/)
+    expect(recoverFormError('alex', 'abcde-fghij', 'секрет123', 'секрет123')).toMatch(/не полностью/)
+  })
+
+  it('прощает регистр, пробелы и потерянные дефисы — код переписывают с бумаги', () => {
+    expect(recoverFormError('alex', 'ABCDE FGHIJ KMNPQ RSTUV WXYZ2', 'секрет123', 'секрет123')).toBeNull()
+    expect(recoverFormError('alex', 'abcdefghijkmnpqrstuvwxyz2', 'секрет123', 'секрет123')).toBeNull()
+  })
+
+  it('держит те же границы пароля, что и регистрация', () => {
+    expect(recoverFormError('alex', code, '12345', '12345')).toMatch(/минимум 6/)
+    expect(recoverFormError('alex', code, 'п'.repeat(37), 'п'.repeat(37))).toMatch(/слишком длинный/)
+    expect(recoverFormError('alex', code, 'п'.repeat(36), 'п'.repeat(36))).toBeNull()
+  })
+
+  it('ловит расхождение паролей', () => {
+    expect(recoverFormError('alex', code, 'секрет123', 'секрет124')).toMatch(/не совпадают/)
   })
 })

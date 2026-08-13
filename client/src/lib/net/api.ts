@@ -229,6 +229,15 @@ export const api = {
   login: (username: string, password: string) =>
     request('/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) }),
 
+  // Возврат доступа по коду восстановления — для забывшего пароль. Уходит ОТПЕЧАТОК
+  // кода (deriveRecoveryVerifier), а не сам код: код открывает переписку, и сервер
+  // не должен его видеть. Сервер меняет пароль и рвёт все прежние сессии.
+  recover: (username: string, recoveryVerifier: string, newPassword: string) =>
+    request('/auth/recover', {
+      method: 'POST',
+      body: JSON.stringify({ username, recoveryVerifier, newPassword })
+    }),
+
   // Гостевой вход: логин генерирует сервер, пароль — клиент (случайный, пользователю
   // не показывается; нужен здесь для настройки ключей E2EE при входе)
   guest: (password: string) => request('/auth/guest', { method: 'POST', body: JSON.stringify({ password }) }),
@@ -487,11 +496,22 @@ export const api = {
     recoveryEncPrivKey: string,
     adminRecoveryCodeSealed: string,
     token: string,
-    retiredKeyId?: string
+    retiredKeyId?: string,
+    // Отпечаток кода: по нему человек войдёт через «Забыли пароль?». Для АРХИВНОЙ пары
+    // не шлём — тот код открывает старую переписку, но пропуском в аккаунт не служит.
+    recoveryVerifier?: string
   ) =>
     request(
       `/admin/users/${userId}/issue-recovery`,
-      { method: 'POST', body: JSON.stringify({ recoveryEncPrivKey, adminRecoveryCodeSealed, retiredKeyId }) },
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          recoveryEncPrivKey,
+          adminRecoveryCodeSealed,
+          retiredKeyId,
+          ...(retiredKeyId ? {} : { recoveryVerifier })
+        })
+      },
       token
     ),
   adminAuditLog: (token: string) => request('/admin/audit', {}, token),
@@ -537,6 +557,9 @@ export const api = {
     backups: {
       escrowEncPrivKey?: string
       recoveryEncPrivKey?: string
+      // Отпечаток собственного кода: по нему сервер пускает забывшего пароль
+      // (см. deriveRecoveryVerifier). Ходит только вместе с recoveryEncPrivKey.
+      recoveryVerifier?: string
       adminRecoveryEncPrivKey?: string
       adminRecoveryCodeSealed?: string
     },

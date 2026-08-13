@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import { prisma } from '../lib/prisma'
+import { hashPassword } from '../lib/auth'
 import { requireActiveUser } from '../lib/requireActiveUser'
 
 // Роуты ключей для сквозного шифрования лички (E2EE).
@@ -182,18 +183,29 @@ export async function keysRoutes(app: FastifyInstance) {
     // временному паролю, — иначе аккаунт остался бы без возможности восстановления.
     const user = await requireActiveUser(request, reply, { allowPasswordChangeRequired: true })
     if (!user) return
-    const { escrowEncPrivKey, recoveryEncPrivKey, adminRecoveryEncPrivKey, adminRecoveryCodeSealed } =
-      (request.body ?? {}) as {
-        escrowEncPrivKey?: string
-        recoveryEncPrivKey?: string
-        adminRecoveryEncPrivKey?: string
-        adminRecoveryCodeSealed?: string
-      }
+    const {
+      escrowEncPrivKey,
+      recoveryEncPrivKey,
+      recoveryVerifier,
+      adminRecoveryEncPrivKey,
+      adminRecoveryCodeSealed
+    } = (request.body ?? {}) as {
+      escrowEncPrivKey?: string
+      recoveryEncPrivKey?: string
+      recoveryVerifier?: string
+      adminRecoveryEncPrivKey?: string
+      adminRecoveryCodeSealed?: string
+    }
     const wrappers = { escrowEncPrivKey, recoveryEncPrivKey, adminRecoveryEncPrivKey, adminRecoveryCodeSealed }
     for (const value of Object.values(wrappers)) {
       if (value !== undefined && !looksBase64(value, 4000)) {
         return reply.code(400).send({ error: 'Некорректная копия ключа' })
       }
+    }
+    // Отпечаток — ровно 32 байта в base64. Проверяем отдельно от обёрток: длина у него
+    // фиксированная, и пропускать сюда что угодно до 4000 символов незачем.
+    if (recoveryVerifier !== undefined && (!looksBase64(recoveryVerifier, 64) || recoveryVerifier.length < 40)) {
+      return reply.code(400).send({ error: 'Некорректный отпечаток кода восстановления' })
     }
     if (Object.values(wrappers).every((value) => value === undefined)) {
       return reply.code(400).send({ error: 'Нечего сохранять' })
@@ -207,12 +219,26 @@ export async function keysRoutes(app: FastifyInstance) {
     const acceptEscrow = escrowEncPrivKey !== undefined
     const acceptAdminCode = adminRecoveryEncPrivKey !== undefined
 
+    // Отпечаток осмыслен только вместе со своей обёрткой: он пускает в аккаунт по коду,
+    // а код без обёртки не вернёт переписку. Разойдясь, эта пара оставила бы человека
+    // с доступом, но без истории — или наоборот.
+    if (recoveryVerifier !== undefined && recoveryEncPrivKey === undefined) {
+      return reply.code(400).send({ error: 'Отпечаток кода приходит только вместе с обёрткой' })
+    }
+
     await prisma.user.update({
       where: { id: user.userId },
       data: {
         ...(acceptEscrow ? { escrowEncPrivKey } : {}),
         ...(recoveryEncPrivKey !== undefined
-          ? { recoveryEncPrivKey, recoveryCreatedAt: new Date() }
+          ? {
+              recoveryEncPrivKey,
+              recoveryCreatedAt: new Date(),
+              // Старый отпечаток снимаем ВСЕГДА при смене обёртки, даже если нового не
+              // прислали (клиент прежней версии). Иначе он открывал бы вход кодом,
+              // которым уже не расшифровать переписку.
+              recoveryCodeHash: recoveryVerifier === undefined ? null : await hashPassword(recoveryVerifier)
+            }
           : {}),
         ...(acceptAdminCode
           ? { adminRecoveryEncPrivKey, adminRecoveryCodeSealed, adminRecoveryIssuedAt: new Date() }

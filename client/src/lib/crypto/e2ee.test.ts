@@ -3,6 +3,7 @@ import { api } from '../net/api'
 import {
   decryptFile,
   encryptFile,
+  deriveRecoveryVerifier,
   extractRecoveryCode,
   generateRecoveryCode,
   isEncrypted,
@@ -422,5 +423,48 @@ describe('перешифровка приватного ключа под нов
     await expect(prepareRewrapForNewPassword('my-new-password')).rejects.toThrow(
       /Не удалось открыть ключ шифрования/
     )
+  })
+})
+
+// Отпечаток кода восстановления. Им сервер пускает в аккаунт забывшего пароль
+// (/auth/recover), поэтому важны два его свойства: он воспроизводим по коду и он НЕ
+// является ключом ни от одной обёртки — иначе утечка базы с отпечатками открыла бы
+// переписку всех разом.
+describe('отпечаток кода восстановления', () => {
+  const code = 'abcde-fghij-kmnpq-rstuv-wxyz2'
+
+  it('воспроизводится по одному и тому же коду', async () => {
+    expect(await deriveRecoveryVerifier(code)).toBe(await deriveRecoveryVerifier(code))
+  })
+
+  it('прощает ввод так же, как остальная работа с кодом', async () => {
+    const canonical = await deriveRecoveryVerifier(code)
+    expect(await deriveRecoveryVerifier('ABCDE FGHIJ KMNPQ RSTUV WXYZ2')).toBe(canonical)
+    expect(await deriveRecoveryVerifier('abcdefghijkmnpqrstuvwxyz2')).toBe(canonical)
+  })
+
+  it('у разных кодов разный', async () => {
+    expect(await deriveRecoveryVerifier(code)).not.toBe(
+      await deriveRecoveryVerifier('abcde-fghij-kmnpq-rstuv-wxyz3')
+    )
+  })
+
+  it('отказывается работать с неполным кодом, а не выдаёт отпечаток мусора', async () => {
+    await expect(deriveRecoveryVerifier('abcde-fghij')).rejects.toThrow(/не полностью/)
+    await expect(deriveRecoveryVerifier('')).rejects.toThrow(/не полностью/)
+  })
+
+  it('НЕ открывает обёртку, сделанную тем же кодом', async () => {
+    // Главное свойство: соль у отпечатка своя и фиксированная, у обёрток — случайная.
+    // Значит отпечаток не годится как секрет для unwrap, даже зная его целиком.
+    const umk = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, [
+      'encrypt',
+      'decrypt'
+    ])
+    const wrapped = await wrapMasterKey(umk, code)
+    const verifier = await deriveRecoveryVerifier(code)
+    await expect(unwrapMasterKey(wrapped, verifier)).rejects.toBeDefined()
+    // А сам код по-прежнему открывает — проверяем, что сломали не обёртку.
+    await expect(unwrapMasterKey(wrapped, code)).resolves.toBeDefined()
   })
 })

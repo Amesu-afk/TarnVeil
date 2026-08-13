@@ -1,10 +1,23 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { api, fileUrl, setMediaToken, appOrigin, IS_DESKTOP } from '../lib/net/api'
 import logoUrl from '../assets/logo-ghost.svg'
-import { bootstrapWithPassword, recoveryCodeFileContents } from '../lib/crypto/e2ee'
+import {
+  bootstrapWithPassword,
+  configure as e2eeConfigure,
+  createRecoveryCode,
+  deriveRecoveryVerifier,
+  ensureMasterKey,
+  extractRecoveryCode,
+  recoverWithCode,
+  recoveryCodeFileContents,
+  rewrapForNewPassword,
+} from '../lib/crypto/e2ee'
+import { recoverFormError, registerFormError } from './loginForm'
 import { markRecoveryCodeSaved, markRecoveryCodeShown } from '../lib/crypto/recoveryCodeSaved'
 import { Capacitor } from '@capacitor/core'
 import { reachMarketingGoal } from '../lib/metrics'
+import LanguageSwitcher from '../i18n/LanguageSwitcher'
+import { useLanguage } from '../i18n/LanguageProvider'
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>
@@ -34,22 +47,9 @@ function randomGuestPassword(): string {
   return btoa(s).replace(/[+/=]/g, '')
 }
 
-// Зеркало серверных правил из server/src/lib/auth.ts (usernameError/passwordError).
-// Держим их одинаковыми: расхождение либо пропустит заведомо плохую форму на сервер,
-// либо запретит то, что сервер бы принял.
-export function registerFormError(username: string, password: string): string | null {
-  const u = username.trim()
-  if (!u || !password) return 'Укажи имя и пароль'
-  if (u.length < 3) return 'Имя — минимум 3 символа'
-  if (u.length > 20) return 'Имя — максимум 20 символов'
-  if (!/^[\p{L}\p{N}_.-]+$/u.test(u)) return 'Имя: только буквы, цифры и _ . - (без пробелов)'
-  if (password.length < 6) return 'Пароль — минимум 6 символов'
-  if (new TextEncoder().encode(password).length > 72) return 'Пароль слишком длинный (максимум 72 байта)'
-  return null
-}
-
 export default function Login({ onAuth }: Props) {
-  const [mode, setMode] = useState<'login' | 'register'>('login')
+  const { language } = useLanguage()
+  const [mode, setMode] = useState<'login' | 'register' | 'recover'>('login')
   const [username, setUsername] = useState('')
   const [displayName, setDisplayName] = useState('')
   const [password, setPassword] = useState('')
@@ -62,9 +62,18 @@ export default function Login({ onAuth }: Props) {
     username: string
     userId: string
     isNewAccount: boolean
+    // Код выдан взамен только что использованного при возврате доступа — это третий
+    // повод показать экран, и объяснять его надо иначе, чем два первых.
+    afterRecovery?: boolean
   } | null>(null)
   const [pendingAuth, setPendingAuth] = useState<{ token: string; user: User } | null>(null)
   const [codeCopied, setCodeCopied] = useState(false)
+  // Восстановление доступа: код и новый пароль. Живут отдельно от полей входа —
+  // человек попадает сюда из формы входа, и подставлять туда набранное не надо.
+  const [recoveryCode, setRecoveryCode] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [newPasswordAgain, setNewPasswordAgain] = useState('')
+  const recoveryFileInput = useRef<HTMLInputElement>(null)
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null)
   const [shareStatus, setShareStatus] = useState<'idle' | 'shared' | 'copied' | 'failed'>('idle')
   const isNative = Capacitor.isNativePlatform()
@@ -109,7 +118,9 @@ export default function Login({ onAuth }: Props) {
   async function shareTarnVeil() {
     const data = {
       title: 'TarnVeil',
-      text: 'Попробуй TarnVeil — бесплатный мессенджер с сообществами, голосовыми комнатами и видеозвонками. Можно зайти гостем без регистрации.',
+      text: language === 'en'
+        ? 'Try TarnVeil — a free messenger with communities, voice rooms, and video calls. You can join as a guest without signing up.'
+        : 'Попробуй TarnVeil — бесплатный мессенджер с сообществами, голосовыми комнатами и видеозвонками. Можно зайти гостем без регистрации.',
       url: 'https://tarnveil.ru/',
     }
     reachMarketingGoal('share_clicked')
@@ -200,6 +211,84 @@ export default function Login({ onAuth }: Props) {
     }
   }
 
+  // Код чаще хранят файлом, чем помнят: файл выдавался при первом входе (см.
+  // recoveryCodeFileContents). Достаём код из него поиском по образцу — человек
+  // подсовывает файл целиком, а не выискивает в нём строку.
+  async function pickRecoveryFile(file: File | undefined) {
+    if (!file) return
+    const found = extractRecoveryCode(await file.text())
+    if (!found) {
+      setError('В этом файле кода восстановления нет')
+      return
+    }
+    setError('')
+    setRecoveryCode(found)
+  }
+
+  // Возврат доступа по коду. Порядок шагов тут важен и неочевиден:
+  //  1) сервер меняет пароль по ОТПЕЧАТКУ кода и отдаёт свежий токен;
+  //  2) код открывает серверную обёртку приватного ключа — возвращается переписка;
+  //  3) ключ перешифровывается новым паролём, иначе следующий вход его не откроет;
+  //  4) выдаём НОВЫЙ код: прежний только что прошёл через руки и, возможно, чужие.
+  // Шаг 2 обязан идти после 1 — обёртку отдают только по токену.
+  async function submitRecovery(event: FormEvent) {
+    event.preventDefault()
+    setError('')
+    const localError = recoverFormError(username, recoveryCode, newPassword, newPasswordAgain)
+    if (localError) {
+      setError(localError)
+      return
+    }
+    setBusy(true)
+    try {
+      const verifier = await deriveRecoveryVerifier(recoveryCode)
+      const data = await api.recover(username.trim(), verifier, newPassword)
+      e2eeConfigure(data.token, data.user.id)
+      setMediaToken(data.mediaToken)
+
+      // Доступ в аккаунт уже вернули. Дальше идёт переписка, и её потеря — не повод
+      // выкидывать человека обратно на форму: пароль-то сменён, войти он сможет.
+      let historyRestored = true
+      try {
+        await recoverWithCode(recoveryCode)
+        await rewrapForNewPassword(newPassword, data.token)
+        await ensureMasterKey(newPassword)
+      } catch {
+        historyRestored = false
+      }
+
+      let freshRecoveryCode: string | null = null
+      try {
+        freshRecoveryCode = await createRecoveryCode()
+      } catch {
+        /* не вышло — предложим создать в настройках, доступ уже возвращён */
+      }
+
+      if (freshRecoveryCode) {
+        setFreshCode({
+          code: freshRecoveryCode,
+          username: data.user.username,
+          userId: data.user.id,
+          isNewAccount: false,
+          afterRecovery: true,
+        })
+        markRecoveryCodeShown(data.user.id)
+        setPendingAuth({ token: data.token, user: data.user })
+        return
+      }
+      if (!historyRestored) {
+        setError('Пароль изменён, но прежнюю переписку открыть не удалось. Войдите с новым паролем.')
+        setMode('login')
+        return
+      }
+      onAuth(data.token, data.user)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Не удалось восстановить доступ')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   // Гостевой вход: без формы — сервер генерирует логин, пароль случайный (см. randomGuestPassword)
   async function enterAsGuest() {
     setError('')
@@ -223,16 +312,22 @@ export default function Login({ onAuth }: Props) {
   if (freshCode) {
     return (
       <main className="auth-page auth-page--compact">
+        <LanguageSwitcher className="language-switcher--auth" />
         <section className="auth-card auth-recovery" aria-labelledby="auth-recovery-title">
           <img className="auth-intro-logo" src={logoUrl} alt="" width={64} height={64} />
           <h1 id="auth-recovery-title">Сохраните код восстановления</h1>
-          {!freshCode.isNewAccount && (
+          {freshCode.afterRecovery ? (
+            <p className="auth-recovery-lead">
+              Доступ возвращён, пароль изменён. Прежний код больше не действует — сохраните
+              этот вместо него.
+            </p>
+          ) : !freshCode.isNewAccount ? (
             // Экран возникает посреди обычного входа, поэтому первым делом объясняем,
             // откуда он взялся: иначе это выглядит как требование неизвестно чего.
             <p className="auth-recovery-lead">
               Мы только что создали код для вашего аккаунта — раньше его не было.
             </p>
-          )}
+          ) : null}
           <p className="auth-recovery-lead">
             Личная переписка зашифрована ключом, который закрыт вашим паролем. Если пароль
             забудется, а вы зайдёте с другого устройства, открыть переписку можно будет
@@ -278,6 +373,7 @@ export default function Login({ onAuth }: Props) {
     // Android использует ту же адаптивную страницу, что и мобильный браузер.
     // Compact-режим нужен desktop-оболочкам, где маркетинговый блок внутри приложения лишний.
     <main className={`auth-page${IS_DESKTOP ? ' auth-page--compact' : ''}`}>
+      <LanguageSwitcher className="language-switcher--auth" />
       {!IS_DESKTOP && (
         <section className="auth-intro" aria-labelledby="auth-intro-title">
           <img className="auth-intro-logo" src={logoUrl} alt="" width={92} height={92} />
@@ -306,7 +402,7 @@ export default function Login({ onAuth }: Props) {
           </div>
         </section>
       )}
-      <form className="auth-card" onSubmit={submit}>
+      <form className="auth-card" onSubmit={mode === 'recover' ? submitRecovery : submit}>
         {/* Логотип в карточке: в приложении (native) и в мобильном вебе, где карточка идёт
             первой. На десктоп-вебе логотип уже в левом интро — там скрыт через CSS. */}
         {!IS_DESKTOP && (
@@ -317,10 +413,25 @@ export default function Login({ onAuth }: Props) {
           <h1>TarnVeil — мессенджер для общения и сообществ</h1>
         </div>
         {isInstalledApp ? <h1 className="logo">TarnVeil</h1> : <div className="logo">TarnVeil</div>}
-        <p className="subtitle">{mode === 'login' ? 'С возвращением!' : 'Создай аккаунт'}</p>
+        <p className="subtitle">
+          {mode === 'login' ? 'С возвращением!' : mode === 'register' ? 'Создай аккаунт' : 'Возврат доступа'}
+        </p>
 
+        {mode === 'recover' && (
+          <p className="auth-hint">
+            Введите код восстановления — тот, что выдавался при первом входе. Он вернёт и доступ,
+            и переписку. Все прежние сеансы будут завершены.
+          </p>
+        )}
+
+        {/* ym-disable-keys на всех полях формы: экран входа публичный, Метрика на нём
+            работает, а в счётчике включено «Записывать все поля» — без этого класса
+            логин уходил бы в запись Вебвизора посимвольно. Пароль Метрика маскирует
+            сама (type="password"), но класс ставим и там: на случай, если поле когда-то
+            станет переключаемым «показать пароль». */}
         <label>{mode === 'register' ? 'Логин (для входа)' : 'Имя пользователя'}</label>
         <input
+          className="ym-disable-keys"
           value={username}
           onChange={(e) => setUsername(e.target.value)}
           placeholder="например, alex"
@@ -332,6 +443,7 @@ export default function Login({ onAuth }: Props) {
           <>
             <label>Ник для отображения (необязательно)</label>
             <input
+              className="ym-disable-keys"
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
               placeholder="как тебя видят в чатах"
@@ -340,38 +452,117 @@ export default function Login({ onAuth }: Props) {
           </>
         )}
 
-        <label>Пароль</label>
-        <input
-          type="password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          placeholder="минимум 6 символов"
-          autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-        />
+        {mode === 'recover' ? (
+          <>
+            <label>Код восстановления</label>
+            <input
+              className="ym-disable-keys"
+              value={recoveryCode}
+              onChange={(e) => setRecoveryCode(e.target.value)}
+              placeholder="abcde-fghij-klmno-pqrst-uvwxy"
+              autoComplete="off"
+              spellCheck={false}
+            />
+            {/* Файл принимаем наравне с вводом: код выдавался и файлом, а переписывать
+                25 символов с экрана на экран — верный способ ошибиться. */}
+            <input
+              ref={recoveryFileInput}
+              type="file"
+              accept=".txt,text/plain"
+              hidden
+              onChange={(e) => {
+                void pickRecoveryFile(e.target.files?.[0])
+                e.target.value = ''
+              }}
+            />
+            <button type="button" className="link" onClick={() => recoveryFileInput.current?.click()}>
+              Загрузить файл с кодом
+            </button>
+
+            <label>Новый пароль</label>
+            <input
+              className="ym-disable-keys"
+              type="password"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              placeholder="минимум 6 символов"
+              autoComplete="new-password"
+            />
+
+            <label>Новый пароль ещё раз</label>
+            <input
+              className="ym-disable-keys"
+              type="password"
+              value={newPasswordAgain}
+              onChange={(e) => setNewPasswordAgain(e.target.value)}
+              placeholder="повторите пароль"
+              autoComplete="new-password"
+            />
+          </>
+        ) : (
+          <>
+            <label>Пароль</label>
+            <input
+              className="ym-disable-keys"
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="минимум 6 символов"
+              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+            />
+          </>
+        )}
 
         {error && <div className="error">{error}</div>}
 
         <button type="submit" className="primary" disabled={busy}>
-          {busy ? 'Подождите…' : mode === 'login' ? 'Войти' : 'Зарегистрироваться'}
+          {busy
+            ? 'Подождите…'
+            : mode === 'login'
+              ? 'Войти'
+              : mode === 'register'
+                ? 'Зарегистрироваться'
+                : 'Вернуть доступ'}
         </button>
+
+        {/* Ссылка живёт прямо под кнопкой входа: человек ищет её ровно в тот момент,
+            когда пароль не подошёл, и искать её среди прочих ссылок внизу он не станет. */}
+        {mode === 'login' && (
+          <button
+            type="button"
+            className="link"
+            onClick={() => {
+              setMode('recover')
+              setError('')
+            }}
+          >
+            Забыли пароль?
+          </button>
+        )}
 
         {/* Гостевой вход — вторичная кнопка сразу под основной: новичок с инвайт-ссылки
             должен увидеть путь «попробовать без регистрации», не выискивая его в ссылках */}
-        <div className="auth-divider">
-          <span>или</span>
-        </div>
-        <button
-          type="button"
-          className="auth-guest-btn"
-          onClick={() => {
-            reachMarketingGoal('guest_started')
-            void enterAsGuest()
-          }}
-          disabled={busy}
-        >
-          <img src={logoUrl} alt="" width={18} height={18} aria-hidden="true" />
-          Заглянуть как гость — без регистрации
-        </button>
+        {/* На экране возврата доступа гостевой вход не предлагаем: человек пришёл
+            за СВОИМ аккаунтом, и «зайти гостем» тут не ответ, а увод в сторону. */}
+        {mode !== 'recover' && (
+          <>
+            <div className="auth-divider">
+              <span>или</span>
+            </div>
+            <button
+              type="button"
+              className="auth-guest-btn"
+              onClick={() => {
+                reachMarketingGoal('guest_started')
+                void enterAsGuest()
+              }}
+              disabled={busy}
+            >
+              <img src={logoUrl} alt="" width={18} height={18} aria-hidden="true" />
+              Заглянуть как гость — без регистрации
+            </button>
+          </>
+        )}
 
         <button
           type="button"
@@ -384,6 +575,12 @@ export default function Login({ onAuth }: Props) {
         >
           {mode === 'login' ? 'Нет аккаунта? Создать' : 'Уже есть аккаунт? Войти'}
         </button>
+
+        {mode === 'recover' && (
+          <p className="auth-hint">
+            Код не сохранился? Восстановить доступ может только администратор — напишите ему.
+          </p>
+        )}
 
         {/* PWA — бесплатный путь установки без EXE и предупреждений Windows Defender. */}
         {installPrompt && !isInstalledApp && (

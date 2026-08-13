@@ -14,7 +14,7 @@ import { acceptUploadUrl } from '../lib/attachment'
 import { banActive, banMessage } from '../lib/ban'
 import { requireActiveUser } from '../lib/requireActiveUser'
 import { hasEncryptedHistory, isRotation, retirementData, rotationRefusal } from '../lib/keyRotation'
-import { createSession, describeDevice, reportNewLogin } from '../lib/sessions'
+import { createSession, describeDevice, reportNewLogin, reportPasswordRecovered } from '../lib/sessions'
 import { disconnectSessionSockets, disconnectUserStaleSockets } from '../lib/realtime'
 import { revokeTarnMediaUser } from '../lib/tarnmediaAdmin'
 
@@ -270,6 +270,95 @@ export async function authRoutes(app: FastifyInstance) {
         isGuest: user.isGuest,
         mustChangePassword: user.mustChangePassword,
         isAdmin: isAdmin(user)
+      }
+    })
+  })
+
+  // Возврат доступа по коду восстановления — единственный путь назад для того, кто забыл
+  // пароль. Ни почты, ни телефона у аккаунта нет (и заводить их не хотим), поэтому
+  // «письмо со ссылкой» здесь невозможен в принципе: код и есть тот второй секрет.
+  //
+  // Что тут происходит: сервер сверяет ОТПЕЧАТОК кода (см. deriveRecoveryVerifier на
+  // клиенте — сам код сюда не приходит), ставит новый пароль и рвёт все сессии. Вернуть
+  // переписку сервер не может и не пытается: её вернёт клиент, открыв кодом свою обёртку
+  // ключа и перешифровав её новым паролем.
+  //
+  // Лимит жёстче, чем у входа: подбирать тут пробуют не пароль, а ключ от всего аккаунта.
+  app.post('/auth/recover', { config: { rateLimit: { max: 5, timeWindow: '15 minutes' } } }, async (request, reply) => {
+    const { username, recoveryVerifier, newPassword } = (request.body ?? {}) as {
+      username?: string
+      recoveryVerifier?: string
+      newPassword?: string
+    }
+    if (!username || !recoveryVerifier || !newPassword) {
+      return reply.code(400).send({ error: 'Укажи логин, код восстановления и новый пароль' })
+    }
+    const npErr = passwordError(newPassword)
+    if (npErr) return reply.code(400).send({ error: npErr })
+
+    const user = await prisma.user.findUnique({ where: { username } })
+    // Один и тот же ответ на «нет такого логина», «код не заводился» и «код не подошёл».
+    // Иначе форма превратилась бы в проверку существования аккаунтов, а заодно
+    // подсказывала бы, у кого код есть, а у кого нет.
+    const denied = { error: 'Логин или код восстановления не подошли' }
+    if (!user) return reply.code(401).send(denied)
+    // Подходит и собственный код человека, и выданный администратором из эскроу-копии:
+    // для владельца аккаунта это один и тот же лист бумаги, и заставлять его помнить,
+    // откуда код взялся, — значит упереть его в отказ на ровном месте.
+    const hashes = [user.recoveryCodeHash, user.adminRecoveryCodeHash].filter(
+      (hash): hash is string => !!hash
+    )
+    if (!hashes.length) return reply.code(401).send(denied)
+    let matched = false
+    for (const hash of hashes) {
+      if (await verifyPassword(recoveryVerifier, hash)) {
+        matched = true
+        break
+      }
+    }
+    if (!matched) return reply.code(401).send(denied)
+    // Забаненного код не возвращает: иначе восстановление стало бы обходом блокировки.
+    if (banActive(user)) return reply.code(403).send({ error: banMessage(user), code: 'banned' })
+
+    const updated = await prisma.user.update({
+      where: { id: user.id },
+      data: {
+        passwordHash: await hashPassword(newPassword),
+        // Все прежние токены недействительны — в том числе у того, кто мог сидеть
+        // в аккаунте, пока хозяин не мог войти.
+        sessionVersion: { increment: 1 },
+        // Временный пароль от администратора, если он был, больше не актуален.
+        mustChangePassword: false
+      }
+    })
+
+    try {
+      await revokeTarnMediaUser(updated.id, updated.sessionVersion)
+    } catch (error) {
+      request.log.error({ error, userId: updated.id }, 'failed to revoke TarnMedia sessions after recovery')
+    }
+    await prisma.session.deleteMany({ where: { userId: updated.id } })
+    disconnectUserStaleSockets(updated.id, updated.sessionVersion)
+
+    const sid = await createSession(request, updated.id)
+    void reportPasswordRecovered(request, updated.id)
+    const token = signToken({
+      userId: updated.id,
+      username: updated.username,
+      sessionVersion: updated.sessionVersion,
+      sid
+    })
+    return reply.send({
+      token,
+      mediaToken: issueMediaToken(updated.id, updated.sessionVersion),
+      user: {
+        id: updated.id,
+        username: updated.username,
+        displayName: updated.displayName,
+        avatarUrl: updated.avatarUrl,
+        isGuest: updated.isGuest,
+        mustChangePassword: false,
+        isAdmin: isAdmin(updated)
       }
     })
   })

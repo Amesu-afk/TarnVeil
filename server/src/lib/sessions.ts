@@ -58,6 +58,31 @@ export async function reportNewLogin(request: FastifyRequest, userId: string, se
   }
 }
 
+// Восстановление доступа по коду. Шумим ГРОМЧЕ, чем при обычном входе, и push шлём
+// всегда, без оглядки на другие живые сессии: код восстановления — единственный секрет,
+// которым можно забрать аккаунт целиком, не зная пароля. Если им воспользовался чужой,
+// у настоящего хозяина остаётся ровно это уведомление и запись в колокольчике.
+export async function reportPasswordRecovered(request: FastifyRequest, userId: string): Promise<void> {
+  try {
+    const device = describeDevice(request.headers['user-agent'])
+    const alert = await prisma.securityAlert.create({
+      data: { userId, kind: 'password_recovered', device, ip: request.ip || null }
+    })
+    emitToUser(userId, 'security_alert', alert)
+    await sendPushToUser(
+      userId,
+      {
+        title: 'Пароль изменён по коду восстановления',
+        body: `${device}${alert.ip ? ` · ${alert.ip}` : ''}. Это не вы? Немедленно смените пароль — прежние сеансы уже завершены.`,
+        data: { type: 'security' }
+      },
+      'security'
+    )
+  } catch {
+    /* оповещение не должно ломать само восстановление */
+  }
+}
+
 // Вызывается из requireActiveUser на каждом запросе — отсюда и троттлинг, и «не ждём».
 export function touchSession(sessionId: string, lastSeenAt: Date): void {
   if (Date.now() - lastSeenAt.getTime() < TOUCH_INTERVAL_MS) return
