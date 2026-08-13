@@ -9,11 +9,17 @@ import { TranslationContext, type TranslationContextValue } from './translation'
 const ENABLED_KEY = 'tarnveil-translate-enabled'
 const TARGET_KEY = 'tarnveil-translate-target'
 
+// По умолчанию ВКЛЮЧЕНО. Выключенным по умолчанию перевод не решал задачу, ради которой
+// сделан: человек заходит в сообщество, видит чужой язык и не видит ни перевода, ни
+// намёка на него — настройку ведь надо сначала найти. Цены за это нет: перевод считается
+// на устройстве, наружу ничего не уходит, а модель всё равно качается только по кнопке.
+// Явный отказ уважаем: '0' в хранилище — это осознанное «выключить», а не пустое место.
 function readEnabled(): boolean {
   try {
-    return localStorage.getItem(ENABLED_KEY) === '1'
+    return localStorage.getItem(ENABLED_KEY) !== '0'
   } catch {
-    return false
+    // Хранилище недоступно (приватный режим) — ведём себя как при первом запуске.
+    return true
   }
 }
 

@@ -510,6 +510,14 @@ button:is(
   border-radius: var(--r-pill);
   background: var(--surface-inset);
 }
+/* В настройках переключатель лежит в колоночном флексе (.settings-panel), а там элемент
+   по умолчанию растягивается по ПОПЕРЕЧНОЙ оси на всю ширину панели. Ни inline-flex, ни
+   flex: none выше этому не мешают — оба про главную ось. Без align-self две кнопки RU/EN
+   разъезжались во всю ширину окна настроек. */
+.settings-panel > .language-switcher {
+  align-self: start;
+}
+
 .language-switcher button {
   min-width: 31px;
   height: 28px;

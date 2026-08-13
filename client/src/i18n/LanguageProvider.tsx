@@ -61,8 +61,8 @@ const reviewedEnglish: Record<string, string> = {
   // Машинный каталог прочитал «перевод» как денежный: «The transfer is counted on the
   // device itself». Ровно тот случай, ради которого этот слой и заведён.
   'Перевод сообщений': 'Message translation',
-  'Перевод считается на самом устройстве — текст переписки никуда не отправляется. Для каждой пары языков браузер один раз скачивает модель: при первом таком сообщении под ним появится кнопка «Перевести».':
-    'Translation runs on your device — the text of your conversations is never sent anywhere. Each language pair downloads a model once: the first message in a new language shows a “Translate” button.',
+  'Перевод считается на самом устройстве — текст переписки никуда не отправляется. Для каждой пары языков браузер один раз скачивает модель: при первом таком сообщении под ним появится кнопка «Перевести». Ваши собственные сообщения остаются как написаны: их переводит у себя тот, кто читает.':
+    'Translation runs on your device — the text of your conversations is never sent anywhere. Each language pair downloads a model once: the first message in a new language shows a “Translate” button. Your own messages stay exactly as you wrote them: whoever reads them translates them on their side.',
   'Как язык интерфейса': 'Same as interface',
   'Сообщения на других языках показываются на вашем; оригинал открывается по клику':
     'Messages in other languages are shown in yours; tap to see the original',
