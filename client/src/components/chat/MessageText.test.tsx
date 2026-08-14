@@ -120,11 +120,18 @@ describe('MessageText', () => {
     expect(await screen.findByText('TR(hello there)')).toBeTruthy()
   })
 
-  it('оставляет упоминания и ссылки нетронутыми, не теряя пробелы вокруг них', async () => {
+  it('оставляет упоминания и ссылки нетронутыми, переводя фразу целиком', async () => {
     render(<Fixture text="look <@u1> at https://example.com now" />)
-    // Переводу достаётся только суть куска, а его крайние пробелы возвращаются на
-    // место уже после — иначе соседние слова слипаются с упоминанием и ссылкой.
-    expect(await screen.findByText('TR(look) <@u1> TR(at) https://example.com TR(now)')).toBeTruthy()
+    // Фраза уходит в модель одним куском (упоминание и ссылка — под плейсхолдерами),
+    // поэтому у модели есть контекст, а служебное возвращается на свои места.
+    expect(await screen.findByText('TR(look <@u1> at https://example.com now)')).toBeTruthy()
+  })
+
+  it('переводит построчно, не схлопывая сообщение в одну строку', async () => {
+    render(<Fixture text={'first line\nsecond line'} />)
+    // Настоящая модель склеивает строки («Первая строка Вторая линия»), поэтому строки
+    // переводятся по одной и собираются обратно.
+    expect(await screen.findByText('TR(first line) TR(second line)')).toBeTruthy()
   })
 
   it('сообщение из одних эмодзи не переводит', async () => {

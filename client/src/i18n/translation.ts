@@ -95,7 +95,7 @@ export function useMessageTranslation(text: string, own: boolean): MessageTransl
       if (!cancelled) setResult({ key, status: next })
     }
     void (async () => {
-      const source = await detectLanguage(text)
+      const source = await detectLanguage(text, target)
       if (cancelled) return
       if (!source || source === baseLanguage(target)) {
         settle({ kind: 'none' })

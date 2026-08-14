@@ -5,6 +5,7 @@ import {
   preserveEdges,
   splitForTranslation,
   textForDetection,
+  translateBody,
 } from './segments'
 
 describe('splitForTranslation', () => {
@@ -121,5 +122,51 @@ describe('textForDetection', () => {
 
   it('пустая строка, когда переводить нечего', () => {
     expect(textForDetection('<@u1>')).toBe('')
+  })
+})
+
+describe('translateBody', () => {
+  // Подставная модель ведёт себя как настоящая: обрезает пробелы по краям куска.
+  const shout = async (text: string) => `TR(${text.trim()})`
+
+  it('переводит строки по одной и собирает их обратно', async () => {
+    // Настоящая модель на «first line\nsecond line\nthird line» отвечает
+    // «Первая строка Вторая линия Третья линия» — одной строкой. Многострочное
+    // объявление или список после такого перевода превращались в простыню.
+    expect(await translateBody('раз\nдва\nтри', shout)).toBe('TR(раз)\nTR(два)\nTR(три)')
+  })
+
+  it('сохраняет пустые строки между абзацами', async () => {
+    expect(await translateBody('раз\n\nдва', shout)).toBe('TR(раз)\n\nTR(два)')
+  })
+
+  it('отдаёт фразу модели целиком, пряча упоминание под плейсхолдер', async () => {
+    // Модель видит «глянь ⟦0⟧ вот тут» — целую фразу, а не два огрызка вокруг
+    // упоминания, и упоминание возвращается на место после перевода.
+    expect(await translateBody('глянь <@u1> вот тут', shout)).toBe('TR(глянь <@u1> вот тут)')
+  })
+
+  it('блок кода не переводит и не схлопывает его переносы', async () => {
+    const text = 'смотри:\n```\nconst user = await getUser(id)\nif (!user) return null\n```'
+    expect(await translateBody(text, shout)).toBe(
+      'TR(смотри:)\n```\nconst user = await getUser(id)\nif (!user) return null\n```'
+    )
+  })
+
+  it('инлайн-код остаётся кодом', async () => {
+    expect(await translateBody('вызови `getUser(id)` до проверки', shout)).toBe(
+      'TR(вызови `getUser(id)` до проверки)'
+    )
+  })
+
+  it('строку из одной ссылки модели не показывает', async () => {
+    expect(await translateBody('https://example.com/page', shout)).toBe('https://example.com/page')
+  })
+
+  it('когда модель теряет плейсхолдер — откатывается на разрезание по токенам', async () => {
+    // Страховка на случай, если модель всё-таки съест ⟦0⟧: упоминание важнее
+    // качества фразы, поэтому переводим куски по отдельности.
+    const eats = async (text: string) => `TR(${text.replace(/⟦\d+⟧/g, '').replace(/\s+/g, ' ').trim()})`
+    expect(await translateBody('глянь <@u1> вот тут', eats)).toBe('TR(глянь) <@u1> TR(вот тут)')
   })
 })

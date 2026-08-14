@@ -1,10 +1,4 @@
-import {
-  isTranslatable,
-  joinTranslated,
-  preserveEdges,
-  splitForTranslation,
-  textForDetection,
-} from './segments'
+import { isTranslatable, textForDetection, translateBody } from './segments'
 
 // Перевод сообщений — НА УСТРОЙСТВЕ, через встроенный в браузер переводчик
 // (Translator API, Chrome/Edge 138+).
@@ -62,6 +56,54 @@ function globals(): TranslationGlobals {
 // считаем язык неизвестным и НЕ переводим: показать оригинал честнее, чем
 // перевести русское «привет» с турецкого.
 const MIN_CONFIDENCE = 0.5
+
+// …но одного порога мало. Замеры на живой модели в Chrome 151 (целевой язык — русский):
+//
+//   test 0.27 · ok 0.38 · nice 0.23 · thanks 0.64 · how are you 1.00
+//
+// То есть ровно короткие реплики, которых в чате большинство, не дотягивали до 0.5 и
+// оставались без перевода — и БЕЗ ЕДИНОГО СЛЕДА в интерфейсе: ни перевода, ни кнопки,
+// ни подписи. Человек с включённым переводом видел просто английский текст и решал,
+// что переводчик не работает.
+//
+// Спасает письменность. Опасность низкой уверенности не в самой цифре, а в том, что
+// «да» (sr 0.38) или «норм» (tg 0.45) уедут переводиться с сербского на русский. Но это
+// всегда слова НА ПИСЬМЕННОСТИ ЧИТАТЕЛЯ. Если же письменность текста отличается от
+// письменности целевого языка, то текст точно не на языке читателя — и слабая догадка
+// становится безопасной: хуже оригинала, которого читатель не понимает, не будет.
+const WEAK_CONFIDENCE = 0.1
+
+type Script = 'latin' | 'cyrillic' | 'han' | 'other'
+
+function scriptOfText(text: string): Script {
+  const latin = text.match(/\p{Script=Latin}/gu)?.length ?? 0
+  const cyrillic = text.match(/\p{Script=Cyrillic}/gu)?.length ?? 0
+  const han = text.match(/\p{Script=Han}/gu)?.length ?? 0
+  const top = Math.max(latin, cyrillic, han)
+  if (!top) return 'other'
+  if (top === latin) return 'latin'
+  if (top === cyrillic) return 'cyrillic'
+  return 'han'
+}
+
+// Письменность языка спрашиваем у Intl, а не держим свою таблицу: определитель
+// возвращает какие угодно коды, а таблица на сотню языков устареет молча.
+//
+// ВАЖНО: спрашиваем по БАЗОВОМУ коду. У 'ar-Latn' (так определитель читает «wtf»)
+// письменность явно указана латиницей, и такой кандидат прошёл бы проверку, после чего
+// английское словечко переводилось бы с арабского. По базовому 'ar' Intl отвечает
+// 'Arab' — кандидат отсеивается, и берётся следующий, настоящий.
+function scriptOfLanguage(code: string): Script {
+  try {
+    const script = new Intl.Locale(baseLanguage(code)).maximize().script
+    if (script === 'Latn') return 'latin'
+    if (script === 'Cyrl') return 'cyrillic'
+    if (script === 'Hans' || script === 'Hant' || script === 'Hani') return 'han'
+    return 'other'
+  } catch {
+    return 'other'
+  }
+}
 
 // Кэш переводов держим ТОЛЬКО в памяти. В localStorage его класть нельзя: это открытый
 // текст сквозной переписки, который иначе осел бы на диске в обход всего E2EE.
@@ -153,25 +195,50 @@ function detectorInstance(): Promise<DetectorInstance> {
   return detector
 }
 
-export async function detectLanguage(text: string): Promise<string | null> {
+// С какого языка переводить текст на target. null — «неизвестно, лучше не трогать».
+export async function detectLanguage(text: string, target: string): Promise<string | null> {
   const sample = textForDetection(text)
   if (!sample) return null
-  const known = detectionCache.get(sample)
+  // Ответ зависит от целевого языка (см. слабых кандидатов ниже), поэтому он в ключе.
+  const key = `${baseLanguage(target)} ${sample}`
+  const known = detectionCache.get(key)
   if (known !== undefined) return known
-  let language: string | null = null
+  let results: DetectionResult[]
   try {
-    const results = await (await detectorInstance()).detect(sample)
-    const top = results[0]
-    if (top && top.confidence >= MIN_CONFIDENCE) language = baseLanguage(top.detectedLanguage)
+    results = await (await detectorInstance()).detect(sample)
   } catch {
-    language = null
+    // Осечка самого определителя (модель не поднялась, вкладка ушла в фон) — это НЕ
+    // «язык неизвестен». Запомнить её значило бы похоронить перевод этого текста до
+    // перезагрузки страницы; лучше промолчать один раз и попробовать снова.
+    return null
   }
+  const language = pickSource(results, sample, target)
   if (detectionCache.size >= MAX_CACHE) {
     const oldest = detectionCache.keys().next().value
     if (oldest !== undefined) detectionCache.delete(oldest)
   }
-  detectionCache.set(sample, language)
+  detectionCache.set(key, language)
   return language
+}
+
+function pickSource(results: DetectionResult[], sample: string, target: string): string | null {
+  const top = results[0]
+  if (top && top.confidence >= MIN_CONFIDENCE) return baseLanguage(top.detectedLanguage)
+
+  // Уверенности не хватило. Доверяем догадке, только если текст написан не той
+  // письменностью, что язык читателя, — тогда «оставить как есть» заведомо неверно.
+  const textScript = scriptOfText(sample)
+  if (textScript === 'other' || textScript === scriptOfLanguage(target)) return null
+  const candidate = results.find(
+    (r) =>
+      r.confidence >= WEAK_CONFIDENCE &&
+      // 'und' — «не знаю»; для Intl это валидный код, который maximize() разворачивает
+      // в английский, так что молча притворился бы латиницей.
+      baseLanguage(r.detectedLanguage) !== 'und' &&
+      baseLanguage(r.detectedLanguage) !== baseLanguage(target) &&
+      scriptOfLanguage(r.detectedLanguage) === textScript
+  )
+  return candidate ? baseLanguage(candidate.detectedLanguage) : null
 }
 
 export interface TranslationOutcome {
@@ -184,7 +251,7 @@ export interface TranslationOutcome {
 export async function translateMessage(text: string, target: string): Promise<TranslationOutcome | null> {
   if (!deviceTranslationSupported() || !isTranslatable(text)) return null
 
-  const source = await detectLanguage(text)
+  const source = await detectLanguage(text, target)
   if (!source || source === baseLanguage(target)) return null
 
   const key = `${source}>${target} ${text}`
@@ -200,19 +267,7 @@ function runTranslation(key: string, text: string, source: string, target: strin
   const task = (async () => {
     try {
       const translator = await translatorFor(source, target)
-      const segments = splitForTranslation(text)
-      const translated = await Promise.all(
-        segments
-          .filter((s) => s.translatable)
-          .map(async (s) => {
-            const core = s.text.trim()
-            // Кусок из одних пробелов между двумя токенами: переводить нечего,
-            // а модель на пустой строке только зря разбудится.
-            if (!core) return s.text
-            return preserveEdges(s.text, await translator.translate(core))
-          })
-      )
-      const joined = joinTranslated(segments, translated)
+      const joined = await translateBody(text, (part) => translator.translate(part))
       if (cache.size >= MAX_CACHE) {
         // Простое вытеснение самого раннего: Map хранит порядок вставки, а точный LRU
         // ради подписей под сообщениями не окупается.
