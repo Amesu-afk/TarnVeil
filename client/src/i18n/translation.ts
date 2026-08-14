@@ -68,6 +68,49 @@ export interface MessageTranslation {
   download: () => void
 }
 
+// Перевод короткой подписи — названия голосовой комнаты и подобного.
+//
+// Отдельно от useMessageTranslation, потому что подпись живёт не в пузыре: под ней
+// негде показать ни строку «Перевод с английского · оригинал», ни кнопку «Перевести».
+// Отсюда два отличия:
+//
+//  1. Модель НЕ докачивается. Кнопки тут нет, а без жеста пользователя браузер качать
+//     не даст (NotAllowedError) — переводим только уже скачанной парой, иначе молчим.
+//  2. Оригинал возвращается вызывающей стороне отдельно: показать его негде, кроме
+//     всплывающей подсказки, а совсем спрятать нельзя — по названию комнаты люди
+//     договариваются, и подменять его молча нечестно.
+export interface TranslatedName {
+  text: string
+  original: string
+  translated: boolean
+}
+
+export function useTranslatedName(name: string): TranslatedName {
+  const { enabled, target } = useTranslationSettings()
+  const [result, setResult] = useState<{ key: string; text: string } | null>(null)
+
+  const key = `${target} ${name}`
+  const idle = !enabled || !name || !isTranslatable(name)
+
+  useEffect(() => {
+    if (idle) return
+    let cancelled = false
+    void (async () => {
+      const source = await detectLanguage(name, target)
+      if (cancelled || !source || source === baseLanguage(target)) return
+      if ((await pairAvailability(source, target)) !== 'available') return
+      const translated = await translateMessage(name, target)
+      if (!cancelled && translated) setResult({ key, text: translated.text })
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [idle, key, name, target])
+
+  const translated = result?.key === key
+  return { text: translated ? result.text : name, original: name, translated }
+}
+
 // Перевод одного сообщения. own — своё сообщение: его писал сам пользователь,
 // переводить себе же обратно бессмысленно.
 export function useMessageTranslation(text: string, own: boolean): MessageTranslation {

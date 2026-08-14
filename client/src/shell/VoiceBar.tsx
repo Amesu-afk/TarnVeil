@@ -1,5 +1,6 @@
 import { useVoiceCtx } from '../app/VoiceProvider'
 import { Icon } from '../components/ui/Icon'
+import TranslatedName from '../components/ui/TranslatedName'
 import { cx } from '../lib/ui'
 
 // Плавающий голос-бар: виден на любой странице, пока ты в голосовом канале.
@@ -15,7 +16,7 @@ export default function VoiceBar() {
           <span className="voice-float-signal" />
           {v.micError ? 'Нет микрофона' : 'Голос подключён'}
         </span>
-        <span className="voice-float-label">{v.voiceLabel}</span>
+        <TranslatedName name={v.voiceLabel} className="voice-float-label" />
       </div>
       <div className="voice-float-actions">
         {!v.micError && (

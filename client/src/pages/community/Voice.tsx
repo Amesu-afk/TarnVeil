@@ -5,6 +5,7 @@ import Modal from '../../components/ui/Modal'
 import { Icon } from '../../components/ui/Icon'
 import UserAudioMenu, { type UserAudioMenuState } from '../../components/ui/UserAudioMenu'
 import { useUserProfile } from '../../components/ui/UserProfile'
+import TranslatedName from '../../components/ui/TranslatedName'
 import { cx } from '../../lib/ui'
 import { api } from '../../lib/net/api'
 import { formatEventWhen, plural } from '../../lib/format'
@@ -448,7 +449,11 @@ export default function Voice() {
               {formatEventWhen(ev.startAt)} · {durLabel(ev.durationMin)}
             </span>
             <span>· {ev.going} идут</span>
-            {ch && <span>· 🔊 {ch.name}</span>}
+            {ch && (
+              <span>
+                · 🔊 <TranslatedName name={ch.name} />
+              </span>
+            )}
           </div>
         </div>
         <div className="cmu-ev-actions">
@@ -567,7 +572,9 @@ export default function Voice() {
                       <Icon name="headphones" size={20} />
                     </span>
                     <div className="cmu-vrow-info">
-                      <div className="cmu-vrow-name">{c.name}</div>
+                      <div className="cmu-vrow-name">
+                        <TranslatedName name={c.name} />
+                      </div>
                       <div className="cmu-vrow-sub">
                         {here
                           ? `Вы в комнате · ${count} ${plural(count, 'участник', 'участника', 'участников')}`
