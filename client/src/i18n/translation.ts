@@ -7,6 +7,7 @@ import {
   translateMessage,
 } from '../lib/translate/engine'
 import { isTranslatable } from '../lib/translate/segments'
+import { looksTransliterated } from '../lib/translate/translit'
 
 // Перевод ВХОДЯЩИХ сообщений на язык читателя: контекст и хуки.
 //
@@ -100,7 +101,11 @@ export function useTranslatedName(name: string): TranslatedName {
       if (cancelled || !source || source === baseLanguage(target)) return
       if ((await pairAvailability(source, target)) !== 'available') return
       const translated = await translateMessage(name, target)
-      if (!cancelled && translated) setResult({ key, text: translated.text })
+      if (cancelled || !translated) return
+      // Модель не перевела, а переписала другими буквами («grfytf» → «Грфитф»):
+      // оригинал в этом случае полезнее. См. lib/translate/translit.ts.
+      if (looksTransliterated(name, translated.text)) return
+      setResult({ key, text: translated.text })
     })()
     return () => {
       cancelled = true
