@@ -4,7 +4,14 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createPortal } from 'react-dom'
 import LanguageSwitcher from './LanguageSwitcher'
-import { LanguageProvider, translateRussian } from './LanguageProvider'
+import { LanguageProvider, privacyPolicyPath, translateRussian } from './LanguageProvider'
+
+// Без сохранённого выбора язык берётся из браузера, а в jsdom он английский. Тесты про
+// переключение стартуют с русского интерфейса, поэтому список языков задаётся явно.
+function setBrowserLanguages(...tags: string[]) {
+  Object.defineProperty(navigator, 'languages', { value: tags, configurable: true })
+  Object.defineProperty(navigator, 'language', { value: tags[0], configurable: true })
+}
 
 function Fixture() {
   return (
@@ -33,6 +40,7 @@ function PortalFixture() {
 describe('LanguageProvider', () => {
   beforeEach(() => {
     localStorage.clear()
+    setBrowserLanguages('ru-RU', 'ru')
     document.title = 'TarnVeil — мессенджер и сообщества'
   })
   afterEach(() => {
@@ -67,6 +75,33 @@ describe('LanguageProvider', () => {
     expect(translateRussian('Иван и Анна печатают…')).toBe('Иван and Анна are typing...')
     expect(translateRussian('· до 11 августа 2026 г.')).toBe('· to August 11, 2026')
     expect(translateRussian('был(а) 11 авг.')).toBe('last seen August 11')
+  })
+
+  it('opens in English for a browser with no Russian in its language list', async () => {
+    setBrowserLanguages('de-DE', 'en-US')
+    render(<Fixture />)
+    await waitFor(() => expect(screen.getByText('Home')).toBeTruthy())
+    expect(document.documentElement.lang).toBe('en')
+  })
+
+  it('stays Russian when Russian is listed second', async () => {
+    setBrowserLanguages('en-US', 'ru-RU')
+    render(<Fixture />)
+    await waitFor(() => expect(screen.getAllByText('Главная').length).toBeGreaterThan(0))
+    expect(document.documentElement.lang).toBe('ru')
+  })
+
+  it('keeps an explicit Russian choice on an English browser', async () => {
+    setBrowserLanguages('en-US')
+    localStorage.setItem('tarnveil-language', 'ru')
+    render(<Fixture />)
+    await waitFor(() => expect(screen.getAllByText('Главная').length).toBeGreaterThan(0))
+    expect(document.documentElement.lang).toBe('ru')
+  })
+
+  it('points at the language-matched copy of the privacy policy', () => {
+    expect(privacyPolicyPath('ru')).toBe('/privacy.html')
+    expect(privacyPolicyPath('en')).toBe('/en/privacy.html')
   })
 
   it('applies a saved English preference on first render', async () => {

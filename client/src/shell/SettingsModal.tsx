@@ -27,7 +27,7 @@ import { markRecoveryCodeSaved, markRecoveryCodeShown } from '../lib/crypto/reco
 import { useAppCtx } from '../app/AppContext'
 import { useAppData } from '../app/AppData'
 import LanguageSwitcher from '../i18n/LanguageSwitcher'
-import { useLanguage } from '../i18n/LanguageProvider'
+import { privacyPolicyPath, useLanguage } from '../i18n/LanguageProvider'
 import { useTranslationSettings } from '../i18n/translation'
 import { TRANSLATION_LANGUAGES, languageName } from '../lib/translate/languages'
 import { useVoiceCtx } from '../app/VoiceProvider'
@@ -1567,9 +1567,10 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
 
               <label className="settings-label">О приложении</label>
               <div className="settings-hint">
-                {/* Абсолютный адрес: в Electron/Android относительный /privacy.html вёл бы в никуда */}
+                {/* Абсолютный адрес: в Electron/Android относительный /privacy.html вёл бы в никуда.
+                    Путь зависит от языка: статическую страницу переводчик интерфейса не достаёт */}
                 <a
-                  href={`${appOrigin()}/privacy.html`}
+                  href={`${appOrigin()}${privacyPolicyPath(language)}`}
                   target="_blank"
                   rel="noreferrer"
                   style={{ color: 'var(--brand)', fontWeight: 600 }}

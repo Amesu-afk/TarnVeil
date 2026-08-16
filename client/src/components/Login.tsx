@@ -17,7 +17,7 @@ import { markRecoveryCodeSaved, markRecoveryCodeShown } from '../lib/crypto/reco
 import { Capacitor } from '@capacitor/core'
 import { reachMarketingGoal } from '../lib/metrics'
 import LanguageSwitcher from '../i18n/LanguageSwitcher'
-import { useLanguage } from '../i18n/LanguageProvider'
+import { privacyPolicyPath, useLanguage } from '../i18n/LanguageProvider'
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>
@@ -622,10 +622,11 @@ export default function Login({ onAuth }: Props) {
         )}
 
         {/* Абсолютный адрес: в Electron/Android страница открыта не с прод-домена,
-            и относительный /privacy.html вёл бы в никуда */}
+            и относительный /privacy.html вёл бы в никуда. Путь зависит от языка:
+            статическую страницу переводчик интерфейса не достаёт */}
         <a
           className="login-privacy"
-          href={`${appOrigin()}/privacy.html`}
+          href={`${appOrigin()}${privacyPolicyPath(language)}`}
           target="_blank"
           rel="noreferrer"
         >

@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Privacy Policy — TarnVeil</title>
+  <meta name="description" content="TarnVeil privacy policy: what data the messenger processes, why, how it is stored, and what you can control." />
+  <meta name="robots" content="index, follow" />
+  <link rel="canonical" href="https://tarnveil.ru/en/privacy.html" />
+  <link rel="alternate" hreflang="en" href="https://tarnveil.ru/en/privacy.html" />
+  <link rel="alternate" hreflang="ru" href="https://tarnveil.ru/privacy.html" />
+  <link rel="alternate" hreflang="x-default" href="https://tarnveil.ru/privacy.html" />
+  <link rel="sitemap" type="application/xml" title="Sitemap" href="/sitemap.xml" />
+  <link rel="icon" href="/favicon.ico" sizes="any" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+  <link rel="icon" type="image/png" sizes="96x96" href="/favicon-96.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: #0f0f15;
+      color: #e7e7ee;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      line-height: 1.65;
+    }
+    .wrap { max-width: 760px; margin: 0 auto; padding: 40px 20px 80px; }
+    h1 { font-size: 28px; margin: 0 0 4px; }
+    h2 { font-size: 19px; margin: 32px 0 8px; color: #fff; }
+    .upd { color: #9a9aab; font-size: 14px; margin-bottom: 8px; }
+    p, li { color: #c9c9d6; }
+    a { color: #7c5cff; }
+    ul { padding-left: 22px; }
+    code { background: #1b1b24; padding: 1px 6px; border-radius: 6px; font-size: 13px; }
+    .box { background: #15151d; border: 1px solid #262632; border-radius: 12px; padding: 16px 20px; margin-top: 16px; }
+    .lang { display: flex; gap: 6px; margin-bottom: 18px; }
+    .lang a {
+      padding: 5px 10px;
+      border: 1px solid #262632;
+      border-radius: 8px;
+      color: #9a9aab;
+      font-size: 13px;
+      text-decoration: none;
+    }
+    .lang a[aria-current="page"] { border-color: #7c5cff; color: #e7e7ee; }
+    footer { margin-top: 48px; color: #76768a; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <nav class="lang" aria-label="Language">
+      <a href="/privacy.html" hreflang="ru" lang="ru">Русский</a>
+      <a aria-current="page" href="/en/privacy.html" hreflang="en" lang="en">English</a>
+    </nav>
+    <h1>TarnVeil Privacy Policy</h1>
+    <div class="upd">Last updated: 16 August 2026</div>
+    <p>
+      TarnVeil is a messenger with text chat, direct and group messages, voice messages,
+      voice and video calls, spatial audio rooms and communities. It is available in the
+      browser and as an app for Windows (desktop) and Android. This policy describes what
+      data we process, why, and how you can control it.
+    </p>
+    <div class="box">
+      This is a translation of the Russian original for your convenience. If the two texts
+      ever disagree, the <a href="/privacy.html" hreflang="ru" lang="ru">Russian version</a>
+      is the one that governs.
+    </div>
+
+    <h2>1. What data we process</h2>
+    <ul>
+      <li><b>Account:</b> username, display name, avatar and custom status (optional),
+        password hash. We do not store the password itself — only a cryptographic hash
+        (bcrypt). No email address and no phone number are required or requested to
+        sign up.</li>
+      <li><b>Content:</b> messages in channels and communities, direct and group messages,
+        discussions, attachments (files, images, voice messages), reactions, pinned
+        messages and replies.</li>
+      <li><b>Direct messages:</b> one-to-one conversations are protected by end-to-end
+        encryption (E2EE) — see section 7. In that mode the server stores only the
+        encrypted text and attachments and cannot read them.</li>
+      <li><b>Voice and video:</b> streamed between the participants of a call or audio room
+        in real time (through our own TarnMedia SFU) and <b>not recorded or stored</b> by us.
+        In spatial rooms only the participants' notional coordinates (their position on the
+        “map”) are synchronised; no audio is saved anywhere.</li>
+      <li><b>Service data about conversations:</b> read receipts, the “typing…” indicator,
+        online / last-seen status, your favourite contacts and notification settings. These
+        exist so that the corresponding features can work.</li>
+      <li><b>Sessions and security alerts:</b> the list of your active devices (device
+        description, IP address, sign-in date) and records of sign-ins from a new device or
+        of account recovery. More about IP addresses in section 4.</li>
+      <li><b>Technical information:</b> the device token for push notifications (FCM).</li>
+    </ul>
+
+    <h2>2. Guest accounts</h2>
+    <p>
+      “Continue as a guest” is not an anonymous browsing mode: it creates a real account in
+      our database, just without a sign-up form.
+    </p>
+    <ul>
+      <li><b>How it works:</b> the server generates a username of the form
+        <code>гость-xxxxxx</code>, and your device generates a random password that is
+        <b>never shown to you</b>. As a result, a guest account can only be entered from
+        that device, and only for as long as the browser remembers the session.</li>
+      <li><b>What that means in practice:</b> clearing site data, switching browsers or
+        devices, or using private browsing means losing access <b>with no way to recover
+        it</b> — we hold no email address or phone number that could restore such an
+        account.</li>
+      <li><b>What is stored:</b> everything you write as a guest — messages, attachments,
+        community membership — is stored exactly as it is for a regular account and stays
+        in the database until the account is deleted. Unused guest accounts are not deleted
+        automatically.</li>
+      <li><b>How to keep it:</b> a guest account can be claimed — set your own username and
+        password in the settings. Your conversations, communities and settings are kept, and
+        the account becomes an ordinary one.</li>
+      <li><b>Same rights:</b> a guest can delete their account just like any other user
+        (section 8).</li>
+    </ul>
+
+    <h2>3. Why we use it</h2>
+    <ul>
+      <li>To run the application: deliver messages, calls and notifications, and display
+        your profile, friends and communities.</li>
+      <li>For security: protection against spam, password guessing and abuse.</li>
+    </ul>
+    <p>We <b>do not sell</b> your data and do not use it for advertising.</p>
+
+    <h2>4. IP addresses</h2>
+    <p>
+      Your IP address is visible to the server on every request — without it the network
+      simply does not work. Here is what we do with it:
+    </p>
+    <ul>
+      <li><b>Temporarily, for protection:</b> rate limiting on sign-in, sign-up and other
+        actions, to make password guessing and spam harder. Those counters live for minutes
+        and never reach the database.</li>
+      <li><b>In the record of an active session:</b> when you sign in, the IP is stored next
+        to the device description. This is your own list of sessions in
+        <code>Settings → Account</code>: you can see where your account is open and end any
+        session. The record, IP included, is deleted when the session ends — by you, by
+        signing out, or by a password change (which ends every session at once).</li>
+      <li><b>In security alerts:</b> a sign-in from a new device, or an account recovery,
+        creates a record with the device description and IP so that you can notice a sign-in
+        that was not yours. These records stay in your history until the account is
+        deleted.</li>
+    </ul>
+    <p>
+      We do not derive your location from your IP, do not build a profile on it and do not
+      pass it to third parties. Note that your IP is also visible to the technical providers
+      your connection passes through (hosting, network) — as it is on any website.
+    </p>
+
+    <h2>5. Cookies and local storage</h2>
+    <p>
+      <b>The application itself uses no cookies.</b> Everything it needs is kept in your
+      browser's local storage and is not sent anywhere on its own:
+    </p>
+    <ul>
+      <li><b>The sign-in token</b> — so that you are not asked for a password every time.</li>
+      <li><b>Encryption keys for direct messages</b> (IndexedDB). The private key never
+        leaves the device; the server holds only a backup copy of it, sealed as described in
+        section 7.</li>
+      <li><b>Settings:</b> interface language, microphone processing mode and audio settings,
+        per-person volumes, hidden conversations, message translation state, and which
+        release notes you have already seen.</li>
+    </ul>
+    <p>
+      Clearing site data removes all of it, encryption keys included. After that, older
+      encrypted messages cannot be read on a new device until the key is restored — from
+      your recovery code or by contacting the operator (see section 7).
+    </p>
+    <p>
+      <b>Cookies appear only before you sign in.</b> The public pages and the sign-in screen
+      run a Yandex.Metrica counter, which sets its own cookies. The counter is switched off
+      and removed from the page the moment you sign in: inside the application — in
+      conversations, calls and settings — there is no analytics at all. See section 6.
+    </p>
+
+    <h2>6. Who the data is shared with</h2>
+    <ul>
+      <li><b>Firebase Cloud Messaging (Google)</b> — to deliver push notifications to your
+        device. For encrypted direct messages the push carries only a neutral
+        “🔒 New message” without any text.</li>
+      <li><b>Yandex.Metrica (Yandex)</b> — web analytics on the public pages and the sign-in
+        screen: visits, referrers, clicks and session recording (Webvisor), so that we can
+        see where people get stuck on first contact. Metrica receives your IP address and
+        sets its own cookies. The counter <b>does not run after you sign in</b>, so
+        conversations, calls and settings never reach analytics. Yandex terms:
+        <a href="https://yandex.com/legal/confidential/" target="_blank" rel="noreferrer">yandex.com/legal/confidential</a>.</li>
+      <li><b>Klipy</b> — GIF search. The text of your query reaches them <b>through our
+        server</b>, so the service cannot see who is searching. The GIFs themselves are
+        loaded by your browser directly from their CDN (<code>static.klipy.com</code>), and
+        Klipy sees your IP address and browser details in the process, as does any site you
+        load an image from. Nothing about your account and nothing from your conversations
+        is passed to them.</li>
+    </ul>
+    <p>There are no other transfers to third parties.</p>
+
+    <h2>7. Storage, encryption and protection</h2>
+    <p>
+      Data is stored on our server. All network connections are protected by TLS
+      (HTTPS/WSS). Passwords are stored only as hashes.
+    </p>
+    <ul>
+      <li><b>Direct messages (E2EE):</b> once both participants have set up encryption keys
+        (which happens automatically when signing in on a device), the conversation and its
+        attachments are encrypted <b>on the device</b> — the server receives and stores only
+        ciphertext and cannot read the contents by itself. The app states the encryption
+        status of every conversation honestly (the lock icon). If the other person has not
+        set up encryption yet, messages are protected by server-side encryption (see below)
+        but are technically accessible to the server — which the lock status says plainly.</li>
+      <li><b>An important exception — account recovery by the administrator.</b> So that a
+        forgotten password does not mean losing your conversations forever, the app keeps a
+        backup copy of your private key on the server. It is <b>sealed to a separate
+        administrator recovery key</b> whose private half is kept offline and never reaches
+        the server: a database leak alone does not expose your messages. However, the
+        operator of the service, holding that offline key, <b>can technically restore your
+        key and gain access to your direct messages</b>. This is a deliberate trade-off:
+        without it, a forgotten password would cost you your entire history. In practice
+        recovery is performed at the request of the user themselves, requires the separate
+        offline key, and is recorded in the administrator action log. This backup cannot be
+        disabled in the app. If that trust model does not suit you, do not use the service
+        for conversations that cannot be entrusted to its operator.</li>
+      <li><b>Group conversations and community messages:</b> encrypted on the server at rest
+        (AES-256-GCM). That protects the data in storage but, unlike direct messages, it is
+        technically accessible to the server (full group end-to-end encryption is not
+        implemented yet).</li>
+      <li><b>Access:</b> direct messages are accessible only to the people in the
+        conversation; community messages, to the members of that community.</li>
+    </ul>
+
+    <h2>8. Deleting your account, and backups</h2>
+    <p>
+      You can delete your account yourself: <code>Settings → Account → Delete account</code>.
+      The confirmation is irreversible, and we will not restore the account on request.
+    </p>
+    <p>Deleting the account removes the following from the running service:</p>
+    <ul>
+      <li>your messages, direct and group conversations, discussions and attachments;</li>
+      <li>the communities you created;</li>
+      <li>device sessions, security alerts and push tokens;</li>
+      <li>the backup copy of your encryption key — after which nobody can decrypt your
+        conversations, the operator included.</li>
+    </ul>
+    <p>
+      <b>An honest note on “permanently”.</b> We take a daily backup of the database and of
+      uploaded files — otherwise a single disk failure would cost every user their history
+      at once. Backups are kept for <b>14 days on the server</b> and for <b>up to 30 days on
+      a separate medium held by the operator, off the server</b>, and are then erased
+      automatically. So the precise statement is this: your data disappears from the running
+      service immediately and for good, and from backups within a month. Backups exist only
+      to restore the service as a whole after a failure; we do not pull individual deleted
+      accounts out of them for anyone.
+    </p>
+    <p>
+      Separately: messages you sent to other people are part of their conversations too.
+      Copies kept by the people you talked to — a screenshot, for instance — are not covered
+      by deleting your account.
+    </p>
+
+    <h2>9. Your rights and control over your data</h2>
+    <ul>
+      <li><b>Changing your password:</b> in <code>Settings → Account</code>. Changing the
+        password ends sessions on other devices, and your encryption key is re-wrapped
+        under the new password.</li>
+      <li><b>Sessions:</b> a list of active devices, with the option to end any one of them
+        or all at once.</li>
+      <li><b>Blocking:</b> you can block any user — they will not be able to message or
+        call you.</li>
+      <li><b>Reports:</b> you can report a user or a message, and moderators will review
+        the report.</li>
+      <li><b>Deletion:</b> see section 8.</li>
+    </ul>
+
+    <h2>10. User content and moderation</h2>
+    <p>
+      Content is created by the users themselves. Insults, threats, illegal material and
+      spam are prohibited. Moderators may remove such content and block offenders in
+      response to user reports. Note that the contents of direct messages with end-to-end
+      encryption enabled are not read by the server and are not available to moderators in
+      ordinary work — direct messages are moderated only on reports to which the reporter
+      themselves attaches a screenshot of the message. The only way for the operator to
+      obtain access to the contents is described in section 7 (“Account recovery by the
+      administrator”).
+    </p>
+
+    <h2>11. Age requirements</h2>
+    <p>
+      You must be at least <b>13 years old</b> to use TarnVeil.
+    </p>
+    <p>
+      If you are in the European Economic Area or the United Kingdom, you must be at least
+      <b>16</b>, unless your country sets a lower age — never below 13 — and your parent or
+      guardian has given consent. In Russia, where the service is operated, the recommended
+      minimum age is 12, but the higher thresholds above apply to users in the regions named.
+    </p>
+    <p>
+      We do not knowingly collect data from children below these ages. If you believe an
+      account was created by a child who is younger, tell us and we will delete it.
+    </p>
+
+    <h2>12. Changes to this policy</h2>
+    <p>
+      We may update this policy. The current version is always available at this address,
+      with the date of the last update.
+    </p>
+
+    <h2>13. Contact</h2>
+    <p>
+      TarnVeil is a learning project. For privacy questions, bug reports and vulnerability
+      reports, use the Issues section on the project page on GitHub:
+      <a href="https://github.com/Amesu-afk/TarnVeil" target="_blank" rel="noreferrer">github.com/Amesu-afk/TarnVeil</a>.
+    </p>
+
+    <footer>© 2026 TarnVeil. A learning project.</footer>
+  </div>
+</body>
+</html>

@@ -260,6 +260,10 @@ export default defineConfig({
     // так jsdom поднимается только там, где он нужен, и не замедляет остальные.
     environment: 'node',
     include: ['src/**/*.test.{ts,tsx}'],
+    // Среда объявляется русскоязычной: язык интерфейса теперь выбирается по языкам
+    // браузера, а jsdom по умолчанию английский — без этого тесты с русскими
+    // подписями зависели бы от локали тестового окружения.
+    setupFiles: ['./src/test/setupLanguage.ts'],
     // Android/Tauri/Electron сюда не попадают: там свои тулчейны и свои прогоны.
     exclude: ['node_modules/**', 'dist/**', 'android/**', 'src-tauri/**', 'release/**']
   }

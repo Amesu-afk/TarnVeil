@@ -172,12 +172,28 @@ export function translateRussian(value: string): string {
   return `${leading}${translated}${trailing}`
 }
 
+// Whether the browser is set up in Russian at all. The language list is the only
+// signal used here: it is what the person chose themselves, it needs no request and
+// no location data, and unlike a country lookup it keeps a Russian speaker abroad on
+// Russian - which is almost always what they want.
+function browserPrefersRussian(): boolean {
+  if (typeof navigator === 'undefined') return true
+  const tags = navigator.languages?.length ? [...navigator.languages] : [navigator.language]
+  // Matches ru and ru-RU without catching unrelated tags that merely start with those
+  // letters, such as rue (Rusyn).
+  return tags.some((tag) => /^ru\b/i.test(tag ?? ''))
+}
+
 function readInitialLanguage(): AppLanguage {
   try {
-    return localStorage.getItem(STORAGE_KEY) === 'en' ? 'en' : 'ru'
+    const saved = localStorage.getItem(STORAGE_KEY)
+    // An explicit choice outranks the browser: someone who switched to Russian on an
+    // English system meant it, and must not be switched back on the next visit.
+    if (saved === 'en' || saved === 'ru') return saved
   } catch {
-    return 'ru'
+    // Private mode without storage: fall through to the browser languages.
   }
+  return browserPrefersRussian() ? 'ru' : 'en'
 }
 
 let activeLanguage: AppLanguage = 'ru'
@@ -189,6 +205,12 @@ export function getAppLanguage() {
 
 export function getAppLocale() {
   return activeLanguage === 'en' ? 'en-US' : 'ru-RU'
+}
+
+// The privacy policy is a static page outside React, so the interface translator never
+// reaches it - each language has its own file, and the caller picks by current language.
+export function privacyPolicyPath(language: AppLanguage = activeLanguage): string {
+  return language === 'en' ? '/en/privacy.html' : '/privacy.html'
 }
 
 export function translateForCurrentLanguage(value: string) {
