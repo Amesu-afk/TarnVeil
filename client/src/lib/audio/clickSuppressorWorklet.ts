@@ -21,9 +21,6 @@ class ClickSuppressorProcessor extends AudioWorkletProcessor {
   private readonly suppressor: ClickSuppressor | ClickSuppressorV2
   private enabled = true
   private reportedDetections = 0
-  // Starts where the suppressor starts, so nothing is announced until something
-  // has actually been measured.
-  private reportedLag = 0
 
   constructor(options?: {
     processorOptions?: { enabled?: boolean; strength?: ClickSuppressionStrength }
@@ -65,11 +62,6 @@ class ClickSuppressorProcessor extends AudioWorkletProcessor {
     if (this.suppressor.detections !== this.reportedDetections) {
       this.reportedDetections = this.suppressor.detections
       this.port.postMessage({ type: 'detections', count: this.reportedDetections })
-    }
-    const suppressor = this.suppressor
-    if ('measuredLagMs' in suppressor && suppressor.measuredLagMs !== this.reportedLag) {
-      this.reportedLag = suppressor.measuredLagMs
-      this.port.postMessage({ type: 'input-lag', milliseconds: this.reportedLag })
     }
     return true
   }

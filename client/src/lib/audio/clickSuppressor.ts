@@ -32,39 +32,6 @@ export function installInputNoiseHints(node: AudioWorkletNode): () => void {
   }
 }
 
-// Что подавитель сообщает о своей работе.
-export interface ClickSuppressorReport {
-  // Сколько ремонтов сделано с момента запуска. Не «сколько щелчков было»: тихий
-  // щелчок, который слышно не будет, до ремонта не доходит намеренно.
-  repairs: number
-  // На сколько событие ввода опережает свой же звук в буфере захвата. Величина
-  // машинная — её нельзя ни вычислить, ни угадать, — а подавитель ставит по ней
-  // ремонт, который иначе промахивается мимо щелчка целиком. null, пока микрофон не
-  // подтвердил хотя бы три щелчка сам, и до этого ремонт работает как без неё.
-  lagMs: number | null
-}
-
-// Подписка на эти два числа. Показывать их стоило начать в проверке звука, а не
-// печатать в консоль разработчика: настроить микрофон и увидеть, что фильтр
-// действительно сработал, — задача владельца микрофона, а не наша.
-export function observeClickSuppressor(
-  node: AudioWorkletNode,
-  onReport: (report: ClickSuppressorReport) => void,
-): () => void {
-  const report: ClickSuppressorReport = { repairs: 0, lagMs: null }
-  const listener = (event: MessageEvent) => {
-    const data = event.data as { type?: string; count?: number; milliseconds?: number }
-    if (data?.type === 'detections' && typeof data.count === 'number') report.repairs = data.count
-    else if (data?.type === 'input-lag' && typeof data.milliseconds === 'number') {
-      report.lagMs = data.milliseconds
-    } else return
-    onReport({ ...report })
-  }
-  node.port.addEventListener('message', listener)
-  node.port.start()
-  return () => node.port.removeEventListener('message', listener)
-}
-
 // null — среда не тянет AudioWorklet. Вызывающий строит граф без подавителя: лучше
 // звук со щелчками, чем без звука.
 export async function createClickSuppressorNode(
