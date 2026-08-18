@@ -12,7 +12,7 @@ import { useAppData, type PersonUser, useLastSeenLabel } from '../app/AppData'
 import { useVoiceCtx } from '../app/VoiceProvider'
 import { isMobileAudioPath } from '../lib/platform/mobileAudio'
 import { useIsMobile } from '../hooks/useIsMobile'
-import { MAX_USER_VOLUME, type NoiseSuppressionMode } from '../lib/audio/audioTuning'
+import { maxUserVolume, type NoiseSuppressionMode } from '../lib/audio/audioTuning'
 import type { CallVideo, CallParticipant } from '../hooks/useVoice'
 import CallChatPanel from './CallChatPanel'
 import './call.css'
@@ -212,6 +212,8 @@ export default function CallScreen() {
   const [audioMenu, setAudioMenu] = useState<UserAudioMenuState | null>(null) // правый клик по участнику
   const devices = useDevices(!!v.callPeer)
   const androidAudioPath = isMobileAudioPath()
+  // Выше 100 % поднимает Web Audio, которого на мобильном пути нет.
+  const volumeCeiling = maxUserVolume(!androidAudioPath) * 100
 
   // Звонок продолжает работать в фоне, но при переходе по верхней навигации
   // полноэкранный слой сворачивается и больше не перекрывает выбранный раздел.
@@ -709,12 +711,12 @@ export default function CallScreen() {
                     <input
                       type="range"
                       min={0}
-                      max={MAX_USER_VOLUME * 100}
+                      max={volumeCeiling}
                       step={5}
-                      value={vol}
+                      value={Math.min(vol, volumeCeiling)}
                       onChange={(e) => v.setUserVolume(p.username, Number(e.target.value) / 100)}
                     />
-                    <b>{vol}%</b>
+                    <b className={cx(vol > 100 && 'cs-rrow-boost')}>{vol}%</b>
                   </div>
                 )}
               </div>

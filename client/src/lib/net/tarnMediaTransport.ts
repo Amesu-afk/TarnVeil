@@ -10,7 +10,7 @@ import {
   cameraConstraints,
   clickSuppressionProfile,
   clickSuppressorRunsBeforeDenoiser,
-  clampUserVolume,
+  remoteVolumeSettings,
   configureVoiceLimiter,
   effectiveClickSuppression,
   effectiveOwnVoiceGate,
@@ -145,6 +145,11 @@ interface RemoteAudio {
   analyser: AnalyserNode | null
   gain: GainNode | null
   silentGain: GainNode | null
+  // Куда уходит усиленный звук, когда вывод идёт через <audio>: элементу нельзя
+  // задать громкость выше единицы, а узлу можно, поэтому элемент питается потоком
+  // из графа, а не сырой дорожкой. Выбор устройства вывода при этом сохраняется —
+  // setSinkId живёт на элементе, а не на потоке.
+  boostDestination: MediaStreamAudioDestinationNode | null
   previousAudioEnergy: AudioEnergySnapshot | null
 }
 
@@ -1464,6 +1469,7 @@ export class TarnMediaTransport {
       analyser: null,
       gain: null,
       silentGain: null,
+      boostDestination: null,
       previousAudioEnergy: null,
     }
 
@@ -1481,12 +1487,24 @@ export class TarnMediaTransport {
         entry.analyser.connect(entry.gain)
         entry.gain.connect(context.destination)
       } else {
-        // Keep the analyser graph alive without duplicating the audio that the
-        // HTMLMediaElement sends to the selected desktop output device.
-        entry.silentGain = context.createGain()
-        entry.silentGain.gain.value = 0
-        entry.analyser.connect(entry.silentGain)
-        entry.silentGain.connect(context.destination)
+        // Раньше здесь висел заглушённый узел, только чтобы анализатор продолжал
+        // работать, а звук шёл мимо графа прямо в элемент. Пока громкость не
+        // превышала единицу, это было равноценно; поднять собеседника выше 100 %
+        // так нельзя — у HTMLMediaElement.volume потолок ровно 1. Теперь звук
+        // проходит через усилитель и возвращается в элемент потоком.
+        try {
+          entry.gain = context.createGain()
+          entry.boostDestination = context.createMediaStreamDestination()
+          entry.analyser.connect(entry.gain)
+          entry.gain.connect(entry.boostDestination)
+        } catch {
+          entry.gain = null
+          entry.boostDestination = null
+          entry.silentGain = context.createGain()
+          entry.silentGain.gain.value = 0
+          entry.analyser.connect(entry.silentGain)
+          entry.silentGain.connect(context.destination)
+        }
       }
     }
 
@@ -1494,7 +1512,9 @@ export class TarnMediaTransport {
       const element = document.createElement('audio')
       element.autoplay = true
       element.setAttribute('playsinline', '')
-      element.srcObject = stream
+      // Поток из графа, если усилитель поднялся, иначе — исходная дорожка: без
+      // графа лучше звук без усиления, чем тишина.
+      element.srcObject = entry.boostDestination?.stream ?? stream
       this.options.audioContainer?.appendChild(element)
       entry.element = element
       this.applyOutputDevice(element)
@@ -1518,6 +1538,7 @@ export class TarnMediaTransport {
     entry.analyser?.disconnect()
     entry.gain?.disconnect()
     entry.silentGain?.disconnect()
+    entry.boostDestination?.disconnect()
     this.remoteAudioTracks.delete(key)
   }
 
@@ -1535,12 +1556,16 @@ export class TarnMediaTransport {
   private applyRemoteAudioVolume(entry: RemoteAudio) {
     const username = this.participants.get(entry.participantId)?.username ?? ''
     const duck = this.feedbackDucked ? FEEDBACK_DUCK_GAIN : 1
-    const volume = this.deafened ? 0 : clampUserVolume(this.options.getParticipantVolume(username)) * duck
+    const settings = remoteVolumeSettings(
+      this.options.getParticipantVolume(username) * duck,
+      entry.boostDestination !== null,
+      this.deafened,
+    )
     if (entry.element) {
-      entry.element.muted = this.deafened || volume <= 0
-      entry.element.volume = Math.min(1, volume)
+      entry.element.muted = settings.elementMuted
+      entry.element.volume = settings.elementVolume
     }
-    if (entry.gain) entry.gain.gain.value = volume
+    if (entry.gain) entry.gain.gain.value = settings.gain
   }
 
   private applyOutputDevice(element: HTMLAudioElement | null) {

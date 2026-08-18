@@ -91,10 +91,48 @@ export function hasActiveVoiceSession(voiceChannelId: string | null, personalCal
   return voiceChannelId !== null || personalCallStatus !== null
 }
 
-export const MAX_USER_VOLUME = 1
+// Собеседника можно не только приглушить, но и поднять вдвое: у тихо говорящих или
+// с дальним микрофоном ста процентов не хватает, а системная громкость поднимает
+// заодно и всех остальных.
+//
+// Выше единицы это работает только там, где звук проходит через Web Audio: у
+// HTMLMediaElement.volume потолок ровно 1, сколько ему ни задавай. Транспорт для
+// этого пропускает чужой звук через усилитель и возвращает элементу поток из графа
+// (см. tarnMediaTransport). Где графа нет — на Android, где вторая ветка Web Audio
+// даёт заводку, — усиление недоступно, и это не молчаливая осечка: intoUsableVolume
+// говорит, какой потолок действует.
+export const MAX_USER_VOLUME = 2
+export const MAX_USER_VOLUME_WITHOUT_GRAPH = 1
 
 export function clampUserVolume(volume: number): number {
   return Number.isFinite(volume) ? Math.max(0, Math.min(MAX_USER_VOLUME, volume)) : 1
+}
+
+export function maxUserVolume(canAmplify: boolean): number {
+  return canAmplify ? MAX_USER_VOLUME : MAX_USER_VOLUME_WITHOUT_GRAPH
+}
+
+export interface RemoteVolumeSettings {
+  elementVolume: number
+  elementMuted: boolean
+  gain: number
+}
+
+// Куда какое усиление положить. Отдельной функцией, потому что ошибиться здесь легко
+// и молча: когда элемент питается потоком из графа, всё усиление уже сделано узлом, и
+// вторая громкость на самом элементе умножила бы его ещё раз.
+export function remoteVolumeSettings(
+  volume: number,
+  hasGraph: boolean,
+  deafened: boolean,
+): RemoteVolumeSettings {
+  const wanted = deafened ? 0 : clampUserVolume(volume)
+  return {
+    // Без графа усилить нечем: у HTMLMediaElement.volume потолок ровно 1.
+    elementVolume: hasGraph ? 1 : Math.min(1, wanted),
+    elementMuted: deafened || wanted <= 0,
+    gain: wanted,
+  }
 }
 
 // Лимитер нужен ТОЛЬКО когда мы сами задираем вход: он страхует Opus от клиппинга на
