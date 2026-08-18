@@ -2,11 +2,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Icon } from './Icon'
 import { cx } from '../../lib/ui'
 import { useVoiceCtx } from '../../app/VoiceProvider'
-import { maxUserVolume } from '../../lib/audio/audioTuning'
-import { isMobileAudioPath } from '../../lib/platform/mobileAudio'
+import { MAX_USER_VOLUME } from '../../lib/audio/audioTuning'
 import './useraudio.css'
 
-// Контекстное меню участника голоса/звонка: личная громкость (0–200%) и «заглушить для меня»
+// Контекстное меню участника голоса/звонка: личная громкость (0–100%) и «заглушить для меня»
 // (локальный мьют — не слышно только нам, на других участников не влияет).
 // Открывается правым кликом по участнику (или кнопкой ⋯ в пространственной комнате),
 // позиционируется фиксированно по координатам клика с прижатием к краям окна.
@@ -43,9 +42,6 @@ export default function UserAudioMenu({ menu, onClose }: { menu: UserAudioMenuSt
   }, [onClose])
 
   const muted = v.mutedUsers.has(menu.username)
-  // Выше ста процентов усиливает Web Audio, а на мобильном пути его нет: там звук
-  // идёт прямо в <audio>, у которого потолок громкости ровно единица.
-  const ceiling = maxUserVolume(!isMobileAudioPath()) * 100
   const vol = Math.round((v.volumes[menu.username] ?? 1) * 100)
 
   return (
@@ -68,12 +64,12 @@ export default function UserAudioMenu({ menu, onClose }: { menu: UserAudioMenuSt
             type="range"
             aria-label={`Громкость ${menu.name}`}
             min={0}
-            max={ceiling}
+            max={MAX_USER_VOLUME * 100}
             step={5}
-            value={Math.min(vol, ceiling)}
+            value={vol}
             onChange={(e) => v.setUserVolume(menu.username, Number(e.target.value) / 100)}
           />
-          <b className={cx(vol > 100 && 'uam-boost')}>{vol}%</b>
+          <b>{vol}%</b>
         </div>
         {!menu.volumeOnly && (
           <button type="button" className={cx('uam-mute', muted && 'on')} onClick={() => v.setUserMuted(menu.username, !muted)}>

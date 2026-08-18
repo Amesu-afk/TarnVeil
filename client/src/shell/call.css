@@ -796,11 +796,6 @@ html.call-screen-open .page-right.open {
   min-width: 32px;
   text-align: right;
 }
-/* Собеседник поднят выше ста процентов — подсвечиваем, иначе потом непонятно,
-   почему один звучит громче остальных. */
-.cs-rrow-vol b.cs-rrow-boost {
-  color: var(--accent, var(--text-bright));
-}
 
 /* Демонстрация экрана (правая панель) */
 .cs-share {
