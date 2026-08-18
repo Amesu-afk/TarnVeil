@@ -101,7 +101,16 @@ export function hasActiveVoiceSession(voiceChannelId: string | null, personalCal
 // (см. tarnMediaTransport). Где графа нет — на Android, где вторая ветка Web Audio
 // даёт заводку, — усиление недоступно, и это не молчаливая осечка: intoUsableVolume
 // говорит, какой потолок действует.
-export const MAX_USER_VOLUME = 2
+// Вдвое по амплитуде — это всего +6 дБ, а субъективная громкость удваивается около
+// +10 дБ, то есть при усилении примерно втрое. Поэтому потолок здесь выше, чем
+// просится на глаз: 400 % = +12 дБ, и на таком запасе тихого собеседника слышно как
+// громкого.
+//
+// Столько можно давать только потому, что усиление идёт по голосу, а не по
+// постоянному уровню: комфортный шум, который отправитель подмешивает в паузы, на
+// таком усилении звучал бы шипением, поэтому в паузах усиление снимается до единицы
+// (см. updateBoostGates в tarnMediaTransport). Клиппинг страхует лимитер там же.
+export const MAX_USER_VOLUME = 4
 export const MAX_USER_VOLUME_WITHOUT_GRAPH = 1
 
 export function clampUserVolume(volume: number): number {
@@ -128,10 +137,12 @@ export function remoteVolumeSettings(
 ): RemoteVolumeSettings {
   const wanted = deafened ? 0 : clampUserVolume(volume)
   return {
-    // Без графа усилить нечем: у HTMLMediaElement.volume потолок ровно 1.
-    elementVolume: hasGraph ? 1 : Math.min(1, wanted),
-    elementMuted: deafened || wanted <= 0,
-    gain: wanted,
+    // Пока усиления не просят, играет элемент, а узел молчит. Когда просят — ровно
+    // наоборот: иначе один и тот же голос пойдёт двумя путями сразу и сложится сам
+    // с собой с разной задержкой.
+    elementVolume: hasGraph ? 0 : Math.min(1, wanted),
+    elementMuted: deafened || wanted <= 0 || hasGraph,
+    gain: hasGraph ? wanted : 0,
   }
 }
 

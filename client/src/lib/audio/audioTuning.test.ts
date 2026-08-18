@@ -58,37 +58,43 @@ describe('платформенная политика звука', () => {
 })
 
 describe('безопасное усиление', () => {
-  it('поднимает собеседника вдвое и не обещает этого там, где усилить нечем', () => {
+  it('поднимает собеседника вчетверо и не обещает этого там, где усилить нечем', () => {
     expect(clampUserVolume(-1)).toBe(0)
     expect(clampUserVolume(0.65)).toBe(0.65)
-    expect(clampUserVolume(2)).toBe(2)
-    expect(clampUserVolume(3)).toBe(2)
+    expect(clampUserVolume(4)).toBe(4)
+    expect(clampUserVolume(9)).toBe(4)
     expect(clampUserVolume(Number.NaN)).toBe(1)
-    // Выше единицы усиливает узел Web Audio; у HTMLMediaElement.volume потолок
-    // ровно 1, поэтому на мобильном пути, где графа нет, потолок остаётся прежним.
-    expect(maxUserVolume(true)).toBe(2)
+    // Потолок вчетверо — это +12 дБ: вдвое по амплитуде даёт всего +6, а субъективная
+    // громкость удваивается около +10. Столько можно давать потому, что усиление
+    // идёт по голосу, а не по паузе, где живёт комфортный шум.
+    expect(maxUserVolume(true)).toBe(4)
+    // Выше единицы усиливает узел Web Audio; у HTMLMediaElement.volume потолок ровно
+    // 1, поэтому на мобильном пути, где графа нет, потолок остаётся прежним.
     expect(maxUserVolume(false)).toBe(1)
   })
 
-  it('не умножает усиление дважды, когда элемент питается из графа', () => {
-    // С графом узел делает всё, а элемент остаётся нейтральным.
+  it('никогда не даёт голосу идти двумя путями сразу', () => {
+    // Усиление просят — играет узел, элемент замолкает. Иначе один голос пришёл бы
+    // и через <audio>, и через граф, сложившись сам с собой с разной задержкой.
     const boosted = remoteVolumeSettings(1.8, true, false)
     expect(boosted.gain).toBe(1.8)
-    expect(boosted.elementVolume).toBe(1)
-    expect(boosted.elementMuted).toBe(false)
+    expect(boosted.elementMuted).toBe(true)
+    expect(boosted.elementVolume).toBe(0)
 
-    // Без графа усилить нечем, и обещать этого нельзя.
-    const plain = remoteVolumeSettings(1.8, false, false)
-    expect(plain.elementVolume).toBe(1)
-    expect(plain.gain).toBe(1.8)
+    // Не просят — играет элемент, узел молчит. Это прежнее поведение звонка.
+    const plain = remoteVolumeSettings(0.4, false, false)
+    expect(plain.elementVolume).toBeCloseTo(0.4, 10)
+    expect(plain.elementMuted).toBe(false)
+    expect(plain.gain).toBe(0)
 
-    // Приглушение работает по обоим путям, и заглушённость не зависит от графа.
-    const quiet = remoteVolumeSettings(0.4, false, false)
-    expect(quiet.elementVolume).toBeCloseTo(0.4, 10)
-    expect(remoteVolumeSettings(1, true, true)).toEqual({
-      elementVolume: 1, elementMuted: true, gain: 0,
+    // Там, где усилить нечем, громкость упирается в единицу, а не пропадает.
+    expect(remoteVolumeSettings(1.8, false, false).elementVolume).toBe(1)
+
+    // Оглушение молчит по обоим путям сразу.
+    expect(remoteVolumeSettings(1.8, true, true)).toEqual({
+      elementVolume: 0, elementMuted: true, gain: 0,
     })
-    expect(remoteVolumeSettings(0, true, false).elementMuted).toBe(true)
+    expect(remoteVolumeSettings(0, false, false).elementMuted).toBe(true)
   })
 
   it('настраивает единый быстрый лимитер для звонка и теста микрофона', () => {

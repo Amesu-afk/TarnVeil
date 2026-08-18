@@ -96,12 +96,6 @@ function trackWorker(worker: Worker): void {
   // quietly compares the wrong pair. Sent to this worker alone: the others are
   // already on it, and announcing again would blink the whole panel.
   if (requestedModel) sendModel(worker, requestedModel)
-  void import('./smartnetModelPanel').then(({ mountModelPanel }) => {
-    if (liveWorkers.size === 0) return
-    mountModelPanel(setSmartNetModel, requestedModel ?? SMARTNET_MODEL, (listener) =>
-      modelListeners.add(listener),
-    )
-  })
 }
 
 function untrackWorker(worker: Worker): void {
@@ -109,9 +103,6 @@ function untrackWorker(worker: Worker): void {
   liveWorkers.delete(worker)
   if (liveWorkers.size > 0) return
   modelListeners.clear()
-  void import('./smartnetModelPanel').then(({ unmountModelPanel }) => {
-    if (liveWorkers.size === 0) unmountModelPanel()
-  })
 }
 
 function dropIdleWorker(): void {

@@ -10,6 +10,7 @@ import {
   cameraConstraints,
   clickSuppressionProfile,
   clickSuppressorRunsBeforeDenoiser,
+  clampUserVolume,
   remoteVolumeSettings,
   configureVoiceLimiter,
   effectiveClickSuppression,
@@ -149,7 +150,13 @@ interface RemoteAudio {
   // задать громкость выше единицы, а узлу можно, поэтому элемент питается потоком
   // из графа, а не сырой дорожкой. Выбор устройства вывода при этом сохраняется —
   // setSinkId живёт на элементе, а не на потоке.
-  boostDestination: MediaStreamAudioDestinationNode | null
+  boosted: boolean
+  boostLimiter: DynamicsCompressorNode | null
+  // Во сколько раз просили поднять и какой у этого собеседника фон. Усиление
+  // применяется к голосу, а не к паузе: иначе вместе с ним растёт и комфортный шум,
+  // который подмешивает отправитель, и на верхних значениях он снова слышен.
+  boostTarget: number
+  boostFloor: number
   previousAudioEnergy: AudioEnergySnapshot | null
 }
 
@@ -422,6 +429,7 @@ export class TarnMediaTransport {
   private previousLocalSpeakingEnergy: AudioEnergySnapshot | null = null
 
   private feedbackTimer: ReturnType<typeof setInterval> | null = null
+  private boostTimer: ReturnType<typeof setInterval> | null = null
   private feedbackSamples: number[] = []
   private feedbackDucked = false
   // Запас для устройств без inbound audioLevel: уровень считаем из прироста энергии.
@@ -526,6 +534,7 @@ export class TarnMediaTransport {
     this.localVideoTracks.clear()
     this.remoteVideoTracks.clear()
     this.remoteAudioTracks.clear()
+    if (this.boostTimer) { clearInterval(this.boostTimer); this.boostTimer = null }
     this.audioContext?.close().catch(() => {})
     this.audioContext = null
     this.options.onSpeaking(new Set())
@@ -1469,7 +1478,10 @@ export class TarnMediaTransport {
       analyser: null,
       gain: null,
       silentGain: null,
-      boostDestination: null,
+      boosted: false,
+      boostLimiter: null,
+      boostTarget: 1,
+      boostFloor: 0,
       previousAudioEnergy: null,
     }
 
@@ -1487,24 +1499,12 @@ export class TarnMediaTransport {
         entry.analyser.connect(entry.gain)
         entry.gain.connect(context.destination)
       } else {
-        // Раньше здесь висел заглушённый узел, только чтобы анализатор продолжал
-        // работать, а звук шёл мимо графа прямо в элемент. Пока громкость не
-        // превышала единицу, это было равноценно; поднять собеседника выше 100 %
-        // так нельзя — у HTMLMediaElement.volume потолок ровно 1. Теперь звук
-        // проходит через усилитель и возвращается в элемент потоком.
-        try {
-          entry.gain = context.createGain()
-          entry.boostDestination = context.createMediaStreamDestination()
-          entry.analyser.connect(entry.gain)
-          entry.gain.connect(entry.boostDestination)
-        } catch {
-          entry.gain = null
-          entry.boostDestination = null
-          entry.silentGain = context.createGain()
-          entry.silentGain.gain.value = 0
-          entry.analyser.connect(entry.silentGain)
-          entry.silentGain.connect(context.destination)
-        }
+        // Keep the analyser graph alive without duplicating the audio that the
+        // HTMLMediaElement sends to the selected desktop output device.
+        entry.silentGain = context.createGain()
+        entry.silentGain.gain.value = 0
+        entry.analyser.connect(entry.silentGain)
+        entry.silentGain.connect(context.destination)
       }
     }
 
@@ -1512,9 +1512,7 @@ export class TarnMediaTransport {
       const element = document.createElement('audio')
       element.autoplay = true
       element.setAttribute('playsinline', '')
-      // Поток из графа, если усилитель поднялся, иначе — исходная дорожка: без
-      // графа лучше звук без усиления, чем тишина.
-      element.srcObject = entry.boostDestination?.stream ?? stream
+      element.srcObject = stream
       this.options.audioContainer?.appendChild(element)
       entry.element = element
       this.applyOutputDevice(element)
@@ -1538,7 +1536,7 @@ export class TarnMediaTransport {
     entry.analyser?.disconnect()
     entry.gain?.disconnect()
     entry.silentGain?.disconnect()
-    entry.boostDestination?.disconnect()
+    entry.boostLimiter?.disconnect()
     this.remoteAudioTracks.delete(key)
   }
 
@@ -1553,19 +1551,101 @@ export class TarnMediaTransport {
     }
   }
 
+  // Усилитель поднимается по требованию и один раз. Возвращает false, если графа нет
+  // (мобильный путь) или браузер не дал узлов — тогда громкость остаётся в пределах
+  // ста процентов, а не пропадает.
+  private ensureBoostPath(entry: RemoteAudio): boolean {
+    if (entry.gain) return true
+    const context = this.options.androidAudioPath ? null : this.getAudioContext()
+    if (!context || !entry.analyser) return false
+    try {
+      // Звук идёт прямо в выход контекста, а не возвращается в <audio> потоком из
+      // MediaStreamDestination: тот путь на живом звонке молчал. Здесь же играет тот
+      // самый узел, которым уже пользуется режим webAudioMix.
+      const gain = context.createGain()
+      gain.gain.value = 0
+      // Лимитер тот же, что страхует микрофон: на +12 дБ громкий собеседник иначе
+      // упёрся бы в потолок и затрещал, а усиление нужно как раз тем, кто говорит
+      // тихо и неровно.
+      const limiter = configureVoiceLimiter(context.createDynamicsCompressor())
+      entry.analyser.connect(gain)
+      gain.connect(limiter)
+      limiter.connect(context.destination)
+      entry.gain = gain
+      entry.boostLimiter = limiter
+      // Пока усиления не просят, элемент выбирает устройство вывода сам. На время
+      // усиления выбор переезжает на контекст — там, где браузер это умеет.
+      void this.applyContextOutput(context)
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  private async applyContextOutput(context: AudioContext): Promise<void> {
+    const target = context as AudioContext & { setSinkId?: (id: string) => Promise<void> }
+    if (!this.options.speakerId || typeof target.setSinkId !== 'function') return
+    await target.setSinkId(this.options.speakerId).catch(() => {})
+  }
+
+  // Усиление ведётся по голосу, а не по постоянному уровню: комфортный шум, который
+  // отправитель подмешивает в паузы, при 300 % стал бы слышен как шипение. Поэтому в
+  // паузе усиление опускается до единицы, а на речи поднимается до запрошенного.
+  //
+  // Порог берётся от собственного фона собеседника (медленно ползущий минимум), а не
+  // от абсолютного уровня: у каждого своя комната и свой микрофон.
+  private startBoostGate(): void {
+    if (this.boostTimer) return
+    this.boostTimer = setInterval(() => this.updateBoostGates(), 25)
+  }
+
+  private updateBoostGates(): void {
+    let active = false
+    for (const entry of this.remoteAudioTracks.values()) {
+      if (!entry.boosted || !entry.gain || !entry.analyser) continue
+      active = true
+      const level = this.analyserLevel(entry.analyser)
+      // Фон опускается быстро и поднимается медленно, поэтому речь его не утягивает.
+      entry.boostFloor = level < entry.boostFloor || entry.boostFloor === 0
+        ? level
+        : entry.boostFloor * 0.9995 + level * 0.0005
+      const speaking = level > Math.max(entry.boostFloor * 4, 0.0008)
+      const target = speaking ? entry.boostTarget : 1
+      const context = entry.gain.context
+      // Быстро вверх, медленно вниз: рвать начало слова нельзя, а хвост фразы можно
+      // отпускать не спеша — это и прячет саму работу гейта.
+      entry.gain.gain.setTargetAtTime(target, context.currentTime, speaking ? 0.02 : 0.30)
+    }
+    if (!active && this.boostTimer) {
+      clearInterval(this.boostTimer)
+      this.boostTimer = null
+    }
+  }
+
   private applyRemoteAudioVolume(entry: RemoteAudio) {
     const username = this.participants.get(entry.participantId)?.username ?? ''
     const duck = this.feedbackDucked ? FEEDBACK_DUCK_GAIN : 1
-    const settings = remoteVolumeSettings(
-      this.options.getParticipantVolume(username) * duck,
-      entry.boostDestination !== null,
-      this.deafened,
-    )
+    const wanted = this.deafened ? 0 : clampUserVolume(this.options.getParticipantVolume(username)) * duck
+    // Выше единицы элемент не умеет: у HTMLMediaElement.volume потолок ровно 1. Для
+    // этого и только для этого звук перекладывается на путь через Web Audio, где
+    // усиливает узел. Обычная громкость играет прямо из дорожки, как раньше, —
+    // сломать звонок «заодно» этот код не может, потому что в него не заходит.
+    const boost = entry.element !== null && wanted > 1 && this.ensureBoostPath(entry)
+    entry.boosted = boost
+    const settings = remoteVolumeSettings(wanted, boost, this.deafened)
     if (entry.element) {
+      // Во время усиления элемент замолкает, иначе звук шёл бы двумя путями сразу.
       entry.element.muted = settings.elementMuted
       entry.element.volume = settings.elementVolume
     }
-    if (entry.gain) entry.gain.gain.value = settings.gain
+    entry.boostTarget = settings.gain
+    if (entry.gain) {
+      // В паузе усиление снимается до единицы — там нечего усиливать, кроме шума.
+      // Ведёт его отдельный таймер; здесь ставим значение только когда усиления нет,
+      // чтобы не спорить с ним за один и тот же параметр.
+      if (!boost) entry.gain.gain.value = settings.gain
+    }
+    if (boost) this.startBoostGate()
   }
 
   private applyOutputDevice(element: HTMLAudioElement | null) {

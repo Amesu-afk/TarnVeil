@@ -52,7 +52,6 @@ import {
   observeClickSuppressor,
   type ClickSuppressorReport,
 } from '../lib/audio/clickSuppressor'
-import { ToneTracker, type ToneReading } from '../lib/audio/pitchDetector'
 import {
   createSmartNetNode,
   type SmartNetNode,
@@ -158,12 +157,6 @@ function formatKeyLabel(code: string): string {
 // initialTab — чтобы гостевой баннер открывал сразу вкладку «Аккаунт».
 // Тон — точным числом, шум — округлённо и с «≈»: у щелчка нет частоты, у него
 // есть центр энергии, и точность до герца тут была бы враньём.
-function formatTone(reading: ToneReading): string {
-  if (reading.pitched) return `${Math.round(reading.hz)} Гц`
-  return reading.hz >= 1000
-    ? `≈ ${(reading.hz / 1000).toFixed(1)} кГц`
-    : `≈ ${Math.round(reading.hz / 10) * 10} Гц`
-}
 
 export default function SettingsModal({ onClose, initialTab }: { onClose: () => void; initialTab?: SettingsTab }) {
   const { user, token, onUserUpdate, onLogout, onTokenUpdate } = useAppCtx()
@@ -198,7 +191,6 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
   // Оба состояния питают ТЕКСТ под режимом («работает» / «не удалось включить»),
   // а не отладочную панель: та вместе с A/B «сырой ↔ обработанный» была оснасткой
   // для сравнения нашей модели с прежним «Умным» и убрана вместе с ним.
-  const [micTestPitch, setMicTestPitch] = useState<ToneReading | null>(null)
   const [micTestNoiseSuppressor, setMicTestNoiseSuppressor] = useState<boolean | null>(null)
   const [micTestClickSuppressor, setMicTestClickSuppressor] = useState<boolean | null>(null)
   // Что подавитель щелчков сделал за эту проверку. Отдельно от флага выше: тот
@@ -628,29 +620,16 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
           : null
         const analyser = ctx.createAnalyser()
         analyser.fftSize = 512
-        // Отдельный анализатор для частоты, и стоит он на СЫРОМ микрофоне, до
-        // фильтров. Причина: щелчок мыши приходит на −44 dBFS, а шумодав уводит
-        // его до −78 — ниже собственного шума микрофона. После фильтров мерить
-        // там нечего, и никакой порог этого не исправит: сигнала уже нет.
-        // Полоска уровня по-прежнему показывает обработанный звук.
-        //
-        // Своё окно ему нужно ещё и потому, что 512 сэмплов первого анализатора —
-        // это 10.7 мс, куда не помещается и двух периодов мужского голоса, а его
-        // fftSize завязан на spectralBrightness для гейта своего голоса.
-        const pitchAnalyser = ctx.createAnalyser()
-        pitchAnalyser.fftSize = 4096
-        pitchAnalyser.smoothingTimeConstant = 0
-        // По умолчанию minDecibels = −100, и getFloatFrequencyData обрезает всё
-        // ниже до ровно −100. Щелчок длиной 60 сэмплов размазывается по 2049
-        // бинам, каждый уходит под эту границу, и спектр приходит плоской стеной.
-        // Именно это, а не порог по уровню, скрывало тихие щелчки.
-        pitchAnalyser.minDecibels = -150
+        // Сквозной узел на СЫРОМ микрофоне, до фильтров: с него начинается цепочка
+        // теста. Отдельный от analyser выше, потому что у того fftSize завязан на
+        // spectralBrightness для гейта своего голоса и трогать его нельзя.
+        const inputTap = ctx.createAnalyser()
         // Нейросеть сглаживает фронт клика, поэтому в «Умном» и «Сильном» transient-фильтр
         // стоит ДО модели. Браузерный и выключенный режимы держат прежний порядок — после.
-        // Анализатор частоты — первым звеном, сквозным: узел, не ведущий к
-        // destination, движок вправе не прокачивать, и буфер остался бы нулевым.
-        src.connect(pitchAnalyser)
-        let head: AudioNode = pitchAnalyser
+        // Сквозной узел первым звеном: узел, не ведущий к destination, движок
+        // вправе не прокачивать, и буфер остался бы нулевым.
+        src.connect(inputTap)
+        let head: AudioNode = inputTap
         const clickBeforeDenoiser = clickSuppressorRunsBeforeDenoiser(
           ap.noiseSuppression,
           !!denoiser,
@@ -710,14 +689,6 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
         const buf = new Uint8Array(analyser.fftSize)
         const bins = new Uint8Array(analyser.frequencyBinCount)
         const binHz = ctx.sampleRate / analyser.fftSize
-        const pitchBuf = new Float32Array(pitchAnalyser.fftSize)
-        const pitchBins = new Float32Array(pitchAnalyser.frequencyBinCount)
-        const pitchRate = ctx.sampleRate
-        const pitchBinHz = ctx.sampleRate / pitchAnalyser.fftSize
-        const pitchTracker = new ToneTracker()
-        // Замерено в браузере: 5.9 мс на вызов — треть кадра, поэтому раз в 4
-        // кадра. Быстрее меняющееся число всё равно не прочитать.
-        let pitchFrame = 0
         const tick = () => {
           analyser.getByteTimeDomainData(buf)
           let sum = 0
@@ -732,14 +703,6 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
           }
           const level = Math.min(1, rms * 3) // визуальный масштаб
           if (meterRef.current) meterRef.current.style.width = `${Math.round(level * 100)}%`
-          if (pitchFrame++ % 4 === 0) {
-            // Порог теперь внутри ToneTracker и стоит на ПИКЕ окна: щелчок мыши
-            // громкий (−44 dBFS), но короче полумиллисекунды, и по среднему за
-            // 85 мс окно он не дотягивает до −67 — именно это и прятало его.
-            pitchAnalyser.getFloatTimeDomainData(pitchBuf)
-            pitchAnalyser.getFloatFrequencyData(pitchBins)
-            setMicTestPitch(pitchTracker.update(pitchBuf, pitchBins, pitchRate, pitchBinHz))
-          }
           raf = requestAnimationFrame(tick)
         }
         tick()
@@ -763,7 +726,6 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
       stream?.getTracks().forEach((t) => t.stop())
       ctx?.close().catch(() => {})
       if (meterRef.current) meterRef.current.style.width = '0%'
-      setMicTestPitch(null)
       setMicTestClicks(null)
     }
     // ap.echoCancellation в зависимостях нет намеренно: на захвате проверки эходав
@@ -1492,23 +1454,6 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                     <div className="mic-meter-threshold" style={{ left: `${Math.min(100, tuning.vadThreshold * 0.75)}%` }} />
                   )}
                 </div>
-                {micTestOn && (
-                  <div
-                    className={`mic-pitch${micTestPitch && !micTestPitch.pitched ? ' is-noise' : ''}`}
-                    aria-live="off"
-                    // Тон и шум показываются по-разному намеренно: 5 кГц от щелчка
-                    // и 5 кГц от свиста — не одно и то же утверждение.
-                    title={
-                      micTestPitch?.pitched
-                        ? 'Основной тон'
-                        : micTestPitch
-                          ? 'Звук без выраженного тона — показан центр его энергии'
-                          : undefined
-                    }
-                  >
-                    {micTestPitch ? formatTone(micTestPitch) : '— Гц'}
-                  </div>
-                )}
                 {micTestOn && micTestClickSuppressor && (
                   <div
                     className={`mic-pitch${micTestClicks?.repairs ? ' is-clicks' : ''}`}
@@ -1529,7 +1474,6 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
               </div>
               <div className="settings-hint">
                 Скажите что-нибудь — услышите себя со всеми включёнными фильтрами и увидите уровень.
-                {micTestOn ? ' Число справа — частота: точная для голоса и «≈» для звуков без тона, вроде щелчка мыши. Снимается с микрофона до фильтров, иначе шумодав убирает щелчок раньше, чем его видно.' : ''}
                 {micTestOn && micTestClickSuppressor
                   ? ' Рядом со значком мыши — сколько щелчков убрано за проверку: пощёлкайте мышью или постучите по клавишам, и счётчик пойдёт.'
                     + (micTestClicks?.lagMs != null
