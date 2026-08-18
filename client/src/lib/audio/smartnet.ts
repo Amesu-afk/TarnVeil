@@ -62,6 +62,58 @@ const registered = new WeakSet<BaseAudioContext>()
 let idleWorker: Worker | null = null
 let idleWorkerTimer: ReturnType<typeof setTimeout> | null = null
 
+// Live checkpoint switching for listening tests, development only. Three times
+// this week a change that measured well turned out to be audible in a way the
+// measurement did not show, so which model ships is decided by ear - and by ear
+// means switching between them while talking, not across a page reload.
+const liveWorkers = new Set<Worker>()
+let requestedModel: string | null = null
+type ModelListener = (name: string, state: 'loading' | 'ready' | 'failed') => void
+const modelListeners = new Set<ModelListener>()
+
+function announceModel(name: string, state: 'loading' | 'ready' | 'failed'): void {
+  for (const listener of modelListeners) listener(name, state)
+}
+
+function sendModel(worker: Worker, name: string): void {
+  worker.postMessage({ type: 'load-model', modelUrl: `${runtimeOrigin()}/smartnet/${name}.onnx` })
+}
+
+export function setSmartNetModel(name: string): void {
+  requestedModel = name
+  announceModel(name, 'loading')
+  for (const worker of liveWorkers) sendModel(worker, name)
+  if (liveWorkers.size === 0) announceModel(name, 'ready')
+}
+
+function trackWorker(worker: Worker): void {
+  if (!import.meta.env.DEV) return
+  liveWorkers.add(worker)
+  // A worker from the idle pool still holds whatever checkpoint it was last
+  // given, so the current choice is re-sent even when that choice is the default
+  // one - otherwise picking the default in the panel leaves a parked worker on
+  // the previous checkpoint while the panel says otherwise, and a listening test
+  // quietly compares the wrong pair. Sent to this worker alone: the others are
+  // already on it, and announcing again would blink the whole panel.
+  if (requestedModel) sendModel(worker, requestedModel)
+  void import('./smartnetModelPanel').then(({ mountModelPanel }) => {
+    if (liveWorkers.size === 0) return
+    mountModelPanel(setSmartNetModel, requestedModel ?? SMARTNET_MODEL, (listener) =>
+      modelListeners.add(listener),
+    )
+  })
+}
+
+function untrackWorker(worker: Worker): void {
+  if (!import.meta.env.DEV) return
+  liveWorkers.delete(worker)
+  if (liveWorkers.size > 0) return
+  modelListeners.clear()
+  void import('./smartnetModelPanel').then(({ unmountModelPanel }) => {
+    if (liveWorkers.size === 0) unmountModelPanel()
+  })
+}
+
 function dropIdleWorker(): void {
   if (idleWorkerTimer) clearTimeout(idleWorkerTimer)
   idleWorkerTimer = null
@@ -163,6 +215,7 @@ export async function createSmartNetNode(ctx: BaseAudioContext): Promise<SmartNe
     }
 
     const activeWorker = worker
+    trackWorker(activeWorker)
     const failureListeners = new Set<(reason: SmartNetRuntimeFailureReason) => void>()
     let runtimeFailed = false
     let failureReason: SmartNetRuntimeFailureReason = 'unknown'
@@ -205,12 +258,18 @@ export async function createSmartNetNode(ctx: BaseAudioContext): Promise<SmartNe
         workerConnected = true
         confirmChannel()
       } else if (data?.type === 'runtime-failure') notifyFailure(data.reason)
+      else if (data?.type === 'model-loaded' && requestedModel) {
+        announceModel(requestedModel, 'ready')
+      } else if (data?.type === 'model-error' && requestedModel) {
+        announceModel(requestedModel, 'failed')
+      }
     }
     activeWorker.postMessage({ type: 'connect', port: channel.port1 }, [channel.port1])
     node.port.postMessage({ type: 'connect', port: channel.port2 }, [channel.port2])
     if (!await channelReady) {
       node.port.onmessage = null
       activeWorker.onmessage = null
+      untrackWorker(activeWorker)
       activeWorker.terminate()
       node.disconnect()
       return null
@@ -228,6 +287,7 @@ export async function createSmartNetNode(ctx: BaseAudioContext): Promise<SmartNe
         failureListeners.clear()
         node.port.onmessage = null
         node.disconnect()
+        untrackWorker(activeWorker)
         parkWorker(activeWorker)
       },
     }

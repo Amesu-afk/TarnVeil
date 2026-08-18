@@ -14,7 +14,53 @@ import {
 // checkpoint carries a wider state, and a hardcoded size would not fail, it
 // would quietly feed the network a truncated state and return plausible noise.
 const DEFAULT_HIDDEN_SIZE = 256
+// The recurrent state below is carried whole for the length of the call, and a
+// note on why, because the obvious improvement was tried and does not work.
+//
+// Decaying the state looked like a large win: on continuous streams a click on
+// speech scored 2.8 dB carrying the state against 7.3 dB multiplying it by 0.7
+// every frame, and a click in a pause 5.9 against 15.3. It was audible anyway,
+// and backwards - the harder the decay, the more clicking was heard. On clean
+// speech with no click anywhere, the peak of the processing error against the
+// voice ran -5.1 dB carrying the state and +0.1 dB at 0.9, all of it impulsive
+// at a crest factor of 37-39 dB. Past about 0.95 the model puts spikes into
+// clean speech as loud as the speech, which is what a listener calls a click.
+// By RMS the same column slides mildly from -43 to -39 and predicts nothing:
+// for anything judged by ear, measure the peak.
+//
+// The reading behind those numbers - that training on one-second windows leaves
+// a warm state the model has never seen - was then tested directly and is wrong.
+// Run through this worker's own conveyor on real recordings, a click with the
+// state carried from the start of the stream and the same click one second after
+// a reset differ by -0.03 dB, paired over 84 trials, t = -0.22, with the fresh
+// state ahead in 49 % of them. There is no warm/cold gap to close, so retraining
+// with carried state would be curing a disease nobody has. The decay figures
+// above came from an offline path later found to disagree with this one by up to
+// 28 dB, and should not be trusted on their own.
 let hiddenSize = DEFAULT_HIDDEN_SIZE
+
+// Audio reaches the model at the level it arrives at, and a note on why, because
+// pre-amplifying it looked like a large free win and is not one.
+//
+// The model does read absolute level: its features are log1p(10 * magnitude) of a
+// plain spectrum with no normalisation anywhere, and the deepest mask a click on
+// speech receives is 0.504 at -45 dBFS against 0.052 at -10, so a quiet click
+// leaves the mask at one and walks through. Scaling the input up and the output
+// back down is exact for a constant factor, and on four real recordings it
+// improved the peak left in transient blocks by 19.6, 11.5, 4.0 and 25.4 dB.
+//
+// None of that is audible, because the peak is a maximum over hundreds of blocks
+// and one block was carrying it. Taken apart per click on the same recordings,
+// +9 dB moves the median residue by 0.6 to 0.9 dB and makes the ninetieth
+// percentile 3.8 to 4.0 dB *worse*, and on the one recording whose residue is
+// loud enough to hear at all it raises the count of blocks left within 24 dB of
+// the recording's peak from 42 to 47. Listened to blind across three families of
+// material - the capture raised to a normal level, the same over speech, and
+// speech with no click anywhere - it was indistinguishable from the product.
+//
+// The lesson outlives the gain: a maximum over transient blocks is not a measure
+// of how loud the clicks are, and every headline in this area taken that way
+// needs re-reading against percentiles before it is believed.
 let HIDDEN_DIMS = [1, 1, hiddenSize]
 const PREVIOUS_DIMS = [1, SMARTNET_BINS]
 
@@ -62,9 +108,31 @@ async function initialize(modelUrl: string, ortBase: string): Promise<void> {
   resetState()
 }
 
+// Development only: a listening test compares checkpoints, and auditory memory
+// is far too short to compare them across a page reload. Swapping the session in
+// place costs a fraction of a second of audio and lets two models be told apart
+// while talking. Production never sends the message that triggers it.
+let swapping = false
+
+async function loadModel(modelUrl: string): Promise<void> {
+  swapping = true
+  try {
+    const active = await ort.InferenceSession.create(modelUrl, {
+      executionProviders: ['wasm'],
+      graphOptimizationLevel: 'all',
+    })
+    session = active
+    hiddenSize = readHiddenSize(active)
+    HIDDEN_DIMS = [1, 1, hiddenSize]
+    resetState()
+  } finally {
+    swapping = false
+  }
+}
+
 async function processBlock(input: Float32Array): Promise<Float32Array | null> {
   const active = session
-  if (!active || input.length !== SMARTNET_HOP) return null
+  if (!active || swapping || input.length !== SMARTNET_HOP) return null
   framer.analyze(input, spectrum)
   const outputs = await active.run({
     spectrum: new ort.Tensor('float32', spectrum, [1, 1, SMARTNET_BINS, 2]),
@@ -128,6 +196,19 @@ self.onmessage = async (event: MessageEvent) => {
   if (data?.type === 'reset') {
     resetState()
     runtimeFailed = false
+    return
+  }
+  if (data?.type === 'load-model' && data.modelUrl) {
+    try {
+      await loadModel(data.modelUrl)
+      runtimeFailed = false
+      self.postMessage({ type: 'model-loaded', modelUrl: data.modelUrl })
+    } catch (error) {
+      self.postMessage({
+        type: 'model-error',
+        message: error instanceof Error ? error.message : String(error),
+      })
+    }
   }
 }
 

@@ -33,18 +33,105 @@ const ABSOLUTE_FLOOR = 0.0012
 const POINTER_ARM_MS = 70
 const KEYBOARD_ARM_MS = 70
 const PRE_ROLL_MS = 1.2
+// A repair that runs in silence starts this much further ahead of the event.
+//
+// The acoustic detector places its own repairs to the sample, so it needs almost
+// no pre-roll. A trusted event does not: it fires when a message from the main
+// thread arrives, and the click it stands for sits somewhere else entirely in
+// the stream, because the capture buffer holds the audio back while the event
+// travels ahead of it. Sweeping that offset offline, the repair removed 36.6 dB
+// of the click anywhere from thirty-one milliseconds early to one and a fifth
+// late, and 0.0 dB outside - a cliff, not a slope, and the late side of it was
+// the pre-roll alone.
+//
+// Pre-roll cannot exceed the lookahead: samples older than that have already
+// left. Seven and a half is what fits, and it widens the late tolerance from one
+// millisecond to eight. In silence it costs nothing, since the branch it feeds
+// only scales what is already there.
+const SILENT_PRE_ROLL_MS = 7.5
 const POINTER_REPAIR_MS = 6.4
 const KEYBOARD_REPAIR_MS = 6.4
 const ACOUSTIC_REPAIR_MS = 5.6
 const SILENT_KEYBOARD_TAIL_MS = 80
-const SILENT_POINTER_TAIL_MS = 8
+// A mouse in a quiet room used to get eight milliseconds here against the
+// keyboard's eighty. Sweeping the window offline against a real recording, a
+// repair that closed twelve milliseconds after the event left part of the ring
+// behind while thirty caught it; sixty gained nothing further and only exposed
+// more of the signal. With the pre-roll and the repair body that puts the total
+// at about thirty-one milliseconds.
+const SILENT_POINTER_TAIL_MS = 24
 const SILENT_ACOUSTIC_TAIL_MS = 6
 const SPEECH_POINTER_TAIL_MS = 5
 const SPEECH_ACOUSTIC_TAIL_MS = 1
 const REFRACTORY_MS = 7
 const WARMUP_MS = 50
+// Eight milliseconds of pre-roll is a wider net than one, but it is still a net
+// thrown at a guess, and the guess is the capture latency of a machine we know
+// nothing about. So it is measured instead of assumed.
+//
+// A click loud enough to clear the acoustic test states both facts at once: the
+// event arrived at one sample, the click was really at another. The distance
+// between them belongs to the audio path, not to the click, so the median of the
+// last few places the repairs that the acoustics cannot place for themselves. It
+// begins at zero, which is exactly the behaviour before any of this existed, and
+// only sharpens once the microphone has heard something it can be sure of.
+const LAG_HISTORY = 9
+const LAG_CONFIDENT_AFTER = 3
 const ZCR_WINDOW_MS = 1
 const SPEECH_CLICK_ZCR = 0.28
+// The model is not equally blind at every level - it is blind at one end: the
+// deepest mask it puts on a click is 0.504 at -45 dBFS against 0.052 at -10, so a
+// loud click is the case it already handles. Standing the repair down above a
+// level was tried on the strength of that and is not here, twice over. It moved
+// nothing measurable on the recording it was aimed at, and it switched off the
+// keyboard suppression this file exists for, since a keystroke in a quiet room is
+// exactly a loud click in silence. What separates the two cases is rate, below.
+
+// A repair is meant to be an event, not a process.
+//
+// Loud dense typing reads as speech to every test here - its low band sits far
+// above the speech threshold and stays there between keystrokes - so it takes the
+// interpolating branch, which fabricates waveform to protect a voice that is not
+// there. The model handles that recording perfectly on its own, and the fabricated
+// version it does not. Level cannot separate the two cases, because a ceiling low
+// enough to catch typing would switch the repair off during ordinary speech.
+//
+// Rate can. Counted over the four real recordings, a mouse in a quiet room fires
+// six or seven times a second and the loud typing twenty-six. Past a ceiling in
+// between, the suppressor stands down and lets the model have the signal whole.
+const REPAIR_RATE_WINDOW_MS = 1_000
+const REPAIR_RATE_LIMIT = 15
+
+// Over speech, ducking instead of rebuilding was tried here and is not kept.
+//
+// The idea is sound on its face: the interpolating repair below fabricates a
+// waveform, and on loud dense typing the model behind it disbelieves the result -
+// it alone leaves one block within 44 dB of the peak where the repair left eight.
+// A duck took that to three and cost two decibels less on the peak of clean speech.
+//
+// Three things stopped it. Over speech it bought nothing at all: 3/12, 6/24 and
+// 18/24 dB scored the same to the decimal, as did stretching the window from five
+// milliseconds to thirty, because what is left there is not inside the window - see
+// the floor described below. It was not deep enough to count as a repair on a
+// steady stream of keystrokes. And the high band it ducks carries the voice too, so
+// on a click over speech the ducked output stood further from clean speech than the
+// untouched input did - which is to say it did harm where it did no good. All three
+// are caught by the tests in this file and by none of the offline measurements.
+
+// A ducker above 8 kHz, held 30 ms inside a window opened by a trusted event, was
+// built here and removed again. Offline, against the model with no repair in front
+// of it, it looked strong: the ninety-ninth percentile of the residue 9.7 to
+// 12.5 dB down and the count of audible blocks halved. Run from this file over the
+// same recordings and scored through the model, it added nothing the repair above
+// had not already taken - identical counts on two recordings, slightly worse on
+// the other two. The offline study had measured it against a bare model, and the
+// client is not a bare model. Do not rebuild it without first removing what is
+// already doing that work.
+//
+// One constant from it is worth keeping if it is ever revisited: hold 30 ms, not
+// the 60 an earlier note recommended. They suppress the same, and at 125 clicks in
+// twenty seconds a 60 ms window is open almost continuously, which costs 11 dB
+// more on the voice for nothing.
 
 interface RepairEvent {
   start: number
@@ -81,6 +168,7 @@ export class ClickSuppressorV2 {
   private readonly speechReleaseCoef: number
   private readonly lookaheadSamples: number
   private readonly preRollSamples: number
+  private readonly silentPreRollSamples: number
   private readonly pointerRepairSamples: number
   private readonly keyboardRepairSamples: number
   private readonly acousticRepairSamples: number
@@ -89,6 +177,7 @@ export class ClickSuppressorV2 {
   private readonly refractorySamples: number
   private readonly warmupSamples: number
   private readonly speechConfirmationSamples: number
+  private readonly repairRateDecay: number
   private readonly medianRing: Float64Array
   private readonly medianSorted: Float64Array
   private readonly medianHop: number
@@ -112,7 +201,21 @@ export class ClickSuppressorV2 {
   private crossingCount = 0
   private pointerArm = 0
   private keyboardArm = 0
+  private pointerHintAt = -1
+  private keyboardHintAt = -1
+  private pointerTrusted = false
+  private keyboardTrusted = false
+  private readonly lagHistory = new Int32Array(LAG_HISTORY)
+  private readonly lagSorted = new Int32Array(LAG_HISTORY)
+  private lagCursor = 0
+  private lagCount = 0
+  private lagSamples = 0
+  // The same figure in milliseconds, for whoever is watching. It is the one
+  // number here that cannot be reasoned out from the code - it belongs to the
+  // machine's capture path - so it is carried out rather than kept private.
+  measuredLagMs = 0
   private refractory = 0
+  private repairRate = 0
   private speechPresence = 0
   private speechConfirmation = 0
   private events: RepairEvent[] = []
@@ -129,6 +232,10 @@ export class ClickSuppressorV2 {
     this.speechReleaseCoef = onePole(SPEECH_RELEASE_MS, sampleRate)
     this.lookaheadSamples = samples(CLICK_V2_LOOKAHEAD_MS, sampleRate)
     this.preRollSamples = samples(PRE_ROLL_MS, sampleRate)
+    this.silentPreRollSamples = Math.min(
+      samples(SILENT_PRE_ROLL_MS, sampleRate),
+      this.lookaheadSamples,
+    )
     this.pointerRepairSamples = samples(POINTER_REPAIR_MS, sampleRate)
     this.keyboardRepairSamples = samples(KEYBOARD_REPAIR_MS, sampleRate)
     this.acousticRepairSamples = samples(ACOUSTIC_REPAIR_MS, sampleRate)
@@ -137,7 +244,19 @@ export class ClickSuppressorV2 {
     this.refractorySamples = samples(REFRACTORY_MS, sampleRate)
     this.warmupSamples = samples(WARMUP_MS, sampleRate)
     this.speechConfirmationSamples = samples(3, sampleRate)
-    const capacity = this.lookaheadSamples + this.keyboardRepairSamples + this.preRollSamples + 16
+    this.repairRateDecay = onePole(REPAIR_RATE_WINDOW_MS, sampleRate)
+    // The interpolating branch reads one sample past the end of the repair, and
+    // it reads it at the moment the output reaches the start of that repair. So
+    // the whole window plus its pre-roll has to fit inside the lookahead, or the
+    // read lands on a slot the ring has not written yet and returns the previous
+    // pass through the buffer as though it were audio. Nothing about that failure
+    // is loud: it sounds like a slightly wrong repair, and every test still
+    // passes. Stated here so that raising a constant fails at construction.
+    if (this.keyboardRepairSamples + this.preRollSamples + 1 > this.lookaheadSamples) {
+      throw new Error('ClickSuppressorV2: repair window exceeds lookahead')
+    }
+    const longestPreRoll = Math.max(this.preRollSamples, this.silentPreRollSamples)
+    const capacity = this.lookaheadSamples + this.keyboardRepairSamples + longestPreRoll + 16
     this.rawRing = new Float32Array(capacity)
     this.lowRing = new Float32Array(capacity)
     this.speechRing = new Uint8Array(capacity)
@@ -169,7 +288,15 @@ export class ClickSuppressorV2 {
     this.crossingCount = 0
     this.pointerArm = 0
     this.keyboardArm = 0
+    this.pointerHintAt = -1
+    this.keyboardHintAt = -1
+    this.pointerTrusted = false
+    this.keyboardTrusted = false
+    // The measured lag survives a reset: the node is reused between captures on
+    // the same machine, and the capture path is a property of that machine, not
+    // of the conversation. Only relearn it if the audio graph itself changes.
     this.refractory = 0
+    this.repairRate = 0
     this.speechPresence = 0
     this.speechConfirmation = 0
     this.events = []
@@ -182,9 +309,30 @@ export class ClickSuppressorV2 {
   hintInputNoise(kind: InputNoiseKind = 'pointer'): void {
     if (kind === 'keyboard') {
       this.keyboardArm = Math.max(this.keyboardArm, this.keyboardArmSamples)
+      this.keyboardHintAt = this.cursor
+      this.keyboardTrusted = false
     } else {
       this.pointerArm = Math.max(this.pointerArm, this.pointerArmSamples)
+      this.pointerHintAt = this.cursor
+      this.pointerTrusted = false
     }
+  }
+
+  // The distance between a trusted event and the click it announced, learned from
+  // the clicks loud enough for the microphone to settle the question by itself.
+  private recordLag(distance: number): void {
+    if (distance < 0 || distance > this.pointerArmSamples) return
+    this.lagHistory[this.lagCursor] = distance
+    this.lagCursor = (this.lagCursor + 1) % LAG_HISTORY
+    this.lagCount = Math.min(LAG_HISTORY, this.lagCount + 1)
+    if (this.lagCount < LAG_CONFIDENT_AFTER) return
+    // A median, not a mean: one event delayed by a stalled main thread should
+    // move the estimate by nothing at all.
+    this.lagSorted.set(this.lagHistory.subarray(0, this.lagCount))
+    const window = this.lagSorted.subarray(0, this.lagCount)
+    window.sort()
+    this.lagSamples = window[this.lagCount >> 1]
+    this.measuredLagMs = (this.lagSamples / this.sampleRate) * 1000
   }
 
   private lowpass(sample: number): number {
@@ -227,8 +375,11 @@ export class ClickSuppressorV2 {
                 : SILENT_ACOUSTIC_TAIL_MS,
           this.sampleRate,
         )
+    // Only the silent branch gets the wide pre-roll. The interpolating one has to
+    // stay inside the lookahead, and it is the branch that touches a voice.
+    const preRoll = speechPresent ? this.preRollSamples : this.silentPreRollSamples
     const event: RepairEvent = {
-      start: at - this.preRollSamples,
+      start: at - preRoll,
       end: at + duration,
       tailEnd: at + duration + tail,
       // The actual low band contains the body of speech. Even during a confirmed
@@ -249,6 +400,7 @@ export class ClickSuppressorV2 {
     // fixed 8 ms lookahead actually contains.
     this.events.push(event)
     this.detections++
+    this.repairRate += 1
     this.refractory = this.refractorySamples
   }
 
@@ -308,20 +460,96 @@ export class ClickSuppressorV2 {
       && speechSpectralContrast
       && broadbandSpeechTransient
 
-    if (at >= this.warmupSamples && this.refractory === 0 && acousticConfirmation) {
-      const keyboard = this.keyboardArm > 0
-      const pointer = !keyboard && this.pointerArm > 0
+    // A trusted pointerdown or keydown is not a hint that a click may have
+    // happened - it is proof that one did. The acoustic test only decides whether
+    // it was loud enough to clear the bar, and a quiet mouse sits at 4.5-7 kHz,
+    // inside the sibilant zone, where it does not: that is precisely the click the
+    // model leaves in and the listener hears in a quiet room. So while no voice is
+    // present, the event alone is enough, because there is nothing to damage.
+    // Measured on a real mouse recording through the production chain: peak in
+    // transient blocks -46.7 -> -67.5 dBFS, with the level between clicks unchanged.
+    //
+    // Over speech the acoustic veto stays. There the repair takes the high band
+    // down to half a per cent, and spending that on a click nobody could have
+    // heard would cost more than it saves.
+    //
+    // Where the repair lands is a separate question from whether to make one. The
+    // event announces a click the capture buffer has not delivered yet, so the
+    // repair waits out the learned lag before firing; until anything has been
+    // learned that wait is zero and this reads exactly as it did before.
+    //
+    // "No voice" is not the same as "nothing to damage", which cost a recording of
+    // loud dense typing dearly before the background was tested too. There the
+    // model on its own leaves one block within 44 dB of the peak, and the repair
+    // firing on every keystroke turned that into fifteen: it is the quiet click the
+    // model misses, and a loud one it already handles. Requiring the background of
+    // the last 48 ms to sit at or under the silence floor takes that recording back
+    // to ten and changes nothing at all on the three where the repair earns its
+    // place. A ramp on the gate's own edge was tried first, on the theory that a
+    // 22 dB cut in one sample is itself a click, and made every recording slightly
+    // worse.
+    const keyboard = this.keyboardArm > 0
+    const pointer = !keyboard && this.pointerArm > 0
+    const hintedAt = keyboard ? this.keyboardHintAt : this.pointerHintAt
+    const trustedSpent = keyboard ? this.keyboardTrusted : this.pointerTrusted
+    const trustedInSilence = hinted
+      && !speechPresent
+      && this.medianValue <= ABSOLUTE_FLOOR
+      && !trustedSpent
+      && hintedAt >= 0
+      && at - hintedAt >= this.lagSamples
+    // A stretch that has run out of budget is stepped over whole - it does not
+    // consume the refractory period and it does not take the arm down. Marking the
+    // click as seen and passed over was tried instead and is worse by a factor of
+    // two on the recording with the most audible residue: an event whose arm has
+    // been spent cannot be repaired when the budget comes back a moment later.
+    this.repairRate -= this.repairRate * this.repairRateDecay
+    const worthRepairing = this.repairRate < REPAIR_RATE_LIMIT
+    if (
+      at >= this.warmupSamples
+      && this.refractory === 0
+      && worthRepairing
+      && (acousticConfirmation || trustedInSilence)
+    ) {
       this.addRepairEvent(at, speechConfirmed, keyboard, pointer)
-      if (keyboard) this.keyboardArm = 0
-      if (pointer) this.pointerArm = 0
+      if (acousticConfirmation) {
+        // The microphone settled this one by itself, which also settles where the
+        // event sat relative to the sound - the only way that offset is ever
+        // observable. Then the arm has done its work and comes down.
+        //
+        // Only in silence, though. Driven in a browser against continuous speech,
+        // the estimate latched onto 11-13 ms and stayed there, which is not the
+        // capture path: it is the wait for the next voiced transient, and with a
+        // hint relaxing the thresholds one of those arrives within a pitch period
+        // of any event whatsoever. In a pause there is nothing else for the
+        // detector to fire on, so what it finds is the click.
+        if (hinted && !speechPresent && hintedAt >= 0) this.recordLag(at - hintedAt)
+        if (keyboard) {
+          this.keyboardArm = 0
+          this.keyboardHintAt = -1
+        }
+        if (pointer) {
+          this.pointerArm = 0
+          this.pointerHintAt = -1
+        }
+      } else {
+        // A trusted repair is a guess about where the click is, and taking the arm
+        // down with it would destroy the only evidence that could correct the
+        // guess: the arm has to outlive it, or the lag can never be learned at
+        // all. Firing once per event is enough, so that is tracked separately.
+        if (keyboard) this.keyboardTrusted = true
+        else if (pointer) this.pointerTrusted = true
+      }
     }
 
     const referenceCoef = this.fastEnvelope > this.referencePeak
       ? this.referenceAttackCoef
       : this.referenceReleaseCoef
     this.referencePeak += (this.fastEnvelope - this.referencePeak) * referenceCoef
-    if (this.pointerArm > 0) this.pointerArm--
-    if (this.keyboardArm > 0) this.keyboardArm--
+    // An arm that runs out takes its timestamp with it, so a later confirmation
+    // cannot be measured against an event that is no longer standing.
+    if (this.pointerArm > 0 && --this.pointerArm === 0) this.pointerHintAt = -1
+    if (this.keyboardArm > 0 && --this.keyboardArm === 0) this.keyboardHintAt = -1
     if (this.refractory > 0) this.refractory--
 
     if (speechPresent) {
@@ -387,8 +615,10 @@ export class ClickSuppressorV2 {
     const beforeHigh = this.readRaw(before) - this.readLow(before)
     const afterHigh = this.readRaw(after) - this.readLow(after)
     const interpolatedHigh = mix(beforeHigh, afterHigh, amount)
-    return mix(interpolatedLow, low, event.lowKeep)
+    const repaired = mix(interpolatedLow, low, event.lowKeep)
       + mix(interpolatedHigh, high, event.highKeep)
+    const limit = Math.abs(raw)
+    return repaired > limit ? limit : repaired < -limit ? -limit : repaired
   }
 
   process(input: Float32Array, output: Float32Array): void {

@@ -41,6 +41,38 @@ function run(
   return { output, detections: suppressor.detections }
 }
 
+// The same run, with the hints given as absolute positions so a test can put an
+// event somewhere other than on top of the click it stands for.
+function runHints(
+  input: Float32Array,
+  hints: number[],
+  kind: 'pointer' | 'keyboard' = 'pointer',
+): { output: Float32Array; detections: number } {
+  const suppressor = new ClickSuppressorV2(RATE)
+  const output = new Float32Array(input.length)
+  for (let offset = 0; offset < input.length; offset += 128) {
+    const size = Math.min(128, input.length - offset)
+    for (const at of hints) {
+      if (at >= offset && at < offset + size) suppressor.hintInputNoise(kind)
+    }
+    suppressor.process(input.subarray(offset, offset + size), output.subarray(offset, offset + size))
+  }
+  return { output, detections: suppressor.detections }
+}
+
+// The click the complaint is about: soft, brief, and sitting where sibilants do.
+function quietMouseClick(at: number, length: number): Float32Array {
+  const input = new Float32Array(length)
+  const noise = noiseSource(71)
+  for (let i = 0; i < samples(0.0004); i++) {
+    const envelope = Math.exp(-i / samples(0.00012))
+    input[at + i] = envelope * (
+      0.012 * Math.sin((2 * Math.PI * 5_600 * i) / RATE) + 0.006 * noise()
+    )
+  }
+  return input
+}
+
 function rms(input: Float32Array, from: number, to: number): number {
   let energy = 0
   for (let i = from; i < to; i++) energy += input[i] * input[i]
@@ -123,6 +155,126 @@ describe('TarnVeil Click Suppressor v2', () => {
     const tail = at + delay + samples(0.03)
     expect(rms(result.output, tail, tail + samples(0.12)) / rms(cleanOutput, tail, tail + samples(0.12)))
       .toBeGreaterThan(0.985)
+  })
+
+  it('repairs a quiet mouse click in a silent room that the acoustics reject', () => {
+    // The click the owner hears: soft, brief and sitting where sibilants live, so
+    // it never clears the crest and envelope bars. Before the trusted event was
+    // allowed to stand on its own, nothing happened to it at all.
+    const input = new Float32Array(samples(0.5))
+    const noise = noiseSource(71)
+    const at = samples(0.26)
+    for (let i = 0; i < samples(0.0004); i++) {
+      const envelope = Math.exp(-i / samples(0.00012))
+      input[at + i] = envelope * (
+        0.012 * Math.sin((2 * Math.PI * 5_600 * i) / RATE) + 0.006 * noise()
+      )
+    }
+
+    const unhinted = run(input)
+    const hinted = run(input, at, 'pointer')
+    expect(unhinted.detections).toBe(0)
+    expect(hinted.detections).toBeGreaterThanOrEqual(1)
+
+    const window = samples(0.004)
+    expect(rms(hinted.output, at + delay, at + delay + window))
+      .toBeLessThan(rms(unhinted.output, at + delay, at + delay + window) * 0.5)
+  })
+
+  it('repairs a loud mouse click held against the capsule', () => {
+    // The case the owner actually tested: the mouse at the microphone with the
+    // monitoring turned up. A click this size carries enough low band to move the
+    // speech envelope past its threshold inside its own half-millisecond, so a
+    // silence test read at the moment of the impact sees "speech" and refuses -
+    // the louder the click, the more certainly it is let through.
+    const input = new Float32Array(samples(0.5))
+    const noise = noiseSource(97)
+    const at = samples(0.26)
+    for (let i = 0; i < samples(0.0006); i++) {
+      const envelope = Math.exp(-i / samples(0.00015))
+      input[at + i] = envelope * (
+        0.55 * Math.sin((2 * Math.PI * 5_600 * i) / RATE) + 0.35 * noise()
+      )
+    }
+
+    const hinted = run(input, at, 'pointer')
+    expect(hinted.detections).toBeGreaterThanOrEqual(1)
+
+    const window = samples(0.004)
+    const before = rms(input, at, at + window)
+    expect(rms(hinted.output, at + delay, at + delay + window)).toBeLessThan(before * 0.25)
+  })
+
+  it('costs nothing when a trusted event lands on silence with no click', () => {
+    // The event fires whether or not the microphone heard anything, so the repair
+    // must be harmless when it lands on nothing. It is, because it only scales
+    // what is there.
+    const input = new Float32Array(samples(0.4))
+    const noise = noiseSource(83)
+    for (let i = 0; i < input.length; i++) input[i] = 0.0004 * noise()
+
+    const clean = run(input).output
+    const hinted = run(input, samples(0.2), 'pointer')
+    expect(rms(hinted.output, 0, input.length))
+      .toBeLessThanOrEqual(rms(clean, 0, input.length) * 1.0001)
+  })
+
+  it('repairs a trusted click whether the event runs ahead of the sound or behind it', () => {
+    // The event and the click do not arrive together. The capture buffer holds
+    // the audio back while the message crosses to the worklet, so the event
+    // normally runs ahead - by however much the machine's audio path happens to
+    // cost. A stalled main thread sends it the other way. Before the pre-roll was
+    // widened this passed at zero and at one millisecond late and returned
+    // exactly 0.0 dB at two: worth a test, because nothing else here would notice.
+    const at = samples(0.26)
+    const input = quietMouseClick(at, samples(0.5))
+    const untouched = rms(run(input).output, at + delay, at + delay + samples(0.004))
+    for (const offsetMs of [-25, -12, -4, 0, 4, 6]) {
+      const hintAt = at + Math.round((offsetMs / 1_000) * RATE)
+      const { output } = runHints(input, [hintAt])
+      expect(rms(output, at + delay, at + delay + samples(0.004)))
+        .toBeLessThan(untouched * 0.5)
+    }
+  })
+
+  it('learns how far events run ahead of the sound and places the next repair there', () => {
+    // Forty-five milliseconds is outside anything a fixed window can cover: the
+    // repair reaches about thirty ahead of where it fires, so a trusted event
+    // fired on arrival would close before the click and take nothing off it. The
+    // loud clicks are the lesson - the microphone can place those by itself, and
+    // the distance it finds is the same distance the quiet one needs.
+    const lead = samples(0.045)
+    const length = samples(1.4)
+    const input = new Float32Array(length)
+    const noise = noiseSource(63)
+    for (let i = 0; i < length; i++) input[i] = 0.0006 * noise()
+    const loud = [samples(0.15), samples(0.35), samples(0.55), samples(0.75)]
+    for (const position of loud) {
+      const source = noiseSource(position)
+      for (let i = 0; i < samples(0.0006); i++) {
+        const envelope = Math.exp(-i / samples(0.00015))
+        input[position + i] += envelope * (
+          0.55 * Math.sin((2 * Math.PI * 5_600 * i) / RATE) + 0.35 * source()
+        )
+      }
+    }
+    const quiet = samples(1.1)
+    const faint = noiseSource(71)
+    for (let i = 0; i < samples(0.0004); i++) {
+      const envelope = Math.exp(-i / samples(0.00012))
+      input[quiet + i] += envelope * (
+        0.012 * Math.sin((2 * Math.PI * 5_600 * i) / RATE) + 0.006 * faint()
+      )
+    }
+
+    const window = samples(0.004)
+    const taught = runHints(input, [...loud.map((at) => at - lead), quiet - lead])
+    const untaught = runHints(input, [quiet - lead])
+    const measure = (output: Float32Array) => rms(output, quiet + delay, quiet + delay + window)
+
+    // Without the lesson the repair lands forty-five milliseconds early and the
+    // click passes; with it, the same event at the same instant catches it.
+    expect(measure(taught.output)).toBeLessThan(measure(untaught.output) * 0.5)
   })
 
   it('removes the resonant keyboard tail while speech is absent', () => {

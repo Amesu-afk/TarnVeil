@@ -874,6 +874,27 @@ button.link:hover {
   background: var(--text-bright);
   opacity: 0.8;
 }
+/* Частота основного тона рядом с уровнем. Ширина фиксирована и цифры моноширинные,
+   чтобы полоска уровня не дёргалась, когда число меняет разрядность. */
+.mic-pitch {
+  flex: 0 0 auto;
+  min-width: 5.5em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: var(--text-muted, var(--text-dim));
+  white-space: nowrap;
+}
+/* Звук без тона — приглушённее, чтобы его число не читалось как измеренная нота */
+.mic-pitch.is-noise {
+  opacity: 0.65;
+  font-style: italic;
+}
+/* Счётчик убранных щелчков подсвечивается, только когда счёт пошёл: ноль — это
+   исправное состояние тихой комнаты, а не то, на что надо смотреть. */
+.mic-pitch.is-clicks {
+  color: var(--text);
+}
 /* Группа тумблеров — единая карточка со строками-разделителями (современный вид) */
 .settings-toggles {
   display: flex;
