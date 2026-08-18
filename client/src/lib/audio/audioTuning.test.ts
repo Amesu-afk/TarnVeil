@@ -8,6 +8,8 @@ import {
   clickSuppressorRunsBeforeDenoiser,
   cameraConstraints,
   clampUserVolume,
+  maxUserVolume,
+  remoteVolumeSettings,
   configureVoiceLimiter,
   effectiveClickSuppression,
   effectiveOwnVoiceGate,
@@ -56,11 +58,37 @@ describe('платформенная политика звука', () => {
 })
 
 describe('безопасное усиление', () => {
-  it('не обещает громкость воспроизведения выше возможностей HTMLAudioElement', () => {
+  it('поднимает собеседника вдвое и не обещает этого там, где усилить нечем', () => {
     expect(clampUserVolume(-1)).toBe(0)
     expect(clampUserVolume(0.65)).toBe(0.65)
-    expect(clampUserVolume(2)).toBe(1)
+    expect(clampUserVolume(2)).toBe(2)
+    expect(clampUserVolume(3)).toBe(2)
     expect(clampUserVolume(Number.NaN)).toBe(1)
+    // Выше единицы усиливает узел Web Audio; у HTMLMediaElement.volume потолок
+    // ровно 1, поэтому на мобильном пути, где графа нет, потолок остаётся прежним.
+    expect(maxUserVolume(true)).toBe(2)
+    expect(maxUserVolume(false)).toBe(1)
+  })
+
+  it('не умножает усиление дважды, когда элемент питается из графа', () => {
+    // С графом узел делает всё, а элемент остаётся нейтральным.
+    const boosted = remoteVolumeSettings(1.8, true, false)
+    expect(boosted.gain).toBe(1.8)
+    expect(boosted.elementVolume).toBe(1)
+    expect(boosted.elementMuted).toBe(false)
+
+    // Без графа усилить нечем, и обещать этого нельзя.
+    const plain = remoteVolumeSettings(1.8, false, false)
+    expect(plain.elementVolume).toBe(1)
+    expect(plain.gain).toBe(1.8)
+
+    // Приглушение работает по обоим путям, и заглушённость не зависит от графа.
+    const quiet = remoteVolumeSettings(0.4, false, false)
+    expect(quiet.elementVolume).toBeCloseTo(0.4, 10)
+    expect(remoteVolumeSettings(1, true, true)).toEqual({
+      elementVolume: 1, elementMuted: true, gain: 0,
+    })
+    expect(remoteVolumeSettings(0, true, false).elementMuted).toBe(true)
   })
 
   it('настраивает единый быстрый лимитер для звонка и теста микрофона', () => {
