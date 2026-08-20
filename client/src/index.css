@@ -863,7 +863,12 @@ button.link:hover {
 .mic-meter-fill {
   height: 100%;
   width: 0%;
-  background: linear-gradient(90deg, var(--success, #3ba55d), #e5c07b 70%, #e06c75);
+  /* Под тему интерфейса: рабочий диапазон красится акцентом, который человек выбрал
+     сам (см. lib/theme.ts — от --accent наследуется --brand), и только у верхнего
+     края уходит в --danger, чтобы перегруз оставался видимым. Раньше здесь стояли
+     зашитые #e5c07b и #e06c75: полоска была единственным в настройках, что не
+     менялось вместе с расцветкой приложения. */
+  background: linear-gradient(90deg, var(--brand) 0%, var(--brand) 68%, var(--danger) 100%);
   transition: width 0.06s linear;
 }
 .mic-meter-threshold {

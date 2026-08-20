@@ -54,7 +54,6 @@ import {
 import { createVoiceLeveler, type VoiceLeveler } from '../lib/audio/voiceLeveler'
 import { createComfortNoise, type ComfortNoise } from '../lib/audio/comfortNoise'
 import { useAndroidUpdate } from '../components/AndroidUpdatePrompt'
-import { useMediaQuery } from '../hooks/useIsMobile'
 
 // Лестница по силе: чем правее, тем чище звук и тем дороже он обходится.
 const NOISE_MODES: { value: NoiseSuppressionMode; label: string }[] = [
@@ -93,7 +92,6 @@ interface ServerBuild {
 // Порог мобильной раскладки настроек. ОБЯЗАН совпадать с @media в shell.css:
 // там настройки превращаются в полноэкранный лист, а здесь по нему выбирается
 // размер аватара (он задаётся инлайновым стилем, и CSS-правило его не перебьёт).
-const SETTINGS_NARROW_QUERY = '(max-width: 640px)'
 
 // Готовые статусы. Значение — то, что увидят другие (с эмодзи, как было), подпись —
 // короткая, под плитку на телефоне; на десктопе плиток нет и показывается значение.
@@ -159,7 +157,6 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
   const voice = useVoiceCtx()
   const androidUpdate = useAndroidUpdate()
   const desktopUpdate = useDesktopUpdate()
-  const narrow = useMediaQuery(SETTINGS_NARROW_QUERY)
   const nav = useNavigate()
   // Должно совпадать с TarnMedia: браузеры на телефонах и планшетах используют
   // прямую дорожку микрофона, хотя Capacitor там сообщает platform = web.
@@ -380,20 +377,11 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
     }
   }
 
-  async function saveNick() {
-    setMsg('')
-    try {
-      const d = await api.changeDisplayName(nick.trim(), token)
-      onUserUpdate(d.user)
-      setMsg('Имя сохранено ✓')
-    } catch (e) {
-      setMsg(e instanceof Error ? e.message : 'Не удалось сохранить имя')
-    }
-  }
 
-  // Телефонный «Профиль» сохраняется одной кнопкой внизу вместо кнопки у каждого
-  // поля. Шлём только то, что реально изменилось: иначе одно нажатие всегда уходило
-  // бы двумя запросами и перезаписывало статус, которого никто не трогал.
+  // «Профиль» сохраняется одной кнопкой внизу — на любой ширине. Шлём только то, что
+  // реально изменилось: иначе одно нажатие всегда уходило бы двумя запросами и
+  // перезаписывало статус, которого никто не трогал. Прежние saveNick/saveStatus
+  // обслуживали кнопки у каждого поля в широкой раскладке и ушли вместе с ней.
   const nickChanged = nick.trim() !== (user.displayName || '')
   const statusChanged = statusDraft.trim() !== (statusOf(user.id) || '')
   const profileDirty = nickChanged || statusChanged
@@ -416,16 +404,6 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
     }
   }
 
-  async function saveStatus(value?: string) {
-    const nextStatus = (value ?? statusDraft).trim()
-    setMsg('')
-    try {
-      await setStatus(nextStatus)
-      setMsg(nextStatus ? 'Статус обновлён ✓' : 'Статус очищен ✓')
-    } catch (e) {
-      setMsg(e instanceof Error ? e.message : 'Не удалось обновить статус')
-    }
-  }
 
   function pickAvatar(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
@@ -468,33 +446,27 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
 
   // Честно говорим, что вышло на самом деле: выбранный режим — ещё не значит, что
   // нейросеть поднялась именно на этом устройстве.
+  // Описания режимов убраны: кнопки «Выкл / Обычное / Умное / Сильное» говорят сами
+  // за себя, а четыре абзаца под ними читались как инструкция к прибору.
+  //
+  // Осталось только то, чего человек не увидит больше НИГДЕ, и это не описание, а
+  // состояние: нейросеть могла не подняться на этом устройстве, и тогда он молча
+  // говорит через браузерное шумоподавление, считая, что включено «Умное».
+  // voice.noiseSuppressor не читается больше нигде во всём файле - убрать эту
+  // строку значит убрать единственный признак несостоявшегося запуска.
   const noiseHint = (() => {
     if (androidAudioPath) {
       return 'На мобильном устройстве шумодав, эходав и автоусиление управляются системой и всегда включены для защиты разговора от эха'
     }
-    if (ap.noiseSuppression === 'off') return 'Собеседники услышат фоновый шум как есть'
-    if (ap.noiseSuppression === 'browser') return 'Убирает ровный фоновый шум: вентилятор, гул, шипение'
+    if (!isNeuralMode(ap.noiseSuppression)) return ''
     const activeSuppressor = voiceCallActive
       ? voice.noiseSuppressor
       : micTestOn
         ? micTestNoiseSuppressor
         : null
-    if (activeSuppressor === false) {
-      return 'Не удалось включить на этом устройстве — работает обычное шумоподавление'
-    }
-    if (ap.noiseSuppression === 'deep') {
-      return activeSuppressor
-        ? 'Работает: максимальное подавление фона и усиленный фильтр ударов; на тихих согласных тембр может слегка меняться'
-        : 'Самое чистое: максимальное подавление фона и усиленный фильтр клавиатуры. Заметно грузит процессор, добавляет около 40 мс задержки и при первом включении качает ~24 МБ'
-    }
-    if (ap.noiseSuppression === 'smartnet') {
-      return activeSuppressor
-        ? 'Работает: постоянный шум, дальняя фоновая речь, клавиатура и мышь обрабатываются нашей моделью'
-        : 'Наша модель на полном диапазоне 48 кГц: постоянный шум, дальняя фоновая речь, клавиатура и мышь'
-    }
-    return activeSuppressor
-      ? 'Работает: нейросеть вычищает шум даже во время речи, включая стук и щелчки'
-      : 'Нейросеть вычищает шум даже во время речи, включая стук клавиш и щелчки мыши. При первом включении качает около 3 МБ'
+    return activeSuppressor === false
+      ? 'Не удалось включить на этом устройстве — работает обычное шумоподавление'
+      : ''
   })()
 
   const clickStatus = voiceCallActive
@@ -1000,17 +972,19 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
               (его дублирует подсвеченная вкладка), а подпись «Как вас видят другие»
               ничего не добавляет к аватару с именем прямо под ней. У остальных
               разделов подпись остаётся единственной поясняющей строкой. */}
-          {!(narrow && tab === 'profile') && (
+          {tab !== 'profile' && (
             <header className="settings-head">
               <h3>{activeMeta.label}</h3>
               <p>{activeMeta.sub}</p>
             </header>
           )}
 
-          {/* Телефонный «Профиль» — отдельная раскладка: шапка с аватаром, разделы
-              карточками и одна кнопка сохранения внизу. Десктопная версия ниже
-              оставлена как была: узкая раскладка её не касается, и наоборот. */}
-          {tab === 'profile' && narrow && (
+          {/* «Профиль» — одна раскладка на все ширины: шапка с аватаром, разделы
+              карточками и ОДНА кнопка сохранения внизу. Раньше их было две, и
+              широкая осталась в прежнем плоском виде с отдельной кнопкой
+              «Сохранить» у каждого поля - две разметки одного экрана расходились
+              при каждой правке. Стили .prof-m никогда не были привязаны к ширине. */}
+          {tab === 'profile' && (
             <div className="settings-panel prof-m">
               <input ref={avatarInput} type="file" accept="image/*" style={{ display: 'none' }} onChange={pickAvatar} />
 
@@ -1034,6 +1008,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                       иначе поставленную картинку с телефона уже не снять. */}
                   {user.avatarUrl && (
                     <button type="button" className="prof-m-remove" onClick={removeAvatar} disabled={avatarBusy}>
+                      <Icon name="trash" size={15} />
                       Убрать
                     </button>
                   )}
@@ -1117,106 +1092,6 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
             </div>
           )}
 
-          {tab === 'profile' && !narrow && (
-            <div className="settings-panel">
-              <label className="settings-label">Аватар</label>
-              <div className="settings-av-wrap">
-                <ExpandableAvatar name={user.displayName || user.username} url={user.avatarUrl} size={64} />
-                <div className="settings-av-actions">
-                  <input ref={avatarInput} type="file" accept="image/*" style={{ display: 'none' }} onChange={pickAvatar} />
-                  <button type="button" className="primary small" onClick={() => avatarInput.current?.click()} disabled={avatarBusy}>
-                    {avatarBusy ? 'Загрузка…' : 'Загрузить картинку'}
-                  </button>
-                  {user.avatarUrl && (
-                    <button type="button" className="ghost-btn" onClick={removeAvatar} disabled={avatarBusy}>
-                      Убрать
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              <label className="settings-label">Отображаемое имя</label>
-              <div className="settings-row">
-                <input
-                  className="set-input"
-                  value={nick}
-                  onChange={(e) => setNick(e.target.value)}
-                  placeholder={user.username}
-                  maxLength={32}
-                />
-                <button type="button" className="primary small" onClick={saveNick}>
-                  Сохранить
-                </button>
-              </div>
-              <label className="settings-label">Ваш логин</label>
-              {/* Отдельным блоком, а не строчкой подсказки: логин отдают другу, чтобы он
-                  нашёл вас по нему, и выцеливать его мышкой из середины предложения
-                  неудобно. До нажатия логин скрыт — как в карточке профиля и в меню
-                  пользователя; после нажатия он копируется и появляется здесь же,
-                  выделяемый целиком одним движением. */}
-              <div className="settings-login">
-                {loginRevealed ? (
-                  <code className="settings-login-value">{user.username}</code>
-                ) : (
-                  <span className="settings-login-hidden">Логин скрыт</span>
-                )}
-                <button
-                  type="button"
-                  className="ghost-btn"
-                  onClick={async () => {
-                    const ok = await copyText(user.username)
-                    // Раскрываем и при неудаче: подсказка ниже предлагает выделить
-                    // логин руками, а выделять было бы нечего.
-                    setLoginRevealed(true)
-                    setLoginCopied(ok)
-                    if (!ok) setMsg('Не удалось скопировать — выделите логин и скопируйте вручную')
-                  }}
-                >
-                  {loginCopied ? 'Скопировано ✓' : loginRevealed ? 'Скопировать' : 'Показать и скопировать'}
-                </button>
-              </div>
-              <div className="settings-hint">
-                По нему вас найдут в поиске и добавят в друзья
-                {user.isGuest && ' · гостевой аккаунт'}
-              </div>
-
-              <label className="settings-label">Статус</label>
-              <div className="settings-row">
-                <input
-                  className="set-input"
-                  value={statusDraft}
-                  onChange={(e) => setStatusDraft(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') void saveStatus()
-                  }}
-                  placeholder="Чем занят?"
-                  maxLength={80}
-                />
-                <button type="button" className="primary small" onClick={() => void saveStatus()}>
-                  Сохранить
-                </button>
-              </div>
-              <div className="settings-chips">
-                {STATUS_PRESETS.map((p) => (
-                  <button type="button" key={p.value} className="ghost-btn" onClick={() => setStatusDraft(p.value)}>
-                    {p.value}
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  className="ghost-btn"
-                  onClick={() => {
-                    setStatusDraft('')
-                    void saveStatus('')
-                  }}
-                >
-                  Очистить
-                </button>
-              </div>
-              <div className="settings-hint">Виден другим, пока вы в сети</div>
-            </div>
-          )}
-
           {tab === 'voice' && (
             <div className="settings-panel">
               <label className="settings-label">Микрофон</label>
@@ -1260,7 +1135,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                   ))
                 )}
               </div>
-              <div className="settings-hint">{noiseHint}</div>
+              {noiseHint && <div className="settings-hint">{noiseHint}</div>}
 
               <label className="settings-label">Обработка микрофона</label>
               <div className="settings-toggles">
@@ -1353,14 +1228,14 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                     className={cx('settings-seg-btn', tuning.inputMode === 'ptt' && 'active')}
                     onClick={() => voice.setVoiceTuning({ ...tuning, inputMode: 'ptt' })}
                   >
-                    Рация
+                    По кнопке
                   </button>
                 )}
               </div>
 
               {androidAudioPath && (
                 <div className="settings-hint">
-                  На телефоне или планшете используется прямой микрофон с системным эхоподавлением. Рация, VAD и программное усиление здесь отключены, чтобы не потерять звук в звонке.
+                  На телефоне или планшете используется прямой микрофон с системным эхоподавлением. Передача по кнопке, VAD и программное усиление здесь отключены, чтобы не потерять звук в звонке.
                 </div>
               )}
 

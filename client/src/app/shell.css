@@ -2199,7 +2199,16 @@ button:is(
 .ui-modal.settings-modal {
   display: flex;
   flex-direction: column;
-  height: min(620px, 86vh);
+  /* Высота была жёсткой — min(620px, 86vh), — и «Профилю» не хватало ЧЕТЫРЁХ
+     пикселей: полоса прокрутки появлялась ради ничего. Теперь 620px это НИЖНЯЯ
+     граница, а не потолок: короткие вкладки сохраняют привычный размер и не
+     скачут при переключении, а тем, кому нужно чуть больше, окно дорастает до
+     90vh. Потолок поднят с 86vh: «Аккаунту» не хватало ровно 22 пикселей, и
+     полоса прокрутки появлялась у него по той же мелочи, что у «Профиля».
+     Длинные («Что нового» — 2369px чейнджлога) прокручиваются как и прежде:
+     их длину никакой разумной высотой не покрыть. */
+  min-height: min(620px, 90vh);
+  max-height: 90vh;
   overflow-y: hidden;
 }
 /* Настройки рендерятся порталом в document.body. Держим их выше полноэкранного
@@ -2527,10 +2536,32 @@ button:is(
 .prof-m-edit:disabled {
   opacity: 0.6;
 }
+/* «Убрать» стоит под «Изменить» и был голым текстом — единственная кнопка в
+   профиле без формы. Повторяем геометрию соседа (пилюля той же высоты), но тише
+   по цвету: снятие аватара не должно спорить за внимание с основным действием,
+   поэтому красный включается только под курсором. */
 .prof-m-remove {
-  font-size: var(--fs-sm);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
   color: var(--text-muted);
+  font-size: var(--fs-sm);
+  font-weight: 600;
   background: transparent;
+  transition: color 0.15s, border-color 0.15s, background 0.15s;
+}
+.prof-m-remove:hover:not(:disabled) {
+  color: var(--danger);
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+.prof-m-remove:disabled {
+  opacity: 0.6;
 }
 
 /* Раздел — карточка с заголовком-иконкой, внутри ячейки-поля. */

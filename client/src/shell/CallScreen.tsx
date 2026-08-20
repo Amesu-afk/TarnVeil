@@ -12,7 +12,7 @@ import { useAppData, type PersonUser, useLastSeenLabel } from '../app/AppData'
 import { useVoiceCtx } from '../app/VoiceProvider'
 import { isMobileAudioPath } from '../lib/platform/mobileAudio'
 import { useIsMobile } from '../hooks/useIsMobile'
-import { maxUserVolume, type NoiseSuppressionMode } from '../lib/audio/audioTuning'
+import { isNeuralMode, maxUserVolume, type NoiseSuppressionMode } from '../lib/audio/audioTuning'
 import type { CallVideo, CallParticipant } from '../hooks/useVoice'
 import CallChatPanel from './CallChatPanel'
 import './call.css'
@@ -517,20 +517,22 @@ export default function CallScreen() {
   )
 
   const ap = v.audioProcessing
+  // Описания режимов убраны — как и в настройках: кнопки называют себя сами.
+  //
+  // Здесь они вдобавок разошлись с продуктом. При выбранном «Умном» показывалось
+  // «Экспериментальная собственная модель для сравнения с „Умным“» — SmartNet
+  // описывалась как что-то ОТДЕЛЬНОЕ от «Умного», хотя это оно и есть, — а
+  // «работает без RNNoise и GTCRN» осталось от сравнения с каскадом, которого в
+  // продукте давно нет. Последняя ветка была вдобавок недостижима: все четыре
+  // режима разбираются выше.
+  //
+  // Остаётся только состояние, которого не видно больше нигде.
   const noiseHint = (() => {
     if (androidAudioPath) return 'На мобильном устройстве обработкой управляет система — она сохраняет эхоподавление.'
-    if (ap.noiseSuppression === 'off') return 'Фоновый шум передаётся без дополнительной обработки.'
-    if (ap.noiseSuppression === 'browser') return 'Убирает ровный фон: гул, вентилятор и шипение.'
-    if (v.noiseSuppressor === false) return 'Нейрофильтр не запустился на этом устройстве — используется обычное шумоподавление.'
-    if (ap.noiseSuppression === 'deep') return v.noiseSuppressor
-      ? 'Сильный нейрофильтр работает и убирает стук и щелчки.'
-      : 'Максимальная очистка, но выше нагрузка на процессор и задержка.'
-    if (ap.noiseSuppression === 'smartnet') return v.noiseSuppressor
-      ? 'Наша SmartNet работает без RNNoise и GTCRN.'
-      : 'Экспериментальная собственная модель для сравнения с «Умным».'
-    return v.noiseSuppressor
-      ? 'Умный нейрофильтр работает.'
-      : 'Умная очистка речи с умеренной нагрузкой на процессор.'
+    if (!isNeuralMode(ap.noiseSuppression)) return ''
+    return v.noiseSuppressor === false
+      ? 'Нейрофильтр не запустился на этом устройстве — используется обычное шумоподавление.'
+      : ''
   })()
 
   const callSettingsPanel = sheetOpen && (
@@ -580,7 +582,7 @@ export default function CallScreen() {
                 ))
               )}
             </div>
-            <div className="cs-filter-hint">{noiseHint}</div>
+            {noiseHint && <div className="cs-filter-hint">{noiseHint}</div>}
 
             <button
               type="button"
