@@ -53,7 +53,25 @@ const NODE_NAME = 'tarnveil-smartnet'
 // a different machine and this has not been measured there. The narrower x2
 // (4.3M, 2.2 ms, half the file) is kept beside it in smartnet-assets, as are
 // the older models.
-export const SMARTNET_MODEL = 'smartnet-v7-hardmine'
+//
+// 2026-08-20: replaced by v33, which is v7 fine-tuned for 24k steps with the 1232
+// curated room responses wired in instead of 72. On a 2112-scenario grid over 42
+// mouse devices it suppresses the click peak by 2.90 dB more than v7 on devices it
+// has never seen, winning 68.8 % of scenarios, and the owner heard the difference -
+// the first candidate of the whole effort that did not "sound like production".
+//
+// It is not free. On speech with no click present it costs 1.04 dB of fidelity, in
+// 100 % of scenarios. What made that acceptable is where the cost sits: peak damage
+// is identical to v7 (16.9 vs 16.9 dB under the speech peak, and so on across the
+// test utterances), so v33 adds no new artefact, only slightly more of the same one.
+// Two other data additions were tried in the same run and rejected: 28.5 h of CC0
+// noise did nothing, and doubling the mouse corpus to 416 devices moved click
+// suppression by -0.05 dB.
+//
+// Cost is unchanged because the architecture is: same 8.5M parameters, same 34.2 MB
+// file, and 1.68 ms per frame against v7's 1.63 measured natively. The 3.9/4.5 ms
+// wasm figures above carry over by that identity and were NOT re-measured on wasm.
+export const SMARTNET_MODEL = 'smartnet-v33-rooms'
 const READY_TIMEOUT_MS = 20_000
 const CHANNEL_TIMEOUT_MS = 5_000
 const IDLE_WORKER_TTL_MS = 60_000
