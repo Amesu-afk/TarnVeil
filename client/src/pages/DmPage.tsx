@@ -19,6 +19,7 @@ import { pinChatToBottomDuringLayout } from '../lib/platform/keyboardScroll'
 import EmojiImg from '../components/EmojiImg'
 import ChatMediaGallery, { hasChatMedia, type ChatMediaItem } from '../components/ChatMediaGallery'
 import ComposerBanner from '../components/chat/ComposerBanner'
+import ChatFileDropZone from '../components/chat/ChatFileDropZone'
 import MessageReactions from '../components/chat/MessageReactions'
 import MessageText from '../components/chat/MessageText'
 import MobileInfoSheet from '../components/chat/MobileInfoSheet'
@@ -1450,7 +1451,12 @@ export default function DmPage() {
   return (
     <>
       <PageShell sidebar={sidebar} right={isMobile ? undefined : right} className="ms-dlg-shell" centerClassName="ms-center">
-        <div className="ms-dlg chat-enter" key={userId}>
+        <ChatFileDropZone
+          className="ms-dlg chat-enter"
+          disabled={uploading || !!editingMessage}
+          onFiles={(files) => void uploadAttachments(files)}
+          key={userId}
+        >
         <div className="ms-dlg-head">
           {isMobile && (
             <button className="ms-back" onClick={() => nav('/messages')} aria-label="Назад">
@@ -1828,7 +1834,7 @@ export default function DmPage() {
             </div>
           )}
         </form>
-      </div>
+        </ChatFileDropZone>
       </PageShell>
 
       {menuFor && (

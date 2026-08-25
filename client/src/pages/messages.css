@@ -1248,9 +1248,42 @@ button.ms-empty-action:hover {
   flex-direction: column;
 }
 .ms-dlg {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
+}
+.ms-file-drop {
+  position: absolute;
+  inset: 12px;
+  z-index: 30;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: var(--sp-3);
+  border: 2px dashed var(--brand);
+  border-radius: var(--r-lg);
+  background: color-mix(in srgb, var(--bg-app) 88%, var(--brand) 12%);
+  color: var(--text-bright);
+  pointer-events: none;
+  animation: msFileDropIn 120ms ease-out;
+}
+.ms-file-drop-plus {
+  width: 72px;
+  height: 72px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--brand-grad);
+  color: var(--brand-contrast);
+  box-shadow: var(--brand-control-shadow-hover);
+}
+.ms-file-drop strong {
+  font-size: var(--fs-lg);
+}
+@keyframes msFileDropIn {
+  from { opacity: 0; transform: scale(0.985); }
+  to { opacity: 1; transform: scale(1); }
 }
 .ms-dlg-head {
   --dot-ring: var(--bg-app);

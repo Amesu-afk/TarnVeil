@@ -11,6 +11,7 @@ import { pinChatToBottomDuringLayout } from '../lib/platform/keyboardScroll'
 import EmojiImg from '../components/EmojiImg'
 import ChatMediaGallery, { hasChatMedia, type ChatMediaItem } from '../components/ChatMediaGallery'
 import ComposerBanner from '../components/chat/ComposerBanner'
+import ChatFileDropZone from '../components/chat/ChatFileDropZone'
 import MessageReactions from '../components/chat/MessageReactions'
 import MessageText from '../components/chat/MessageText'
 import MobileInfoSheet from '../components/chat/MobileInfoSheet'
@@ -259,9 +260,7 @@ export default function GroupDmPage() {
     }
   }
 
-  async function upload(event: ChangeEvent<HTMLInputElement>) {
-    const files = Array.from(event.target.files || [])
-    event.target.value = ''
+  async function uploadFiles(files: File[]) {
     if (files.length === 0 || uploading) return
     const available = MAX_GROUP_ATTACHMENTS - pendingFiles.length
     if (available <= 0) {
@@ -292,6 +291,12 @@ export default function GroupDmPage() {
     } finally {
       setUploading(false)
     }
+  }
+
+  function handleFilePick(event: ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.target.files || [])
+    event.target.value = ''
+    void uploadFiles(files)
   }
 
   async function deliver(openText: string, file: Attachment | null, selectedReply: GroupDmMessage | null) {
@@ -816,7 +821,12 @@ export default function GroupDmPage() {
 
   return (
     <PageShell sidebar={isMobile ? undefined : <MessagesSidebar />} right={isMobile ? undefined : right} className="ms-dlg-shell" centerClassName="ms-center">
-      <div className="ms-dlg chat-enter" key={groupId}>
+      <ChatFileDropZone
+        className="ms-dlg chat-enter"
+        disabled={uploading || !!editingMessage}
+        onFiles={(files) => void uploadFiles(files)}
+        key={groupId}
+      >
         <div className="ms-dlg-head">
           {isMobile && <button className="ms-back" onClick={() => nav('/messages')} aria-label="Назад"><Icon name="chevron-left" size={22} /></button>}
           {isMobile ? (
@@ -892,7 +902,7 @@ export default function GroupDmPage() {
           {!editingMessage && uploading && <div className="ms-attach"><span className="ms-attach-load">Загрузка файлов…</span></div>}
           {sendError && <div className="ms-attach-err">{sendError}</div>}
           <div className="ms-comp-row">
-            <input ref={fileRef} type="file" hidden multiple onChange={upload} />
+            <input ref={fileRef} type="file" hidden multiple onChange={handleFilePick} />
             <button type="button" className="ms-comp-ic" title="Прикрепить файл" disabled={uploading || !!editingMessage} onClick={() => fileRef.current?.click()}>
               <Icon name="paperclip" size={20} />
             </button>
@@ -948,7 +958,7 @@ export default function GroupDmPage() {
             </button>
           </div>
         </form>
-      </div>
+      </ChatFileDropZone>
 
       {isMobile && infoOpen && <MobileInfoSheet onClose={() => setInfoOpen(false)}>{right}</MobileInfoSheet>}
 
