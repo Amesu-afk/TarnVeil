@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import TopNav from './TopNav'
 
@@ -115,5 +115,35 @@ describe('верхняя панель: значок непрочитанного
     show()
     expect(badge()?.textContent).toBe('1')
     expect(communityBadge()?.textContent).toBe('5')
+  })
+})
+
+// Логин в меню пользователя раскрывается по нажатию «Скопировать логин». Навбар не
+// размонтируется вместе с меню, поэтому раскрытый логин переживал закрытие и встречал
+// открытым следующего, кто заглянет в меню.
+describe('логин в меню пользователя', () => {
+  const openMenu = () => fireEvent.click(document.querySelector('.user-chip') as HTMLElement)
+  const revealed = () => document.querySelector('.user-menu-login code')
+
+  it('до нажатия логин скрыт, после — виден', async () => {
+    Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } })
+    show()
+    openMenu()
+    expect(revealed()).toBeNull()
+    fireEvent.click(screen.getByLabelText('Скопировать логин'))
+    await waitFor(() => expect(revealed()?.textContent).toBe('me'))
+  })
+
+  it('после закрытия меню логин снова скрыт', async () => {
+    Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } })
+    show()
+    openMenu()
+    fireEvent.click(screen.getByLabelText('Скопировать логин'))
+    await waitFor(() => expect(revealed()).not.toBeNull())
+
+    openMenu() // закрыли
+    openMenu() // открыли снова
+    expect(revealed()).toBeNull()
+    expect(screen.getByLabelText('Скопировать логин')).toBeTruthy()
   })
 })
