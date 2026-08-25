@@ -3,7 +3,11 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import * as ort from 'onnxruntime-web/wasm'
-import { SMARTNET_BINS } from './smartnetDsp'
+import {
+  SMARTNET_BINS,
+  SMARTNET_FINE_BINS,
+  SMARTNET_SUBFRAMES,
+} from './smartnetDsp'
 import { SMARTNET_MODEL } from './smartnet'
 
 // The contract is only worth checking against the checkpoint actually shipped,
@@ -34,19 +38,36 @@ describe('SmartNet streaming ONNX contract', () => {
     let hidden: Float32Array<ArrayBufferLike> = new Float32Array(hiddenSize as number)
     let previous: Float32Array<ArrayBufferLike> = new Float32Array(SMARTNET_BINS)
 
+    // Подкадровая модель просит второй, короткий спектр и отвечает на его сетке.
+    // Ветка выбирается по САМОМУ графу, как это делает воркер: имя файла и сайдкар
+    // могут разойтись с весами, список входов - нет.
+    const multires = session.inputNames.includes('fine_spectrum')
+    const enhancedDims = multires
+      ? [1, SMARTNET_SUBFRAMES, SMARTNET_FINE_BINS, 2]
+      : [1, 1, SMARTNET_BINS, 2]
+
     for (let frame = 0; frame < 12; frame++) {
       const spectrum = new Float32Array(SMARTNET_BINS * 2)
       for (let i = 0; i < spectrum.length; i++) {
         spectrum[i] = Math.sin((frame * spectrum.length + i) * 0.013) * 0.08
       }
-      const outputs = await session.run({
+      const feed: Record<string, ort.Tensor> = {
         spectrum: new ort.Tensor('float32', spectrum, [1, 1, SMARTNET_BINS, 2]),
         hidden: new ort.Tensor('float32', hidden, [1, 1, hiddenSize as number]),
         previous_log_magnitude: new ort.Tensor('float32', previous, [1, SMARTNET_BINS]),
-      })
+      }
+      if (multires) {
+        const fine = new Float32Array(SMARTNET_SUBFRAMES * SMARTNET_FINE_BINS * 2)
+        for (let i = 0; i < fine.length; i++) {
+          fine[i] = Math.sin((frame * fine.length + i) * 0.017) * 0.06
+        }
+        feed.fine_spectrum = new ort.Tensor(
+          'float32', fine, [1, 1, SMARTNET_SUBFRAMES, SMARTNET_FINE_BINS, 2])
+      }
+      const outputs = await session.run(feed)
       hidden = outputs.hidden_out.data as Float32Array<ArrayBufferLike>
       previous = outputs.log_magnitude_out.data as Float32Array<ArrayBufferLike>
-      expect(outputs.enhanced.dims).toEqual([1, 1, SMARTNET_BINS, 2])
+      expect(outputs.enhanced.dims).toEqual(enhancedDims)
       expect(outputs.hidden_out.dims).toEqual([1, 1, hiddenSize])
       expect(outputs.log_magnitude_out.dims).toEqual([1, SMARTNET_BINS])
       expect(finite(outputs.enhanced.data as Float32Array<ArrayBufferLike>)).toBe(true)
