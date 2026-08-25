@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Послушайте, как нейросетевой шумодав TarnVeil убирает щелчки механической клавиатуры и мыши из микрофона. Демонстрация до и после прямо в браузере, без установки." />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
+    <meta name="theme-color" content="#181818" />
+    <link rel="canonical" href="https://tarnveil.ru/keyboard-noise-demo.html" />
+    <link rel="alternate" hreflang="ru" href="https://tarnveil.ru/keyboard-noise-demo.html" />
+    <link rel="alternate" hreflang="en" href="https://tarnveil.ru/en/remove-keyboard-noise.html" />
+    <link rel="alternate" hreflang="x-default" href="https://tarnveil.ru/keyboard-noise-demo.html" />
+    <link rel="sitemap" type="application/xml" title="Sitemap" href="/sitemap.xml" />
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="stylesheet" href="/product-pages.css" />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="ru_RU" />
+    <meta property="og:site_name" content="TarnVeil" />
+    <meta property="og:title" content="Как убрать щелчки клавиатуры из микрофона — демо TarnVeil" />
+    <meta property="og:description" content="Одна и та же запись до и после обработки: щелчки механической клавиатуры уходят, голос остаётся на месте." />
+    <meta property="og:url" content="https://tarnveil.ru/keyboard-noise-demo.html" />
+    <meta property="og:image" content="https://tarnveil.ru/og-cover.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Шумоподавление щелчков клавиатуры в TarnVeil" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Как убрать щелчки клавиатуры из микрофона — демо TarnVeil" />
+    <meta name="twitter:description" content="Послушайте до и после: нейросеть убирает клацанье клавиатуры, не трогая голос." />
+    <meta name="twitter:image" content="https://tarnveil.ru/og-cover.png" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebPage",
+            "@id": "https://tarnveil.ru/keyboard-noise-demo.html#page",
+            "url": "https://tarnveil.ru/keyboard-noise-demo.html",
+            "name": "Как убрать щелчки клавиатуры из микрофона — демо TarnVeil",
+            "description": "Демонстрация нейросетевого шумоподавления TarnVeil на записи с механической клавиатурой.",
+            "inLanguage": "ru-RU",
+            "isPartOf": { "@id": "https://tarnveil.ru/#website" },
+            "about": { "@id": "https://tarnveil.ru/#application" }
+          },
+          {
+            "@type": "BreadcrumbList",
+            "itemListElement": [
+              { "@type": "ListItem", "position": 1, "name": "TarnVeil", "item": "https://tarnveil.ru/" },
+              { "@type": "ListItem", "position": 2, "name": "Щелчки клавиатуры", "item": "https://tarnveil.ru/keyboard-noise-demo.html" }
+            ]
+          },
+          {
+            "@type": "FAQPage",
+            "@id": "https://tarnveil.ru/keyboard-noise-demo.html#faq",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "Почему обычное шумоподавление не убирает щелчки клавиатуры?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Классические шумодавы построены на предположении, что шум постоянный: они оценивают его спектр за несколько десятых секунды и вычитают. Щелчок клавиши длится единицы миллисекунд и занимает почти всю полосу частот, поэтому оценка шума за ним не успевает, а к моменту срабатывания щелчок уже прозвучал."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Обработка идёт на моём устройстве или на сервере?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Целиком на устройстве. Модель выполняется в браузере в отдельном рабочем потоке, звук с микрофона никуда не отправляется до того, как попадёт в сам разговор."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Насколько это нагружает компьютер?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "На настольном компьютере обработка одного кадра занимает около 3,9 мс при бюджете в 10 мс, в 95 процентах случаев — до 4,5 мс. Замер сделан на той же WebAssembly-сборке, которая работает в браузере. На телефонах производительность не измерялась."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Что происходит с голосом, если клавиатура молчит?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "На демонстрационной записи средний уровень речи в местах без щелчков меняется на 0,1 дБ, то есть на слух остаётся прежним. Модель обучена не трогать речь, а не просто приглушать всё подряд."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Мышь, дыхание и шум комнаты тоже убираются?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Щелчки мыши обрабатываются так же, как клавиатура: это тот же класс коротких импульсов. Дыхание подавляется сильнее всего. Постоянный шум комнаты и вентилятора убирает отдельный режим шумоподавления."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Нужно ли что-то устанавливать, чтобы попробовать?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Нет. TarnVeil открывается в браузере, шумоподавление включается в настройках звука. Приложения для Windows и Android существуют, но не обязательны."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
+    <title>Как убрать щелчки клавиатуры из микрофона — демо | TarnVeil</title>
+  </head>
+  <body>
+    <div class="wrap">
+      <header class="site-header">
+        <a class="brand" href="/"><img src="/logo-ghost.svg" alt="" />TarnVeil</a>
+        <nav class="site-nav" aria-label="Разделы сайта">
+          <a href="/web-messenger.html">Веб-мессенджер</a>
+          <a href="/communities.html">Сообщества</a>
+          <a href="/voice-and-video.html">Звонки</a>
+          <a aria-current="page" href="/keyboard-noise-demo.html">Шумодав</a>
+          <span class="lang-switch">
+            <a aria-current="page" href="/keyboard-noise-demo.html" hreflang="ru" lang="ru">RU</a>
+            <a href="/en/remove-keyboard-noise.html" hreflang="en" lang="en">EN</a>
+          </span>
+          <a class="open" href="/?source=keyboard-noise-demo">Открыть TarnVeil</a>
+        </nav>
+      </header>
+      <main>
+        <nav class="breadcrumbs" aria-label="Хлебные крошки"><a href="/">Главная</a><span>›</span><span>Щелчки клавиатуры</span></nav>
+
+        <section class="hero">
+          <p class="eyebrow">Демонстрация звука</p>
+          <h1>Как убрать щелчки клавиатуры из микрофона</h1>
+          <p class="lead">Механическая клавиатура и мышь слышны собеседнику громче, чем кажется говорящему: микрофон стоит на том же столе, по которому вы стучите. Ниже — одна и та же запись до и после нейросетевой обработки TarnVeil. Переключайте дорожки во время воспроизведения, разница слышна на одном и том же слове.</p>
+          <div class="actions">
+            <a class="button" href="#demo">Послушать до и после</a>
+            <a class="button secondary" href="#how">Как это работает</a>
+          </div>
+        </section>
+
+        <section class="section" id="demo" aria-labelledby="demo-title">
+          <h2 id="demo-title">Сравнение на одной записи</h2>
+          <p class="section-intro">Двенадцать секунд: человек говорит и одновременно печатает — 54 нажатия, часть поверх слов, часть в паузах между ними. Дорожки играют синхронно, кнопка меняет только то, какую из них вы слышите.</p>
+
+          <div class="ab" data-ab
+               data-text-loading="Загружаем запись…"
+               data-text-failed="Не удалось загрузить запись. Проверьте соединение и попробуйте снова."
+               data-text-play="Воспроизвести" data-text-pause="Пауза">
+            <div class="ab-tracks" role="group" aria-label="Выбор дорожки">
+              <button type="button" class="ab-track" aria-pressed="true">
+                <b>Без обработки</b>
+                <span>Так вас слышит собеседник</span>
+              </button>
+              <button type="button" class="ab-track" aria-pressed="false">
+                <b>После TarnVeil</b>
+                <span>Та же запись через шумодав</span>
+              </button>
+              <button type="button" class="ab-track" aria-pressed="false">
+                <b>Эталон</b>
+                <span>Та же речь, клавиатуры не было</span>
+              </button>
+            </div>
+
+            <div class="ab-controls">
+              <button type="button" class="ab-play" aria-label="Воспроизвести">
+                <svg data-icon="play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg>
+                <svg data-icon="pause" viewBox="0 0 24 24" aria-hidden="true" style="display:none"><path d="M6 5h4v14H6zm8 0h4v14h-4z" /></svg>
+              </button>
+              <span class="ab-timeline"><span class="ab-progress"></span></span>
+              <span class="ab-time">0:00 / 0:12</span>
+            </div>
+            <p class="ab-status" hidden></p>
+
+            <audio preload="none" aria-label="Запись без обработки">
+              <source src="/demo/keyboard-click-before.opus" type="audio/ogg; codecs=opus" />
+              <source src="/demo/keyboard-click-before.mp3" type="audio/mpeg" />
+            </audio>
+            <audio preload="none" aria-label="Запись после обработки TarnVeil">
+              <source src="/demo/keyboard-click-after.opus" type="audio/ogg; codecs=opus" />
+              <source src="/demo/keyboard-click-after.mp3" type="audio/mpeg" />
+            </audio>
+            <audio preload="none" aria-label="Эталонная запись без клавиатуры">
+              <source src="/demo/keyboard-click-ideal.opus" type="audio/ogg; codecs=opus" />
+              <source src="/demo/keyboard-click-ideal.mp3" type="audio/mpeg" />
+            </audio>
+
+            <p class="ab-hint">Речь — студийное чтение из открытого корпуса <a href="https://github.com/i-celeste-aurora/m-ailabs-dataset" rel="noopener">M-AILABS</a> (русская часть, читает hajdurova); клавиатура записана отдельно на обычный настольный микрофон. Их свели в один трек — поэтому здесь есть третья дорожка, показывающая, каким результат был бы в идеале. Насколько громко звучит клавиатура, решено не на слух: в отдельной записи, где речь и печать шли одновременно, щелчки оказались тише пика голоса на 14 дБ — этот же перепад и выставлен здесь. Обработку выполнял весь боевой тракт «Умного» целиком — подавитель ударов, а следом нейросеть, — тем же кодом и в том же порядке, что в браузере. Доверенных нажатий клавиш ему не передавали: демонстрация это запись, клавиш при её прослушивании никто не нажимает.</p>
+          </div>
+        </section>
+
+        <section class="section" aria-labelledby="numbers-title">
+          <h2 id="numbers-title">Что показали измерения</h2>
+          <p class="section-intro">Цифры сняты с той самой записи, которая играет выше, и относятся только к ней: на другой клавиатуре, в другой комнате и с другим микрофоном результат будет иным.</p>
+          <div class="metrics-scroll">
+            <table class="metrics">
+              <caption>dBFS, медиана. Для щелчков — пик остатка на каждом из 54 нажатий, для речи — пик кадра в 20 мс. Чем ниже число, тем тише звук.</caption>
+              <thead>
+                <tr><th scope="col">Что измеряли</th><th scope="col">Без обработки</th><th scope="col">После TarnVeil</th><th scope="col">Разница</th></tr>
+              </thead>
+              <tbody>
+                <tr><th scope="row">Щелчки в паузах между словами</th><td>−20,2</td><td>−73,4</td><td class="gain">тише на 53,7 дБ</td></tr>
+                <tr><th scope="row">Щелчки поверх речи</th><td>−20,9</td><td>−31,5</td><td class="gain">тише на 9,7 дБ</td></tr>
+                <tr><th scope="row">Речь там, где клавиатура молчит</th><td>−16,3</td><td>−16,9</td><td>без изменений</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="metrics-note">В строках со щелчками измерен остаток, а не громкость кадра: из обработанной дорожки вычтена та же речь, пропущенная через ту же модель, поэтому в цифру попадает только клавиатура. Иначе поверх речи мерился бы голос, который громче щелчка, и строка показывала бы ноль при любом шумодаве. Считается по каждому нажатию отдельно, а не по кадрам: у нажатия хвост длиннее атаки, и усреднение по кадрам описывает затухающий хвост вместо самого щелчка. Разброс большой и в худшую сторону: десятая часть худших нажатий в паузах теряет 21,7 дБ вместо 54, а поверх речи такие нажатия почти не тише исходных — 0,3 дБ. Щелчок поверх слова принципиально труднее: его энергия сидит на 2–8 кГц, там же, где «с», «т» и «ш», и резать эту полосу под голосом значит съедать согласные.</p>
+        </section>
+
+        <section class="section" id="how" aria-labelledby="how-title">
+          <h2 id="how-title">Как это работает</h2>
+          <p class="section-intro">Щелчок — это не шум в привычном смысле. Он не длится, у него нет постоянного спектра, и вычитать его неоткуда.</p>
+          <div class="card-grid">
+            <article class="card">
+              <h3>Почему обычный шумодав пасует</h3>
+              <p>Классические алгоритмы оценивают спектр шума за несколько десятых секунды и вычитают его из сигнала. Щелчок клавиши длится единицы миллисекунд и занимает почти всю полосу — оценка за ним не поспевает, а срабатывает уже после того, как щелчок прозвучал.</p>
+            </article>
+            <article class="card">
+              <h3>Кадры по 10 миллисекунд</h3>
+              <p>Звук разбирается на спектр 1024 точками каждые 10 мс. Модель видит текущий кадр, предыдущий и своё внутреннее состояние, поэтому реагирует на щелчок в том же кадре, где он начался.</p>
+            </article>
+            <article class="card">
+              <h3>Маска, а не вырезание</h3>
+              <p>Сеть предсказывает, какую долю каждой частотной полосы оставить. Речь и щелчок почти всегда звучат одновременно, поэтому вырезать кусок целиком нельзя — иначе вместе с клацаньем пропадёт слог.</p>
+            </article>
+            <article class="card">
+              <h3>Цена работы</h3>
+              <p>Обработка одного кадра занимает около 3,9 мс при бюджете в 10 мс, в 95 % случаев — до 4,5 мс. Это замер WebAssembly-сборки, которая и работает в браузере, а не пересчёт с нативных таймингов.</p>
+            </article>
+          </div>
+        </section>
+
+        <section class="section" aria-labelledby="honest-title">
+          <div class="note">
+            <h2 id="honest-title">Чего эта модель не делает</h2>
+            <p>Щелчок, услышанный через комнату, подавляется примерно на 1,5 дБ хуже, чем та же клавиатура рядом с микрофоном, — и почему именно так, пока не выяснено. Взрывные согласные «п» и «б» модель местами подправляет и на чистой речи, без всякого шума. Производительность на телефонах не измерялась. TarnVeil находится в ранней бете, и перед важным разговором звук стоит проверить на тех устройствах, которые будут участвовать.</p>
+          </div>
+        </section>
+
+        <section class="section" aria-labelledby="faq-title">
+          <h2 id="faq-title">Частые вопросы</h2>
+          <div class="faq">
+            <details>
+              <summary>Почему обычное шумоподавление не убирает щелчки клавиатуры?</summary>
+              <p>Классические шумодавы построены на предположении, что шум постоянный: они оценивают его спектр за несколько десятых секунды и вычитают. Щелчок клавиши длится единицы миллисекунд и занимает почти всю полосу частот, поэтому оценка шума за ним не успевает, а к моменту срабатывания щелчок уже прозвучал.</p>
+            </details>
+            <details>
+              <summary>Обработка идёт на моём устройстве или на сервере?</summary>
+              <p>Целиком на устройстве. Модель выполняется в браузере в отдельном рабочем потоке, звук с микрофона никуда не отправляется до того, как попадёт в сам разговор.</p>
+            </details>
+            <details>
+              <summary>Насколько это нагружает компьютер?</summary>
+              <p>На настольном компьютере обработка одного кадра занимает около 3,9 мс при бюджете в 10 мс, в 95 процентах случаев — до 4,5 мс. Замер сделан на той же WebAssembly-сборке, которая работает в браузере. На телефонах производительность не измерялась.</p>
+            </details>
+            <details>
+              <summary>Что происходит с голосом, если клавиатура молчит?</summary>
+              <p>На демонстрационной записи средний уровень речи в местах без щелчков меняется на 0,1 дБ, то есть на слух остаётся прежним. Модель обучена не трогать речь, а не просто приглушать всё подряд.</p>
+            </details>
+            <details>
+              <summary>Мышь, дыхание и шум комнаты тоже убираются?</summary>
+              <p>Щелчки мыши обрабатываются так же, как клавиатура: это тот же класс коротких импульсов. Дыхание подавляется сильнее всего. Постоянный шум комнаты и вентилятора убирает отдельный режим шумоподавления.</p>
+            </details>
+            <details>
+              <summary>Нужно ли что-то устанавливать, чтобы попробовать?</summary>
+              <p>Нет. TarnVeil открывается в браузере, шумоподавление включается в настройках звука. Приложения для Windows и Android существуют, но не обязательны.</p>
+            </details>
+          </div>
+        </section>
+
+        <section class="section" aria-labelledby="try-title">
+          <h2 id="try-title">Попробовать на своём микрофоне</h2>
+          <p class="section-intro">Демонстрация выше — запись. Чтобы услышать обработку своего микрофона, откройте TarnVeil, зайдите гостем по ссылке и включите шумоподавление в настройках звука.</p>
+          <div class="actions">
+            <a class="button" href="/?source=keyboard-noise-demo">Открыть TarnVeil</a>
+            <a class="button secondary" href="/voice-and-video.html">Про голосовые комнаты</a>
+          </div>
+        </section>
+
+        <section class="section" aria-labelledby="related-title">
+          <h2 id="related-title">Кому это особенно нужно</h2>
+          <nav class="related" aria-label="Связанные страницы">
+            <a href="/for-gamers.html">Голосовой чат для игровых команд →</a>
+            <a href="/for-streamers.html">Чистый звук на стриме →</a>
+            <a href="/voice-and-video.html">Голосовые комнаты и видеозвонки →</a>
+          </nav>
+        </section>
+      </main>
+      <footer class="site-footer"><div class="footer-links"><a href="/">Веб-версия</a><a href="/about.html">О TarnVeil</a><a href="/privacy.html">Конфиденциальность</a></div><span>© 2026 TarnVeil</span></footer>
+    </div>
+    <script src="/demo/ab-player.js" defer></script>
+  </body>
+</html>

@@ -199,11 +199,44 @@ summary,
 }
 
 .auth-features li {
+  display: flex;
   min-height: 104px;
-  padding: 16px;
   border: 1px solid var(--border);
   border-radius: 12px;
   background: rgba(30, 30, 30, 0.76);
+  transition: border-color 120ms ease, background-color 120ms ease, transform 120ms ease;
+}
+
+/* Ссылкой сделана вся карточка, а не заголовок: попасть в неё легче, и на тач-экране
+   цель остаётся размером с плитку. Padding живёт здесь же — иначе поля карточки
+   оказались бы вне кликабельной области. */
+.auth-features li > a {
+  flex: 1;
+  padding: 16px;
+  color: inherit;
+  text-decoration: none;
+}
+
+@media (hover: hover) {
+  .auth-features li:hover {
+    border-color: var(--brand, #7c5cff);
+    background: rgba(38, 34, 52, 0.86);
+    transform: translateY(-1px);
+  }
+
+  .auth-features li:hover strong {
+    color: #c5baff;
+  }
+}
+
+.auth-features li:focus-within {
+  border-color: var(--brand, #7c5cff);
+}
+
+.auth-features li > a:focus-visible {
+  outline: 2px solid var(--brand, #7c5cff);
+  outline-offset: 2px;
+  border-radius: 12px;
 }
 
 .auth-features strong,

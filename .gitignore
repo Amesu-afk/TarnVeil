@@ -53,8 +53,18 @@ client/dfn3-assets/
 gtcrn/
 client/gtcrn-assets/
 client/gtcrn-testdata/
-smartnet/
+smartnet/*
 client/smartnet-assets/
+
+# ...кроме рендерера звука для демо на сайте. Прошлый такой скрипт жил вне репозитория
+# и потерялся вместе с сессией, а вместе с ним - чем и из чего сделан звук на лендинге.
+# Правило `smartnet/*` вместо `smartnet/` именно для этого: из исключённой папки git
+# не достаёт ничего, из исключённого содержимого - достаёт.
+!smartnet/demo/
+smartnet/demo/*
+!smartnet/demo/*.py
+!smartnet/demo/*.md
+!smartnet/demo/*.json
 
 # системное
 .DS_Store

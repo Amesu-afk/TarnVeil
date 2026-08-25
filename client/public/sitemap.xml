@@ -1,27 +1,67 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
   <url>
     <loc>https://tarnveil.ru/</loc>
-    <lastmod>2026-08-11</lastmod>
+    <lastmod>2026-08-16</lastmod>
   </url>
   <url>
     <loc>https://tarnveil.ru/about.html</loc>
-    <lastmod>2026-08-11</lastmod>
+    <lastmod>2026-08-16</lastmod>
   </url>
   <url>
     <loc>https://tarnveil.ru/web-messenger.html</loc>
-    <lastmod>2026-08-11</lastmod>
+    <lastmod>2026-08-16</lastmod>
   </url>
   <url>
     <loc>https://tarnveil.ru/communities.html</loc>
-    <lastmod>2026-08-11</lastmod>
+    <lastmod>2026-08-16</lastmod>
   </url>
   <url>
     <loc>https://tarnveil.ru/voice-and-video.html</loc>
-    <lastmod>2026-08-11</lastmod>
+    <lastmod>2026-08-16</lastmod>
+  </url>
+  <url>
+    <loc>https://tarnveil.ru/keyboard-noise-demo.html</loc>
+    <lastmod>2026-08-16</lastmod>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://tarnveil.ru/keyboard-noise-demo.html" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://tarnveil.ru/en/remove-keyboard-noise.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://tarnveil.ru/keyboard-noise-demo.html" />
+  </url>
+  <url>
+    <loc>https://tarnveil.ru/en/remove-keyboard-noise.html</loc>
+    <lastmod>2026-08-16</lastmod>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://tarnveil.ru/keyboard-noise-demo.html" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://tarnveil.ru/en/remove-keyboard-noise.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://tarnveil.ru/keyboard-noise-demo.html" />
+  </url>
+  <url>
+    <loc>https://tarnveil.ru/for-gamers.html</loc>
+    <lastmod>2026-08-16</lastmod>
+  </url>
+  <url>
+    <loc>https://tarnveil.ru/for-streamers.html</loc>
+    <lastmod>2026-08-16</lastmod>
+  </url>
+  <url>
+    <loc>https://tarnveil.ru/for-study.html</loc>
+    <lastmod>2026-08-16</lastmod>
+  </url>
+  <url>
+    <loc>https://tarnveil.ru/for-teams.html</loc>
+    <lastmod>2026-08-16</lastmod>
   </url>
   <url>
     <loc>https://tarnveil.ru/privacy.html</loc>
-    <lastmod>2026-07-14</lastmod>
+    <lastmod>2026-08-16</lastmod>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://tarnveil.ru/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://tarnveil.ru/en/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://tarnveil.ru/privacy.html" />
+  </url>
+  <url>
+    <loc>https://tarnveil.ru/en/privacy.html</loc>
+    <lastmod>2026-08-16</lastmod>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://tarnveil.ru/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://tarnveil.ru/en/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://tarnveil.ru/privacy.html" />
   </url>
 </urlset>

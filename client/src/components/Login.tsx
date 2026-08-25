@@ -37,6 +37,32 @@ interface Props {
   onAuth: (token: string, user: User) => void
 }
 
+// Карточки возможностей ведут на статические страницы: из приложения в них больше
+// нет входа — маркетинговый блок исчезает вместе с экраном входа. Адрес абсолютный
+// (см. ссылку на политику ниже): на Android страница открыта не с прод-домена.
+const AUTH_FEATURES = [
+  {
+    path: '/web-messenger.html',
+    title: 'Сообщения',
+    text: 'Личные и групповые чаты, файлы, реакции и голосовые сообщения',
+  },
+  {
+    path: '/communities.html',
+    title: 'Сообщества',
+    text: 'Обсуждения, роли, правила и инструменты модерации',
+  },
+  {
+    path: '/voice-and-video.html',
+    title: 'Звонки',
+    text: 'Голосовая и видеосвязь, а также пространственные аудиокомнаты',
+  },
+  {
+    path: '/about.html',
+    title: 'На всех устройствах',
+    text: 'Веб-версия, приложения для Windows и Android',
+  },
+]
+
 // Пароль гостевого аккаунта: случайный, пользователю не показывается. Он нужен только
 // здесь и сейчас — сервер сохранит его хэш, а bootstrapWithPassword зашифрует им приватный
 // ключ E2EE. Дальше гость живёт на токене; свои логин/пароль задаст при «закреплении».
@@ -383,10 +409,14 @@ export default function Login({ onAuth }: Props) {
             Личные и групповые сообщения, обсуждения, голосовые комнаты и видеозвонки в одном приложении.
           </p>
           <ul className="auth-features">
-            <li><strong>Сообщения</strong><span>Личные и групповые чаты, файлы, реакции и голосовые сообщения</span></li>
-            <li><strong>Сообщества</strong><span>Обсуждения, роли, правила и инструменты модерации</span></li>
-            <li><strong>Звонки</strong><span>Голосовая и видеосвязь, а также пространственные аудиокомнаты</span></li>
-            <li><strong>На всех устройствах</strong><span>Веб-версия, приложения для Windows и Android</span></li>
+            {AUTH_FEATURES.map(feature => (
+              <li key={feature.path}>
+                <a href={`${appOrigin()}${feature.path}`} target="_blank" rel="noreferrer">
+                  <strong>{feature.title}</strong>
+                  <span>{feature.text}</span>
+                </a>
+              </li>
+            ))}
           </ul>
           <div className="auth-intro-actions">
             <a className="auth-more" href="/about.html">Подробнее о возможностях TarnVeil →</a>

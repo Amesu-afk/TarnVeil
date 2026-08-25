@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Созвоны и чат для небольшой команды в браузере: демонстрация экрана, сквозное шифрование личной переписки, список сессий и открытый медиасервер." />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
+    <meta name="theme-color" content="#181818" />
+    <link rel="canonical" href="https://tarnveil.ru/for-teams.html" />
+    <link rel="sitemap" type="application/xml" title="Sitemap" href="/sitemap.xml" />
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="stylesheet" href="/product-pages.css" />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="ru_RU" />
+    <meta property="og:site_name" content="TarnVeil" />
+    <meta property="og:title" content="Созвоны и чат для небольшой команды — TarnVeil" />
+    <meta property="og:description" content="Рабочая комната в браузере: голос, демонстрация экрана, обсуждения и шифрованная личка." />
+    <meta property="og:url" content="https://tarnveil.ru/for-teams.html" />
+    <meta property="og:image" content="https://tarnveil.ru/og-cover.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Рабочая команда в TarnVeil" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Созвоны и чат для небольшой команды — TarnVeil" />
+    <meta name="twitter:description" content="Голос, экран и обсуждения в браузере, без установки клиента каждому." />
+    <meta name="twitter:image" content="https://tarnveil.ru/og-cover.png" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebPage",
+            "@id": "https://tarnveil.ru/for-teams.html#page",
+            "url": "https://tarnveil.ru/for-teams.html",
+            "name": "Созвоны и чат для небольшой команды — TarnVeil",
+            "description": "Рабочие созвоны, обсуждения и переписка небольшой команды в браузере.",
+            "inLanguage": "ru-RU",
+            "isPartOf": { "@id": "https://tarnveil.ru/#website" },
+            "about": { "@id": "https://tarnveil.ru/#application" }
+          },
+          {
+            "@type": "BreadcrumbList",
+            "itemListElement": [
+              { "@type": "ListItem", "position": 1, "name": "TarnVeil", "item": "https://tarnveil.ru/" },
+              { "@type": "ListItem", "position": 2, "name": "Для команд", "item": "https://tarnveil.ru/for-teams.html" }
+            ]
+          },
+          {
+            "@type": "FAQPage",
+            "@id": "https://tarnveil.ru/for-teams.html#faq",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "Что именно зашифровано сквозным шифрованием?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Личная переписка между двумя людьми, включая вложения. Групповые чаты, обсуждения сообществ и звонки сквозным шифрованием не защищены — состояние шифрования видно прямо в интерфейсе, без обещаний, которых система не выполняет."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Можно ли развернуть TarnVeil на своём сервере?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Полного самостоятельного развёртывания сейчас нет: приложение работает на сервере проекта. Открыт медиасервер TarnMedia, через который идут голос и видео, — он опубликован под Apache-2.0, как и модель шумоподавления."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Видно ли, с каких устройств открыт мой аккаунт?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Да. В настройках есть список активных сессий, любую из них можно завершить. О входе с нового устройства приходит оповещение."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Подходит ли это для большой компании?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Нет. TarnVeil рассчитан на небольшие команды и находится в ранней бете: здесь нет ролей корпоративного уровня, аудита действий, SSO и записи встреч."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
+    <title>Созвоны и чат для небольшой команды в браузере | TarnVeil</title>
+  </head>
+  <body>
+    <div class="wrap">
+      <header class="site-header">
+        <a class="brand" href="/"><img src="/logo-ghost.svg" alt="" />TarnVeil</a>
+        <nav class="site-nav" aria-label="Разделы сайта">
+          <a href="/web-messenger.html">Веб-мессенджер</a>
+          <a href="/communities.html">Сообщества</a>
+          <a href="/voice-and-video.html">Звонки</a>
+          <a href="/keyboard-noise-demo.html">Шумодав</a>
+          <a class="open" href="/?source=for-teams">Открыть TarnVeil</a>
+        </nav>
+      </header>
+      <main>
+        <nav class="breadcrumbs" aria-label="Хлебные крошки"><a href="/">Главная</a><span>›</span><span>Для команд</span></nav>
+
+        <section class="hero">
+          <p class="eyebrow">Для небольших команд</p>
+          <h1>Рабочие созвоны и переписка в одной вкладке</h1>
+          <p class="lead">Небольшой команде не нужен корпоративный портал — нужна комната, куда можно зайти за десять секунд, показать экран и договориться. TarnVeil открывается в браузере, а личная переписка защищена сквозным шифрованием.</p>
+          <div class="actions">
+            <a class="button" href="/?source=for-teams">Открыть TarnVeil</a>
+            <a class="button secondary" href="/voice-and-video.html">Про созвоны</a>
+          </div>
+        </section>
+
+        <section class="section" aria-labelledby="why-title">
+          <h2 id="why-title">Что это даёт команде</h2>
+          <div class="card-grid">
+            <article class="card">
+              <h3>Комната всегда открыта</h3>
+              <p>Голосовая комната не создаётся под каждую встречу и не рассылает приглашения заново — зашли, поговорили, вышли.</p>
+            </article>
+            <article class="card">
+              <h3>Экран и обсуждение рядом</h3>
+              <p>Демонстрация экрана, голос, видео и текстовые обсуждения — части одного пространства, а не четыре разных сервиса.</p>
+            </article>
+            <article class="card">
+              <h3>Личная переписка зашифрована</h3>
+              <p>Сообщения и вложения один на один защищены сквозным шифрованием, а состояние шифрования честно показано в интерфейсе. Групповые чаты им не покрыты, и приложение об этом не умалчивает.</p>
+            </article>
+            <article class="card">
+              <h3>Видно, кто и откуда вошёл</h3>
+              <p>Список активных сессий с возможностью завершить любую и оповещение о входе с нового устройства — на случай, когда аккаунт общий или ноутбук чужой.</p>
+            </article>
+          </div>
+        </section>
+
+        <section class="section" aria-labelledby="start-title">
+          <h2 id="start-title">С чего начать</h2>
+          <ol class="steps">
+            <li><strong>Заведите пространство команды</strong><span>Обсуждения под проекты, комната для ежедневного созвона, общий чат.</span></li>
+            <li><strong>Позовите коллег ссылкой</strong><span>Ставить клиент каждому не нужно: браузера достаточно, приложения для Windows и Android — по желанию.</span></li>
+            <li><strong>Проверьте звук и экран</strong><span>Перед первой рабочей встречей убедитесь, что демонстрация и микрофон работают на нужных устройствах.</span></li>
+          </ol>
+        </section>
+
+        <section class="section" aria-labelledby="honest-title">
+          <div class="note">
+            <h2 id="honest-title">Чего здесь нет</h2>
+            <p>Нет записи встреч, SSO, корпоративных ролей и журнала действий. Сквозное шифрование покрывает личную переписку, но не группы и не звонки. Самостоятельного развёртывания на своём сервере тоже нет — открыт только медиасервер TarnMedia, через который идут голос и видео. Проект в ранней бете, и решения, где цена ошибки высока, стоит принимать с этим знанием.</p>
+          </div>
+        </section>
+
+        <section class="section" aria-labelledby="faq-title">
+          <h2 id="faq-title">Частые вопросы</h2>
+          <div class="faq">
+            <details>
+              <summary>Что именно зашифровано сквозным шифрованием?</summary>
+              <p>Личная переписка между двумя людьми, включая вложения. Групповые чаты, обсуждения сообществ и звонки сквозным шифрованием не защищены — состояние шифрования видно прямо в интерфейсе, без обещаний, которых система не выполняет.</p>
+            </details>
+            <details>
+              <summary>Можно ли развернуть TarnVeil на своём сервере?</summary>
+              <p>Полного самостоятельного развёртывания сейчас нет: приложение работает на сервере проекта. Открыт медиасервер TarnMedia, через который идут голос и видео, — он опубликован под Apache-2.0, как и модель шумоподавления.</p>
+            </details>
+            <details>
+              <summary>Видно ли, с каких устройств открыт мой аккаунт?</summary>
+              <p>Да. В настройках есть список активных сессий, любую из них можно завершить. О входе с нового устройства приходит оповещение.</p>
+            </details>
+            <details>
+              <summary>Подходит ли это для большой компании?</summary>
+              <p>Нет. TarnVeil рассчитан на небольшие команды и находится в ранней бете: здесь нет ролей корпоративного уровня, аудита действий, SSO и записи встреч.</p>
+            </details>
+          </div>
+        </section>
+
+        <section class="section" aria-labelledby="related-title">
+          <h2 id="related-title">Дальше</h2>
+          <nav class="related" aria-label="Связанные страницы">
+            <a href="/voice-and-video.html">Голосовые комнаты и видеозвонки →</a>
+            <a href="/privacy.html">Как обрабатываются данные →</a>
+            <a href="/for-study.html">Для учебных и хобби-групп →</a>
+          </nav>
+        </section>
+      </main>
+      <footer class="site-footer"><div class="footer-links"><a href="/">Веб-версия</a><a href="/about.html">О TarnVeil</a><a href="/privacy.html">Конфиденциальность</a></div><span>© 2026 TarnVeil</span></footer>
+    </div>
+  </body>
+</html>

@@ -68,11 +68,29 @@
       .button { display: inline-flex; align-items: center; justify-content: center; padding: 12px 18px; border-radius: 10px; background: #6b4ed6; color: #fff; font-weight: 700; text-decoration: none; }
       .button.secondary { border: 1px solid var(--line); background: var(--card); }
       .features { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 64px; }
-      .feature { padding: 26px; border: 1px solid var(--line); border-radius: 16px; background: rgba(32,32,32,.86); }
+      /* Карточка целиком кликабельна: ссылка растягивается на весь прямоугольник
+         через ::after. Подсвечивать на наведении то, по чему нельзя нажать, —
+         обещание, которого разметка не выполняет. Растянутый псевдоэлемент, а не
+         обёртка-ссылка вокруг заголовка и абзаца: так текст ссылки остаётся
+         заголовком, а не заголовком с абзацем впридачу.
+         Значения те же, что у карточек на экране входа (index.css, .auth-features). */
+      .feature { position: relative; padding: 26px; border: 1px solid var(--line); border-radius: 16px; background: rgba(32,32,32,.86); transition: border-color 120ms ease, background-color 120ms ease, transform 120ms ease; }
       .feature h2 { margin: 0 0 8px; font-size: 22px; }
       .feature h2 a { text-decoration: none; }
-      .feature h2 a:hover, .feature h2 a:focus-visible { color: var(--accent); }
+      .feature h2 a::after { content: ""; position: absolute; inset: 0; border-radius: 16px; }
       .feature p { margin: 0; color: var(--muted); }
+      /* Только там, где указатель настоящий: на тач-экране :hover залипает после
+         касания, и карточка осталась бы подсвеченной до следующего тапа. */
+      @media (hover: hover) {
+        .feature:hover { border-color: rgba(169,152,255,.5); background: rgba(41,38,58,.86); transform: translateY(-1px); }
+        .feature:hover h2 a { color: var(--accent); }
+      }
+      .feature:focus-within { border-color: rgba(169,152,255,.5); }
+      /* Обводка у карточки, а не у ссылки: у растянутой ссылки прямоугольник фокуса
+         схлопнут в строку заголовка, а нажимается вся карточка. */
+      .feature h2 a:focus-visible { outline: none; }
+      .feature:has(a:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+      @media (prefers-reduced-motion: reduce) { .feature { transition: none; } .feature:hover { transform: none; } }
       .platforms { margin-top: 64px; padding: 30px; border: 1px solid var(--line); border-radius: 16px; background: rgba(107,78,214,.1); }
       .platforms h2 { margin: 0 0 10px; }
       .platforms p { margin: 0; color: var(--muted); }
@@ -110,13 +128,20 @@
           <article class="feature"><h2><a href="/communities.html">Сообщества и обсуждения →</a></h2><p>Создавайте пространства по интересам, публикуйте обсуждения, назначайте роли, настраивайте правила и модерируйте участников.</p></article>
           <article class="feature"><h2><a href="/voice-and-video.html">Голосовые комнаты и видеозвонки →</a></h2><p>Созванивайтесь с друзьями и участниками сообществ, включайте видео и используйте пространственные аудиокомнаты.</p></article>
           <article class="feature"><h2><a href="/privacy.html">Приватность и контроль →</a></h2><p>Управляйте настройками аккаунта и уведомлений. Личные переписки поддерживают сквозное шифрование на совместимых клиентах.</p></article>
+          <article class="feature"><h2><a href="/keyboard-noise-demo.html">Шумоподавление щелчков →</a></h2><p>Собственная нейросетевая модель убирает клацанье клавиатуры и мыши прямо на вашем устройстве. Послушайте одну и ту же запись до и после обработки.</p></article>
+        </section>
+        <section class="features" aria-label="Кому подойдёт TarnVeil">
+          <article class="feature"><h2><a href="/for-gamers.html">Игровым командам →</a></h2><p>Постоянные голосовые комнаты, вход по ссылке без регистрации и шумодав против механической клавиатуры.</p></article>
+          <article class="feature"><h2><a href="/for-streamers.html">Стримерам →</a></h2><p>Чтобы клацанье не уходило в эфир, а соведущие подключались из браузера без установки клиента.</p></article>
+          <article class="feature"><h2><a href="/for-study.html">Учебным и хобби-группам →</a></h2><p>Ссылка вместо инструкции по установке, обсуждения по темам и события с напоминанием о занятии.</p></article>
+          <article class="feature"><h2><a href="/for-teams.html">Небольшим командам →</a></h2><p>Рабочие созвоны с демонстрацией экрана, обсуждения по проектам и шифрованная личная переписка.</p></article>
         </section>
         <section class="platforms">
           <h2>TarnVeil работает на ваших устройствах</h2>
           <p>Веб-версия не требует установки. Для постоянного использования доступны отдельные приложения для Windows и Android.</p>
         </section>
       </main>
-      <footer><a href="/">Веб-версия</a><a href="/web-messenger.html">Веб-мессенджер</a><a href="/communities.html">Сообщества</a><a href="/voice-and-video.html">Звонки</a><a href="/privacy.html">Политика конфиденциальности</a><span>© 2026 TarnVeil</span></footer>
+      <footer><a href="/">Веб-версия</a><a href="/web-messenger.html">Веб-мессенджер</a><a href="/communities.html">Сообщества</a><a href="/voice-and-video.html">Звонки</a><a href="/keyboard-noise-demo.html">Шумодав</a><a href="/privacy.html">Политика конфиденциальности</a><span>© 2026 TarnVeil</span></footer>
     </div>
     <script>
       // Хэш установщика показываем из манифеста обновлений — единый источник правды,

@@ -234,6 +234,119 @@ h3 { margin: 0 0 8px; font-size: 20px; line-height: 1.3; }
 .related a:hover,
 .related a:focus-visible { border-color: rgba(169, 152, 255, 0.5); }
 
+/* Сравнение звука «до/после». Три дорожки играют одновременно и переключаются
+   громкостью, поэтому разница слышна без потери места в записи. */
+.ab {
+  padding: 24px;
+  border: 1px solid rgba(169, 152, 255, 0.26);
+  border-radius: 18px;
+  background: rgba(107, 78, 214, 0.11);
+}
+
+.ab-tracks {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0 0 18px;
+}
+
+.ab-track {
+  display: block;
+  padding: 15px 16px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--card);
+  color: var(--muted);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ab-track b { display: block; margin-bottom: 3px; color: var(--text); font-size: 16px; }
+.ab-track span { font-size: 14px; }
+
+.ab-track[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: rgba(169, 152, 255, 0.14);
+}
+
+.ab-controls { display: flex; align-items: center; gap: 14px; }
+
+.ab-play {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 54px;
+  height: 54px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent-strong);
+  color: #fff;
+  cursor: pointer;
+}
+
+.ab-play svg { width: 22px; height: 22px; fill: currentColor; }
+
+.ab-timeline {
+  position: relative;
+  flex: 1 1 auto;
+  height: 8px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.ab-progress { display: block; width: 0; height: 100%; background: var(--accent); }
+
+.ab-time { flex: 0 0 auto; color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+
+.ab-hint { margin: 16px 0 0; color: var(--muted); font-size: 14px; }
+
+.ab-status { margin: 12px 0 0; color: var(--accent); font-size: 14px; }
+
+.metrics {
+  width: 100%;
+  margin-top: 8px;
+  border-collapse: collapse;
+  font-size: 15px;
+}
+
+.metrics caption { margin-bottom: 14px; color: var(--muted); font-size: 15px; text-align: left; }
+.metrics th, .metrics td { padding: 13px 14px; border-bottom: 1px solid var(--line); text-align: left; }
+.metrics thead th { color: var(--muted); font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; }
+.metrics tbody th { font-weight: 600; }
+.metrics td { color: var(--muted); font-variant-numeric: tabular-nums; }
+.metrics .gain { color: var(--accent); font-weight: 700; }
+.metrics-note { max-width: 760px; margin: 16px 0 0; color: var(--muted); font-size: 14px; }
+
+.faq { display: grid; gap: 10px; }
+
+.faq details {
+  padding: 18px 22px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+}
+
+.faq summary { cursor: pointer; font-size: 18px; font-weight: 700; }
+.faq summary::marker { color: var(--accent); }
+.faq details p { margin: 12px 0 0; color: var(--muted); }
+.faq details p:last-child { margin-bottom: 0; }
+
+.lang-switch { display: inline-flex; gap: 6px; margin-left: 4px; }
+
+.lang-switch a {
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 13px;
+  text-decoration: none;
+}
+
+.lang-switch a[aria-current="page"] { border-color: var(--accent); color: var(--text); }
+
 .site-footer {
   display: flex;
   align-items: center;
@@ -261,4 +374,13 @@ h3 { margin: 0 0 8px; font-size: 20px; line-height: 1.3; }
   .card-grid, .related { grid-template-columns: 1fr; }
   .button { width: 100%; }
   .site-footer { align-items: flex-start; flex-direction: column; }
+  .ab { padding: 18px; }
+  .ab-tracks { grid-template-columns: 1fr; }
+  /* Таблица измерений уезжает вбок на узком экране, а не ломает страницу. */
+  .metrics-scroll { overflow-x: auto; }
+  .metrics { min-width: 460px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
 }

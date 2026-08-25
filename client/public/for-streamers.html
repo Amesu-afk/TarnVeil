@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Как убрать клацанье клавиатуры и мыши из микрофона на стриме: нейросетевой шумодав TarnVeil, комната для соведущих и демонстрация экрана прямо в браузере." />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
+    <meta name="theme-color" content="#181818" />
+    <link rel="canonical" href="https://tarnveil.ru/for-streamers.html" />
+    <link rel="sitemap" type="application/xml" title="Sitemap" href="/sitemap.xml" />
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="stylesheet" href="/product-pages.css" />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="ru_RU" />
+    <meta property="og:site_name" content="TarnVeil" />
+    <meta property="og:title" content="Чистый звук на стриме — TarnVeil" />
+    <meta property="og:description" content="Щелчки клавиатуры и мыши не уходят в эфир, соведущие подключаются по ссылке без установки." />
+    <meta property="og:url" content="https://tarnveil.ru/for-streamers.html" />
+    <meta property="og:image" content="https://tarnveil.ru/og-cover.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Шумоподавление для стрима в TarnVeil" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Чистый звук на стриме — TarnVeil" />
+    <meta name="twitter:description" content="Нейросетевой шумодав против клацанья клавиатуры и комната для соведущих в браузере." />
+    <meta name="twitter:image" content="https://tarnveil.ru/og-cover.png" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebPage",
+            "@id": "https://tarnveil.ru/for-streamers.html#page",
+            "url": "https://tarnveil.ru/for-streamers.html",
+            "name": "Чистый звук на стриме — TarnVeil",
+            "description": "Шумоподавление щелчков и комната для соведущих для тех, кто ведёт трансляции.",
+            "inLanguage": "ru-RU",
+            "isPartOf": { "@id": "https://tarnveil.ru/#website" },
+            "about": { "@id": "https://tarnveil.ru/#application" }
+          },
+          {
+            "@type": "BreadcrumbList",
+            "itemListElement": [
+              { "@type": "ListItem", "position": 1, "name": "TarnVeil", "item": "https://tarnveil.ru/" },
+              { "@type": "ListItem", "position": 2, "name": "Для стримеров", "item": "https://tarnveil.ru/for-streamers.html" }
+            ]
+          },
+          {
+            "@type": "FAQPage",
+            "@id": "https://tarnveil.ru/for-streamers.html#faq",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "Как убрать звук клавиатуры из микрофона на стриме?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Обычные шумодавы вычитают постоянный шум и не успевают за щелчком длиной в единицы миллисекунд. В TarnVeil щелчками занимается отдельная нейросетевая модель: на демонстрационной записи типичное нажатие в паузе тише на 54 дБ, поверх речи — на 9,7 дБ, у худшей десятой части нажатий выигрыш падает до 22 дБ в паузах и почти исчезает поверх речи, уровень речи не меняется."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Можно ли вывести звук TarnVeil в OBS?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "TarnVeil не отдаёт отдельную звуковую дорожку в OBS. Он ведёт себя как обычный источник звука на компьютере, поэтому в трансляцию попадает так же, как любой другой голосовой чат — через захват звука приложения или системы средствами самой OBS."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Обрабатывается ли мой голос на чужом сервере?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Нет. Шумоподавление выполняется на вашем устройстве, в браузере, до отправки звука кому-либо."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Есть ли запись разговора?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Нет, TarnVeil ничего не записывает. Запись остаётся задачей вашего стримингового софта."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
+    <title>Убрать звук клавиатуры из микрофона на стриме | TarnVeil</title>
+  </head>
+  <body>
+    <div class="wrap">
+      <header class="site-header">
+        <a class="brand" href="/"><img src="/logo-ghost.svg" alt="" />TarnVeil</a>
+        <nav class="site-nav" aria-label="Разделы сайта">
+          <a href="/web-messenger.html">Веб-мессенджер</a>
+          <a href="/communities.html">Сообщества</a>
+          <a href="/voice-and-video.html">Звонки</a>
+          <a href="/keyboard-noise-demo.html">Шумодав</a>
+          <a class="open" href="/?source=for-streamers">Открыть TarnVeil</a>
+        </nav>
+      </header>
+      <main>
+        <nav class="breadcrumbs" aria-label="Хлебные крошки"><a href="/">Главная</a><span>›</span><span>Для стримеров</span></nav>
+
+        <section class="hero">
+          <p class="eyebrow">Для стримеров</p>
+          <h1>Чтобы клацанье клавиатуры не уходило в эфир</h1>
+          <p class="lead">Микрофон стоит на том же столе, по которому вы стучите, — поэтому зрителю механика слышна отчётливее, чем вам. Обычное шумоподавление её не берёт: щелчок слишком короткий. В TarnVeil за него отвечает отдельная модель, и её работу можно послушать прямо сейчас.</p>
+          <div class="actions">
+            <a class="button" href="/keyboard-noise-demo.html">Послушать до и после</a>
+            <a class="button secondary" href="/?source=for-streamers">Открыть TarnVeil</a>
+          </div>
+        </section>
+
+        <section class="section" aria-labelledby="why-title">
+          <h2 id="why-title">Что это даёт в эфире</h2>
+          <div class="card-grid">
+            <article class="card">
+              <h3>Щелчки тише, голос прежний</h3>
+              <p>На демонстрационной записи типичное нажатие в паузе между словами становится тише на 54 дБ, а поверх речи — на 9,7 дБ; у худшей десятой части нажатий выигрыш падает до 22 дБ в паузах и почти исчезает поверх речи. Средний уровень самой речи при этом меняется на 0,1 дБ, то есть на слух остаётся тем же.</p>
+            </article>
+            <article class="card">
+              <h3>Обработка на вашей машине</h3>
+              <p>Модель считается в браузере, в отдельном потоке. Звук не отправляется ни на какой сервер обработки — ни ваш, ни чужой.</p>
+            </article>
+            <article class="card">
+              <h3>Соведущие заходят по ссылке</h3>
+              <p>Гостю не нужно ставить клиент и регистрироваться, чтобы попасть в разговор. Это заметно упрощает совместные эфиры со случайными гостями.</p>
+            </article>
+            <article class="card">
+              <h3>Демонстрация экрана в той же комнате</h3>
+              <p>Показать сцену, настройки или игру можно, не собирая отдельный созвон: экран, голос и чат живут в одной комнате.</p>
+            </article>
+          </div>
+        </section>
+
+        <section class="section" aria-labelledby="start-title">
+          <h2 id="start-title">Перед эфиром</h2>
+          <ol class="steps">
+            <li><strong>Включите шумоподавление</strong><span>Режим обработки микрофона выбирается в настройках звука TarnVeil.</span></li>
+            <li><strong>Проверьте себя на записи</strong><span>Постучите по клавиатуре и послушайте, как это слышит собеседник, до начала трансляции.</span></li>
+            <li><strong>Позовите соведущих</strong><span>Отправьте ссылку-приглашение: гость заходит без регистрации, с телефона тоже.</span></li>
+          </ol>
+        </section>
+
+        <section class="section" aria-labelledby="honest-title">
+          <div class="note">
+            <h2 id="honest-title">Что стоит знать заранее</h2>
+            <p>TarnVeil — не стриминговый софт: он не пишет запись, не отдаёт отдельную дорожку в OBS и не заменяет ваш звуковой пульт. Он делает одно — чистит микрофон и держит разговор. Клавиатура, слышная через комнату, подавляется примерно на 1,5 дБ хуже, чем та же клавиатура рядом с микрофоном. Проект в ранней бете: перед эфиром проверьте звук на своих устройствах.</p>
+          </div>
+        </section>
+
+        <section class="section" aria-labelledby="faq-title">
+          <h2 id="faq-title">Частые вопросы</h2>
+          <div class="faq">
+            <details>
+              <summary>Как убрать звук клавиатуры из микрофона на стриме?</summary>
+              <p>Обычные шумодавы вычитают постоянный шум и не успевают за щелчком длиной в единицы миллисекунд. В TarnVeil щелчками занимается отдельная нейросетевая модель: на демонстрационной записи типичное нажатие в паузе тише на 54 дБ, поверх речи — на 9,7 дБ, у худшей десятой части нажатий выигрыш падает до 22 дБ в паузах и почти исчезает поверх речи, уровень речи не меняется. <a href="/keyboard-noise-demo.html">Сравнение до и после</a>.</p>
+            </details>
+            <details>
+              <summary>Можно ли вывести звук TarnVeil в OBS?</summary>
+              <p>TarnVeil не отдаёт отдельную звуковую дорожку в OBS. Он ведёт себя как обычный источник звука на компьютере, поэтому в трансляцию попадает так же, как любой другой голосовой чат — через захват звука приложения или системы средствами самой OBS.</p>
+            </details>
+            <details>
+              <summary>Обрабатывается ли мой голос на чужом сервере?</summary>
+              <p>Нет. Шумоподавление выполняется на вашем устройстве, в браузере, до отправки звука кому-либо.</p>
+            </details>
+            <details>
+              <summary>Есть ли запись разговора?</summary>
+              <p>Нет, TarnVeil ничего не записывает. Запись остаётся задачей вашего стримингового софта.</p>
+            </details>
+          </div>
+        </section>
+
+        <section class="section" aria-labelledby="related-title">
+          <h2 id="related-title">Дальше</h2>
+          <nav class="related" aria-label="Связанные страницы">
+            <a href="/keyboard-noise-demo.html">Демонстрация шумодава →</a>
+            <a href="/for-gamers.html">Голосовой чат для игровой команды →</a>
+            <a href="/voice-and-video.html">Голос, видео и демонстрация экрана →</a>
+          </nav>
+        </section>
+      </main>
+      <footer class="site-footer"><div class="footer-links"><a href="/">Веб-версия</a><a href="/about.html">О TarnVeil</a><a href="/privacy.html">Конфиденциальность</a></div><span>© 2026 TarnVeil</span></footer>
+    </div>
+  </body>
+</html>
