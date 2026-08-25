@@ -1,22 +1,29 @@
 import type { FastifyInstance } from 'fastify'
 import { prisma } from '../lib/prisma'
-import { emitToUser } from '../lib/realtime'
+import { emitToUser, endCallsBetween } from '../lib/realtime'
 import { purgeDmConversation } from '../lib/dmCleanup'
 import { requireActiveUser } from '../lib/requireActiveUser'
 import { userCardSelect } from '../lib/userSelect'
+import { blockedIdsFor } from '../lib/blocks'
 
 
 export async function blocksRoutes(app: FastifyInstance) {
-  // Список заблокированных мной пользователей
+  // Список заблокированных мной пользователей — для экрана «Приватность».
+  // Плюс `ids`: те, с кем блокировка есть в ЛЮБУЮ сторону. Карточки тех, кто закрылся
+  // от нас, показывать негде и незачем, а вот знать их id клиенту нужно — иначе
+  // индикатор непрочитанного зажигался бы от постов, которых он не покажет.
   app.get('/blocks', async (request, reply) => {
     const user = await requireActiveUser(request, reply)
     if (!user) return
-    const rows = await prisma.block.findMany({
-      where: { blockerId: user.userId },
-      orderBy: { createdAt: 'desc' },
-      select: { blocked: { select: userCardSelect } }
-    })
-    return reply.send({ blocked: rows.map((r) => r.blocked) })
+    const [rows, ids] = await Promise.all([
+      prisma.block.findMany({
+        where: { blockerId: user.userId },
+        orderBy: { createdAt: 'desc' },
+        select: { blocked: { select: userCardSelect } }
+      }),
+      blockedIdsFor(user.userId)
+    ])
+    return reply.send({ blocked: rows.map((r) => r.blocked), ids })
   })
 
   // Заблокировать пользователя. Заодно убираем дружбу и заявки в обе стороны —
@@ -44,6 +51,9 @@ export async function blocksRoutes(app: FastifyInstance) {
       }
     })
     await purgeDmConversation(user.userId, userId)
+    // Идущий разговор блокировка обязана прервать сама: иначе «запретить звонки»
+    // вступает в силу только после того, как собеседник положит трубку.
+    endCallsBetween(user.userId, userId)
     emitToUser(userId, 'friend_update', {})
     emitToUser(user.userId, 'friend_update', {})
     return reply.send({ ok: true })
@@ -55,6 +65,9 @@ export async function blocksRoutes(app: FastifyInstance) {
     if (!user) return
     const { userId } = request.params as { userId: string }
     await prisma.block.deleteMany({ where: { blockerId: user.userId, blockedId: userId } })
+    // Только себе (на все свои устройства): разблокированному об этом знать неоткуда,
+    // а список блокировок на клиенте обновляется именно по этому событию.
+    emitToUser(user.userId, 'friend_update', {})
     return reply.send({ ok: true })
   })
 }

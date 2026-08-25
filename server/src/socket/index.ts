@@ -1,7 +1,7 @@
 import type { Server, Socket } from 'socket.io'
 import { prisma } from '../lib/prisma'
 import { verifyToken } from '../lib/auth'
-import { setIO, setRealtimeVoiceHandlers } from '../lib/realtime'
+import { setIO, setRealtimeCallHandler, setRealtimeVoiceHandlers } from '../lib/realtime'
 import { banActive } from '../lib/ban'
 import type { RegisterEvent, SocketContext, SocketUser } from './context'
 import {
@@ -20,7 +20,7 @@ import {
 } from './mediaRooms'
 import { registerVoiceHandlers } from './voice'
 import { registerSpatialHandlers } from './spatial'
-import { cleanupCallsOnDisconnect, deliverPendingCall, registerCallHandlers } from './calls'
+import { cleanupCallsOnDisconnect, deliverPendingCall, endCallsBetween, registerCallHandlers } from './calls'
 import { registerDirectMessageHandlers } from './directMessages'
 import { registerGroupDmHandlers } from './groupDirectMessages'
 
@@ -91,6 +91,7 @@ export function setupSocket(io: Server) {
     ejectUser: (userId, serverId, channelIds) => ejectUserFromServerVoice(io, userId, serverId, channelIds),
     closeChannel: (channelId) => closeVoiceChannelState(io, channelId)
   })
+  setRealtimeCallHandler((a, b) => endCallsBetween(io, a, b))
 
   // Аутентификация сокета: клиент передаёт JWT в handshake.auth.token.
   // Заодно достаём ник для отображения из БД (в токене его нет).

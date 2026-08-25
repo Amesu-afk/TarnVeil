@@ -335,6 +335,10 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const [messageToasts, setMessageToasts] = useState<MessageToast[]>([])
   const [socket, setSocket] = useState<Socket | null>(null)
   const [favorites, setFavorites] = useState<Set<string>>(new Set())
+  // Те, с кем есть блокировка в любую сторону. Их содержимое сервер и так не отдаёт;
+  // клиенту список нужен для событий, которые содержимого не несут, — прежде всего
+  // discussion_activity, зажигающий непрочитанное в обсуждении, куда идти незачем.
+  const [blockedIds, setBlockedIds] = useState<Set<string>>(new Set())
   const [announcements, setAnnouncements] = useState<Announcement[]>([])
   // «До какого момента я это уже видел» — курсор с сервера (User.announcementsSeenAt),
   // синхронизирован между устройствами. 0 = ни разу не открывал (см. loadAnnouncements).
@@ -368,10 +372,23 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   // переименованный контакт приходил бы под старым.
   const nameOfRef = useRef<NameOf>(() => 'Пользователь')
 
+  // Обработчики сокета подписываются ОДИН раз — читают список блокировок через ref
+  // по той же причине, что и nameOf выше.
+  const blockedIdsRef = useRef<Set<string>>(new Set())
+  blockedIdsRef.current = blockedIds
+
   const loadFriends = useCallback(async () => {
     try {
       const d = await api.listFriends(token)
       setFriends(d.friends)
+    } catch {
+      /* игнор */
+    }
+  }, [token])
+  const loadBlocks = useCallback(async () => {
+    try {
+      const d = await api.listBlocks(token)
+      setBlockedIds(new Set<string>(d.ids || []))
     } catch {
       /* игнор */
     }
@@ -707,6 +724,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       'discussion_activity',
       (a: { serverId: string; discussionId: string; title?: string; authorId: string }) => {
         if (!a?.discussionId || a.authorId === meId) return
+        // Пост заблокированного сервер не покажет — значит и «новое» зажигать не о чем.
+        if (blockedIdsRef.current.has(a.authorId)) return
         if (activeDiscussionRef.current === a.discussionId) return
         playNotification()
         setUnreadDiscussions((prev) => {
@@ -748,6 +767,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     sock.on('friend_update', () => {
       loadFriends()
       loadRequests()
+      loadBlocks()
       loadConversations()
     })
 
@@ -798,6 +818,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
 
     loadFriends()
     loadRequests()
+    loadBlocks()
     loadNicknames()
     loadConversations()
     loadGroupDms()
@@ -845,6 +866,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     meId,
     loadFriends,
     loadRequests,
+    loadBlocks,
     loadNicknames,
     loadConversations,
     loadGroupDms,

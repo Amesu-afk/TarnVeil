@@ -6,6 +6,7 @@ import { requireActiveUser } from '../lib/requireActiveUser'
 import { acceptUploadUrl } from '../lib/attachment'
 import { groupDmMessageInclude, groupDmMessageOutput } from '../lib/groupDmMessage'
 import { userCardSelect } from '../lib/userSelect'
+import { anyBlockBetween, blockedIdsFor } from '../lib/blocks'
 
 
 async function isGroupMember(groupId: string, userId: string) {
@@ -20,6 +21,12 @@ export async function groupDmRoutes(app: FastifyInstance) {
     const user = await requireActiveUser(request, reply)
     if (!user) return
 
+    // Сообщения заблокированных не видны нигде, включая превью в списке диалогов
+    // и счётчик непрочитанного: иначе блок оставлял бы след — «1 новое» от того,
+    // кого не видно, и открытая группа, в которой ничего не изменилось.
+    const blockedIds = await blockedIdsFor(user.userId)
+    const visibleSender = blockedIds.length > 0 ? { senderId: { notIn: blockedIds } } : {}
+
     const memberships = await prisma.groupDmMember.findMany({
       where: { userId: user.userId },
       include: {
@@ -28,6 +35,7 @@ export async function groupDmRoutes(app: FastifyInstance) {
             members: { orderBy: { joinedAt: 'asc' }, include: { user: { select: userCardSelect } } },
             messages: {
               take: 1,
+              where: visibleSender,
               orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
               include: groupDmMessageInclude
             }
@@ -43,7 +51,7 @@ export async function groupDmRoutes(app: FastifyInstance) {
         const unreadCount = await prisma.groupDmMessage.count({
           where: {
             groupId: group.id,
-            senderId: { not: user.userId },
+            senderId: blockedIds.length > 0 ? { not: user.userId, notIn: blockedIds } : { not: user.userId },
             createdAt: { gt: membership.lastReadAt }
           }
         })
@@ -84,6 +92,9 @@ export async function groupDmRoutes(app: FastifyInstance) {
       }
     })
     if (friendships !== selected.length) return reply.code(403).send({ error: 'В группу можно добавить только друзей' })
+    // Дружба с создателем не значит, что выбранные переносят друг друга.
+    if (await anyBlockBetween([user.userId, ...selected], [user.userId, ...selected]))
+      return reply.code(403).send({ error: 'Нельзя собрать группу из тех, кто заблокировал друг друга' })
 
     const group = await prisma.groupDm.create({
       data: {
@@ -126,10 +137,16 @@ export async function groupDmRoutes(app: FastifyInstance) {
       if (!cursor || cursor.groupId !== groupId) return reply.code(400).send({ error: 'Некорректный курсор истории' })
     }
 
+    // Фильтруем в запросе, а не после выборки: страница обязана содержать `limit`
+    // ВИДИМЫХ сообщений, иначе прокрутка вверх упиралась бы в полупустые страницы,
+    // а `hasMore` врал бы там, где вся страница целиком от заблокированного.
+    const blockedIds = await blockedIdsFor(user.userId)
+
     const rows = await prisma.groupDmMessage.findMany({
-      where: { 
+      where: {
         groupId,
-        createdAt: { gte: member.joinedAt }
+        createdAt: { gte: member.joinedAt },
+        ...(blockedIds.length > 0 ? { senderId: { notIn: blockedIds } } : {})
       },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
@@ -247,6 +264,12 @@ export async function groupDmRoutes(app: FastifyInstance) {
         }
       })
       if (friendships !== toAdd.length) return reply.code(403).send({ error: 'В группу можно добавить только друзей' })
+      // Добавить в группу того, кого кто-то из участников заблокировал (или кто
+      // заблокировал их), значит посадить обоих в комнату, где каждый видит пустоту
+      // вместо собеседника, — блокировка перестала бы что-либо значить.
+      const members = group.members.map((m) => m.userId)
+      if (await anyBlockBetween([...members, ...toAdd], [...members, ...toAdd]))
+        return reply.code(403).send({ error: 'В группе есть участник, с которым он в блокировке' })
 
       await prisma.groupDmMember.createMany({
         data: toAdd.map(id => ({ groupId, userId: id }))

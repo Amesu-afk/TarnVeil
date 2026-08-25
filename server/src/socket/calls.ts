@@ -1,5 +1,5 @@
 import type { Server, Socket } from 'socket.io'
-import { areFriends } from '../lib/friendship'
+import { canContact } from '../lib/friendship'
 import { sendPushToUser, hasPushTarget } from '../lib/push'
 import { recordMissedCall } from '../lib/missedCall'
 import { grantCallAccess, revokeCallAccess, revokeCallRoom } from '../lib/callGrants'
@@ -173,7 +173,7 @@ export function registerCallHandlers({ io, socket, user, displayName, on }: Sock
     const toUserId = p?.toUserId
     const existingRoom = p?.room
     if (!toUserId || toUserId === user.userId) return
-    if (!(await areFriends(user.userId, toUserId))) return // звать можно только своих друзей
+    if (!(await canContact(user.userId, toUserId))) return // звать можно только своих друзей
 
     const callersCall = Array.from(activeCalls.values()).find((call) => call.participants.has(user.userId))
     let room = dmRoom(user.userId, toUserId)
@@ -304,7 +304,7 @@ export function registerCallHandlers({ io, socket, user, displayName, on }: Sock
       room = dmRoom(user.userId, toUserId)
     }
     if (!room.startsWith('dmcall:')) return reply({ ok: false, reason: 'bad_room' })
-    if (!(await areFriends(user.userId, toUserId))) return reply({ ok: false, reason: 'not_friends' })
+    if (!(await canContact(user.userId, toUserId))) return reply({ ok: false, reason: 'not_friends' })
 
     const call = activeCalls.get(room)
     // Приглашения уже нет — значит трубку взяли раньше (на другом устройстве) или
@@ -331,8 +331,11 @@ export function registerCallHandlers({ io, socket, user, displayName, on }: Sock
     const toUserId = p?.toUserId
     const room = p?.room || (toUserId ? dmRoom(user.userId, toUserId) : undefined)
     if (!toUserId || !room) return
-    if (!(await areFriends(user.userId, toUserId))) return
 
+    // Отказ НЕ проверяет дружбу и блок намеренно: право сбросить даёт само приглашение
+    // (проверка ниже), а не отношения. Блокировка стирает дружбу мгновенно — заблокируй
+    // звонящего, пока телефон звонит, и с проверкой отношений трубку стало бы не сбросить:
+    // плашка входящего висела бы до таймаута у обоих.
     const call = activeCalls.get(room)
     if (!call || call.invites.get(user.userId) !== toUserId) return
 
@@ -345,8 +348,9 @@ export function registerCallHandlers({ io, socket, user, displayName, on }: Sock
     const toUserId = p?.toUserId
     const room = p?.room || (toUserId ? dmRoom(user.userId, toUserId) : undefined)
     if (!toUserId || !room) return
-    if (!(await areFriends(user.userId, toUserId))) return
 
+    // Отмена, как и отказ, авторизуется состоянием звонка, а не отношениями:
+    // отменить можно только свой же звонок, в котором ты участник с этого сокета.
     const call = activeCalls.get(room)
     if (!call || !call.participants.has(user.userId) || !call.sockets.has(socket.id)) return
 
@@ -384,6 +388,41 @@ export function registerCallHandlers({ io, socket, user, displayName, on }: Sock
     socket.leave(`call:${call.room}`)
     handleParticipantLeft(io, socket, call, user.userId, user.username)
   })
+}
+
+// Прервать всё, что связывает этих двоих по звонкам: и активный разговор, и ещё
+// звонящее приглашение. Зовётся из блокировки — «запретить звонки» обязано работать
+// и в момент, когда звонок уже идёт, иначе блок вступает в силу только после того,
+// как собеседник сам положит трубку.
+export function endCallsBetween(io: Server, a: string, b: string): void {
+  for (const call of Array.from(activeCalls.values())) {
+    const bothIn = call.participants.has(a) && call.participants.has(b)
+    const inviteAtoB = call.invites.get(b) === a
+    const inviteBtoA = call.invites.get(a) === b
+
+    if (inviteAtoB || inviteBtoA) {
+      const inviteeId = inviteAtoB ? b : a
+      const inviterId = inviteAtoB ? a : b
+      clearCallInvite(call, inviteeId)
+      io.to(`user:${inviteeId}`).emit('call_canceled', { from: inviterId, room: call.room })
+      if (call.participants.size <= 1 && call.invites.size === 0) {
+        closeCall(io, call, inviterId, false)
+        continue
+      }
+    }
+
+    // Выводим из разговора того, кто заблокировал: в разговоре вдвоём это закроет
+    // звонок целиком (общий хвост handleParticipantLeft увидит, что остался один),
+    // а в групповом остальных участников чужая блокировка не касается.
+    if (bothIn) {
+      for (const socketId of Array.from(call.sockets)) {
+        const socket = io.sockets.sockets.get(socketId)
+        if (!socket || socket.data.user?.userId !== a) continue
+        socket.leave(`call:${call.room}`)
+        handleParticipantLeft(io, socket, call, a, socket.data.user?.username)
+      }
+    }
+  }
 }
 
 // Личный звонок и голосовая комната делят один микрофон: быть в обоих сразу нельзя.

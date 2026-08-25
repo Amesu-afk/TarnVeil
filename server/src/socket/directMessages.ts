@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client'
 import { prisma } from '../lib/prisma'
-import { areFriends } from '../lib/friendship'
+import { canContact } from '../lib/friendship'
 import { sendPushToUser } from '../lib/push'
 import { decryptDM, encryptDM } from '../lib/dmCrypto'
 import { sanitizeAttachment, type Attachment } from '../lib/attachment'
@@ -95,7 +95,7 @@ export function registerDirectMessageHandlers({ io, user, displayName, on }: Soc
       if ((!content && !attachment) || !recipientId || content.length > maxLen || recipientId === user.userId)
         return fail('Некорректное сообщение')
 
-      if (!(await areFriends(user.userId, recipientId))) return fail('Личные сообщения доступны только друзьям')
+      if (!(await canContact(user.userId, recipientId))) return fail('Личные сообщения доступны только друзьям')
 
       const existing = clientId
         ? await prisma.directMessage.findUnique({
@@ -280,7 +280,7 @@ export function registerDirectMessageHandlers({ io, user, displayName, on }: Soc
   // «Печатает…» в личке (эфемерно, ничего не храним).
   on('dm_typing', async (p?: { toUserId?: string }) => {
     const toUserId = p?.toUserId
-    if (!toUserId || !(await areFriends(user.userId, toUserId))) return
+    if (!toUserId || !(await canContact(user.userId, toUserId))) return
     io.to(`user:${toUserId}`).emit('dm_typing', { fromUserId: user.userId, name: displayName })
   })
 }

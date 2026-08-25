@@ -5,6 +5,7 @@ import type { Server } from 'socket.io'
 let io: Server | null = null
 let ejectServerVoice: ((userId: string, serverId: string, channelIds: string[]) => void) | null = null
 let closeChannelVoice: ((channelId: string) => void) | null = null
+let callEnder: ((a: string, b: string) => void) | null = null
 
 export function setIO(server: Server) {
   io = server
@@ -16,6 +17,16 @@ export function setRealtimeVoiceHandlers(handlers: {
 }) {
   ejectServerVoice = handlers.ejectUser
   closeChannelVoice = handlers.closeChannel
+}
+
+// Прервать звонки между двумя пользователями. Обработчик живёт в socket/calls.ts
+// (там состояние звонков), а зовёт его обычный HTTP-роут блокировки.
+export function setRealtimeCallHandler(fn: (a: string, b: string) => void) {
+  callEnder = fn
+}
+
+export function endCallsBetween(a: string, b: string) {
+  callEnder?.(a, b)
 }
 
 // Счётчики «кто сейчас на связи» для админ-дашборда. Провайдера кладёт setupSocket:

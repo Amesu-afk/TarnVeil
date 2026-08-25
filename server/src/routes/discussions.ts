@@ -9,6 +9,7 @@ import { summarizeReactions } from '../lib/reactions'
 import { sanitizeAttachment } from '../lib/attachment'
 import { requireActiveUser } from '../lib/requireActiveUser'
 import { userCardSelect } from '../lib/userSelect'
+import { blockedIdsFor } from '../lib/blocks'
 
 // Поля вложения поста — общий select, чтобы не дублировать
 const POST_ATTACH = { attachmentUrl: true, attachmentName: true, attachmentType: true, attachmentSize: true }
@@ -50,9 +51,13 @@ export async function discussionsRoutes(app: FastifyInstance) {
         updatedAt: true,
         author: { select: userCardSelect },
         _count: { select: { posts: true } },
-        posts: { orderBy: { createdAt: 'asc' }, take: 1, select: { content: true } }
+        posts: { orderBy: { createdAt: 'asc' }, take: 1, select: { content: true, authorId: true } }
       }
     })
+    // Превью — это первый пост, то есть тело темы. От заблокированного оно не
+    // показывается: тема в списке остаётся (её видят все), но читать его текст,
+    // пусть и в одну строку, — ровно то, от чего человек закрылся.
+    const blockedIds = new Set(await blockedIdsFor(user.userId))
     return reply.send({
       discussions: rows.map((d) => ({
         id: d.id,
@@ -63,7 +68,7 @@ export async function discussionsRoutes(app: FastifyInstance) {
         updatedAt: d.updatedAt,
         author: d.author,
         posts: d._count.posts,
-        preview: d.posts[0]?.content || ''
+        preview: d.posts[0] && !blockedIds.has(d.posts[0].authorId) ? d.posts[0].content : ''
       }))
     })
   })
@@ -138,6 +143,25 @@ export async function discussionsRoutes(app: FastifyInstance) {
     if (!d) return reply.code(404).send({ error: 'Не найдено' })
     if (!(await canAccess(user.userId, d.serverId, isAdmin(user)))) return reply.code(403).send({ error: 'Нет доступа' })
 
+    // Посты заблокированных не отдаём вовсе. Ответы ОСТАЛЬНЫХ на скрытый пост
+    // при этом не пропадают: они перецепляются к ближайшему видимому предку —
+    // иначе выкинутая ветка утащила бы за собой чужие сообщения, а простое
+    // удаление узла оставило бы сирот с parentId в пустоту.
+    const blocked = new Set(await blockedIdsFor(user.userId))
+    const parentOf = new Map(d.posts.map((p) => [p.id, p.parentId]))
+    const hiddenIds = new Set(d.posts.filter((p) => blocked.has(p.author.id)).map((p) => p.id))
+    const visibleParent = (parentId: string | null): string | null => {
+      let current = parentId
+      const seen = new Set<string>()
+      while (current && hiddenIds.has(current)) {
+        if (seen.has(current)) return null // защита от цикла в данных
+        seen.add(current)
+        current = parentOf.get(current) ?? null
+      }
+      return current ?? null
+    }
+    const visiblePosts = d.posts.filter((p) => !hiddenIds.has(p.id))
+
     return reply.send({
       discussion: {
         id: d.id,
@@ -148,9 +172,9 @@ export async function discussionsRoutes(app: FastifyInstance) {
         createdAt: d.createdAt,
         updatedAt: d.updatedAt,
         author: d.author,
-        posts: d.posts.map((p) => ({
+        posts: visiblePosts.map((p) => ({
           id: p.id,
-          parentId: p.parentId,
+          parentId: visibleParent(p.parentId),
           content: p.content,
           createdAt: p.createdAt,
           attachmentUrl: p.attachmentUrl,
@@ -158,7 +182,12 @@ export async function discussionsRoutes(app: FastifyInstance) {
           attachmentType: p.attachmentType,
           attachmentSize: p.attachmentSize,
           author: p.author,
-          reactions: summarizeReactions(p.reactions, user.userId)
+          // Реакции заблокированных тоже не считаются: иначе от них оставался бы след
+          // в виде счётчика, под которым не видно кто.
+          reactions: summarizeReactions(
+            blocked.size > 0 ? p.reactions.filter((r) => !blocked.has(r.userId)) : p.reactions,
+            user.userId
+          )
         }))
       }
     })
@@ -214,10 +243,14 @@ export async function discussionsRoutes(app: FastifyInstance) {
         where: { serverId: disc.serverId, userId: { in: [...mentionedIds] } },
         select: { userId: true }
       })
+      // Упоминание — единственная дорожка, по которой заблокированный мог бы дотянуться
+      // до заблокировавшего лично: и всплывашкой, и пушем с куском своего текста.
+      const blockedFromAuthor = new Set(await blockedIdsFor(user.userId))
       const authorName = (post as { author: { displayName?: string | null; username: string } }).author.displayName
         || (post as { author: { username: string } }).author.username
       for (const mem of validMembers) {
         if (mem.userId === user.userId) continue
+        if (blockedFromAuthor.has(mem.userId)) continue
         emitToUser(mem.userId, 'mention', {
           discussionId: id,
           serverId: disc.serverId,

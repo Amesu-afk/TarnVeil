@@ -1,4 +1,5 @@
 import { prisma } from '../lib/prisma'
+import { blocksWithinGroup } from '../lib/blocks'
 import { encryptDM } from '../lib/dmCrypto'
 import { sanitizeAttachment, type Attachment } from '../lib/attachment'
 import { groupDmMessageInclude, groupDmMessageOutput } from '../lib/groupDmMessage'
@@ -33,7 +34,11 @@ export function registerGroupDmHandlers({ io, user, displayName, on }: SocketCon
         data: { pinned: !current.pinned },
         include: groupDmMessageInclude
       })
+      const hidden = await blocksWithinGroup(current.group.members.map((member) => member.userId))
       for (const member of current.group.members) {
+        // Заблокировавший автора не получает и обновлений его сообщения: закрепление
+        // подняло бы скрытый текст в шапку группы.
+        if (hidden.get(member.userId)?.has(current.senderId)) continue
         io.to(`user:${member.userId}`).emit(
           'group_dm_message_updated',
           groupDmMessageOutput(message, member.userId)
@@ -107,7 +112,13 @@ export function registerGroupDmHandlers({ io, user, displayName, on }: SocketCon
           await tx.groupDm.update({ where: { id: groupId }, data: { updatedAt: new Date() } })
           return created
         }))
+      // Групповая личка — единственное место, где заблокированные остаются в одной
+      // комнате: блокировка стирает дружбу и личный диалог, но из общей группы никого
+      // не выкидывает. Поэтому фильтруем не право отправить, а доставку: заблокировавший
+      // просто не получает сообщение, остальные участники группы получают его как обычно.
+      const hidden = await blocksWithinGroup(group.members.map((member) => member.userId))
       for (const member of group.members) {
+        if (hidden.get(member.userId)?.has(user.userId)) continue
         io.to(`user:${member.userId}`).emit('group_dm_message', groupDmMessageOutput(message, member.userId))
       }
       // Push шлём только на первой доставке: повтор с тем же clientId (потерянный ack,
@@ -116,6 +127,7 @@ export function registerGroupDmHandlers({ io, user, displayName, on }: SocketCon
         const preview = content || '📎 Вложение'
         for (const member of group.members) {
           if (member.userId === user.userId) continue
+          if (hidden.get(member.userId)?.has(user.userId)) continue
           sendPushToUser(
             member.userId,
             {
@@ -155,7 +167,9 @@ export function registerGroupDmHandlers({ io, user, displayName, on }: SocketCon
         data: { content: encryptDM(content), editedAt: new Date() },
         include: groupDmMessageInclude
       })
+      const hidden = await blocksWithinGroup(current.group.members.map((member) => member.userId))
       for (const member of current.group.members) {
+        if (hidden.get(member.userId)?.has(current.senderId)) continue
         io.to(`user:${member.userId}`).emit(
           'group_dm_message_updated',
           groupDmMessageOutput(message, member.userId)
@@ -202,7 +216,9 @@ export function registerGroupDmHandlers({ io, user, displayName, on }: SocketCon
               })
             ])
           )[1]
+      const hidden = await blocksWithinGroup(current.group.members.map((member) => member.userId))
       for (const member of current.group.members) {
+        if (hidden.get(member.userId)?.has(current.senderId)) continue
         io.to(`user:${member.userId}`).emit(
           'group_dm_message_updated',
           groupDmMessageOutput(message, member.userId)
@@ -226,6 +242,7 @@ export function registerGroupDmHandlers({ io, user, displayName, on }: SocketCon
         where: { id: messageId },
         select: {
           deletedAt: true,
+          senderId: true,
           group: { select: { members: { select: { userId: true } } } }
         }
       })
@@ -243,10 +260,16 @@ export function registerGroupDmHandlers({ io, user, displayName, on }: SocketCon
         select: { emoji: true, userId: true },
         orderBy: { createdAt: 'asc' }
       })
+      const hidden = await blocksWithinGroup(message.group.members.map((member) => member.userId))
       for (const member of message.group.members) {
+        if (hidden.get(member.userId)?.has(message.senderId)) continue
+        // Реакции заблокированных вычищаем из сводки: иначе блок оставляет след —
+        // счётчик растёт, а от кого, не видно.
+        const blocked = hidden.get(member.userId)
+        const visible = blocked ? rows.filter((row) => !blocked.has(row.userId)) : rows
         io.to(`user:${member.userId}`).emit('group_dm_reactions_updated', {
           messageId,
-          reactions: summarizeReactions(rows, member.userId)
+          reactions: summarizeReactions(visible, member.userId)
         })
       }
       ack?.({ ok: true, messageId, reactions: summarizeReactions(rows, user.userId) })
@@ -266,8 +289,10 @@ export function registerGroupDmHandlers({ io, user, displayName, on }: SocketCon
       select: { members: { select: { userId: true } } }
     })
     if (!group || !group.members.some((member) => member.userId === user.userId)) return
+    const hidden = await blocksWithinGroup(group.members.map((member) => member.userId))
     for (const member of group.members) {
       if (member.userId === user.userId) continue
+      if (hidden.get(member.userId)?.has(user.userId)) continue
       io.to(`user:${member.userId}`).emit('group_dm_typing', {
         groupId,
         userId: user.userId,
