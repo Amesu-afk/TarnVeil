@@ -94,6 +94,10 @@ interface VoiceCtxValue {
   callNote: string
   callSeconds: number
   callExpanded: boolean
+  // Чат внутри звонка. Живёт здесь, а не в CallScreen: открыть его просят и снаружи —
+  // плашка сообщения от собеседника ведёт именно сюда, а не в обычную переписку.
+  callChatOpen: boolean
+  setCallChatOpen: (v: boolean) => void
   setCallExpanded: (v: boolean) => void
   startCall: (peer: PersonUser) => void
   acceptCall: () => void
@@ -244,6 +248,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const [callNote, setCallNote] = useState('')
   const [callSeconds, setCallSeconds] = useState(0)
   const [callExpanded, setCallExpanded] = useState(true)
+  const [callChatOpen, setCallChatOpen] = useState(false)
 
   // Любая комната с живым микрофоном должна войти в Android voice-режим ДО
   // захвата AudioRecord. Иначе WebRTC получает дорожку без аппаратного AEC.
@@ -295,6 +300,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     setCallPeer(null)
     setCallStatus(null)
     setCallExpanded(true)
+    setCallChatOpen(false)
     // Входящий сбрасываем здесь же: любое «звонка больше нет» (завершён, недоступен,
     // отклонён) обязано гасить и рингтон. Раньше его снимал только call_canceled, и
     // потерянное событие оставляло зацикленный рингтон звенеть до перезагрузки.
@@ -443,6 +449,19 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     }
     const onCanceled = ({ room }: { room?: string } = {}) =>
       setIncomingCall((current) => (!room || current?.room === room ? null : current))
+    // Трубку взяли на другом устройстве. Гасить входящий надо ровно так же, как по
+    // отмене: очистка incomingCall снимает и рингтон, и десктопную плашку — этим
+    // занимается эффект ниже. Комнату сверяем, чтобы не погасить ДРУГОЙ входящий.
+    const onAnsweredElsewhere = ({ room }: { room?: string } = {}) =>
+      setIncomingCall((current) => (!room || current?.room === room ? null : current))
+    // А это обратная сторона: трубку взяли на другом устройстве, пока в звонке были МЫ.
+    // Сервер уже вывел этот сокет из комнаты, поэтому назад ничего не шлём — иначе
+    // `call_end` завершил бы звонок и у собеседника.
+    const onCallForceLeave = ({ room }: { room?: string } = {}) => {
+      if (room && room !== voiceChannelId) return
+      endCallLocal()
+      setCallNote('Звонок продолжен на другом устройстве')
+    }
     const onEnded = ({ room }: { room?: string } = {}) => {
       if (!room || room === voiceChannelId) endCallLocal()
     }
@@ -489,6 +508,8 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     socket.on('call_unavailable', onUnavailable)
     socket.on('incoming_call', onIncoming)
     socket.on('call_canceled', onCanceled)
+    socket.on('call_answered_elsewhere', onAnsweredElsewhere)
+    socket.on('call_force_leave', onCallForceLeave)
     socket.on('call_ended', onEnded)
     socket.on('call_participant_left', onParticipantLeft)
     socket.on('voice_force_leave', onForceLeave)
@@ -502,6 +523,8 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       socket.off('call_unavailable', onUnavailable)
       socket.off('incoming_call', onIncoming)
       socket.off('call_canceled', onCanceled)
+      socket.off('call_answered_elsewhere', onAnsweredElsewhere)
+      socket.off('call_force_leave', onCallForceLeave)
       socket.off('call_ended', onEnded)
       socket.off('call_participant_left', onParticipantLeft)
       socket.off('voice_force_leave', onForceLeave)
@@ -557,6 +580,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       setCallStatus('outgoing')
       setCallNote('')
       setCallExpanded(true)
+      setCallChatOpen(false)
     },
     [socket, voiceChannelId, callPeer]
   )
@@ -566,12 +590,37 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     // Если приняли звонок, будучи в голосовом/пространственном канале — выйти из него,
     // иначе сервер продолжит числить нас там (голосовые каналы не связаны с activeCalls).
     if (voiceChannelId) socket?.emit(voiceChannelId.startsWith('spatial:') ? 'spatial_leave' : 'voice_leave')
-    setVoiceChannelId(room)
-    setCallPeer(from)
-    setCallStatus('active')
-    setCallExpanded(true)
-    socket?.emit('call_accept', { toUserId: from.id, room })
     setIncomingCall(null)
+    // Вход в медиа-комнату ТОЛЬКО после подтверждения сервера. Раньше он был
+    // безусловным, и это и рождало дубль голоса: если трубку уже взяли на другом
+    // устройстве, сервер этот `call_accept` отвергает, а клиент всё равно заходил в
+    // комнату — грант выдан пользователю, а не сессии. Собеседник слышал два голоса.
+    const enter = () => {
+      setVoiceChannelId(room)
+      setCallPeer(from)
+      setCallStatus('active')
+      setCallExpanded(true)
+      setCallChatOpen(false)
+    }
+    if (!socket) return
+    socket.timeout(5000).emit(
+      'call_accept',
+      { toUserId: from.id, room },
+      (error: Error | null, result?: { ok?: boolean; reason?: string }) => {
+        // Молчание — это старый сервер, который ack не умеет: там прежнее поведение
+        // остаётся верным, и рвать по нему живой звонок было бы хуже болезни.
+        // Не пускаем внутрь только по ЯВНОМУ отказу.
+        if (!error && result && result.ok === false) {
+          setCallNote(
+            result.reason === 'no_invite'
+              ? 'Звонок уже принят на другом устройстве'
+              : 'Не удалось принять звонок'
+          )
+          return
+        }
+        enter()
+      }
+    )
   }, [socket, incomingCall, voiceChannelId])
   const declineCall = useCallback(() => {
     if (!incomingCall) return
@@ -633,6 +682,8 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     callSeconds,
     callExpanded,
     setCallExpanded,
+    callChatOpen,
+    setCallChatOpen,
     startCall,
     acceptCall,
     declineCall,

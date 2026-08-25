@@ -78,6 +78,35 @@ function removeCallSocket(io: Server, call: CallState, socketId: string, userId:
   return true
 }
 
+// Один пользователь — один сокет в звонке.
+//
+// У голосовых каналов этот инвариант есть с самого начала (voice.ts зовёт
+// ejectUserFromVoiceAndSpatial), а у личных звонков его не было, и вот чем это
+// оборачивалось. Приглашение летит в `user:<id>`, то есть звонит на ВСЕХ устройствах,
+// а `call_accepted` уходил только в `call:<room>` — куда второй сокет ещё не вошёл.
+// Он продолжал звонить, трубку можно было взять и там, и тогда один и тот же человек
+// оказывался в звонке дважды. В SFU это ДВА разных участника, потому что
+// `participantId` уникален на сессию (mediaSessions.ts), — и собеседник слышал голос
+// продублированным, второй раз тише, с микрофона того устройства, что подальше.
+//
+// Выселяется старый сокет, а не отвергается новый: «взял трубку на другом устройстве»
+// — обычное действие, и вести себя оно должно как переход, а не как отказ.
+//
+// Права доступа при этом НЕ трогаются: пользователь остаётся участником звонка, у него
+// просто меняется устройство. Снимать грант должен только `removeCallSocket`, который
+// для этого и проверяет, не остался ли у пользователя другой сокет.
+function claimCallSocket(io: Server, socket: Socket, call: CallState, userId: string) {
+  for (const socketId of Array.from(call.sockets)) {
+    if (socketId === socket.id) continue
+    const other = io.sockets.sockets.get(socketId)
+    if (other?.data.user?.userId !== userId) continue
+    call.sockets.delete(socketId)
+    void other.leave(`call:${call.room}`)
+    other.emit('call_force_leave', { room: call.room })
+  }
+  call.sockets.add(socket.id)
+}
+
 function cancelInvitesFrom(io: Server, call: CallState, inviterId: string) {
   for (const [inviteeId, senderId] of Array.from(call.invites.entries())) {
     if (senderId !== inviterId) continue
@@ -183,7 +212,7 @@ export function registerCallHandlers({ io, socket, user, displayName, on }: Sock
     call.invites.set(toUserId, user.userId)
     socket.join(`call:${room}`)
     call.participants.add(user.userId)
-    call.sockets.add(socket.id)
+    claimCallSocket(io, socket, call, user.userId)
 
     grantCallAccess(room, user.userId)
     grantCallAccess(room, toUserId)
@@ -253,26 +282,49 @@ export function registerCallHandlers({ io, socket, user, displayName, on }: Sock
     ;(ack as (state: { incoming: { room: string; fromUserId: string } | null }) => void)({ incoming })
   })
 
-  on('call_accept', async (p?: { toUserId?: string; room?: string }) => {
+  // Приём звонка ОТВЕЧАЕТ клиенту, и это не удобство, а часть починки дубля голоса.
+  //
+  // Клиент подключался к медиа-комнате сразу по нажатию «Принять», не дожидаясь
+  // сервера. А грант на комнату выдан ПОЛЬЗОВАТЕЛЮ (callGrants) ещё при приглашении,
+  // и `participantId` уникален на сессию, — поэтому второе устройство, которое всё
+  // ещё звонило, получало токен и входило в SFU отдельным участником, даже когда
+  // сервер его `call_accept` молча игнорировал (приглашение уже снято первым).
+  // Со стороны собеседника это и есть тот самый продублированный голос.
+  //
+  // Теперь на каждый выход есть явный ответ, и клиент заходит в медиа только по «ok».
+  // Старые клиенты ack не присылают — для них ничего не меняется.
+  on('call_accept', async (p?: { toUserId?: string; room?: string }, ack?: unknown) => {
+    const reply = (result: { ok: true } | { ok: false; reason: string }) => {
+      if (typeof ack === 'function') (ack as (value: unknown) => void)(result)
+    }
     const toUserId = p?.toUserId
     let room = p?.room
-    if (!toUserId) return
+    if (!toUserId) return reply({ ok: false, reason: 'no_target' })
     if (!room) {
       room = dmRoom(user.userId, toUserId)
     }
-    if (!room.startsWith('dmcall:')) return
-    if (!(await areFriends(user.userId, toUserId))) return
+    if (!room.startsWith('dmcall:')) return reply({ ok: false, reason: 'bad_room' })
+    if (!(await areFriends(user.userId, toUserId))) return reply({ ok: false, reason: 'not_friends' })
 
     const call = activeCalls.get(room)
-    if (!call || call.invites.get(user.userId) !== toUserId) return
+    // Приглашения уже нет — значит трубку взяли раньше (на другом устройстве) или
+    // звонок отменили. Именно этот выход и ловит второе устройство.
+    if (!call || call.invites.get(user.userId) !== toUserId) {
+      return reply({ ok: false, reason: 'no_invite' })
+    }
 
     clearCallInvite(call, user.userId)
     grantCallAccess(room, user.userId)
     socket.join(`call:${room}`)
     call.participants.add(user.userId)
-    call.sockets.add(socket.id)
+    claimCallSocket(io, socket, call, user.userId)
 
+    // Остальные устройства этого же пользователя обязаны перестать звонить. Без этого
+    // плашка входящего висит на них дальше и трубку можно взять второй раз — см.
+    // claimCallSocket. Комната передаётся, чтобы устройство не погасило ДРУГОЙ входящий.
+    socket.to(`user:${user.userId}`).emit('call_answered_elsewhere', { room })
     socket.to(`call:${room}`).emit('call_accepted', { from: user.userId, room })
+    reply({ ok: true })
   })
 
   on('call_decline', async (p?: { toUserId?: string; room?: string }) => {

@@ -45,6 +45,16 @@ describe('доступ к звонку от приглашения до отбо
       })
     })
 
+  // Ответ сервера на событие с ack; null — ответа не было.
+  const emitWithAck = (socket: Socket, event: string, payload: unknown, ms = 2500): Promise<unknown | null> =>
+    new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(null), ms)
+      socket.emit(event, payload, (result: unknown) => {
+        clearTimeout(timer)
+        resolve(result ?? {})
+      })
+    })
+
   const mediaSession = (user: TestUser, room: string) =>
     app.inject({ method: 'GET', url: `/media/session?room=${encodeURIComponent(room)}`, headers: authHeader(user) })
 
@@ -138,6 +148,64 @@ describe('доступ к звонку от приглашения до отбо
 
     expect((await mediaSession(caller, `dmcall:${caller.id}_${caller.id}`)).statusCode).toBe(403)
     callerSocket.close()
+  })
+
+  // Собеседник слышал голос ПРОДУБЛИРОВАННЫМ, тихо. Причина была не в звуке: звонок
+  // звонит на всех устройствах пользователя, а клиент заходил в медиа-комнату сразу по
+  // нажатию «Принять», не дожидаясь сервера. Грант на комнату выдан ПОЛЬЗОВАТЕЛЮ, а
+  // participantId уникален на сессию — второе устройство входило в SFU отдельным
+  // участником и публиковало тот же голос второй раз, с микрофона подальше.
+  it('трубку взяли на одном устройстве — второе перестаёт звонить и в звонок не попадает', async () => {
+    const callerSocket = await connect(caller)
+    const phone = await connect(friend)
+    const laptop = await connect(friend)
+    const room = `dmcall:${[caller.id, friend.id].sort().join('_')}`
+
+    const ringPhone = waitFor(phone, 'incoming_call')
+    const ringLaptop = waitFor(laptop, 'incoming_call')
+    callerSocket.emit('call_invite', { toUserId: friend.id })
+    // Звонить на обоих — правильно, и это не то, что чинится.
+    expect(await ringPhone).not.toBeNull()
+    expect(await ringLaptop).not.toBeNull()
+
+    const elsewhere = waitFor(laptop, 'call_answered_elsewhere')
+    expect(await emitWithAck(phone, 'call_accept', { toUserId: caller.id, room })).toEqual({ ok: true })
+    expect(await elsewhere).toMatchObject({ room })
+
+    // А если второе устройство всё-таки попробует принять — явный отказ. Клиент по
+    // нему в медиа-комнату не заходит; молчание сервера трактовалось бы как «можно».
+    expect(await emitWithAck(laptop, 'call_accept', { toUserId: caller.id, room }))
+      .toEqual({ ok: false, reason: 'no_invite' })
+
+    // Решающая проверка: в комнате звонка ровно ОДИН сокет друга. Видно по рассылке —
+    // call_ended уходит всем, кто в `call:<room>`.
+    const endedOnPhone = waitFor(phone, 'call_ended')
+    const endedOnLaptop = waitFor(laptop, 'call_ended', 1500)
+    callerSocket.emit('call_end', { room })
+    expect(await endedOnPhone).not.toBeNull()
+    expect(await endedOnLaptop).toBeNull()
+
+    callerSocket.close()
+    phone.close()
+    laptop.close()
+  })
+
+  it('обычный приём звонка подтверждается сервером', async () => {
+    const callerSocket = await connect(caller)
+    const friendSocket = await connect(friend)
+    const room = `dmcall:${[caller.id, friend.id].sort().join('_')}`
+
+    const incoming = waitFor(friendSocket, 'incoming_call')
+    callerSocket.emit('call_invite', { toUserId: friend.id })
+    await incoming
+
+    const accepted = waitFor(callerSocket, 'call_accepted')
+    expect(await emitWithAck(friendSocket, 'call_accept', { toUserId: caller.id, room })).toEqual({ ok: true })
+    expect(await accepted).not.toBeNull()
+
+    callerSocket.emit('call_end', { room })
+    callerSocket.close()
+    friendSocket.close()
   })
 
   it('отклонённый звонок закрывает комнату для обоих', async () => {
