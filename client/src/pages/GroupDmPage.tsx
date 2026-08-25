@@ -7,7 +7,7 @@ import ChatImage from '../components/ui/ChatImage'
 import { ProfileAvatar, ProfileName, useUserProfile } from '../components/ui/UserProfile'
 import VoiceMessage from '../components/VoiceMessage'
 import MediaPicker, { mediaPickerRecentlyUsed, type MediaTab } from '../components/MediaPicker'
-import { scrollChatBottomOnKeyboard } from '../lib/platform/keyboardScroll'
+import { pinChatToBottomDuringLayout } from '../lib/platform/keyboardScroll'
 import EmojiImg from '../components/EmojiImg'
 import ChatMediaGallery, { hasChatMedia, type ChatMediaItem } from '../components/ChatMediaGallery'
 import ComposerBanner from '../components/chat/ComposerBanner'
@@ -224,8 +224,7 @@ export default function GroupDmPage() {
 
   useEffect(() => {
     if (loading) return
-    if (isMobile) scrollChatBottomOnKeyboard(listRef.current, 5000)
-    else bottomRef.current?.scrollIntoView()
+    pinChatToBottomDuringLayout(listRef.current, 5000)
   }, [loading, isMobile])
 
   useLayoutEffect(() => {
@@ -237,7 +236,7 @@ export default function GroupDmPage() {
   }, [messages])
 
   useLayoutEffect(() => {
-    if (isMobile && pickerTab) scrollChatBottomOnKeyboard(listRef.current)
+    if (isMobile && pickerTab) pinChatToBottomDuringLayout(listRef.current)
   }, [isMobile, pickerTab])
 
   async function loadOlder() {
@@ -912,10 +911,10 @@ export default function GroupDmPage() {
                 maxLength={2000}
                 // Мобилка: клавиатура сжимает экран — доматываем чат к последнему сообщению
                 onFocus={() => {
-                  if (isMobile) scrollChatBottomOnKeyboard(listRef.current)
+                  if (isMobile) pinChatToBottomDuringLayout(listRef.current)
                 }}
                 onPointerDown={() => {
-                  if (isMobile) scrollChatBottomOnKeyboard(listRef.current)
+                  if (isMobile) pinChatToBottomDuringLayout(listRef.current)
                 }}
                 onKeyDown={(event) => {
                   if (event.key === 'Escape' && editingMessage) {

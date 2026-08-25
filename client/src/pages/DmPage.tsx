@@ -15,7 +15,7 @@ import Avatar from '../components/ui/Avatar'
 import ExpandableAvatar from '../components/ui/ExpandableAvatar'
 import Modal from '../components/ui/Modal'
 import MediaPicker, { mediaPickerRecentlyUsed, type MediaTab } from '../components/MediaPicker'
-import { scrollChatBottomOnKeyboard } from '../lib/platform/keyboardScroll'
+import { pinChatToBottomDuringLayout } from '../lib/platform/keyboardScroll'
 import EmojiImg from '../components/EmojiImg'
 import ChatMediaGallery, { hasChatMedia, type ChatMediaItem } from '../components/ChatMediaGallery'
 import ComposerBanner from '../components/chat/ComposerBanner'
@@ -461,7 +461,7 @@ export default function DmPage() {
   // Доматываем после его фактического появления; ResizeObserver в helper поймает
   // и последующее расширение viewport после закрытия экранной клавиатуры.
   useLayoutEffect(() => {
-    if (isMobile && pickerTab) scrollChatBottomOnKeyboard(msgsRef.current)
+    if (isMobile && pickerTab) pinChatToBottomDuringLayout(msgsRef.current)
   }, [isMobile, pickerTab])
 
   // На высоком экране первая страница может не создать полосу прокрутки.
@@ -487,8 +487,10 @@ export default function DmPage() {
       return
     }
     if (justOpenedRef.current && messages.length > 0) {
-      if (isMobile) scrollChatBottomOnKeyboard(el, 5000)
-      else bottomRef.current?.scrollIntoView() // мгновенно при открытии
+      // Держим низ закреплённым, пока дорисовываются превью ссылок и медиа.
+      // Жест прокрутки сразу отменяет закрепление, поэтому историю можно читать
+      // без ожидания окончания этого короткого окна.
+      pinChatToBottomDuringLayout(el, 5000)
       justOpenedRef.current = false
       setNewCount(0)
       setShowScrollBtn(false)
@@ -1773,10 +1775,10 @@ export default function DmPage() {
                   rows={1}
                   // Мобилка: клавиатура сжимает экран — доматываем чат к последнему сообщению
                   onFocus={() => {
-                    if (isMobile) scrollChatBottomOnKeyboard(msgsRef.current)
+                    if (isMobile) pinChatToBottomDuringLayout(msgsRef.current)
                   }}
                   onPointerDown={() => {
-                    if (isMobile) scrollChatBottomOnKeyboard(msgsRef.current)
+                    if (isMobile) pinChatToBottomDuringLayout(msgsRef.current)
                   }}
                   onChange={(e) => {
                     setText(e.target.value)

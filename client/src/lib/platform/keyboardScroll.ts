@@ -1,14 +1,14 @@
-// Mobile keyboards and the inline media picker both change the height of the
-// message list asynchronously. A single scroll on focus is too early in some
-// Android WebViews, and focus may not fire at all when the keyboard was hidden
-// with the system Back button while the textarea remained focused.
+// Opening a chat, mobile keyboards and the inline media picker can all change
+// the message list asynchronously. Link previews are inserted after a request,
+// while images/video obtain their final size only after loading. A single
+// scroll is therefore too early even in a desktop browser.
 //
 // Keep the list pinned for the short transition window and react to the actual
 // container/visual viewport resize. Repeated calls replace the previous session
 // for the same list, so pointerdown + focus do not accumulate listeners.
 const activeSessions = new WeakMap<HTMLElement, () => void>()
 
-export function scrollChatBottomOnKeyboard(container: HTMLElement | null, watchMediaForMs = 1600): void {
+export function pinChatToBottomDuringLayout(container: HTMLElement | null, watchMediaForMs = 1600): void {
   if (!container) return
 
   activeSessions.get(container)?.()
@@ -40,6 +40,7 @@ export function scrollChatBottomOnKeyboard(container: HTMLElement | null, watchM
   }
 
   const resizeObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(pinBottom)
+  const mutationObserver = typeof MutationObserver === 'undefined' ? null : new MutationObserver(pinBottom)
   const onMediaSettled = (event: Event) => {
     if (event.target instanceof HTMLImageElement || event.target instanceof HTMLVideoElement) pinBottom()
   }
@@ -51,6 +52,7 @@ export function scrollChatBottomOnKeyboard(container: HTMLElement | null, watchM
     frames.forEach((frame) => window.cancelAnimationFrame(frame))
     frames.clear()
     resizeObserver?.disconnect()
+    mutationObserver?.disconnect()
     viewport?.removeEventListener('resize', pinBottom)
     viewport?.removeEventListener('scroll', pinBottom)
     window.removeEventListener('resize', pinBottom)
@@ -64,6 +66,7 @@ export function scrollChatBottomOnKeyboard(container: HTMLElement | null, watchM
 
   activeSessions.set(container, cleanup)
   resizeObserver?.observe(container)
+  mutationObserver?.observe(container, { childList: true, subtree: true })
   viewport?.addEventListener('resize', pinBottom)
   viewport?.addEventListener('scroll', pinBottom)
   window.addEventListener('resize', pinBottom)
