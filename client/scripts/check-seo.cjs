@@ -10,7 +10,14 @@ const pages = [
   { file: path.join(publicRoot, 'web-messenger.html'), url: '/web-messenger.html' },
   { file: path.join(publicRoot, 'communities.html'), url: '/communities.html' },
   { file: path.join(publicRoot, 'voice-and-video.html'), url: '/voice-and-video.html' },
+  { file: path.join(publicRoot, 'keyboard-noise-demo.html'), url: '/keyboard-noise-demo.html' },
+  { file: path.join(publicRoot, 'en', 'remove-keyboard-noise.html'), url: '/en/remove-keyboard-noise.html' },
+  { file: path.join(publicRoot, 'for-gamers.html'), url: '/for-gamers.html' },
+  { file: path.join(publicRoot, 'for-streamers.html'), url: '/for-streamers.html' },
+  { file: path.join(publicRoot, 'for-study.html'), url: '/for-study.html' },
+  { file: path.join(publicRoot, 'for-teams.html'), url: '/for-teams.html' },
   { file: path.join(publicRoot, 'privacy.html'), url: '/privacy.html' },
+  { file: path.join(publicRoot, 'en', 'privacy.html'), url: '/en/privacy.html' },
 ]
 
 const errors = []
@@ -34,6 +41,9 @@ for (const page of pages) {
   if (!canonical) errors.push(`${relative}: нет canonical`)
   if (!h1) errors.push(`${relative}: нет текстового <h1>`)
   if (html.includes('\uFFFD')) errors.push(`${relative}: найден символ повреждённой кодировки`)
+  if (page.file.startsWith(`${publicRoot}${path.sep}`) && !html.includes('<script defer src="/metrika.js"></script>')) {
+    errors.push(`${relative}: не подключена Яндекс.Метрика`)
+  }
 
   const expectedCanonical = page.url === '/' ? `${origin}/` : `${origin}${page.url}`
   if (canonical && canonical !== expectedCanonical) {

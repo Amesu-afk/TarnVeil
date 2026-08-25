@@ -173,9 +173,19 @@ echo "-- статика: index.html -> $ASSET (200)"
 # vite build этого не доказывает: git archive мог не включить незакоммиченный файл,
 # а сервер — продолжить раздавать старый dist.
 for SEO_PAGE in \
+  '/about.html' \
   '/web-messenger.html' \
   '/communities.html' \
   '/voice-and-video.html' \
+  '/keyboard-noise-demo.html' \
+  '/en/remove-keyboard-noise.html' \
+  '/for-gamers.html' \
+  '/for-streamers.html' \
+  '/for-study.html' \
+  '/for-teams.html' \
+  '/privacy.html' \
+  '/en/privacy.html' \
+  '/metrika.js' \
   '/sitemap.xml'; do
   SEO_CODE=$(curl -fsS -o /dev/null -w '%{http_code}' "$SITE$SEO_PAGE" || true)
   [ "$SEO_CODE" = 200 ] || fail "SEO page $SEO_PAGE returned $SEO_CODE, expected 200"
@@ -184,12 +194,39 @@ done
 
 SITEMAP=$(curl -fsS "$SITE/sitemap.xml" || true)
 for SEO_URL in \
+  "$SITE/" \
+  "$SITE/about.html" \
   "$SITE/web-messenger.html" \
   "$SITE/communities.html" \
-  "$SITE/voice-and-video.html"; do
+  "$SITE/voice-and-video.html" \
+  "$SITE/keyboard-noise-demo.html" \
+  "$SITE/en/remove-keyboard-noise.html" \
+  "$SITE/for-gamers.html" \
+  "$SITE/for-streamers.html" \
+  "$SITE/for-study.html" \
+  "$SITE/for-teams.html" \
+  "$SITE/privacy.html" \
+  "$SITE/en/privacy.html"; do
   echo "$SITEMAP" | grep -Fq "<loc>$SEO_URL</loc>" || fail "sitemap.xml не содержит $SEO_URL"
 done
-echo "-- SEO: sitemap содержит новые страницы"
+echo "-- SEO: sitemap содержит все 13 публичных страниц"
+
+for METRIKA_PAGE in \
+  '/about.html' \
+  '/web-messenger.html' \
+  '/communities.html' \
+  '/voice-and-video.html' \
+  '/keyboard-noise-demo.html' \
+  '/en/remove-keyboard-noise.html' \
+  '/for-gamers.html' \
+  '/for-streamers.html' \
+  '/for-study.html' \
+  '/for-teams.html' \
+  '/privacy.html' \
+  '/en/privacy.html'; do
+  curl -fsS "$SITE$METRIKA_PAGE" | grep -Fq 'src="/metrika.js"' || fail "на $METRIKA_PAGE не подключена Метрика"
+done
+echo "-- Метрика: подключена на всех 12 статических страницах"
 
 # DeepFilterNet загружается уже после входа в звонок, поэтому успешная сборка
 # клиента сама по себе не доказывает, что сильный фильтр не уйдёт в fallback.
