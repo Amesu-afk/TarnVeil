@@ -1,0 +1,130 @@
+// Какие переключатели микрофона показывать и как их подписывать.
+//
+// Настройки звука живут на ДВУХ экранах: в профиле (SettingsModal) и в звонке
+// (CallScreen). Они и разошлись: в звонке не было ни подавления щелчков, ни
+// приглушения дальних голосов, ни режима микрофона с порогом и громкостью — то есть
+// ровно того, что человек ищет посреди разговора («меня не слышно», «мышь щёлкает»).
+// Разметка у экранов разная — модалка настроек и шторка поверх звонка выглядят
+// по-разному не случайно, — но НАБОР настроек, их подписи и правила видимости теперь
+// считаются здесь один раз, и разойтись им больше негде.
+
+import {
+  effectiveClickSuppression,
+  hasIntegratedNoiseFeatures,
+  isNeuralMode,
+  type AudioProcessingOptions,
+  type NoiseSuppressionMode,
+} from './audioTuning'
+
+// Лестница по силе: чем правее, тем чище звук и тем дороже он обходится.
+export const NOISE_MODES: { value: NoiseSuppressionMode; label: string }[] = [
+  { value: 'off', label: 'Выкл' },
+  { value: 'browser', label: 'Обычное' },
+  { value: 'smartnet', label: 'Умное' },
+  { value: 'deep', label: 'Сильное' },
+]
+
+export type MicToggleKey = keyof Pick<
+  AudioProcessingOptions,
+  'ownVoiceOnly' | 'clickSuppression' | 'echoCancellation' | 'autoGainControl'
+>
+
+export interface MicToggle {
+  key: MicToggleKey
+  title: string
+  sub: string
+  checked: boolean
+  disabled: boolean
+}
+
+// Состояние фильтра, которое удалось замерить: в звонке его даёт сам звонок, в
+// настройках — проверка микрофона. null — не замеряли.
+export type FilterStatus = boolean | null
+
+export function clickSuppressionHint(mode: NoiseSuppressionMode, status: FilterStatus): string {
+  const effect =
+    mode === 'deep'
+      ? 'В «Сильном» используется максимальный профиль перед нейросетью.'
+      : 'Приглушает стук клавиш и клики мыши; без нейросети профиль бережнее относится к речи.'
+  if (status === false) return `Не запустился на этом устройстве — сейчас щелчки не обрабатываются. ${effect}`
+  if (status === true) return `Работает. ${effect}`
+  return `${effect} Запустите проверку микрофона, чтобы увидеть фактическое состояние фильтра.`
+}
+
+// Подпись под выбором режима: не описание режимов (кнопки говорят сами за себя), а
+// единственное, чего не видно больше нигде — что нейросеть не поднялась.
+export function noiseSuppressionHint(
+  mode: NoiseSuppressionMode,
+  status: FilterStatus,
+  androidAudioPath: boolean,
+): string {
+  if (androidAudioPath) {
+    return 'На мобильном устройстве шумодав, эходав и автоусиление управляются системой и всегда включены для защиты разговора от эха'
+  }
+  if (!isNeuralMode(mode)) return ''
+  return status === false ? 'Не удалось включить на этом устройстве — работает обычное шумоподавление' : ''
+}
+
+export function micToggles(
+  ap: AudioProcessingOptions,
+  { androidAudioPath, clickStatus }: { androidAudioPath: boolean; clickStatus: FilterStatus },
+): MicToggle[] {
+  const toggles: MicToggle[] = []
+  // Гейт дальних голосов и подавитель щелчков живут в графе Web Audio, мимо которого
+  // идёт мобильный микрофон, а «Умное» ведёт оба само (см. audioTuning).
+  const separateFilters = !androidAudioPath && !hasIntegratedNoiseFeatures(ap.noiseSuppression)
+  if (separateFilters) {
+    toggles.push({
+      key: 'ownVoiceOnly',
+      title: 'Приглушать дальние голоса (экспериментально)',
+      sub:
+        'В паузах приглушает тихие и далёкие источники по уровню и спектру. Это не распознавание ' +
+        'владельца голоса: близкий телевизор или человек рядом тоже может пройти',
+      checked: ap.ownVoiceOnly,
+      disabled: false,
+    })
+    toggles.push({
+      key: 'clickSuppression',
+      title: 'Подавление щелчков',
+      sub: clickSuppressionHint(ap.noiseSuppression, clickStatus),
+      checked: effectiveClickSuppression(ap.noiseSuppression, ap.clickSuppression),
+      disabled: false,
+    })
+  }
+  toggles.push({
+    key: 'echoCancellation',
+    title: 'Эхоподавление',
+    sub: 'Убирает эхо от динамиков, попавшее в микрофон',
+    checked: ap.echoCancellation,
+    disabled: androidAudioPath,
+  })
+  toggles.push({
+    key: 'autoGainControl',
+    title: 'Автоусиление громкости',
+    sub: 'Выравнивает громкость, если говоришь тихо или громко',
+    checked: ap.autoGainControl,
+    disabled: androidAudioPath,
+  })
+  return toggles
+}
+
+// «Открытый микрофон» вместо «Активации голосом» на мобильном тракте: VAD там не наш,
+// а передачи по кнопке нет вовсе (см. настройки).
+export function micModeOptions(androidAudioPath: boolean): { value: 'voice' | 'ptt'; label: string }[] {
+  const voice = { value: 'voice' as const, label: androidAudioPath ? 'Открытый микрофон' : 'Активация голосом' }
+  return androidAudioPath ? [voice] : [voice, { value: 'ptt' as const, label: 'По кнопке' }]
+}
+
+// Человеко-понятная подпись клавиши по KeyboardEvent.code для кнопки «по кнопке».
+export function formatKeyLabel(code: string): string {
+  if (!code) return '—'
+  if (code === 'Space') return 'Пробел'
+  if (code.startsWith('Key')) return code.slice(3)
+  if (code.startsWith('Digit')) return code.slice(5)
+  if (code.startsWith('Arrow')) return { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→' }[code] ?? code
+  const named: Record<string, string> = {
+    ControlLeft: 'Ctrl', ControlRight: 'Ctrl', ShiftLeft: 'Shift', ShiftRight: 'Shift',
+    AltLeft: 'Alt', AltRight: 'Alt', Backquote: '`', Enter: 'Enter', Tab: 'Tab',
+  }
+  return named[code] ?? code
+}

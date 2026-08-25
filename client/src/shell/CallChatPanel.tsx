@@ -61,6 +61,7 @@ export default function CallChatPanel({ peer, open }: Props) {
   const [uploading, setUploading] = useState(false)
   const [activeSection, setActiveSection] = useState<CallChatSection>('chat')
   const [galleryTab, setGalleryTab] = useState<GalleryTab>('media')
+  const [pinnedMsgs, setPinnedMsgs] = useState<DMMessage[]>([])
   const [copyAction, setCopyAction] = useState<{ messageId: string; text: string; label: string; copied: boolean } | null>(null)
   const [replyTo, setReplyTo] = useState<DMMessage | null>(null)
   const [editingMessage, setEditingMessage] = useState<DMMessage | null>(null)
@@ -170,6 +171,15 @@ export default function CallChatPanel({ peer, open }: Props) {
       })
       .catch(() => { if (!cancelled) setError('Не удалось загрузить чат') })
       .finally(() => { if (!cancelled) setLoading(false) })
+    // Закреплённые тянем отдельным запросом: они могут быть старше загруженного хвоста,
+    // а «Материалы» должны показывать их все, а не только попавшие в ленту.
+    api
+      .getPinnedDms(peer.id, token)
+      .then(async (result) => {
+        const decrypted = await decryptList<DMMessage>(peer.id, result.messages || [])
+        if (!cancelled) setPinnedMsgs(decrypted)
+      })
+      .catch(() => { if (!cancelled) setPinnedMsgs([]) })
     return () => {
       cancelled = true
       setActiveDm(null)
@@ -191,6 +201,11 @@ export default function CallChatPanel({ peer, open }: Props) {
       if (otherId !== peer.id) return
       const [openMessage] = await decryptList<DMMessage>(peer.id, [message])
       setMessages((current) => applyMessageUpdate(current, openMessage))
+      setPinnedMsgs((current) =>
+        openMessage.deletedAt
+          ? current.filter((item) => item.id !== openMessage.id)
+          : applyMessageUpdate(current, openMessage)
+      )
       setReplyTo((current) => (current?.id === openMessage.id ? (openMessage.deletedAt ? null : openMessage) : current))
       setEditingMessage((current) => (current?.id === openMessage.id ? (openMessage.deletedAt ? null : openMessage) : current))
       setMenuFor((current) =>
@@ -595,6 +610,13 @@ export default function CallChatPanel({ peer, open }: Props) {
     })
   }
 
+  // Переход к закреплённому сообщению из «Материалов»: панель показывает только хвост
+  // переписки, поэтому сначала возвращаемся в ленту и раскрываем её до нужного места.
+  function openPinnedMessage(messageId: string) {
+    setActiveSection('chat')
+    openSearchResult(messageId)
+  }
+
   function focusComposer() {
     requestAnimationFrame(() => textareaRef.current?.focus())
   }
@@ -703,6 +725,11 @@ export default function CallChatPanel({ peer, open }: Props) {
       const result = await api.togglePinDm(message.id, token)
       setMessages((current) =>
         current.map((item) => (item.id === message.id ? { ...item, pinned: result.pinned } : item))
+      )
+      setPinnedMsgs((current) =>
+        result.pinned
+          ? [{ ...message, pinned: true }, ...current.filter((item) => item.id !== message.id)]
+          : current.filter((item) => item.id !== message.id)
       )
     } catch {
       window.alert('Не удалось изменить закрепление сообщения')
@@ -1161,6 +1188,43 @@ export default function CallChatPanel({ peer, open }: Props) {
             inert={activeSection === 'chat'}
           >
             <div className="cs-chat-materials-inner">
+              {pinnedMsgs.length > 0 && (
+                <div className="cs-chat-pinned">
+                  <div className="cs-chat-pinned-title">
+                    <Icon name="pin" size={14} /> Закреплённые
+                  </div>
+                  {pinnedMsgs.map((message) => (
+                    <div className="cs-chat-pinned-item" key={message.id}>
+                      <button
+                        type="button"
+                        className="cs-chat-pinned-body"
+                        title="Перейти к сообщению"
+                        onClick={() => openPinnedMessage(message.id)}
+                      >
+                        <span className="cs-chat-pinned-text">
+                          {message.content
+                            ? message.content
+                            : message.attachmentName
+                              ? `📎 ${message.attachmentName}`
+                              : 'Вложение'}
+                        </span>
+                        <span className="cs-chat-pinned-meta">
+                          {nameOf(message.senderId === user.id ? user : peer)} · {formatTime(message.createdAt)}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        className="cs-chat-pinned-unpin"
+                        title="Открепить"
+                        aria-label="Открепить сообщение"
+                        onClick={() => void togglePin(message)}
+                      >
+                        <Icon name="close" size={13} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
               <ChatMediaGallery
                 conversationKey={`call-dm:${peer.id}`}
                 items={messages.filter(hasChatMedia)}

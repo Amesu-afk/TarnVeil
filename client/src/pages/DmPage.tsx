@@ -71,6 +71,14 @@ export default function DmPage() {
   const voice = useVoiceCtx()
   const nav = useNavigate()
   const isMobile = useIsMobile()
+  // Полноэкранный звонок закрывает собой переписку целиком. Страница при этом остаётся
+  // смонтированной, и без этой проверки приложение считало диалог ОТКРЫТЫМ: сообщение
+  // собеседника не давало ни плашки, ни счётчика, ни звука — и вдобавок сразу уезжало
+  // серверу как «прочитанное», хотя человек его не видел. Виден диалог или нет — решает
+  // не маршрут, а то, что нарисовано поверх.
+  const coveredByCall = Boolean(voice.callPeer && voice.callExpanded)
+  const coveredByCallRef = useRef(coveredByCall)
+  coveredByCallRef.current = coveredByCall
 
   const [messages, setMessages] = useState<DMMessage[]>([])
   const [replyTo, setReplyTo] = useState<DMMessage | null>(null)
@@ -197,11 +205,19 @@ export default function DmPage() {
     setCodeChanged(false)
   }
 
-  // Загрузка истории + пометка «прочитано» + активный диалог
+  // Открытый диалог отмечаем отдельно от загрузки истории: пока звонок раскрыт поверх
+  // страницы, диалог не открыт, а когда звонок свернули — открыт снова, и перечитывать
+  // ради этого всю переписку незачем.
   useEffect(() => {
-    if (!userId) return
+    if (!userId || coveredByCall) return
     setActiveDm(userId)
     markDmRead(userId)
+    return () => setActiveDm(null)
+  }, [userId, coveredByCall, setActiveDm, markDmRead])
+
+  // Загрузка истории
+  useEffect(() => {
+    if (!userId) return
     setMessages([])
     setReplyTo(null)
     setEditingMessage(null)
@@ -242,9 +258,8 @@ export default function DmPage() {
       })
     return () => {
       cancelled = true
-      setActiveDm(null)
     }
-  }, [userId, token, setActiveDm, markDmRead])
+  }, [userId, token])
 
   // Общие сообщества + закреплённые сообщения (для инфо-панели)
   useEffect(() => {
@@ -280,7 +295,9 @@ export default function DmPage() {
       if (other !== userId) return
       const [openMessage] = await decryptList<DMMessage>(userId, [m])
       setMessages((prev) => mergeDelivered(prev, { ...openMessage, delivery: 'sent' }))
-      if (m.senderId !== meId) markDmRead(userId)
+      // «Прочитано» — только если переписку действительно видно: за развёрнутым звонком
+      // страница закрыта, и отправитель получал бы две галочки за непрочитанное.
+      if (m.senderId !== meId && !coveredByCallRef.current) markDmRead(userId)
     }
     async function onUpdated(m: DMMessage) {
       const other = m.senderId === meId ? m.recipientId : m.senderId

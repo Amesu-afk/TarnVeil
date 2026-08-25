@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import CallChatPanel, { CALL_CHAT_MIN_HEIGHT, clampCallChatPanelHeight } from './CallChatPanel'
 import type { PersonUser, DMMessage } from '../app/AppData'
 
@@ -55,11 +55,14 @@ const mockGetDmMessages = vi.fn()
 const mockGetLinkPreview = vi.fn()
 const mockTogglePinDm = vi.fn()
 const mockWriteText = vi.fn()
+const mockGetPinnedDms = vi.fn().mockResolvedValue({ messages: [] })
+
 vi.mock('../lib/net/api', () => ({
   api: {
     getDmMessages: (...args: unknown[]) => mockGetDmMessages(...args),
     getLinkPreview: (...args: unknown[]) => mockGetLinkPreview(...args),
     togglePinDm: (...args: unknown[]) => mockTogglePinDm(...args),
+    getPinnedDms: (...args: unknown[]) => mockGetPinnedDms(...args),
     searchGifs: vi.fn().mockResolvedValue({ items: [], hasNext: false }),
   },
   fileUrl: (url: string) => url,
@@ -257,6 +260,66 @@ describe('CallChatPanel (чат в звонке)', () => {
       expect(container.querySelector('.chat-media-link-card b')?.textContent).toBe('Германия запустит новый проект')
     })
     expect(mockGetLinkPreview).toHaveBeenCalledWith(url, 'test-token')
+  })
+
+  // Закрепить сообщение в звонке было можно, а увидеть закреплённые — нет: за ними
+  // приходилось выходить в обычную переписку, то есть ронять экран звонка.
+  it('показывает закреплённые сообщения в материалах и ведёт к ним по нажатию', async () => {
+    const pinned: DMMessage = {
+      id: 'pin-1',
+      content: 'Адрес встречи: Ленина, 5',
+      createdAt: new Date().toISOString(),
+      senderId: mockPeer.id,
+      recipientId: mockUser.id,
+      pinned: true,
+      sender: mockPeer,
+    }
+    mockGetDmMessages.mockResolvedValue({
+      messages: [pinned],
+      peerReadAt: null,
+      hasMore: false,
+      nextCursor: null,
+    })
+    mockGetPinnedDms.mockResolvedValue({ messages: [pinned] })
+
+    render(<CallChatPanel peer={mockPeer} open={true} />)
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Материалы' }))
+    const materials = await screen.findByRole('complementary', { name: 'Материалы чата' })
+    const item = await within(materials).findByTitle('Перейти к сообщению')
+    expect(item.textContent).toContain('Адрес встречи')
+
+    // Нажатие возвращает в ленту и подсвечивает сообщение.
+    const row = document.querySelector<HTMLElement>('[data-call-message-id="pin-1"]')
+    expect(row).toBeTruthy()
+    Object.defineProperty(row!, 'scrollIntoView', { value: vi.fn() })
+    fireEvent.click(item)
+    expect(screen.getByRole('tab', { name: 'Чат' }).getAttribute('aria-selected')).toBe('true')
+  })
+
+  it('открепление из материалов убирает сообщение из списка', async () => {
+    const pinned: DMMessage = {
+      id: 'pin-2',
+      content: 'Не забыть про счёт',
+      createdAt: new Date().toISOString(),
+      senderId: mockPeer.id,
+      recipientId: mockUser.id,
+      pinned: true,
+      sender: mockPeer,
+    }
+    mockGetDmMessages.mockResolvedValue({ messages: [pinned], peerReadAt: null, hasMore: false, nextCursor: null })
+    mockGetPinnedDms.mockResolvedValue({ messages: [pinned] })
+    mockTogglePinDm.mockResolvedValue({ pinned: false })
+
+    render(<CallChatPanel peer={mockPeer} open={true} />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Материалы' }))
+    const materials = await screen.findByRole('complementary', { name: 'Материалы чата' })
+    fireEvent.click(await within(materials).findByRole('button', { name: 'Открепить сообщение' }))
+
+    await waitFor(() => {
+      expect(within(materials).queryByTitle('Перейти к сообщению')).toBeNull()
+    })
+    expect(mockTogglePinDm).toHaveBeenCalledWith('pin-2', 'test-token')
   })
 
   it('показывает материалы переписки отдельной вкладкой и рендерит голосовое сообщение плеером', async () => {

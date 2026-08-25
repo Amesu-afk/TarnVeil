@@ -16,6 +16,17 @@ const MEDIUM_MS = 6
 const CREST_HINTED = 2.0
 const CREST_SPEECH = 2.6
 const CREST_QUIET = 2.2
+// Пороги, по которым кандидат проходит или не проходит акустическую проверку. Раньше
+// три из них стояли числами прямо в выражении, и перебрать их было нельзя, не трогая
+// логику. Значения не изменены — вынесены как есть, чтобы их можно было мерить.
+const RATIO_HINTED = 2.0
+const RATIO_SPEECH = 2.5
+const RATIO_QUIET = 3.0
+const SLOPE_HINTED = 0.65
+const SLOPE_SPEECH = 0.65
+const SLOPE_QUIET = 0.75
+const SPEECH_CONTRAST = 0.55
+
 // The bar a candidate is measured against used to be a peak follower, which
 // dense typing dragged upwards until nothing could clear it any more: measured
 // on a real recording, 94 % of keystrokes were rejected by that one comparison
@@ -29,6 +40,11 @@ const REFERENCE_RELEASE_MS = 220
 const SPEECH_ATTACK_MS = 4
 const SPEECH_RELEASE_MS = 45
 const SPEECH_LEVEL = 0.006
+// The conservative A/B mode must protect conversational speech recorded below
+// the production detector's absolute threshold. Sweeping 0.004..0.0015 through
+// the exact owner-recording corpus found 0.003 to be the last point before quiet
+// mouse repairs in pauses collapse; production `full` deliberately keeps 0.006.
+const QUIET_ONLY_SPEECH_LEVEL = 0.003
 const ABSOLUTE_FLOOR = 0.0012
 const POINTER_ARM_MS = 70
 const KEYBOARD_ARM_MS = 70
@@ -117,6 +133,38 @@ const REPAIR_RATE_LIMIT = 15
 // on a click over speech the ducked output stood further from clean speech than the
 // untouched input did - which is to say it did harm where it did no good. All three
 // are caught by the tests in this file and by none of the offline measurements.
+//
+// 2026-08-22: то же самое, но по полосам и с плавным возвратом — тоже не оставлено,
+// и на этот раз забраковано УХОМ, а не цифрами.
+//
+// Повод был серьёзный: модель поверх речи упирается в 7 дБ, и это измерено пятнадцатью
+// способами — данными (дважды), целью (дважды), размером, шестью механизмами, структурой
+// памяти, структурой свёрток, разрешением анализа (три точки), порогами детектора.
+// Дак этому потолку не подчиняется, потому что работает в отсчётах, а не в маске.
+//
+// Точку выбирал владелец на слух из пяти наборов вариантов: выше 3 кГц полное молчание
+// 40 мс, полоса 2–3 кГц придержана на 12 дБ, плавный возврат 110 мс, открытие на 15 мс
+// раньше события. Прототип на точных позициях нажатий уводил остаток щелчка с −29.9 до
+// −42.1 dBFS ценой SI-SDR речи 18.2 → 13.3.
+//
+// Что выяснилось при переносе в этот файл — три вещи, каждая стоила своей ошибки:
+//   1. Событие взводило И дак, И акустический ремонт. Связывать их нельзя: подсказка
+//      ослабляет пороги, ремонт начинает чинить речь. Развязка дала −22.9 → −38.7.
+//   2. Каузальный однополюсный каскад протекает низами в гасимую полосу на −40.2 dBFS
+//      против −65.0 у фильтра с нулевой фазой. Гася такую полосу, убираешь сдвинутую
+//      копию низов голоса: 8.2 против 13.9 SI-SDR. Лечится линейно-фазовым КИХ, у
+//      которого разложение точное, ценой 31 отсчёта задержки.
+//   3. Порядок (дак до ремонта или после) НЕ влияет: −35.1 против −35.3. Гипотеза была
+//      моя, проверена, отброшена.
+//
+// Итог: боевая версия дала +5.2 дБ по щелчку вместо +12.2 у прототипа, и почему —
+// осталось невыясненным. А на слух владелец сказал: «некоторые звуки проглатываются,
+// а без дака голос лучше». Пять децибел по клаве этого не окупают.
+//
+// Вывод, который стоит помнить: приём убирает щелчок ровно в той мере, в какой согласны
+// терять речь. Оракул, глушащий по НАСТОЯЩЕЙ огибающей щелчка и ровно настолько,
+// насколько тот преобладает над голосом, даёт 0.3–0.5 дБ. То есть аккуратный дак
+// бесполезен, а работает только грубый — вместе с голосом.
 
 // A ducker above 8 kHz, held 30 ms inside a window opened by a trusted event, was
 // built here and removed again. Offline, against the model with no repair in front
@@ -145,6 +193,17 @@ interface RepairEvent {
   tailHold: number
 }
 
+export type ClickSuppressionV2Mode = 'full' | 'quiet-only'
+
+export interface ClickSuppressorV2Options {
+  /**
+   * `full` preserves the production behaviour. `quiet-only` is an experimental
+   * evaluation mode: it keeps repairs in pauses but consumes confirmed acoustic
+   * events without touching samples once low-band speech has been stable for 3 ms.
+   */
+  mode?: ClickSuppressionV2Mode
+}
+
 function onePole(ms: number, sampleRate: number): number {
   return 1 - Math.exp(-1 / ((ms / 1000) * sampleRate))
 }
@@ -159,6 +218,7 @@ function mix(from: number, to: number, amount: number): number {
 
 export class ClickSuppressorV2 {
   private readonly sampleRate: number
+  private readonly mode: ClickSuppressionV2Mode
   private readonly crossover: number
   private readonly fastCoef: number
   private readonly mediumCoef: number
@@ -166,6 +226,7 @@ export class ClickSuppressorV2 {
   private readonly referenceReleaseCoef: number
   private readonly speechAttackCoef: number
   private readonly speechReleaseCoef: number
+  private readonly speechLevel: number
   private readonly lookaheadSamples: number
   private readonly preRollSamples: number
   private readonly silentPreRollSamples: number
@@ -186,7 +247,6 @@ export class ClickSuppressorV2 {
   private readonly speechRing: Uint8Array
   private readonly crossingRing: Uint8Array
   private readonly detectLow = new Float64Array(CROSSOVER_POLES)
-
   private cursor = 0
   private fastEnvelope = 0
   private mediumEnvelope = 0
@@ -220,9 +280,11 @@ export class ClickSuppressorV2 {
   private speechConfirmation = 0
   private events: RepairEvent[] = []
   detections = 0
+  skippedDuringSpeech = 0
 
-  constructor(sampleRate: number) {
+  constructor(sampleRate: number, options: ClickSuppressorV2Options = {}) {
     this.sampleRate = sampleRate
+    this.mode = options.mode ?? 'full'
     this.crossover = 1 - Math.exp((-2 * Math.PI * CROSSOVER_HZ) / sampleRate)
     this.fastCoef = onePole(FAST_MS, sampleRate)
     this.mediumCoef = onePole(MEDIUM_MS, sampleRate)
@@ -230,6 +292,9 @@ export class ClickSuppressorV2 {
     this.referenceReleaseCoef = onePole(REFERENCE_RELEASE_MS, sampleRate)
     this.speechAttackCoef = onePole(SPEECH_ATTACK_MS, sampleRate)
     this.speechReleaseCoef = onePole(SPEECH_RELEASE_MS, sampleRate)
+    this.speechLevel = this.mode === 'quiet-only'
+      ? QUIET_ONLY_SPEECH_LEVEL
+      : SPEECH_LEVEL
     this.lookaheadSamples = samples(CLICK_V2_LOOKAHEAD_MS, sampleRate)
     this.preRollSamples = samples(PRE_ROLL_MS, sampleRate)
     this.silentPreRollSamples = Math.min(
@@ -301,6 +366,7 @@ export class ClickSuppressorV2 {
     this.speechConfirmation = 0
     this.events = []
     this.detections = 0
+    this.skippedDuringSpeech = 0
   }
 
   // UI events never attenuate audio by themselves. They only lower the acoustic
@@ -427,7 +493,7 @@ export class ClickSuppressorV2 {
       ? this.speechAttackCoef
       : this.speechReleaseCoef
     this.speechEnvelope += (Math.abs(low) - this.speechEnvelope) * speechCoef
-    const speechPresent = this.speechEnvelope >= SPEECH_LEVEL
+    const speechPresent = this.speechEnvelope >= this.speechLevel
     const speechConfirmed = this.speechPresence >= this.speechConfirmationSamples
 
     // Compare against the reference before teaching it the current impulse. A
@@ -446,10 +512,10 @@ export class ClickSuppressorV2 {
     const hinted = this.keyboardArm > 0 || this.pointerArm > 0
     // The median sits at the background rather than at the recent peak, so the
     // multipliers are gentler than the ones the peak follower needed.
-    const ratio = hinted ? 2.0 : speechPresent ? 2.5 : 3.0
-    const slopeRatio = hinted ? 0.65 : speechPresent ? 0.65 : 0.75
+    const ratio = hinted ? RATIO_HINTED : speechPresent ? RATIO_SPEECH : RATIO_QUIET
+    const slopeRatio = hinted ? SLOPE_HINTED : speechPresent ? SLOPE_SPEECH : SLOPE_QUIET
     const speechSpectralContrast = !speechPresent || hinted
-      || high > Math.max(ABSOLUTE_FLOOR, Math.abs(low) * 0.55)
+      || high > Math.max(ABSOLUTE_FLOOR, Math.abs(low) * SPEECH_CONTRAST)
     const broadbandSpeechTransient = !speechPresent || hinted
       || this.crossingCount / this.crossingRing.length >= SPEECH_CLICK_ZCR
     const crestLimit = hinted ? CREST_HINTED : speechPresent ? CREST_SPEECH : CREST_QUIET
@@ -505,12 +571,29 @@ export class ClickSuppressorV2 {
     // been spent cannot be repaired when the budget comes back a moment later.
     this.repairRate -= this.repairRate * this.repairRateDecay
     const worthRepairing = this.repairRate < REPAIR_RATE_LIMIT
-    if (
+    const repairCandidate =
       at >= this.warmupSamples
       && this.refractory === 0
       && worthRepairing
       && (acousticConfirmation || trustedInSilence)
-    ) {
+
+    if (repairCandidate && this.mode === 'quiet-only' && speechConfirmed) {
+      // This mode is deliberately conservative: an event which the acoustic
+      // detector confirms under established speech is counted and consumed, but
+      // never reaches the interpolation branch. Consuming its arm matters; if it
+      // survived until the next pause, the trusted-event path could repair an
+      // unrelated piece of otherwise clean audio.
+      this.skippedDuringSpeech++
+      this.refractory = this.refractorySamples
+      if (keyboard) {
+        this.keyboardArm = 0
+        this.keyboardHintAt = -1
+      }
+      if (pointer) {
+        this.pointerArm = 0
+        this.pointerHintAt = -1
+      }
+    } else if (repairCandidate) {
       this.addRepairEvent(at, speechConfirmed, keyboard, pointer)
       if (acousticConfirmation) {
         // The microphone settled this one by itself, which also settles where the
@@ -562,7 +645,7 @@ export class ClickSuppressorV2 {
     // ordinary speech threshold. Only cancel a silence tail after several
     // milliseconds of low-band-dominant evidence, not on the impact itself.
     const speechEvidence = speechPresent
-      && this.speechEnvelope >= Math.max(SPEECH_LEVEL, this.fastEnvelope * 1.15)
+      && this.speechEnvelope >= Math.max(this.speechLevel, this.fastEnvelope * 1.15)
     if (speechEvidence) {
       this.speechConfirmation = Math.min(this.speechConfirmationSamples, this.speechConfirmation + 1)
     } else {

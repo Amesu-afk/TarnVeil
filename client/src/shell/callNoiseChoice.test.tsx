@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, fireEvent, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import CallScreen from './CallScreen'
+import { micToggles } from '../lib/audio/micControls'
 
 let mobileLayout = false
 const platform = vi.hoisted(() => ({ mobileAudioPath: false }))
@@ -61,8 +62,12 @@ const mockVoice = {
     echoCancellation: true,
     noiseSuppression: 'browser' as 'off' | 'browser' | 'smartnet' | 'deep',
     autoGainControl: true,
+    ownVoiceOnly: false,
+    clickSuppression: false,
   },
   setAudioProcessing: vi.fn(),
+  voiceTuning: { inputMode: 'voice' as 'voice' | 'ptt', vadThreshold: 12, pttKey: 'KeyV', micGain: 100 },
+  setVoiceTuning: vi.fn(),
   // Тип расширен намеренно: false здесь значит «нейросеть пробовала подняться и НЕ
   // смогла», а это единственное состояние, о котором экран ещё говорит вслух.
   noiseSuppressor: null as boolean | null,
@@ -93,9 +98,17 @@ vi.mock('../app/AppData', () => ({
   }),
 }))
 
-vi.mock('../app/VoiceProvider', () => ({
-  useVoiceCtx: () => mockVoice,
-}))
+// Чат звонка живёт в VoiceProvider (его открывает и плашка сообщения), поэтому мок
+// обязан ПОМНИТЬ состояние, иначе кнопка чата нажимается вхолостую.
+vi.mock('../app/VoiceProvider', async () => {
+  const { useState } = await vi.importActual<typeof import('react')>('react')
+  return {
+    useVoiceCtx: () => {
+      const [callChatOpen, setCallChatOpen] = useState(false)
+      return { ...mockVoice, callChatOpen, setCallChatOpen }
+    },
+  }
+})
 
 vi.mock('../lib/platform/mobileAudio', () => ({
   isMobileAudioPath: () => platform.mobileAudioPath,
@@ -108,6 +121,7 @@ vi.mock('../hooks/useIsMobile', () => ({
 vi.mock('../lib/net/api', () => ({
   api: {
     getDmMessages: vi.fn().mockResolvedValue({ messages: [], peerReadAt: null }),
+    getPinnedDms: vi.fn().mockResolvedValue({ messages: [] }),
   },
 }))
 
@@ -161,9 +175,8 @@ describe('CallScreen — выбор шумодава в звонке', () => {
     const section = openFilters()
     fireEvent.click(within(section).getByText('Умное'))
     expect(mockVoice.setAudioProcessing).toHaveBeenCalledWith({
-      echoCancellation: true,
+      ...mockVoice.audioProcessing,
       noiseSuppression: 'smartnet',
-      autoGainControl: true,
     })
   })
 
@@ -174,6 +187,75 @@ describe('CallScreen — выбор шумодава в звонке', () => {
       const last = mockVoice.setAudioProcessing.mock.calls.at(-1)?.[0]
       expect(last.noiseSuppression).toBe(value)
     }
+  })
+
+  // Настройки звонка и настройки профиля берут набор из одного места
+  // (lib/audio/micControls). Раньше в звонке были только шумодав, эхо и автоусиление:
+  // подавление щелчков и дальние голоса приходилось искать в профиле, вылезая из звонка.
+  it('показывает те же тумблеры обработки, что и настройки', () => {
+    const section = openFilters()
+    const titles = within(section)
+      .getAllByRole('button')
+      .filter((b) => b.className.includes('cs-filter-toggle'))
+      .map((b) => b.querySelector('strong')?.textContent)
+    expect(titles).toEqual(
+      micToggles(mockVoice.audioProcessing, { androidAudioPath: false, clickStatus: null }).map((t) => t.title),
+    )
+  })
+
+  it('переключение щелчков сохраняет остальные настройки', () => {
+    const section = openFilters()
+    fireEvent.click(within(section).getByText('Подавление щелчков'))
+    expect(mockVoice.setAudioProcessing).toHaveBeenCalledWith({
+      ...mockVoice.audioProcessing,
+      clickSuppression: true,
+    })
+  })
+
+  // Посреди разговора чаще всего лезут именно за этим: «меня не слышно», «шумно жму».
+  it('даёт режим микрофона, порог и громкость — как в настройках', () => {
+    render(
+      <MemoryRouter>
+        <CallScreen />
+      </MemoryRouter>,
+    )
+    fireEvent.click(screen.getByLabelText('Открыть настройки звонка'))
+    // «Микрофон» на панели встречается дважды: заголовок раздела и подпись устройства.
+    const section = screen
+      .getByText('Микрофон', { selector: '.cs-settings-section-title' })
+      .closest('.cs-settings-section') as HTMLElement
+    const modes = within(section)
+      .getAllByRole('button')
+      .filter((b) => b.className.includes('cs-filter-mode'))
+      .map((b) => b.textContent?.trim())
+    expect(modes).toEqual(['Активация голосом', 'По кнопке'])
+
+    fireEvent.change(within(section).getByLabelText('Порог активации'), { target: { value: '35' } })
+    expect(mockVoice.setVoiceTuning).toHaveBeenCalledWith({ ...mockVoice.voiceTuning, vadThreshold: 35 })
+
+    fireEvent.change(within(section).getByLabelText('Громкость микрофона'), { target: { value: '150' } })
+    expect(mockVoice.setVoiceTuning).toHaveBeenCalledWith({ ...mockVoice.voiceTuning, micGain: 150 })
+  })
+
+  it('в режиме «по кнопке» вместо порога показывает клавишу', () => {
+    mockVoice.voiceTuning.inputMode = 'ptt'
+    render(
+      <MemoryRouter>
+        <CallScreen />
+      </MemoryRouter>,
+    )
+    fireEvent.click(screen.getByLabelText('Открыть настройки звонка'))
+    // «Микрофон» на панели встречается дважды: заголовок раздела и подпись устройства.
+    const section = screen
+      .getByText('Микрофон', { selector: '.cs-settings-section-title' })
+      .closest('.cs-settings-section') as HTMLElement
+    expect(within(section).queryByLabelText('Порог активации')).toBeNull()
+    const key = within(section).getByText('V')
+    fireEvent.click(key)
+    expect(within(section).getByText('Нажмите клавишу…')).toBeTruthy()
+    fireEvent.keyDown(window, { code: 'KeyF' })
+    expect(mockVoice.setVoiceTuning).toHaveBeenCalledWith({ ...mockVoice.voiceTuning, pttKey: 'KeyF' })
+    mockVoice.voiceTuning.inputMode = 'voice'
   })
 
   it('на мобильном тракте выбора нет — только системное, и оно не нажимается', () => {
@@ -205,7 +287,8 @@ describe('CallScreen — выбор шумодава в звонке', () => {
     mockVoice.audioProcessing.noiseSuppression = 'smartnet'
     mockVoice.noiseSuppressor = false
     const section = openFilters()
-    expect(noiseHintOf(section)?.textContent).toContain('не запустился')
+    // Текст теперь общий с настройками профиля (lib/audio/micControls).
+    expect(noiseHintOf(section)?.textContent).toContain('Не удалось включить на этом устройстве')
     mockVoice.audioProcessing.noiseSuppression = 'browser'
     mockVoice.noiseSuppressor = null
   })

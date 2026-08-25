@@ -42,6 +42,14 @@ export default function DesktopToastBridge() {
     }
     if (action.action === 'open') {
       markDmRead(action.userId)
+      // Пишет собеседник по звонку — его переписка открывается прямо в звонке.
+      if (voice.callPeer?.id === action.userId && voice.callExpanded) {
+        voice.setCallChatOpen(true)
+        return
+      }
+      // Иначе как и у плашки внутри приложения: полноэкранный звонок сворачивается по
+      // СМЕНЕ маршрута, а переписка нередко та же самая — просто спрятана за звонком.
+      voice.setCallExpanded(false)
       nav(`/messages/${action.userId}`)
       return
     }

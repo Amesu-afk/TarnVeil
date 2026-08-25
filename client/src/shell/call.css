@@ -1097,9 +1097,24 @@ html.call-screen-open .page-right.open {
   from { opacity: 0; }
   to { opacity: 1; }
 }
+/* Экран звонка живёт ПОД верхней панелью (inset: --topnav-h), а шторка настроек —
+   собственная фиксированная подложка во весь экран. Верхняя панель рисуется выше
+   звонка намеренно (z-index 31 против 30 — иначе из меню пользователя нельзя открыть
+   настройки во время звонка), а `.cs-desktop` запирает содержимое в своём слое: всё,
+   что шторка занимала в полосе навбара, оказывалось ПЕРЕКРЫТО — шапка «Настройки
+   звонка» с крестиком просто пропадала. Держим шторку в тех же границах, что и звонок.
+   На мобильной раскладке верхней панели нет, там подложка остаётся во весь экран. */
+.cs-desktop .cs-sheet-overlay {
+  top: var(--topnav-h);
+}
 .cs-sheet {
   width: min(560px, 100%);
-  max-height: calc(100dvh - 24px - env(safe-area-inset-top));
+  /* Ровно столько, сколько даёт подложка, — и ни пикселем больше. Считать высоту
+     отдельно (было `100dvh - 24px`) нельзя: подложка фиксированная, а фиксированные
+     элементы меряются ЛАЙАУТНЫМ окном, тогда как dvh растёт вместе с уезжающей
+     адресной строкой. Стоило им разойтись — шторка становилась выше подложки и, будучи
+     прижатой к низу, вылезала ВВЕРХ за экран вместе с заголовком и крестиком. */
+  max-height: 100%;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -1187,8 +1202,11 @@ html.call-screen-open .page-right.open {
   font-weight: 700;
 }
 .cs-filter-modes {
+  /* Колонок столько, сколько кнопок: шумодав даёт четыре, режим микрофона — две,
+     а мобильный тракт — одну «Системное». */
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   gap: 6px;
   padding: 4px;
   border: 1px solid var(--line);
@@ -1213,9 +1231,6 @@ html.call-screen-open .page-right.open {
   color: var(--brand);
   background: var(--brand-soft);
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--brand) 45%, transparent);
-}
-.cs-filter-modes > .cs-filter-mode:only-child {
-  grid-column: 1 / -1;
 }
 .cs-filter-hint {
   margin: 8px 2px 12px;
@@ -1286,6 +1301,34 @@ html.call-screen-open .page-right.open {
   transform: translateX(16px);
 }
 
+/* Порог активации и громкость микрофона — те же ползунки, что в настройках профиля. */
+.cs-filter-range {
+  width: 100%;
+  margin: 2px 0 4px;
+  accent-color: var(--brand);
+  cursor: pointer;
+}
+/* Клавиша «по кнопке»: пока ждём нажатие, кнопка подсвечена, как активный режим. */
+.cs-filter-key {
+  min-height: 38px;
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-inset);
+  color: var(--text-bright);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  transition: color 0.14s, background 0.14s, border-color 0.14s;
+}
+.cs-filter-key:hover {
+  border-color: color-mix(in srgb, var(--brand) 55%, var(--line));
+}
+.cs-filter-key.active {
+  color: var(--brand);
+  background: var(--brand-soft);
+  border-color: color-mix(in srgb, var(--brand) 45%, transparent);
+}
+
 @media (max-width: 520px) {
   .cs-mobile .cs-ctl-wrap {
     width: clamp(44px, 11.5vw, 58px);
@@ -1315,7 +1358,6 @@ html.call-screen-open .page-right.open {
     padding-bottom: max(6px, env(safe-area-inset-bottom));
   }
   .cs-sheet {
-    max-height: calc(100dvh - 12px - env(safe-area-inset-top));
     border-radius: 20px;
   }
   .cs-sheet-head,
@@ -1569,6 +1611,72 @@ html.call-screen-open .page-right.open {
   padding: 12px 18px 16px;
   scrollbar-width: thin;
 }
+/* Закреплённые сообщения — над галереей: во время разговора к ним возвращаются чаще,
+   чем к картинкам, а до этого их в звонке было НЕ ВИДНО вовсе (закрепить можно было,
+   посмотреть — только выйдя в обычную переписку). */
+.cs-chat-pinned {
+  margin-bottom: 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.cs-chat-pinned-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+}
+.cs-chat-pinned-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.cs-chat-pinned-item + .cs-chat-pinned-item {
+  margin-top: 4px;
+}
+.cs-chat-pinned-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 10px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  text-align: left;
+  transition: background 0.14s;
+}
+.cs-chat-pinned-body:hover {
+  background: var(--surface-2);
+}
+.cs-chat-pinned-text {
+  overflow: hidden;
+  color: var(--text-bright);
+  font-size: var(--fs-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cs-chat-pinned-meta {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+.cs-chat-pinned-unpin {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  color: var(--text-muted);
+  transition: color 0.14s, background 0.14s;
+}
+.cs-chat-pinned-unpin:hover {
+  color: var(--text-bright);
+  background: var(--surface-2);
+}
+
 .cs-chat-materials .chat-media-tab {
   gap: 4px;
   padding-inline: 8px;

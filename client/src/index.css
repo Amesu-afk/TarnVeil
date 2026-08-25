@@ -708,6 +708,104 @@ button.link:hover {
   border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 16%, var(--bg-input));
 }
+.mic-ab-capture {
+  margin-top: 16px;
+}
+.mic-ab-head,
+.mic-ab-head > div,
+.mic-ab-verdict {
+  display: flex;
+}
+.mic-ab-head {
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+}
+.mic-ab-head > div,
+.mic-ab-verdict {
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+}
+.mic-ab-head > div > span,
+.mic-ab-verdict span {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.mic-ab-countdown {
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.mic-ab-instructions {
+  margin: 10px 0 0;
+  padding-left: 22px;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.mic-ab-actions {
+  margin-top: 12px;
+}
+.mic-ab-result {
+  margin-top: 14px;
+}
+.mic-ab-players {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.mic-ab-player {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-input);
+}
+.mic-ab-player audio,
+.mic-ab-raw audio {
+  width: 100%;
+  height: 34px;
+}
+.mic-ab-reveal {
+  margin-top: 9px;
+}
+.mic-ab-verdict {
+  gap: 5px;
+  margin-top: 12px;
+  padding: 10px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.mic-ab-raw {
+  margin-top: 12px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.mic-ab-raw audio {
+  display: block;
+  margin-top: 8px;
+}
+.mic-ab-downloads {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.mic-ab-downloads .ghost-btn {
+  text-decoration: none;
+}
+@media (max-width: 680px) {
+  .mic-ab-players {
+    grid-template-columns: 1fr;
+  }
+  .mic-test-ab {
+    flex-direction: column;
+  }
+}
 .noise-dataset-card {
   padding: 14px;
   border: 1px solid var(--border);

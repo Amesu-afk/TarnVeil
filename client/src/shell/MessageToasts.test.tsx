@@ -22,6 +22,10 @@ const sendDm = vi.fn()
 const markDmRead = vi.fn()
 const dismissMessageToast = vi.fn()
 const navigate = vi.fn()
+const setCallExpanded = vi.fn()
+const setCallChatOpen = vi.fn()
+// Звонок настраивается по тесту: с кем говорим и раскрыт ли экран звонка.
+const voice: { callPeer: { id: string } | null; callExpanded: boolean } = { callPeer: null, callExpanded: false }
 let toasts: MessageToast[] = []
 
 vi.mock('../app/AppData', () => ({
@@ -32,6 +36,9 @@ vi.mock('../app/AppData', () => ({
     markDmRead,
     nameOf: (u: { username: string }) => u.username,
   }),
+}))
+vi.mock('../app/VoiceProvider', () => ({
+  useVoiceCtx: () => ({ ...voice, setCallExpanded, setCallChatOpen }),
 }))
 vi.mock('react-router-dom', async () => {
   const actual = await vi.importActual<typeof import('react-router-dom')>('react-router-dom')
@@ -52,6 +59,10 @@ beforeEach(() => {
   markDmRead.mockReset()
   dismissMessageToast.mockReset()
   navigate.mockReset()
+  setCallExpanded.mockReset()
+  setCallChatOpen.mockReset()
+  voice.callPeer = null
+  voice.callExpanded = false
 })
 afterEach(cleanup)
 
@@ -101,6 +112,48 @@ describe('плашка «пришло сообщение»', () => {
     fireEvent.click(screen.getByText('Отметить прочитанным'))
     expect(markDmRead).toHaveBeenCalledWith('u1')
     expect(navigate).not.toHaveBeenCalled()
+  })
+
+  // Звонок во весь экран сворачивается сам только при СМЕНЕ маршрута, а плашка часто
+  // ведёт в диалог, на котором приложение и так стоит — просто спрятанный за звонком.
+  // Тогда нажатие не давало ничего: маршрут прежний, звонок на месте, чат не видно.
+  it('нажатие на плашку сворачивает полноэкранный звонок, а не только меняет маршрут', () => {
+    show()
+    fireEvent.click(screen.getByTitle('Открыть переписку'))
+    expect(setCallExpanded).toHaveBeenCalledWith(false)
+  })
+
+  // Написал тот, с кем сейчас говоришь: его переписка есть прямо в звонке, и ронять
+  // ради неё экран звонка незачем — разговор продолжается.
+  it('сообщение от собеседника по звонку открывает чат ЗВОНКА, не уводя со звонка', () => {
+    voice.callPeer = { id: 'u1' }
+    voice.callExpanded = true
+    show()
+    fireEvent.click(screen.getByTitle('Открыть переписку'))
+    expect(setCallChatOpen).toHaveBeenCalledWith(true)
+    expect(navigate).not.toHaveBeenCalled()
+    expect(setCallExpanded).not.toHaveBeenCalled()
+  })
+
+  it('сообщение от постороннего в звонке ведёт в обычную переписку', () => {
+    voice.callPeer = { id: 'someone-else' }
+    voice.callExpanded = true
+    show()
+    fireEvent.click(screen.getByTitle('Открыть переписку'))
+    expect(setCallChatOpen).not.toHaveBeenCalled()
+    expect(setCallExpanded).toHaveBeenCalledWith(false)
+    expect(navigate).toHaveBeenCalledWith('/messages/u1')
+  })
+
+  // Свёрнутый до плашки звонок человек убрал сам — разворачивать его во весь экран
+  // из-за сообщения не надо, даже если пишет собеседник.
+  it('при свёрнутом звонке даже собеседник ведёт в обычную переписку', () => {
+    voice.callPeer = { id: 'u1' }
+    voice.callExpanded = false
+    show()
+    fireEvent.click(screen.getByTitle('Открыть переписку'))
+    expect(setCallChatOpen).not.toHaveBeenCalled()
+    expect(navigate).toHaveBeenCalledWith('/messages/u1')
   })
 
   it('нажатие на саму плашку открывает переписку', () => {

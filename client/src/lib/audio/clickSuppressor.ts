@@ -1,5 +1,6 @@
 import workletUrl from './clickSuppressorWorklet.ts?worker&url'
 import { CLICK_SUPPRESSOR_NODE, type ClickSuppressionStrength } from './clickSuppression'
+import type { ClickSuppressionV2Mode } from './clickSuppressionV2'
 import { waitForWorkletReady, workletBlobUrl } from './workletLoader'
 
 // Подключение подавителя щелчков к графу микрофона. Расчёт живёт в AudioWorklet — в
@@ -11,6 +12,66 @@ import { waitForWorkletReady, workletBlobUrl } from './workletLoader'
 
 const registered = new WeakSet<BaseAudioContext>()
 const READY_TIMEOUT_MS = 5_000
+export const CLICK_SUPPRESSION_V2_MODE_STORAGE_KEY = 'tarnveil.clickSuppressionV2Mode'
+
+interface ModeStorage {
+  getItem(key: string): string | null
+}
+
+interface ModeStorageWriter {
+  setItem(key: string, value: string): void
+}
+
+export interface ClickSuppressorNodeOptions {
+  /** Explicit mode for a parallel A/B graph. Ordinary capture reads storage. */
+  v2Mode?: ClickSuppressionV2Mode
+}
+
+/**
+ * Opt-in used for physical A/B without changing the production default. A new
+ * capture graph must be created after changing the key.
+ */
+export function clickSuppressionV2ModeFromStorage(
+  provided?: ModeStorage | null,
+): ClickSuppressionV2Mode {
+  let storage = provided
+  if (storage === undefined) {
+    try {
+      storage = typeof localStorage === 'undefined' ? null : localStorage
+    } catch {
+      storage = null
+    }
+  }
+  try {
+    return storage?.getItem(CLICK_SUPPRESSION_V2_MODE_STORAGE_KEY) === 'quiet-only'
+      ? 'quiet-only'
+      : 'full'
+  } catch {
+    return 'full'
+  }
+}
+
+/** Save the local experiment choice. A new capture graph is required. */
+export function setClickSuppressionV2Mode(
+  mode: ClickSuppressionV2Mode,
+  provided?: ModeStorageWriter | null,
+): boolean {
+  let storage = provided
+  if (storage === undefined) {
+    try {
+      storage = typeof localStorage === 'undefined' ? null : localStorage
+    } catch {
+      storage = null
+    }
+  }
+  if (!storage) return false
+  try {
+    storage.setItem(CLICK_SUPPRESSION_V2_MODE_STORAGE_KEY, mode)
+    return true
+  } catch {
+    return false
+  }
+}
 
 // Реальные события ввода дают точное время потенциального механического щелчка и не
 // требуют угадывать его по голосу. В worklet уходит только тип `input-noise`: ни код
@@ -37,6 +98,7 @@ export function installInputNoiseHints(node: AudioWorkletNode): () => void {
 export async function createClickSuppressorNode(
   ctx: BaseAudioContext,
   strength: ClickSuppressionStrength = 'balanced',
+  options: ClickSuppressorNodeOptions = {},
 ): Promise<AudioWorkletNode | null> {
   if (typeof AudioWorkletNode === 'undefined' || !ctx.audioWorklet) return null
   try {
@@ -48,7 +110,11 @@ export async function createClickSuppressorNode(
       numberOfInputs: 1,
       numberOfOutputs: 1,
       outputChannelCount: [1],
-      processorOptions: { enabled: true, strength },
+      processorOptions: {
+        enabled: true,
+        strength,
+        v2Mode: options.v2Mode ?? clickSuppressionV2ModeFromStorage(),
+      },
     })
     if (!await waitForWorkletReady(node, READY_TIMEOUT_MS)) {
       node.disconnect()

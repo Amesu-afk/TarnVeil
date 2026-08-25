@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { CLICK_V2_LOOKAHEAD_MS, ClickSuppressorV2 } from './clickSuppressionV2'
+import {
+  CLICK_V2_LOOKAHEAD_MS,
+  ClickSuppressorV2,
+  type ClickSuppressorV2Options,
+} from './clickSuppressionV2'
 
 const RATE = 48_000
 
@@ -30,15 +34,20 @@ function run(
   input: Float32Array,
   hintAt = -1,
   kind: 'pointer' | 'keyboard' = 'pointer',
-): { output: Float32Array; detections: number } {
-  const suppressor = new ClickSuppressorV2(RATE)
+  options: ClickSuppressorV2Options = {},
+): { output: Float32Array; detections: number; skippedDuringSpeech: number } {
+  const suppressor = new ClickSuppressorV2(RATE, options)
   const output = new Float32Array(input.length)
   for (let offset = 0; offset < input.length; offset += 128) {
     const size = Math.min(128, input.length - offset)
     if (hintAt >= offset && hintAt < offset + size) suppressor.hintInputNoise(kind)
     suppressor.process(input.subarray(offset, offset + size), output.subarray(offset, offset + size))
   }
-  return { output, detections: suppressor.detections }
+  return {
+    output,
+    detections: suppressor.detections,
+    skippedDuringSpeech: suppressor.skippedDuringSpeech,
+  }
 }
 
 // The same run, with the hints given as absolute positions so a test can put an
@@ -336,6 +345,51 @@ describe('TarnVeil Click Suppressor v2', () => {
     const cleanHigh = highBand(clean)
     expect(differenceRms(outputHigh, cleanOutputHigh, at + delay, at + delay, window))
       .toBeLessThan(differenceRms(inputHigh, cleanHigh, at, at, window) * 0.50)
+  })
+
+  it('can consume a confirmed click under speech without repairing the voice', () => {
+    const clean = voice(samples(0.5))
+    const input = Float32Array.from(clean)
+    const noise = noiseSource(29)
+    const at = samples(0.28)
+    for (let i = 0; i < samples(0.003); i++) {
+      input[at + i] += 0.72 * Math.exp(-i / samples(0.0007)) * noise()
+    }
+
+    const result = run(input, -1, 'pointer', { mode: 'quiet-only' })
+    expect(result.detections).toBe(0)
+    expect(result.skippedDuringSpeech).toBeGreaterThanOrEqual(1)
+    expect(differenceRms(result.output, input, delay, 0, input.length - delay))
+      .toBeLessThan(1e-7)
+  })
+
+  it('protects quiet conversational speech below the full-mode speech threshold', () => {
+    const clean = voice(samples(0.5))
+    const input = Float32Array.from(clean, (value) => value * 0.02)
+    const noise = noiseSource(41)
+    const at = samples(0.28)
+    for (let i = 0; i < samples(0.003); i++) {
+      input[at + i] += 0.18 * Math.exp(-i / samples(0.0007)) * noise()
+    }
+
+    const full = run(input)
+    const quiet = run(input, -1, 'pointer', { mode: 'quiet-only' })
+    expect(full.detections).toBeGreaterThanOrEqual(1)
+    expect(quiet.detections).toBe(0)
+    expect(quiet.skippedDuringSpeech).toBeGreaterThanOrEqual(1)
+  })
+
+  it('keeps trusted repairs in pauses in quiet-only mode', () => {
+    const length = samples(0.5)
+    const at = samples(0.26)
+    const input = quietMouseClick(at, length)
+    const result = run(input, at, 'pointer', { mode: 'quiet-only' })
+
+    expect(result.detections).toBeGreaterThanOrEqual(1)
+    expect(result.skippedDuringSpeech).toBe(0)
+    const window = samples(0.004)
+    expect(rms(result.output, at + delay, at + delay + window))
+      .toBeLessThan(rms(input, at, at + window) * 0.16)
   })
 
   it('keeps catching keystrokes while someone types steadily', () => {

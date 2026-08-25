@@ -39,10 +39,8 @@ import {
   configureVoiceLimiter,
   effectiveClickSuppression,
   effectiveOwnVoiceGate,
-  hasIntegratedNoiseFeatures,
   isNeuralMode,
   voiceLimiterNeeded,
-  type NoiseSuppressionMode,
 } from '../lib/audio/audioTuning'
 import { createDeepFilterNode } from '../lib/audio/deepFilterNet'
 import { createOwnVoiceGate, spectralBrightness, type OwnVoiceGate } from '../lib/audio/ownVoiceGate'
@@ -54,14 +52,16 @@ import {
 import { createVoiceLeveler, type VoiceLeveler } from '../lib/audio/voiceLeveler'
 import { createComfortNoise, type ComfortNoise } from '../lib/audio/comfortNoise'
 import { useAndroidUpdate } from '../components/AndroidUpdatePrompt'
+import MicAbTest from '../components/MicAbTest'
+import {
+  formatKeyLabel,
+  micModeOptions,
+  micToggles,
+  noiseSuppressionHint,
+  NOISE_MODES,
+  type MicToggleKey,
+} from '../lib/audio/micControls'
 
-// Лестница по силе: чем правее, тем чище звук и тем дороже он обходится.
-const NOISE_MODES: { value: NoiseSuppressionMode; label: string }[] = [
-  { value: 'off', label: 'Выкл' },
-  { value: 'browser', label: 'Обычное' },
-  { value: 'smartnet', label: 'Умное' },
-  { value: 'deep', label: 'Сильное' },
-]
 
 interface AdminUser {
   id: string
@@ -128,20 +128,6 @@ function formatReleaseDate(iso: string): string {
   const [y, m, d] = iso.split('-').map(Number)
   if (!y || !m || !d) return iso
   return new Date(y, m - 1, d).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })
-}
-
-// Человеко-понятная подпись клавиши по KeyboardEvent.code для кнопки рации.
-function formatKeyLabel(code: string): string {
-  if (!code) return '—'
-  if (code === 'Space') return 'Пробел'
-  if (code.startsWith('Key')) return code.slice(3)
-  if (code.startsWith('Digit')) return code.slice(5)
-  if (code.startsWith('Arrow')) return { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→' }[code] ?? code
-  const named: Record<string, string> = {
-    ControlLeft: 'Ctrl', ControlRight: 'Ctrl', ShiftLeft: 'Shift', ShiftRight: 'Shift',
-    AltLeft: 'Alt', AltRight: 'Alt', Backquote: '`', Enter: 'Enter', Tab: 'Tab',
-  }
-  return named[code] ?? code
 }
 
 // Настройки аккаунта, разбитые на вкладки (навигация слева, как в Discord):
@@ -440,48 +426,28 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
 
   const ap = voice.audioProcessing
   // Только тумблеры: шумоподавление — не флаг, а режим, у него свой селектор.
-  function toggleProc(key: 'echoCancellation' | 'autoGainControl') {
+  function toggleProc(key: MicToggleKey) {
     voice.setAudioProcessing({ ...ap, [key]: !ap[key] })
   }
 
   // Честно говорим, что вышло на самом деле: выбранный режим — ещё не значит, что
-  // нейросеть поднялась именно на этом устройстве.
-  // Описания режимов убраны: кнопки «Выкл / Обычное / Умное / Сильное» говорят сами
-  // за себя, а четыре абзаца под ними читались как инструкция к прибору.
+  // нейросеть поднялась именно на этом устройстве. Это не описание режима (кнопки
+  // «Выкл / Обычное / Умное / Сильное» говорят сами за себя), а состояние, которого
+  // не видно больше НИГДЕ: не поднявшись, нейрошумодав молча уступает браузерному.
   //
-  // Осталось только то, чего человек не увидит больше НИГДЕ, и это не описание, а
-  // состояние: нейросеть могла не подняться на этом устройстве, и тогда он молча
-  // говорит через браузерное шумоподавление, считая, что включено «Умное».
-  // voice.noiseSuppressor не читается больше нигде во всём файле - убрать эту
-  // строку значит убрать единственный признак несостоявшегося запуска.
-  const noiseHint = (() => {
-    if (androidAudioPath) {
-      return 'На мобильном устройстве шумодав, эходав и автоусиление управляются системой и всегда включены для защиты разговора от эха'
-    }
-    if (!isNeuralMode(ap.noiseSuppression)) return ''
-    const activeSuppressor = voiceCallActive
-      ? voice.noiseSuppressor
-      : micTestOn
-        ? micTestNoiseSuppressor
-        : null
-    return activeSuppressor === false
-      ? 'Не удалось включить на этом устройстве — работает обычное шумоподавление'
-      : ''
-  })()
-
-  const clickStatus = voiceCallActive
-    ? voice.clickSuppressor
-    : micTestOn
-      ? micTestClickSuppressor
-      : null
-  const clickHint = (() => {
-    const effect = ap.noiseSuppression === 'deep'
-        ? 'В «Сильном» используется максимальный профиль перед нейросетью.'
-        : 'Приглушает стук клавиш и клики мыши; без нейросети профиль бережнее относится к речи.'
-    if (clickStatus === false) return `Не запустился на этом устройстве — сейчас щелчки не обрабатываются. ${effect}`
-    if (clickStatus === true) return `Работает. ${effect}`
-    return `${effect} Запустите проверку микрофона, чтобы увидеть фактическое состояние фильтра.`
-  })()
+  // Замер берём оттуда, где звук идёт прямо сейчас: в звонке — из звонка, иначе — из
+  // проверки микрофона. Сами подписи и набор тумблеров считает lib/audio/micControls —
+  // общий с экраном звонка, чтобы настройки там и здесь не расходились.
+  const filterStatus = <T,>(live: T, test: T): T | null => (voiceCallActive ? live : micTestOn ? test : null)
+  const noiseHint = noiseSuppressionHint(
+    ap.noiseSuppression,
+    filterStatus(voice.noiseSuppressor, micTestNoiseSuppressor),
+    androidAudioPath,
+  )
+  const toggles = micToggles(ap, {
+    androidAudioPath,
+    clickStatus: filterStatus(voice.clickSuppressor, micTestClickSuppressor),
+  })
 
   // Живой тест микрофона: свой поток + анализатор, отражает выбранное устройство,
   // обработку и усиление. Уровень пишем прямо в ширину полоски (без ре-рендеров).
@@ -1139,68 +1105,21 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
 
               <label className="settings-label">Обработка микрофона</label>
               <div className="settings-toggles">
-                {!androidAudioPath && !hasIntegratedNoiseFeatures(ap.noiseSuppression) && (
-                  <label className="toggle-row">
+                {toggles.map((toggle) => (
+                  <label className="toggle-row" key={toggle.key}>
                     <span className="toggle-text">
-                      <span className="toggle-title">Приглушать дальние голоса (экспериментально)</span>
-                      <span className="toggle-sub">
-                        В паузах приглушает тихие и далёкие источники по уровню и спектру. Это не распознавание
-                        владельца голоса: близкий телевизор или человек рядом тоже может пройти
-                      </span>
+                      <span className="toggle-title">{toggle.title}</span>
+                      <span className="toggle-sub">{toggle.sub}</span>
                     </span>
                     <input
                       type="checkbox"
                       className="toggle-switch"
-                      checked={ap.ownVoiceOnly}
-                      onChange={() => voice.setAudioProcessing({ ...ap, ownVoiceOnly: !ap.ownVoiceOnly })}
+                      checked={toggle.checked}
+                      disabled={toggle.disabled}
+                      onChange={() => toggleProc(toggle.key)}
                     />
                   </label>
-                )}
-                {!androidAudioPath && !hasIntegratedNoiseFeatures(ap.noiseSuppression) && (
-                  <label className="toggle-row">
-                    <span className="toggle-text">
-                      <span className="toggle-title">Подавление щелчков</span>
-                      <span className="toggle-sub">
-                        {clickHint}
-                      </span>
-                    </span>
-                    <input
-                      type="checkbox"
-                      className="toggle-switch"
-                      checked={effectiveClickSuppression(
-                        ap.noiseSuppression,
-                        ap.clickSuppression,
-                      )}
-                      onChange={() => voice.setAudioProcessing({ ...ap, clickSuppression: !ap.clickSuppression })}
-                    />
-                  </label>
-                )}
-                <label className="toggle-row">
-                  <span className="toggle-text">
-                    <span className="toggle-title">Эхоподавление</span>
-                    <span className="toggle-sub">Убирает эхо от динамиков, попавшее в микрофон</span>
-                  </span>
-                  <input
-                    type="checkbox"
-                    className="toggle-switch"
-                    checked={ap.echoCancellation}
-                    disabled={androidAudioPath}
-                    onChange={() => toggleProc('echoCancellation')}
-                  />
-                </label>
-                <label className="toggle-row">
-                  <span className="toggle-text">
-                    <span className="toggle-title">Автоусиление громкости</span>
-                    <span className="toggle-sub">Выравнивает громкость, если говоришь тихо или громко</span>
-                  </span>
-                  <input
-                    type="checkbox"
-                    className="toggle-switch"
-                    checked={ap.autoGainControl}
-                    disabled={androidAudioPath}
-                    onChange={() => toggleProc('autoGainControl')}
-                  />
-                </label>
+                ))}
               </div>
               <div className="settings-hint">
                 {androidAudioPath
@@ -1215,22 +1134,16 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
 
               <label className="settings-label">Режим микрофона</label>
               <div className="settings-seg">
-                <button
-                  type="button"
-                  className={cx('settings-seg-btn', tuning.inputMode === 'voice' && 'active')}
-                  onClick={() => voice.setVoiceTuning({ ...tuning, inputMode: 'voice' })}
-                >
-                  {androidAudioPath ? 'Открытый микрофон' : 'Активация голосом'}
-                </button>
-                {!androidAudioPath && (
+                {micModeOptions(androidAudioPath).map((mode) => (
                   <button
+                    key={mode.value}
                     type="button"
-                    className={cx('settings-seg-btn', tuning.inputMode === 'ptt' && 'active')}
-                    onClick={() => voice.setVoiceTuning({ ...tuning, inputMode: 'ptt' })}
+                    className={cx('settings-seg-btn', tuning.inputMode === mode.value && 'active')}
+                    onClick={() => voice.setVoiceTuning({ ...tuning, inputMode: mode.value })}
                   >
-                    По кнопке
+                    {mode.label}
                   </button>
-                )}
+                ))}
               </div>
 
               {androidAudioPath && (
@@ -1324,6 +1237,17 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                 {' '}Тонкая настройка работает на новом голосовом движке (TarnMedia).
                 {androidAudioPath && voiceCallActive ? ' Во время активного звонка тест отключён, чтобы не захватывать микрофон второй раз.' : ''}
               </div>
+              {IS_DESKTOP && !androidAudioPath && (
+                <MicAbTest
+                  deviceId={voice.micId}
+                  disabled={voiceCallActive || micTestOn}
+                  disabledReason={voiceCallActive
+                    ? 'Закончите звонок перед A/B: второй захват микрофона может нарушить разговор.'
+                    : micTestOn
+                      ? 'Сначала остановите обычный тест микрофона — A/B должен один владеть входом.'
+                      : ''}
+                />
+              )}
             </div>
           )}
 

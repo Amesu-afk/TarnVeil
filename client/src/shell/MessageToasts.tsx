@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import Avatar from '../components/ui/Avatar'
 import { Icon } from '../components/ui/Icon'
 import { useAppData, type MessageToast } from '../app/AppData'
+import { useVoiceCtx } from '../app/VoiceProvider'
 import { renderPreview } from '../lib/format'
 import { cx } from '../lib/ui'
 import './messageToasts.css'
@@ -31,6 +32,7 @@ export default function MessageToasts() {
 
 function ToastCard({ toast }: { toast: MessageToast }) {
   const { dismissMessageToast, sendDm, markDmRead, nameOf } = useAppData()
+  const voice = useVoiceCtx()
   const nav = useNavigate()
   const [reply, setReply] = useState('')
   const [sending, setSending] = useState(false)
@@ -59,10 +61,26 @@ function ToastCard({ toast }: { toast: MessageToast }) {
   }, [leaving, dismissMessageToast, toast.id])
 
   const name = nameOf(toast.user)
+  // Только пока звонок раскрыт: свёрнутый до плашки звонок человек убрал сам, и
+  // разворачивать его во весь экран из-за сообщения — не то, чего он просил.
+  const inCallWithSender = voice.callPeer?.id === toast.user.id && voice.callExpanded
 
   function open() {
     markDmRead(toast.user.id)
     dismissMessageToast(toast.id)
+    // Пишет тот, с кем сейчас говоришь? Его переписка есть прямо в звонке — открываем
+    // её там. Ронять ради одной строчки весь экран звонка (и уходить со звонка на
+    // страницу переписки) незачем: разговор продолжается.
+    if (inCallWithSender) {
+      voice.setCallChatOpen(true)
+      return
+    }
+    // Пишет кто-то другой — идём в обычную переписку. Полноэкранный звонок сворачивается
+    // сам при СМЕНЕ маршрута (см. CallScreen), но плашка сплошь и рядом ведёт в тот
+    // диалог, на котором приложение и так стоит — просто он спрятан за звонком. Тогда
+    // маршрут не менялся, звонок оставался во весь экран, и нажатие на плашку выглядело
+    // как «ничего не произошло».
+    voice.setCallExpanded(false)
     nav(`/messages/${toast.user.id}`)
   }
 

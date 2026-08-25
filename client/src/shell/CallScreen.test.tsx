@@ -61,8 +61,12 @@ const mockVoice = {
     echoCancellation: true,
     noiseSuppression: 'browser',
     autoGainControl: true,
+    ownVoiceOnly: false,
+    clickSuppression: false,
   },
   setAudioProcessing: vi.fn(),
+  voiceTuning: { inputMode: 'voice' as 'voice' | 'ptt', vadThreshold: 12, pttKey: 'KeyV', micGain: 100 },
+  setVoiceTuning: vi.fn(),
   noiseSuppressor: null,
   clickSuppressor: null,
 }
@@ -91,9 +95,17 @@ vi.mock('../app/AppData', () => ({
   }),
 }))
 
-vi.mock('../app/VoiceProvider', () => ({
-  useVoiceCtx: () => mockVoice,
-}))
+// Чат звонка живёт в VoiceProvider (его открывает и плашка сообщения), поэтому мок
+// обязан ПОМНИТЬ состояние, иначе кнопка чата нажимается вхолостую.
+vi.mock('../app/VoiceProvider', async () => {
+  const { useState } = await vi.importActual<typeof import('react')>('react')
+  return {
+    useVoiceCtx: () => {
+      const [callChatOpen, setCallChatOpen] = useState(false)
+      return { ...mockVoice, callChatOpen, setCallChatOpen }
+    },
+  }
+})
 
 vi.mock('../lib/platform/mobileAudio', () => ({
   isMobileAudioPath: () => platform.mobileAudioPath,
@@ -106,6 +118,7 @@ vi.mock('../hooks/useIsMobile', () => ({
 vi.mock('../lib/net/api', () => ({
   api: {
     getDmMessages: vi.fn().mockResolvedValue({ messages: [], peerReadAt: null }),
+    getPinnedDms: vi.fn().mockResolvedValue({ messages: [] }),
   },
 }))
 
@@ -171,9 +184,8 @@ describe('CallScreen - кнопка открытия чата в личном з
 
     fireEvent.click(screen.getByRole('button', { name: 'Умное' }))
     expect(mockVoice.setAudioProcessing).toHaveBeenCalledWith({
-      echoCancellation: true,
+      ...mockVoice.audioProcessing,
       noiseSuppression: 'smartnet',
-      autoGainControl: true,
     })
   })
 

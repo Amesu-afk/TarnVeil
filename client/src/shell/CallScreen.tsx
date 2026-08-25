@@ -12,7 +12,14 @@ import { useAppData, type PersonUser, useLastSeenLabel } from '../app/AppData'
 import { useVoiceCtx } from '../app/VoiceProvider'
 import { isMobileAudioPath } from '../lib/platform/mobileAudio'
 import { useIsMobile } from '../hooks/useIsMobile'
-import { isNeuralMode, maxUserVolume, type NoiseSuppressionMode } from '../lib/audio/audioTuning'
+import { maxUserVolume } from '../lib/audio/audioTuning'
+import {
+  formatKeyLabel,
+  micModeOptions,
+  micToggles,
+  noiseSuppressionHint,
+  NOISE_MODES,
+} from '../lib/audio/micControls'
 import type { CallVideo, CallParticipant } from '../hooks/useVoice'
 import CallChatPanel from './CallChatPanel'
 import './call.css'
@@ -25,13 +32,6 @@ function qualityInfo(q: string | null): { label: string; cls: string } {
   if (q === 'poor') return { label: 'Слабое', cls: 'bad' }
   return { label: '—', cls: 'ok' }
 }
-
-const CALL_NOISE_MODES: { value: NoiseSuppressionMode; label: string }[] = [
-  { value: 'off', label: 'Выкл' },
-  { value: 'browser', label: 'Обычное' },
-  { value: 'smartnet', label: 'Умное' },
-  { value: 'deep', label: 'Сильное' },
-]
 
 interface Dev {
   deviceId: string
@@ -206,10 +206,14 @@ export default function CallScreen() {
   const [addOpen, setAddOpen] = useState(false)
   const [deviceMenu, setDeviceMenu] = useState<null | 'mic' | 'cam'>(null)
   const [sheetOpen, setSheetOpen] = useState(false) // мобильная шторка устройств
-  const [chatOpen, setChatOpen] = useState(false)
+  // Чат звонка держит VoiceProvider: его открывает не только эта кнопка, но и плашка
+  // сообщения от собеседника (см. MessageToasts).
+  const chatOpen = v.callChatOpen
+  const setChatOpen = v.setCallChatOpen
   const [paramsOpen, setParamsOpen] = useState(false) // планшетный drawer параметров звонка
   const [focusKey, setFocusKey] = useState<string | null>(null) // раскрытый на весь экран участник
   const [audioMenu, setAudioMenu] = useState<UserAudioMenuState | null>(null) // правый клик по участнику
+  const [capturingPtt, setCapturingPtt] = useState(false) // ждём нажатие клавиши «по кнопке»
   const devices = useDevices(!!v.callPeer)
   const androidAudioPath = isMobileAudioPath()
   // Выше 100 % поднимает Web Audio, которого на мобильном пути нет.
@@ -246,6 +250,20 @@ export default function CallScreen() {
     return () => window.removeEventListener('keydown', closeOnEscape)
   }, [paramsOpen])
 
+  // Захват клавиши «по кнопке»: следующее нажатие становится клавишей. Ожидание живёт
+  // ровно столько, сколько открыта шторка (см. closeCallSettings) — иначе оно пережило бы
+  // её закрытие и съело чужое нажатие посреди звонка.
+  useEffect(() => {
+    if (!capturingPtt || androidAudioPath) return
+    const onKey = (event: KeyboardEvent) => {
+      event.preventDefault()
+      v.setVoiceTuning({ ...v.voiceTuning, pttKey: event.code })
+      setCapturingPtt(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [capturingPtt, androidAudioPath, v])
+
   if (!v.callPeer || !v.callExpanded) return null
   const peer = v.callPeer
   const active = v.callStatus === 'active'
@@ -255,6 +273,11 @@ export default function CallScreen() {
 
   const inCall = new Set(v.participants.map((p) => p.username))
   const addable = data.friends.filter((f) => !inCall.has(f.username))
+
+  function closeCallSettings() {
+    setSheetOpen(false)
+    setCapturingPtt(false)
+  }
 
   function minimizeTo(path: string) {
     v.setCallExpanded(false)
@@ -517,26 +540,20 @@ export default function CallScreen() {
   )
 
   const ap = v.audioProcessing
-  // Описания режимов убраны — как и в настройках: кнопки называют себя сами.
+  const tuning = v.voiceTuning
+  // Набор настроек, подписи и правила видимости — из lib/audio/micControls, общего с
+  // настройками профиля. Раньше звонок вёл свой список и знал только про шумодав, эхо и
+  // автоусиление: подавления щелчков, дальних голосов, режима микрофона, порога и
+  // громкости здесь не было вовсе — а ищут их как раз посреди разговора.
   //
-  // Здесь они вдобавок разошлись с продуктом. При выбранном «Умном» показывалось
-  // «Экспериментальная собственная модель для сравнения с „Умным“» — SmartNet
-  // описывалась как что-то ОТДЕЛЬНОЕ от «Умного», хотя это оно и есть, — а
-  // «работает без RNNoise и GTCRN» осталось от сравнения с каскадом, которого в
-  // продукте давно нет. Последняя ветка была вдобавок недостижима: все четыре
-  // режима разбираются выше.
-  //
-  // Остаётся только состояние, которого не видно больше нигде.
-  const noiseHint = (() => {
-    if (androidAudioPath) return 'На мобильном устройстве обработкой управляет система — она сохраняет эхоподавление.'
-    if (!isNeuralMode(ap.noiseSuppression)) return ''
-    return v.noiseSuppressor === false
-      ? 'Нейрофильтр не запустился на этом устройстве — используется обычное шумоподавление.'
-      : ''
-  })()
+  // Описания режимов убраны (и здесь, и в настройках): кнопки называют себя сами.
+  // Остаётся только состояние, которого не видно больше нигде, — не поднявшаяся
+  // нейросеть. В звонке замер живой, поэтому статус берём прямо из него.
+  const noiseHint = noiseSuppressionHint(ap.noiseSuppression, v.noiseSuppressor, androidAudioPath)
+  const toggles = micToggles(ap, { androidAudioPath, clickStatus: v.clickSuppressor })
 
   const callSettingsPanel = sheetOpen && (
-    <div className="cs-sheet-overlay" onClick={() => setSheetOpen(false)}>
+    <div className="cs-sheet-overlay" onClick={closeCallSettings}>
       <div
         className="cs-sheet cs-call-settings"
         role="dialog"
@@ -550,7 +567,7 @@ export default function CallScreen() {
             <div className="cs-sheet-title">Настройки звонка</div>
             <div className="cs-sheet-subtitle">Устройства и обработка микрофона</div>
           </div>
-          <button className="cs-sheet-close" onClick={() => setSheetOpen(false)} aria-label="Закрыть настройки звонка">
+          <button className="cs-sheet-close" onClick={closeCallSettings} aria-label="Закрыть настройки звонка">
             <Icon name="close" size={18} />
           </button>
         </div>
@@ -570,7 +587,7 @@ export default function CallScreen() {
               {androidAudioPath ? (
                 <button type="button" className="cs-filter-mode active" disabled>Системное</button>
               ) : (
-                CALL_NOISE_MODES.map((mode) => (
+                NOISE_MODES.map((mode) => (
                   <button
                     type="button"
                     key={mode.value}
@@ -584,39 +601,106 @@ export default function CallScreen() {
             </div>
             {noiseHint && <div className="cs-filter-hint">{noiseHint}</div>}
 
-            <button
-              type="button"
-              className="cs-filter-toggle"
-              aria-pressed={ap.echoCancellation}
-              disabled={androidAudioPath}
-              onClick={() => v.setAudioProcessing({ ...ap, echoCancellation: !ap.echoCancellation })}
-            >
-              <span>
-                <strong>Эхоподавление</strong>
-                <small>Убирает звук динамиков, попавший обратно в микрофон</small>
-              </span>
-              <span className={cx('cs-filter-switch', ap.echoCancellation && 'on')} aria-hidden><i /></span>
-            </button>
-
-            <button
-              type="button"
-              className="cs-filter-toggle"
-              aria-pressed={ap.autoGainControl}
-              disabled={androidAudioPath}
-              onClick={() => v.setAudioProcessing({ ...ap, autoGainControl: !ap.autoGainControl })}
-            >
-              <span>
-                <strong>Автоусиление</strong>
-                <small>Выравнивает громкость тихой и громкой речи</small>
-              </span>
-              <span className={cx('cs-filter-switch', ap.autoGainControl && 'on')} aria-hidden><i /></span>
-            </button>
+            {toggles.map((toggle) => (
+              <button
+                key={toggle.key}
+                type="button"
+                className="cs-filter-toggle"
+                aria-pressed={toggle.checked}
+                disabled={toggle.disabled}
+                onClick={() => v.setAudioProcessing({ ...ap, [toggle.key]: !ap[toggle.key] })}
+              >
+                <span>
+                  <strong>{toggle.title}</strong>
+                  <small>{toggle.sub}</small>
+                </span>
+                <span className={cx('cs-filter-switch', toggle.checked && 'on')} aria-hidden><i /></span>
+              </button>
+            ))}
 
             <div className="cs-filter-hint">
               {androidAudioPath
                 ? 'Системная обработка применяется во всех звонках и голосовых комнатах.'
                 : 'Изменения сохраняются сразу; микрофон может кратко перезапуститься.'}
             </div>
+          </section>
+
+          {/* Ровно то же, что на вкладке «Голос и звук» в настройках: посреди разговора
+              за этим идут чаще всего («меня не слышно», «шумно жму на кнопки»), а
+              настройки приходилось искать в профиле, вылезая из звонка. */}
+          <section className="cs-settings-section" aria-labelledby="call-input-title">
+            <div className="cs-settings-section-title" id="call-input-title">Микрофон</div>
+            <div className="cs-filter-label">Режим микрофона</div>
+            <div className="cs-filter-modes">
+              {micModeOptions(androidAudioPath).map((mode) => (
+                <button
+                  type="button"
+                  key={mode.value}
+                  className={cx('cs-filter-mode', tuning.inputMode === mode.value && 'active')}
+                  onClick={() => v.setVoiceTuning({ ...tuning, inputMode: mode.value })}
+                >
+                  {mode.label}
+                </button>
+              ))}
+            </div>
+
+            {!androidAudioPath && tuning.inputMode === 'ptt' ? (
+              <>
+                <div className="cs-filter-label">Клавиша</div>
+                <button
+                  type="button"
+                  className={cx('cs-filter-key', capturingPtt && 'active')}
+                  onClick={() => setCapturingPtt(true)}
+                >
+                  {capturingPtt ? 'Нажмите клавишу…' : formatKeyLabel(tuning.pttKey)}
+                </button>
+                <div className="cs-filter-hint">Пока клавиша зажата — вас слышно.</div>
+              </>
+            ) : (
+              !androidAudioPath && (
+                <>
+                  <div className="cs-filter-label">
+                    Порог активации: {tuning.vadThreshold === 0 ? 'выкл (передавать всегда)' : `${tuning.vadThreshold}%`}
+                  </div>
+                  <input
+                    type="range"
+                    className="cs-filter-range"
+                    min={0}
+                    max={100}
+                    step={1}
+                    value={tuning.vadThreshold}
+                    aria-label="Порог активации"
+                    onChange={(e) => v.setVoiceTuning({ ...tuning, vadThreshold: Number(e.target.value) })}
+                  />
+                  <div className="cs-filter-hint">
+                    Микрофон открывается, когда громкость выше порога. 0 — передавать всегда.
+                  </div>
+                </>
+              )
+            )}
+
+            {!androidAudioPath && (
+              <>
+                <div className="cs-filter-label">Громкость микрофона: {tuning.micGain}%</div>
+                <input
+                  type="range"
+                  className="cs-filter-range"
+                  min={0}
+                  max={200}
+                  step={5}
+                  value={tuning.micGain}
+                  aria-label="Громкость микрофона"
+                  onChange={(e) => v.setVoiceTuning({ ...tuning, micGain: Number(e.target.value) })}
+                />
+              </>
+            )}
+
+            {androidAudioPath && (
+              <div className="cs-filter-hint">
+                На телефоне используется прямой микрофон с системным эхоподавлением: передача по кнопке,
+                порог и программное усиление здесь отключены, чтобы не потерять звук в звонке.
+              </div>
+            )}
           </section>
         </div>
       </div>
@@ -660,7 +744,7 @@ export default function CallScreen() {
           <div className="cs-ctl-wrap">
             <button
               className={cx('cs-ctl cs-chat-trigger', chatOpen && 'accent active')}
-              onClick={() => setChatOpen((current) => !current)}
+              onClick={() => setChatOpen(!chatOpen)}
               aria-label={chatAriaLabel}
               aria-expanded={chatOpen}
             >
@@ -816,7 +900,7 @@ export default function CallScreen() {
           <div className="cs-ctl-wrap">
             <button
               className={cx('cs-ctl cs-chat-trigger', chatOpen && 'accent active')}
-              onClick={() => setChatOpen((current) => !current)}
+              onClick={() => setChatOpen(!chatOpen)}
               aria-label={chatAriaLabel}
               aria-expanded={chatOpen}
             >

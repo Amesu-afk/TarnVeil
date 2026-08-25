@@ -7,7 +7,10 @@ import {
   type InputNoiseKind,
   type ClickSuppressionStrength,
 } from './clickSuppression'
-import { ClickSuppressorV2 } from './clickSuppressionV2'
+import {
+  ClickSuppressorV2,
+  type ClickSuppressionV2Mode,
+} from './clickSuppressionV2'
 
 declare const sampleRate: number
 declare function registerProcessor(name: string, ctor: unknown): void
@@ -23,13 +26,17 @@ class ClickSuppressorProcessor extends AudioWorkletProcessor {
   private reportedDetections = 0
 
   constructor(options?: {
-    processorOptions?: { enabled?: boolean; strength?: ClickSuppressionStrength }
+    processorOptions?: {
+      enabled?: boolean
+      strength?: ClickSuppressionStrength
+      v2Mode?: ClickSuppressionV2Mode
+    }
   }) {
     super()
     if (options?.processorOptions?.enabled === false) this.enabled = false
     const strength = options?.processorOptions?.strength ?? 'balanced'
     this.suppressor = strength === 'smartnet-v2'
-      ? new ClickSuppressorV2(sampleRate)
+      ? new ClickSuppressorV2(sampleRate, { mode: options?.processorOptions?.v2Mode })
       : new ClickSuppressor(sampleRate, strength)
     this.port.onmessage = (event: MessageEvent) => {
       const data = event.data as { type?: string; enabled?: boolean; source?: InputNoiseKind }
