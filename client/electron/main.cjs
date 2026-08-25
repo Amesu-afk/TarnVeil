@@ -211,17 +211,24 @@ app.whenReady().then(() => {
   // Демонстрация экрана: в Electron getDisplayMedia() без этого хендлера отклоняется
   // (браузерный пикер Chrome здесь недоступен — источник надо выдать самим).
   // Отдаём основной экран; выбор конкретного окна можно добавить позже своим UI.
-  session.defaultSession.setDisplayMediaRequestHandler((_request, callback) => {
-    desktopCapturer
-      .getSources({ types: ['screen'] })
-      .then((sources) => {
-        if (sources.length === 0) return callback({})
-        const primary = screen.getPrimaryDisplay()
-        const match = sources.find((s) => Number(s.display_id) === primary.id) || sources[0]
-        callback({ video: match })
-      })
-      .catch(() => callback({}))
-  })
+  session.defaultSession.setDisplayMediaRequestHandler(
+    (request, callback) => {
+      desktopCapturer
+        .getSources({ types: ['screen'] })
+        .then((sources) => {
+          if (sources.length === 0) return callback({})
+          const primary = screen.getPrimaryDisplay()
+          const match = sources.find((s) => Number(s.display_id) === primary.id) || sources[0]
+          // Звук системы (Windows/loopback): в браузере его отдаёт сам пикер Chrome,
+          // а здесь пикера нет — звук выдаём мы, и только если его действительно
+          // попросили. 'loopback', а не 'loopbackWithMute': тот глушит колонки того,
+          // кто показывает, и человек перестаёт слышать собственный ролик.
+          const audio = request.audioRequested && process.platform === 'win32' ? 'loopback' : undefined
+          callback(audio ? { video: match, audio } : { video: match })
+        })
+        .catch(() => callback({}))
+    }
+  )
 
   createWindow()
 

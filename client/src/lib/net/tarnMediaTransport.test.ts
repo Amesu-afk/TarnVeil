@@ -276,3 +276,109 @@ describe('качество голосового кодека', () => {
     expect(preferVoiceQuality(once)).toBe(once)
   })
 })
+
+describe('звук демонстрации экрана', () => {
+  function fakeDisplayStream(withAudio: boolean) {
+    const video = { kind: 'video', stop: vi.fn(), onended: null } as unknown as MediaStreamTrack
+    const audio = { kind: 'audio', stop: vi.fn(), onended: null } as unknown as MediaStreamTrack
+    return {
+      stream: {
+        getVideoTracks: () => [video],
+        getAudioTracks: () => (withAudio ? [audio] : []),
+      } as unknown as MediaStream,
+      video,
+      audio,
+    }
+  }
+
+  function fakeSender() {
+    const replaceTrack = vi.fn(async () => {})
+    return { sender: { replaceTrack } } as unknown as RTCRtpTransceiver
+  }
+
+  function mockDisplayMedia(impl: (constraints: MediaStreamConstraints) => Promise<MediaStream>) {
+    const getDisplayMedia = vi.fn(impl)
+    vi.stubGlobal('navigator', { mediaDevices: { getDisplayMedia } })
+    return getDisplayMedia
+  }
+
+  it('публикует звук отдельной дорожкой, а не подмешивает его в микрофон', async () => {
+    const { stream, audio } = fakeDisplayStream(true)
+    mockDisplayMedia(async () => stream)
+    const transport = new TarnMediaTransport(session, createOptions())
+    const screenSlot = fakeSender()
+    const screenAudioSlot = fakeSender()
+    const micSlot = fakeSender()
+    Object.assign(transport as unknown as Record<string, unknown>, {
+      screenTransceiver: screenSlot,
+      screenAudioTransceiver: screenAudioSlot,
+      microphoneTransceiver: micSlot,
+      sendMediaState: () => {},
+      emitVideos: () => {},
+    })
+
+    await transport.setScreenEnabled(true)
+
+    expect(screenAudioSlot.sender.replaceTrack).toHaveBeenCalledWith(audio)
+    expect(micSlot.sender.replaceTrack).not.toHaveBeenCalled()
+    vi.unstubAllGlobals()
+  })
+
+  // Сервер может быть старее клиента: слота под звук тогда нет, и показ обязан
+  // продолжать работать молча, а не падать.
+  it('показывает экран и без слота под звук', async () => {
+    const { stream, audio } = fakeDisplayStream(true)
+    mockDisplayMedia(async () => stream)
+    const transport = new TarnMediaTransport(session, createOptions())
+    const screenSlot = fakeSender()
+    Object.assign(transport as unknown as Record<string, unknown>, {
+      screenTransceiver: screenSlot,
+      screenAudioTransceiver: null,
+      sendMediaState: () => {},
+      emitVideos: () => {},
+    })
+
+    await expect(transport.setScreenEnabled(true)).resolves.toBeUndefined()
+    expect(screenSlot.sender.replaceTrack).toHaveBeenCalled()
+    expect(audio.stop).not.toHaveBeenCalled()
+    vi.unstubAllGlobals()
+  })
+
+  it('повторяет запрос без звука, если браузер отказал всему запросу целиком', async () => {
+    const { stream } = fakeDisplayStream(false)
+    const getDisplayMedia = mockDisplayMedia(async (constraints) => {
+      if (constraints.audio) throw new DOMException('unsupported', 'NotSupportedError')
+      return stream
+    })
+    const transport = new TarnMediaTransport(session, createOptions())
+    Object.assign(transport as unknown as Record<string, unknown>, {
+      screenTransceiver: fakeSender(),
+      screenAudioTransceiver: fakeSender(),
+      sendMediaState: () => {},
+      emitVideos: () => {},
+    })
+
+    await transport.setScreenEnabled(true)
+
+    expect(getDisplayMedia).toHaveBeenCalledTimes(2)
+    expect(getDisplayMedia.mock.calls[1][0]).toMatchObject({ audio: false })
+    vi.unstubAllGlobals()
+  })
+
+  it('не переспрашивает, когда человек нажал «Отмена»', async () => {
+    const getDisplayMedia = mockDisplayMedia(async () => {
+      throw new DOMException('denied', 'NotAllowedError')
+    })
+    const transport = new TarnMediaTransport(session, createOptions())
+    Object.assign(transport as unknown as Record<string, unknown>, {
+      screenTransceiver: fakeSender(),
+      screenAudioTransceiver: fakeSender(),
+      sendMediaState: () => {},
+      emitVideos: () => {},
+    })
+
+    await expect(transport.setScreenEnabled(true)).rejects.toThrow()
+    expect(getDisplayMedia).toHaveBeenCalledTimes(1)
+    vi.unstubAllGlobals()
+  })
+})

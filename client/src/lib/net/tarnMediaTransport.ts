@@ -32,6 +32,10 @@ import {
 } from '../audio/audioTuning'
 
 export type TarnMediaVideoSource = 'camera' | 'screen'
+// Звук демонстрации едет отдельной дорожкой, а не подмешивается в микрофон:
+// заглушённый микрофон не должен выключать то, что показывают, а шумодав и
+// автоусиление, настроенные на голос, не должны трогать музыку и игру.
+export type TarnMediaAudioSource = 'microphone' | 'screenAudio'
 export type TarnMediaConnectionQuality = 'excellent' | 'good' | 'poor' | 'lost' | 'unknown'
 
 export interface TarnMediaSession {
@@ -131,7 +135,7 @@ interface TrackAssignment {
   mid: string
   trackId: string
   participantId: string
-  source: 'microphone' | TarnMediaVideoSource
+  source: TarnMediaAudioSource | TarnMediaVideoSource
 }
 
 interface TrackSnapshot {
@@ -140,6 +144,7 @@ interface TrackSnapshot {
 
 interface RemoteAudio {
   participantId: string
+  source: TarnMediaAudioSource
   mediaTrack: MediaStreamTrack
   element: HTMLAudioElement | null
   sourceNode: MediaStreamAudioSourceNode | null
@@ -361,9 +366,13 @@ export class TarnMediaTransport {
   private microphoneCapture: CapturedMicrophone | null = null
   private cameraTrack: MediaStreamTrack | null = null
   private screenTrack: MediaStreamTrack | null = null
+  private screenAudioTrack: MediaStreamTrack | null = null
   private microphoneTransceiver: RTCRtpTransceiver | null = null
   private cameraTransceiver: RTCRtpTransceiver | null = null
   private screenTransceiver: RTCRtpTransceiver | null = null
+  // null, если сервер старый и слота под звук экрана не предложил: демонстрация
+  // тогда идёт без звука, как раньше, а не падает.
+  private screenAudioTransceiver: RTCRtpTransceiver | null = null
   private publishSlotsInitialized = false
   private muted = false
   // Restart requests may overlap while DeepFilter/WASM or a device prompt is
@@ -528,6 +537,7 @@ export class TarnMediaTransport {
     this.stopLocalTrack('microphone')
     this.stopLocalTrack('camera')
     this.stopLocalTrack('screen')
+    this.stopLocalTrack('screenAudio')
     for (const track of this.localVideoTracks.values()) track.dispose()
     for (const entry of this.remoteVideoTracks.values()) entry.track.dispose()
     for (const key of [...this.remoteAudioTracks.keys()]) this.removeRemoteAudio(key)
@@ -776,7 +786,9 @@ export class TarnMediaTransport {
   async setScreenEnabled(enabled: boolean): Promise<void> {
     if (!enabled) {
       await this.screenTransceiver?.sender.replaceTrack(null)
+      await this.screenAudioTransceiver?.sender.replaceTrack(null)
       this.stopLocalTrack('screen')
+      this.stopLocalTrack('screenAudio')
       this.localVideoTracks.get('screen')?.dispose()
       this.localVideoTracks.delete('screen')
       this.emitVideos()
@@ -784,12 +796,13 @@ export class TarnMediaTransport {
       return
     }
 
-    const stream = await navigator.mediaDevices.getDisplayMedia({
-      video: { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30, max: 30 } },
-      audio: false
-    })
+    const stream = await this.captureDisplay()
     const track = stream.getVideoTracks()[0]
     if (!track) throw new Error('Демонстрация экрана не выдала видеодорожку')
+    // Звук приходит, только если человек отметил его в системном окне выбора
+    // (а на весь экран — только там, где это умеет платформа). Его отсутствие
+    // не ошибка: показ идёт молча, как и до появления слота.
+    const audioTrack = stream.getAudioTracks()[0] ?? null
     const previous = this.screenTrack
     this.screenTrack = track
     track.onended = () => { void this.setScreenEnabled(false) }
@@ -798,13 +811,54 @@ export class TarnMediaTransport {
     } catch (error) {
       this.screenTrack = previous
       track.stop()
+      audioTrack?.stop()
       throw error
     }
     previous?.stop()
+
+    const previousAudio = this.screenAudioTrack
+    this.screenAudioTrack = audioTrack
+    if (audioTrack) {
+      // Останов звука без остановки картинки (в Chrome звук можно отключить
+      // из системной плашки «Вы показываете экран») не должен гасить показ.
+      audioTrack.onended = () => {
+        if (this.screenAudioTrack !== audioTrack) return
+        this.screenAudioTrack = null
+        void this.screenAudioTransceiver?.sender.replaceTrack(null)
+      }
+    }
+    try {
+      await this.screenAudioTransceiver?.sender.replaceTrack(audioTrack)
+    } catch {
+      // Слот звука мог не достаться (сервер старее клиента) — показываем без звука.
+      this.screenAudioTrack = null
+      audioTrack?.stop()
+    }
+    if (previousAudio !== audioTrack) previousAudio?.stop()
+
     this.localVideoTracks.get('screen')?.dispose()
     this.localVideoTracks.set('screen', new BrowserMediaTrack(track))
     this.emitVideos()
     this.sendMediaState()
+  }
+
+  // Просим звук вместе с картинкой, но не ценой самой демонстрации: часть браузеров
+  // (Firefox) на `audio` в getDisplayMedia отвечает отказом всему запросу целиком,
+  // и без второй попытки показать экран стало бы нельзя вообще.
+  private async captureDisplay(): Promise<MediaStream> {
+    const video = { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30, max: 30 } }
+    try {
+      return await navigator.mediaDevices.getDisplayMedia({
+        video,
+        // Звук экрана обрабатывать как микрофон нельзя: эхоподавитель принял бы
+        // его за эхо собеседника и выел, а шумодав — за шум.
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+      })
+    } catch (error) {
+      // Отказ пользователя («Отмена» в окне выбора) повторять бессмысленно.
+      if (error instanceof DOMException && (error.name === 'NotAllowedError' || error.name === 'AbortError')) throw error
+      return await navigator.mediaDevices.getDisplayMedia({ video, audio: false })
+    }
   }
 
   async switchDevices(micId?: string, speakerId?: string, cameraId?: string): Promise<void> {
@@ -1250,12 +1304,15 @@ export class TarnMediaTransport {
     return true
   }
 
-  private stopLocalTrack(source: 'microphone' | TarnMediaVideoSource) {
+  private stopLocalTrack(source: TarnMediaAudioSource | TarnMediaVideoSource) {
     if (source === 'microphone') {
       this.disposeActiveMicrophoneCapture()
     } else if (source === 'camera') {
       this.cameraTrack?.stop()
       this.cameraTrack = null
+    } else if (source === 'screenAudio') {
+      this.screenAudioTrack?.stop()
+      this.screenAudioTrack = null
     } else {
       this.screenTrack?.stop()
       this.screenTrack = null
@@ -1301,7 +1358,7 @@ export class TarnMediaTransport {
               typeof track.mid === 'string'
               && typeof track.trackId === 'string'
               && typeof track.participantId === 'string'
-              && ['microphone', 'camera', 'screen'].includes(track.source)
+              && ['microphone', 'camera', 'screen', 'screenAudio'].includes(track.source)
             ))
             .map((track) => [track.mid, track])
         )
@@ -1368,27 +1425,32 @@ export class TarnMediaTransport {
     const pc = this.pc
     if (!pc) return
     const transceivers = pc.getTransceivers()
-    const audio = transceivers.find((item) => item.receiver.track.kind === 'audio')
+    // Порядок m-линий задаёт сервер (см. join в internal/sfu/server.go): микрофон,
+    // камера, экран, звук экрана. Звук экрана идёт последним и может отсутствовать —
+    // тогда сервер старее клиента, и делиться звуком просто не с кем.
+    const audio = transceivers.filter((item) => item.receiver.track.kind === 'audio')
     const video = transceivers.filter((item) => item.receiver.track.kind === 'video').slice(0, 2)
-    if (!audio || video.length !== 2) throw new Error('TarnMedia не предоставил слоты микрофона, камеры и экрана')
+    if (audio.length === 0 || video.length !== 2) throw new Error('TarnMedia не предоставил слоты микрофона, камеры и экрана')
 
-    this.microphoneTransceiver = audio
+    this.microphoneTransceiver = audio[0]
     this.cameraTransceiver = video[0]
     this.screenTransceiver = video[1]
+    this.screenAudioTransceiver = audio[1] ?? null
     // Pion may reuse these transceivers when it later forwards another
     // participant's track. Keep the browser preference bidirectional: against
     // the initial server recvonly offer the answer is still sendonly, while a
     // later sendrecv offer can turn the same m-line into a real downlink.
-    for (const transceiver of [audio, video[0], video[1]]) transceiver.direction = 'sendrecv'
+    for (const transceiver of [...audio, video[0], video[1]]) transceiver.direction = 'sendrecv'
     await this.enqueueMicrophoneRestart(async () => {
       if (this.closedByClient) return
       // Use the same queue as capture replacement: an offer arriving while a
       // device/filter restart is pending must attach whichever track is current
       // at this point, never race its sender.replaceTrack call.
-      await audio.sender.replaceTrack(this.microphoneTrack)
+      await audio[0].sender.replaceTrack(this.microphoneTrack)
     })
     await video[0].sender.replaceTrack(this.cameraTrack)
     await video[1].sender.replaceTrack(this.screenTrack)
+    await this.screenAudioTransceiver?.sender.replaceTrack(this.screenAudioTrack)
     this.publishSlotsInitialized = true
   }
 
@@ -1404,7 +1466,7 @@ export class TarnMediaTransport {
     if (parts.length < 3) return null
     parts.pop() // SSRC
     const source = parts.pop()
-    if (source !== 'microphone' && source !== 'camera' && source !== 'screen') return null
+    if (source !== 'microphone' && source !== 'camera' && source !== 'screen' && source !== 'screenAudio') return null
     return { mid, trackId, participantId: parts.join(':'), source }
   }
 
@@ -1434,10 +1496,10 @@ export class TarnMediaTransport {
 
   private addAssignedRemoteTrack(mid: string, track: MediaStreamTrack, assignment: TrackAssignment) {
     if (!assignment.participantId || assignment.participantId === this.selfParticipantId) return
-    if (assignment.source === 'microphone' && track.kind === 'audio') {
+    if ((assignment.source === 'microphone' || assignment.source === 'screenAudio') && track.kind === 'audio') {
       const existing = this.remoteAudioTracks.get(mid)
       if (existing?.participantId === assignment.participantId && existing.mediaTrack === track) return
-      this.addRemoteAudio(mid, assignment.participantId, track)
+      this.addRemoteAudio(mid, assignment.participantId, track, assignment.source)
       return
     }
     if ((assignment.source !== 'camera' && assignment.source !== 'screen') || track.kind !== 'video') return
@@ -1467,11 +1529,17 @@ export class TarnMediaTransport {
     this.emitVideos()
   }
 
-  private addRemoteAudio(key: string, participantId: string, track: MediaStreamTrack) {
+  private addRemoteAudio(
+    key: string,
+    participantId: string,
+    track: MediaStreamTrack,
+    source: TarnMediaAudioSource = 'microphone'
+  ) {
     this.removeRemoteAudio(key)
     const stream = new MediaStream([track])
     const entry: RemoteAudio = {
       participantId,
+      source,
       mediaTrack: track,
       element: null,
       sourceNode: null,
@@ -1965,6 +2033,9 @@ export class TarnMediaTransport {
       }>> = []
 
       for (const [key, entry] of this.remoteAudioTracks) {
+        // Звук демонстрации громкий и непрерывный: считать его речью значит
+        // зажечь обводку «говорит» на всё время показа фильма или игры.
+        if (entry.source === 'screenAudio') continue
         const participant = this.participants.get(entry.participantId)
         if (!participant || participant.micMuted) {
           if (participant) this.speakingUntil.delete(participant.username)
