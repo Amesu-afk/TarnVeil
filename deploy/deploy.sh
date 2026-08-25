@@ -224,7 +224,8 @@ for METRIKA_PAGE in \
   '/for-teams.html' \
   '/privacy.html' \
   '/en/privacy.html'; do
-  curl -fsS "$SITE$METRIKA_PAGE" | grep -Fq 'src="/metrika.js"' || fail "на $METRIKA_PAGE не подключена Метрика"
+  METRIKA_HTML=$(curl -fsS "$SITE$METRIKA_PAGE" || true)
+  grep -Fq 'src="/metrika.js"' <<<"$METRIKA_HTML" || fail "на $METRIKA_PAGE не подключена Метрика"
 done
 echo "-- Метрика: подключена на всех 12 статических страницах"
 
