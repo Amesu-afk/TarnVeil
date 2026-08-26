@@ -8,6 +8,9 @@
     <meta name="theme-color" content="#181818" />
     <link rel="canonical" href="https://tarnveil.ru/about.html" />
     <link rel="sitemap" type="application/xml" title="Sitemap" href="/sitemap.xml" />
+    <link rel="alternate" hreflang="ru" href="https://tarnveil.ru/about.html" />
+    <link rel="alternate" hreflang="en" href="https://tarnveil.ru/en/about.html" />
+    <link rel="alternate" hreflang="x-default" href="https://tarnveil.ru/about.html" />
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
     <link rel="icon" type="image/png" sizes="96x96" href="/favicon-96.png" />
@@ -15,6 +18,7 @@
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <meta property="og:type" content="website" />
     <meta property="og:locale" content="ru_RU" />
+    <meta property="og:locale:alternate" content="en_US" />
     <meta property="og:title" content="О TarnVeil — общение, сообщества и звонки" />
     <meta property="og:description" content="Узнайте о возможностях бесплатного мессенджера TarnVeil для браузера, Windows и Android." />
     <meta property="og:url" content="https://tarnveil.ru/about.html" />
@@ -59,6 +63,12 @@
       .brand { display: flex; align-items: center; gap: 12px; font-size: 26px; font-weight: 800; line-height: 1; text-decoration: none; }
       .brand img { width: 54px; height: 54px; }
       .open { padding: 10px 16px; border: 1px solid var(--line); border-radius: 10px; text-decoration: none; background: rgba(255,255,255,.04); }
+      /* Переключатель языка — «таблетка», как в приложении (.language-switcher). */
+      .header-right { display: flex; align-items: center; }
+      .lang { display: inline-flex; align-items: center; gap: 2px; margin-right: 10px; padding: 2px; border: 1px solid var(--line); border-radius: 999px; background: rgba(0,0,0,.28); }
+      .lang a { min-width: 31px; height: 28px; display: inline-flex; align-items: center; justify-content: center; padding: 0 7px; border-radius: 999px; color: var(--muted); font-size: 11px; font-weight: 800; letter-spacing: .035em; text-decoration: none; }
+      .lang a:hover, .lang a:focus-visible { color: var(--text); background: rgba(255,255,255,.06); }
+      .lang a[aria-current="page"] { color: #fff; background: linear-gradient(180deg, #7356de 0%, #6b4ed6 52%, #593cc4 100%); box-shadow: 0 3px 10px rgba(107,78,214,.28); }
       main { padding: 64px 0 80px; }
       .hero { max-width: 820px; }
       .eyebrow { margin: 0 0 12px; color: var(--accent); font-size: 13px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
@@ -106,7 +116,13 @@
     <div class="wrap">
       <header>
         <a class="brand" href="/"><img src="/logo-ghost.svg" alt="" />TarnVeil</a>
-        <a class="open" href="/">Открыть веб-версию</a>
+        <div class="header-right">
+          <nav class="lang" aria-label="Язык">
+            <a aria-current="page" href="/about.html" hreflang="ru" lang="ru">RU</a>
+            <a href="/en/about.html" hreflang="en" lang="en">EN</a>
+          </nav>
+          <a class="open" href="/">Открыть веб-версию</a>
+        </div>
       </header>
       <main>
         <section class="hero">

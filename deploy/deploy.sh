@@ -177,6 +177,10 @@ for SEO_PAGE in \
   '/web-messenger.html' \
   '/communities.html' \
   '/voice-and-video.html' \
+  '/en/about.html' \
+  '/en/web-messenger.html' \
+  '/en/communities.html' \
+  '/en/voice-and-video.html' \
   '/keyboard-noise-demo.html' \
   '/en/remove-keyboard-noise.html' \
   '/for-gamers.html' \
@@ -199,6 +203,10 @@ for SEO_URL in \
   "$SITE/web-messenger.html" \
   "$SITE/communities.html" \
   "$SITE/voice-and-video.html" \
+  "$SITE/en/about.html" \
+  "$SITE/en/web-messenger.html" \
+  "$SITE/en/communities.html" \
+  "$SITE/en/voice-and-video.html" \
   "$SITE/keyboard-noise-demo.html" \
   "$SITE/en/remove-keyboard-noise.html" \
   "$SITE/for-gamers.html" \
@@ -209,13 +217,17 @@ for SEO_URL in \
   "$SITE/en/privacy.html"; do
   echo "$SITEMAP" | grep -Fq "<loc>$SEO_URL</loc>" || fail "sitemap.xml не содержит $SEO_URL"
 done
-echo "-- SEO: sitemap содержит все 13 публичных страниц"
+echo "-- SEO: sitemap содержит все 17 публичных страниц"
 
 for METRIKA_PAGE in \
   '/about.html' \
   '/web-messenger.html' \
   '/communities.html' \
   '/voice-and-video.html' \
+  '/en/about.html' \
+  '/en/web-messenger.html' \
+  '/en/communities.html' \
+  '/en/voice-and-video.html' \
   '/keyboard-noise-demo.html' \
   '/en/remove-keyboard-noise.html' \
   '/for-gamers.html' \
@@ -227,7 +239,7 @@ for METRIKA_PAGE in \
   METRIKA_HTML=$(curl -fsS "$SITE$METRIKA_PAGE" || true)
   grep -Fq 'src="/metrika.js"' <<<"$METRIKA_HTML" || fail "на $METRIKA_PAGE не подключена Метрика"
 done
-echo "-- Метрика: подключена на всех 12 статических страницах"
+echo "-- Метрика: подключена на всех 16 статических страницах"
 
 # DeepFilterNet загружается уже после входа в звонок, поэтому успешная сборка
 # клиента сама по себе не доказывает, что сильный фильтр не уйдёт в fallback.

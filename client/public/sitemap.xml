@@ -6,19 +6,31 @@
   </url>
   <url>
     <loc>https://tarnveil.ru/about.html</loc>
-    <lastmod>2026-08-16</lastmod>
+    <lastmod>2026-08-26</lastmod>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://tarnveil.ru/about.html" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://tarnveil.ru/en/about.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://tarnveil.ru/about.html" />
   </url>
   <url>
     <loc>https://tarnveil.ru/web-messenger.html</loc>
-    <lastmod>2026-08-16</lastmod>
+    <lastmod>2026-08-26</lastmod>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://tarnveil.ru/web-messenger.html" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://tarnveil.ru/en/web-messenger.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://tarnveil.ru/web-messenger.html" />
   </url>
   <url>
     <loc>https://tarnveil.ru/communities.html</loc>
-    <lastmod>2026-08-16</lastmod>
+    <lastmod>2026-08-26</lastmod>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://tarnveil.ru/communities.html" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://tarnveil.ru/en/communities.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://tarnveil.ru/communities.html" />
   </url>
   <url>
     <loc>https://tarnveil.ru/voice-and-video.html</loc>
-    <lastmod>2026-08-16</lastmod>
+    <lastmod>2026-08-26</lastmod>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://tarnveil.ru/voice-and-video.html" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://tarnveil.ru/en/voice-and-video.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://tarnveil.ru/voice-and-video.html" />
   </url>
   <url>
     <loc>https://tarnveil.ru/keyboard-noise-demo.html</loc>
@@ -63,5 +75,33 @@
     <xhtml:link rel="alternate" hreflang="ru" href="https://tarnveil.ru/privacy.html" />
     <xhtml:link rel="alternate" hreflang="en" href="https://tarnveil.ru/en/privacy.html" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://tarnveil.ru/privacy.html" />
+  </url>
+  <url>
+    <loc>https://tarnveil.ru/en/about.html</loc>
+    <lastmod>2026-08-26</lastmod>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://tarnveil.ru/about.html" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://tarnveil.ru/en/about.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://tarnveil.ru/about.html" />
+  </url>
+  <url>
+    <loc>https://tarnveil.ru/en/web-messenger.html</loc>
+    <lastmod>2026-08-26</lastmod>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://tarnveil.ru/web-messenger.html" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://tarnveil.ru/en/web-messenger.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://tarnveil.ru/web-messenger.html" />
+  </url>
+  <url>
+    <loc>https://tarnveil.ru/en/communities.html</loc>
+    <lastmod>2026-08-26</lastmod>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://tarnveil.ru/communities.html" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://tarnveil.ru/en/communities.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://tarnveil.ru/communities.html" />
+  </url>
+  <url>
+    <loc>https://tarnveil.ru/en/voice-and-video.html</loc>
+    <lastmod>2026-08-26</lastmod>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://tarnveil.ru/voice-and-video.html" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://tarnveil.ru/en/voice-and-video.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://tarnveil.ru/voice-and-video.html" />
   </url>
 </urlset>
