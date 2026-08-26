@@ -168,9 +168,9 @@ export async function buildApp() {
       maxAge: 31536000000, // 365 дней в мс → Cache-Control: max-age=31536000
       immutable: true,
       setHeaders: (res, filePath) => {
-        res.setHeader('X-Content-Type-Options', 'nosniff')
+        res.header('X-Content-Type-Options', 'nosniff')
         const isImage = IMAGE_EXTS.some((e) => filePath.toLowerCase().endsWith(e))
-        if (!isImage) res.setHeader('Content-Disposition', 'attachment')
+        if (!isImage) res.header('Content-Disposition', 'attachment')
       }
     })
   })
@@ -186,7 +186,7 @@ export async function buildApp() {
     decorateReply: false,
     cacheControl: false,
     setHeaders: (res) => {
-      res.setHeader('Cache-Control', 'no-cache')
+      res.header('Cache-Control', 'no-cache')
     }
   })
 
@@ -245,9 +245,9 @@ export async function buildApp() {
         // Хешированные ассеты (/assets/index-<hash>.js|css) неизменяемы → кэшируем навсегда.
         // index.html и остальное — no-cache, чтобы после деплоя сразу подхватывался свежий билд.
         if (/[\\/]assets[\\/]/.test(filePath)) {
-          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
+          res.header('Cache-Control', 'public, max-age=31536000, immutable')
         } else {
-          res.setHeader('Cache-Control', 'no-cache')
+          res.header('Cache-Control', 'no-cache')
         }
       }
     })
