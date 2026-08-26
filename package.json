@@ -2,13 +2,15 @@
   "name": "tarnveil",
   "version": "0.0.0",
   "private": true,
-  "description": "Учебное приложение типа Discord (десктоп)",
+  "description": "TarnVeil — мессенджер для сообществ, личных сообщений и голосовых комнат",
   "scripts": {
     "dev": "concurrently -k -n server,client -c blue,green npm:dev:server npm:dev:client",
     "dev:server": "npm --prefix server run dev",
     "dev:client": "npm --prefix client run dev",
     "lint": "eslint .",
-    "lint:fix": "eslint . --fix"
+    "lint:fix": "eslint . --fix",
+    "assets:strip-provenance": "node scripts/strip-image-provenance.mjs",
+    "assets:check-provenance": "git ls-files -z -- \"*.png\" | xargs -0 node scripts/strip-image-provenance.mjs --check"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

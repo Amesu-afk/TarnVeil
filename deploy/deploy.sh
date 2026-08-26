@@ -55,6 +55,7 @@ echo "-- модель шумоподавления: $SMARTNET_MODEL ($(du -h "$S
 echo "== [1/6] Локальные проверки типов и тесты =="
 (cd "$ROOT/server" && npm run typecheck)
 (cd "$ROOT/client" && npm run typecheck)
+(cd "$ROOT/client" && npm run i18n:check-en)
 (cd "$ROOT/client" && npm test)
 (cd "$ROOT/tarnmedia" && go test ./...)
 if [ "${SERVER_TESTS_ALREADY_PASSED:-0}" = "1" ]; then

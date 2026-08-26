@@ -93,3 +93,9 @@ tarnveil-escrow.key
 .rb211/
 .release-build/
 gs.py
+
+# Случайные скриншоты и фото, оседающие в корне репозитория. Картинки проекта
+# живут в design/, marketing/ и client/public — там правило не действует.
+/*.png
+/*.jpg
+/*.jpeg

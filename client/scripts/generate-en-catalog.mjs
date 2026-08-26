@@ -1,10 +1,12 @@
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { dirname, extname, join, relative, resolve } from 'node:path'
 import ts from 'typescript'
+import { normalizeTranslation } from './en-catalog-rules.mjs'
 
 const clientRoot = resolve(import.meta.dirname, '..')
 const sourceRoot = join(clientRoot, 'src')
 const outputFile = join(sourceRoot, 'i18n', 'en.generated.json')
+const overridesFile = join(sourceRoot, 'i18n', 'en.overrides.json')
 const cyrillic = /\p{Script=Cyrillic}/u
 
 function canonicalize(value) {
@@ -100,6 +102,15 @@ function makeBatches(values) {
   return batches
 }
 
+// Автоперевод выправляется механически (невидимые управляющие символы, тире),
+// а вычитанные человеком формулировки кладутся поверх как есть.
+function buildOrdered(sourceValues, current, overrides) {
+  const entries = sourceValues
+    .filter((source) => current[source])
+    .map((source) => [source, source in overrides ? overrides[source] : normalizeTranslation(source, current[source])])
+  return Object.fromEntries(entries)
+}
+
 async function main() {
   const sourceValues = await collectCatalog()
   await mkdir(dirname(outputFile), { recursive: true })
@@ -108,6 +119,15 @@ async function main() {
     current = JSON.parse(await readFile(outputFile, 'utf8'))
   } catch {
     // First generation has no cache yet.
+  }
+
+  // Автоперевод — только черновой источник. Проверенные человеком формулировки
+  // хранятся отдельно, чтобы повторная генерация не возвращала буквальные и
+  // двусмысленные переводы вроде «акустической заводки» -> "acoustic winding".
+  const overrides = JSON.parse(await readFile(overridesFile, 'utf8'))
+  for (const [source, translation] of Object.entries(overrides)) {
+    if (!sourceValues.includes(source)) throw new Error(`English override has no source string: ${source}`)
+    current[source] = translation
   }
 
   const missing = sourceValues.filter((value) => !current[value])
@@ -123,12 +143,11 @@ async function main() {
       })
       completed += batch.length
     })
-    const ordered = Object.fromEntries(sourceValues.map((source) => [source, current[source]]).filter(([, value]) => value))
-    await writeFile(outputFile, `${JSON.stringify(ordered, null, 2)}\n`, 'utf8')
+    await writeFile(outputFile, `${JSON.stringify(buildOrdered(sourceValues, current, overrides), null, 2)}\n`, 'utf8')
     process.stdout.write(`Translated ${completed}/${missing.length}\n`)
   }
 
-  const ordered = Object.fromEntries(sourceValues.map((source) => [source, current[source]]).filter(([, value]) => value))
+  const ordered = buildOrdered(sourceValues, current, overrides)
   await writeFile(outputFile, `${JSON.stringify(ordered, null, 2)}\n`, 'utf8')
   process.stdout.write(`English catalog: ${Object.keys(ordered).length} entries -> ${relative(clientRoot, outputFile)}\n`)
 }

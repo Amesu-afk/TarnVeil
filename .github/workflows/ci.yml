@@ -28,6 +28,7 @@ jobs:
       - run: npm ci --no-audit --no-fund
         working-directory: client
       - run: npm run lint
+      - run: npm run assets:check-provenance
 
   server:
     runs-on: ubuntu-latest
@@ -73,6 +74,8 @@ jobs:
       - run: npm ci --no-audit --no-fund
         working-directory: client
       - run: npm run typecheck
+        working-directory: client
+      - run: npm run i18n:check-en
         working-directory: client
       - run: npm test
         working-directory: client
