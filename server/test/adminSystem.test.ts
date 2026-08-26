@@ -85,6 +85,27 @@ describe('показатели сервера для дашборда (/admin/sy
       expect(body.disk.used).toBeLessThanOrEqual(body.disk.total)
     }
   })
+
+  // Дашборд опрашивает роут раз в пару секунд, поэтому повторный запрос обязан
+  // отвечать сразу: CPU считается по дельте к прошлому снимку тиков (без пробы в
+  // 250 мс), а дисковые показатели берутся из кеша.
+  it('повторный запрос отвечает без пробы в 250 мс и остаётся осмысленным', async () => {
+    await app.inject({ method: 'GET', url: '/admin/system', headers: authHeader(admin) })
+    // Снимку тиков надо «повзрослеть» до минимального окна, иначе роут честно
+    // возьмёт короткую пробу — это и есть запасной путь.
+    await new Promise((resolve) => setTimeout(resolve, 600))
+
+    const t0 = Date.now()
+    const res = await app.inject({ method: 'GET', url: '/admin/system', headers: authHeader(admin) })
+    const ms = Date.now() - t0
+    expect(res.statusCode).toBe(200)
+    expect(ms).toBeLessThan(200)
+
+    const body = res.json() as SystemBody
+    expect(body.cpu.percent).toBeGreaterThanOrEqual(0)
+    expect(body.cpu.percent).toBeLessThanOrEqual(100)
+    expect(body.storage.dbBytes).not.toBeNull()
+  })
 })
 
 describe('свежесть бэкапов (backupsStatus)', () => {

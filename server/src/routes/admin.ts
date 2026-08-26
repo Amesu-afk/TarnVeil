@@ -142,6 +142,76 @@ export async function backupsStatus(dir: string = BACKUP_DIR): Promise<{
   return { db, files, count, totalBytes }
 }
 
+// Загрузка CPU без искусственной паузы в каждом запросе: держим последний снимок
+// тиков и считаем дельту к нему. Дашборд опрашивается часто, поэтому окном становится
+// сам интервал опроса, а ответ уходит мгновенно. Если снимка нет или он протух
+// (никто не смотрел дашборд минуту) — берём короткую пробу в 250 мс, как раньше.
+const CPU_MARK_MIN_MS = 500
+const CPU_MARK_MAX_MS = 60_000
+let cpuMark: { at: number; times: { idle: number; total: number } } | null = null
+
+async function cpuPercentNow(): Promise<number> {
+  const age = cpuMark ? Date.now() - cpuMark.at : Infinity
+  let t0 = cpuMark && age >= CPU_MARK_MIN_MS && age <= CPU_MARK_MAX_MS ? cpuMark.times : null
+  if (!t0) {
+    t0 = cpuTimes()
+    await new Promise((resolve) => setTimeout(resolve, 250))
+  }
+  const t1 = cpuTimes()
+  cpuMark = { at: Date.now(), times: t1 }
+  const dTotal = t1.total - t0.total
+  const dIdle = t1.idle - t0.idle
+  if (dTotal <= 0) return 0
+  return Math.min(100, Math.max(0, (1 - dIdle / dTotal) * 100))
+}
+
+// Дисковая часть показателей: размер БД, скан uploads/, statfs, свежесть бэкапов.
+// Меняется она медленно, а стоит обхода каталогов — при частом опросе это единственное,
+// что реально грузит машину. Держим её в кеше на 30 с (CPU, память и онлайн при этом
+// остаются живыми на каждом запросе); параллельные запросы делят один сбор.
+const SLOW_TTL_MS = 30_000
+
+interface SlowStats {
+  dbBytes: number | null
+  uploads: { bytes: number; files: number } | null
+  disk: { total: number; free: number; used: number } | null
+  backups: Awaited<ReturnType<typeof backupsStatus>>
+}
+
+let slowCache: { at: number; value: SlowStats } | null = null
+let slowInflight: Promise<SlowStats> | null = null
+
+function collectSlowStats(): Promise<SlowStats> {
+  return Promise.all([
+    dbSizeBytes(),
+    uploadsUsage(),
+    fsp
+      .statfs(process.cwd())
+      .then((st) => ({
+        total: st.bsize * st.blocks,
+        free: st.bsize * st.bavail,
+        used: st.bsize * (st.blocks - st.bfree)
+      }))
+      .catch(() => null),
+    backupsStatus()
+  ]).then(([dbBytes, uploads, disk, backups]) => ({ dbBytes, uploads, disk, backups }))
+}
+
+async function slowStats(): Promise<SlowStats> {
+  if (slowCache && Date.now() - slowCache.at < SLOW_TTL_MS) return slowCache.value
+  if (!slowInflight) {
+    slowInflight = collectSlowStats()
+      .then((value) => {
+        slowCache = { at: Date.now(), value }
+        return value
+      })
+      .finally(() => {
+        slowInflight = null
+      })
+  }
+  return slowInflight
+}
+
 // Роуты модерации — доступны только глобальному администратору из БД.
 export async function adminRoutes(app: FastifyInstance) {
   // Список всех пользователей со статистикой и статусом бана — основа админ-панели.
@@ -698,33 +768,21 @@ export async function adminRoutes(app: FastifyInstance) {
   })
 
   // Живые показатели сервера для дашборда: CPU, память, диск, аптайм, онлайн.
-  // Клиент опрашивает раз в ~15 секунд — здесь только дешёвые системные вызовы
-  // и плоский скан uploads/; замер CPU занимает 250 мс (дельта двух снимков тиков).
+  // Клиент опрашивает часто (раз в 1–15 с, интервал выбирает админ), поэтому на
+  // каждый запрос считаются только дешёвые вещи: CPU по дельте к прошлому снимку
+  // тиков, память, аптаймы и онлайн. Дисковая часть (БД, uploads/, statfs, бэкапы)
+  // приходит из кеша на 30 с — она всё равно не меняется от секунды к секунде.
   app.get('/admin/system', async (request, reply) => {
     const user = await requireActiveUser(request, reply)
     if (!user) return
     if (!isAdmin(user)) return reply.code(403).send({ error: 'Только для администратора' })
 
-    const t0 = cpuTimes()
-    const [memAvailable, dbBytes, uploads, disk, backups] = await Promise.all([
+    const [cpuPercent, memAvailable, slow] = await Promise.all([
+      cpuPercentNow(),
       memAvailableBytes(),
-      dbSizeBytes(),
-      uploadsUsage(),
-      fsp
-        .statfs(process.cwd())
-        .then((s) => ({
-          total: s.bsize * s.blocks,
-          free: s.bsize * s.bavail,
-          used: s.bsize * (s.blocks - s.bfree)
-        }))
-        .catch(() => null),
-      backupsStatus(),
-      new Promise((resolve) => setTimeout(resolve, 250))
+      slowStats()
     ])
-    const t1 = cpuTimes()
-    const dTotal = t1.total - t0.total
-    const dIdle = t1.idle - t0.idle
-    const cpuPercent = dTotal > 0 ? Math.min(100, Math.max(0, (1 - dIdle / dTotal) * 100)) : 0
+    const { dbBytes, uploads, disk, backups } = slow
     const [load1, load5, load15] = os.loadavg()
     const memTotal = os.totalmem()
     const mem = process.memoryUsage()

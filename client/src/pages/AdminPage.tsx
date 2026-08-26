@@ -191,6 +191,81 @@ function SysStat({
   )
 }
 
+// Мини-график последних замеров. Одиночная цифра прячет всплеск: процессор успевает
+// скакнуть и вернуться между двумя взглядами на экран, а на истории это видно. Рисуем
+// сами, без библиотеки: ломаная в SVG на 100×28 «единиц», растянутая по ширине плитки
+// (preserveAspectRatio="none"), поэтому толщину линии держим non-scaling-stroke.
+const SPARK_W = 100
+const SPARK_H = 28
+
+type SysLevel = 'ok' | 'warn' | 'crit' | 'brand'
+
+function Spark({ points, level, scaleMax }: { points: number[]; level: SysLevel; scaleMax?: number }) {
+  // Одна точка — это ещё не график: рисуем пустое поле той же высоты, чтобы плитка
+  // не подпрыгнула, когда придёт второй замер.
+  if (points.length < 2) return <div className={cx('adm-spark', level, 'empty')} />
+
+  // Шкала процентов всегда 0–100 (иначе тихая машина «нарисует» себе полную загрузку),
+  // а у величин без потолка — от нуля до пика с запасом, чтобы вершина не липла к краю.
+  const hi = Math.max(1, scaleMax ?? Math.max(...points) * 1.15)
+  const xy = points.map((v, i) => {
+    const x = (i / (points.length - 1)) * SPARK_W
+    const t = Math.min(1, Math.max(0, v / hi))
+    // Отступ в 1 единицу сверху и снизу — иначе половина линии срезается краем viewBox.
+    const y = SPARK_H - 1 - t * (SPARK_H - 2)
+    return `${Math.round(x * 100) / 100},${Math.round(y * 100) / 100}`
+  })
+  const line = xy.join(' ')
+  const area = `M0,${SPARK_H} L${line.replace(/ /g, ' L')} L${SPARK_W},${SPARK_H} Z`
+
+  return (
+    <svg
+      className={cx('adm-spark', level)}
+      viewBox={`0 0 ${SPARK_W} ${SPARK_H}`}
+      preserveAspectRatio="none"
+      aria-hidden="true"
+    >
+      {/* Половина шкалы — чтобы 7% и 70% читались с одного взгляда */}
+      {scaleMax !== undefined && (
+        <line className="adm-spark-mid" x1="0" y1={SPARK_H / 2} x2={SPARK_W} y2={SPARK_H / 2} vectorEffect="non-scaling-stroke" />
+      )}
+      <path className="adm-spark-area" d={area} />
+      <polyline className="adm-spark-line" points={line} vectorEffect="non-scaling-stroke" />
+    </svg>
+  )
+}
+
+// «Живая» плитка: крупное значение, под ним история замеров, снизу подробности.
+function SysTile({
+  label,
+  value,
+  sub,
+  points,
+  level,
+  scaleMax
+}: {
+  label: string
+  value: string
+  sub?: string
+  points: number[]
+  level: SysLevel
+  scaleMax?: number
+}) {
+  return (
+    <div className="adm-sys-tile">
+      <div className="adm-sys-label">{label}</div>
+      <div className={cx('adm-sys-big', level === 'warn' && 'warn', level === 'crit' && 'crit')}>{value}</div>
+      <Spark points={points} level={level} scaleMax={scaleMax} />
+      {sub && <div className="adm-sys-sub">{sub}</div>}
+    </div>
+  )
+}
+
+// Порог тот же, что у полосок: до 70% зелёный, до 90% жёлтый, дальше красный.
+function levelOf(percent: number): SysLevel {
+  return percent >= 90 ? 'crit' : percent >= 70 ? 'warn' : 'ok'
+}
+
 // Бэкап снимается раз в сутки в 4:00 МСК. К 30 часам без свежей копии cron уже точно
 // пропустил прогон (жёлтый), к 48 — пропущено двое суток подряд (красный). Нет файла
 // вообще — сразу красный: бэкапов просто нет.
@@ -202,6 +277,44 @@ function backupLevel(at: string | null | undefined): 'warn' | 'crit' | undefined
   return undefined
 }
 
+// Период опроса живых метрик. Выбор админа переживает перезагрузку страницы:
+// на «боевом» сервере хочется секунду, на слабой машине — реже.
+const SYS_EVERY_KEY = 'admin:sysEvery'
+const SYS_EVERY_OPTIONS = [1000, 2000, 5000, 15000]
+const SYS_EVERY_DEFAULT = 2000
+
+function readSysEvery(): number {
+  const raw = Number(localStorage.getItem(SYS_EVERY_KEY))
+  return SYS_EVERY_OPTIONS.includes(raw) ? raw : SYS_EVERY_DEFAULT
+}
+
+// Сколько замеров держим для мини-графиков: на секундном периоде это последние
+// полторы минуты, на 15-секундном — почти полчаса. Больше не нужно: карточка про
+// «что с машиной прямо сейчас», а не про историю за сутки.
+const SYS_HISTORY_MAX = 90
+
+interface SysHistory {
+  cpu: number[]
+  mem: number[]
+  online: number[]
+  rss: number[]
+}
+
+function pushed(arr: number[], v: number): number[] {
+  const next = arr.length >= SYS_HISTORY_MAX ? arr.slice(arr.length - SYS_HISTORY_MAX + 1) : arr.slice()
+  next.push(v)
+  return next
+}
+
+function withSample(hist: SysHistory, s: AdminSystem): SysHistory {
+  return {
+    cpu: pushed(hist.cpu, s.cpu.percent),
+    mem: pushed(hist.mem, (s.memory.used / Math.max(1, s.memory.total)) * 100),
+    online: pushed(hist.online, s.online.foreground),
+    rss: pushed(hist.rss, s.process.rss)
+  }
+}
+
 type Tab = 'overview' | 'users' | 'communities' | 'reports' | 'audit' | 'announcements'
 
 // Админ-панель: единое «пространство» для модерации платформы (только для администратора).
@@ -211,6 +324,9 @@ export default function AdminPage() {
   const [tab, setTab] = useState<Tab>('overview')
   const [stats, setStats] = useState<AdminStats | null>(null)
   const [sys, setSys] = useState<AdminSystem | null>(null)
+  const [sysEvery, setSysEvery] = useState<number>(readSysEvery)
+  // История для мини-графиков: сюда складывается каждый пришедший замер.
+  const [sysHist, setSysHist] = useState<SysHistory>({ cpu: [], mem: [], online: [], rss: [] })
   const [users, setUsers] = useState<AdminUser[] | null>(null)
   const [reports, setReports] = useState<ReportItem[] | null>(null)
   const [audit, setAudit] = useState<AuditItem[] | null>(null)
@@ -302,22 +418,49 @@ export default function AdminPage() {
     })()
   }, [token, user.isAdmin])
 
-  // Живые показатели сервера: опрашиваем каждые 15 с, пока открыт дашборд.
+  // Живые показатели сервера: опрашиваем с выбранным периодом, пока открыт дашборд.
+  // Опрос идёт «цепочкой» (следующий запрос ставится после ответа), иначе на коротком
+  // периоде запросы наслаиваются друг на друга при медленной сети. В скрытой вкладке
+  // не опрашиваем вовсе и обновляемся сразу, как только на неё вернулись.
   useEffect(() => {
     if (!user.isAdmin || tab !== 'overview') return
     let active = true
+    let inflight = false
+    let timer: ReturnType<typeof setTimeout> | undefined
     const load = () => {
-      api.adminSystem(token).then((s) => {
-        if (active) setSys(s)
-      }).catch(() => {})
+      // Второй цепочки быть не должно: возврат на вкладку во время запроса иначе
+      // запустил бы параллельный опрос и период фактически удвоился бы.
+      if (!active || inflight) return
+      inflight = true
+      api
+        .adminSystem(token)
+        .then((s) => {
+          if (!active) return
+          setSys(s)
+          setSysHist((h) => withSample(h, s))
+        })
+        .catch(() => {})
+        .finally(() => {
+          inflight = false
+          if (active && !document.hidden) timer = setTimeout(load, sysEvery)
+        })
     }
+    const onVisible = () => {
+      if (document.hidden) {
+        clearTimeout(timer)
+      } else {
+        clearTimeout(timer)
+        load()
+      }
+    }
+    document.addEventListener('visibilitychange', onVisible)
     load()
-    const timer = setInterval(load, 15000)
     return () => {
       active = false
-      clearInterval(timer)
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [token, user.isAdmin, tab])
+  }, [token, user.isAdmin, tab, sysEvery])
 
   async function doBan() {
     if (!banTarget || banBusy) return
@@ -794,85 +937,120 @@ export default function AdminPage() {
                   </div>
                 </div>
 
-                {/* Живое здоровье машины: CPU/память/диск/онлайн, обновляется раз в 15 с */}
+                {/* Живое здоровье машины: CPU/память/диск/онлайн, период опроса выбирает админ */}
                 <div className="adm-dash-card">
-                  <h3 className="adm-dash-h">Сервер</h3>
+                  <div className="adm-dash-head">
+                    <h3 className="adm-dash-h">Сервер</h3>
+                    <label className="adm-sys-every">
+                      <span className="adm-sys-pulse" aria-hidden="true" />
+                      Обновлять
+                      <select
+                        value={sysEvery}
+                        onChange={(e) => {
+                          const ms = Number(e.target.value)
+                          setSysEvery(ms)
+                          localStorage.setItem(SYS_EVERY_KEY, String(ms))
+                        }}
+                      >
+                        {SYS_EVERY_OPTIONS.map((ms) => (
+                          <option key={ms} value={ms}>
+                            раз в {ms / 1000} с
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
                   {sys === null ? (
                     <div className="adm-dash-empty">Загрузка…</div>
                   ) : (
-                    <div className="adm-sys-grid">
-                      <SysGauge
-                        label="Процессор"
-                        percent={sys.cpu.percent}
-                        value={`${Math.round(sys.cpu.percent)}%`}
-                        sub={`load ${sys.cpu.load1} / ${sys.cpu.load5} / ${sys.cpu.load15} · ${sys.cpu.cores} ${plural(sys.cpu.cores, 'ядро', 'ядра', 'ядер')}`}
-                      />
-                      <SysGauge
-                        label="Память"
-                        percent={(sys.memory.used / Math.max(1, sys.memory.total)) * 100}
-                        value={`${formatSize(sys.memory.used)} из ${formatSize(sys.memory.total)}`}
-                        sub={`доступно ${formatSize(sys.memory.available)}`}
-                      />
-                      {sys.disk && (
-                        <SysGauge
-                          label="Диск"
-                          percent={(sys.disk.used / Math.max(1, sys.disk.total)) * 100}
-                          value={`${formatSize(sys.disk.used)} из ${formatSize(sys.disk.total)}`}
-                          sub={`свободно ${formatSize(sys.disk.free)}`}
+                    <>
+                      {/* Живое: меняется от замера к замеру, поэтому крупно и с историей */}
+                      <div className="adm-sys-live">
+                        <SysTile
+                          label="Процессор"
+                          value={`${Math.round(sys.cpu.percent)}%`}
+                          sub={`load ${sys.cpu.load1} / ${sys.cpu.load5} / ${sys.cpu.load15} · ${sys.cpu.cores} ${plural(sys.cpu.cores, 'ядро', 'ядра', 'ядер')}`}
+                          points={sysHist.cpu}
+                          level={levelOf(sys.cpu.percent)}
+                          scaleMax={100}
                         />
-                      )}
-                      <SysStat
-                        label="Онлайн сейчас"
-                        value={nf.format(sys.online.foreground)}
-                        sub={`${sys.online.connected} на связи · ${sys.online.sockets} ${plural(sys.online.sockets, 'соединение', 'соединения', 'соединений')}`}
-                      />
-                      <SysStat
-                        label="Аптайм приложения"
-                        value={formatUptime(sys.process.uptimeSec)}
-                        sub={`машина: ${formatUptime(sys.host.uptimeSec)}`}
-                      />
-                      <SysStat
-                        label="Процесс Node"
-                        value={formatSize(sys.process.rss)}
-                        sub={`heap ${formatSize(sys.process.heapUsed)} · ${sys.process.node}`}
-                      />
-                      <SysStat
-                        label="База данных"
-                        value={sys.storage.dbBytes !== null ? formatSize(sys.storage.dbBytes) : '—'}
-                        sub="PostgreSQL"
-                      />
-                      <SysStat
-                        label="Вложения"
-                        value={sys.storage.uploadsBytes !== null ? formatSize(sys.storage.uploadsBytes) : '—'}
-                        sub={
-                          sys.storage.uploadsFiles !== null
-                            ? `${nf.format(sys.storage.uploadsFiles)} ${plural(sys.storage.uploadsFiles, 'файл', 'файла', 'файлов')}`
-                            : undefined
-                        }
-                      />
-                      {/* Бэкапы: cron на сервере пишет их молча, и до сих пор узнать,
-                          что он перестал отрабатывать, можно было только по ssh. */}
-                      {sys.backups && (
-                        <>
-                          <SysStat
-                            label="Бэкап базы"
-                            value={sys.backups.db ? formatAgo(sys.backups.db.at) : 'нет'}
-                            level={backupLevel(sys.backups.db?.at)}
-                            sub={
-                              sys.backups.db
-                                ? `${formatSize(sys.backups.db.bytes)} · всего ${nf.format(sys.backups.count)} ${plural(sys.backups.count, 'копия', 'копии', 'копий')}, ${formatSize(sys.backups.totalBytes)}`
-                                : 'дампов ещё не было'
-                            }
+                        <SysTile
+                          label="Память"
+                          value={formatSize(sys.memory.used)}
+                          sub={`из ${formatSize(sys.memory.total)} · доступно ${formatSize(sys.memory.available)}`}
+                          points={sysHist.mem}
+                          level={levelOf((sys.memory.used / Math.max(1, sys.memory.total)) * 100)}
+                          scaleMax={100}
+                        />
+                        <SysTile
+                          label="Онлайн сейчас"
+                          value={nf.format(sys.online.foreground)}
+                          sub={`${sys.online.connected} на связи · ${sys.online.sockets} ${plural(sys.online.sockets, 'соединение', 'соединения', 'соединений')}`}
+                          points={sysHist.online}
+                          level="brand"
+                        />
+                        <SysTile
+                          label="Процесс Node"
+                          value={formatSize(sys.process.rss)}
+                          sub={`heap ${formatSize(sys.process.heapUsed)} · ${sys.process.node}`}
+                          points={sysHist.rss}
+                          level="brand"
+                        />
+                      </div>
+
+                      {/* Медленное: диск, хранилища и бэкапы — им хватает строчки */}
+                      <div className="adm-sys-grid">
+                        {sys.disk && (
+                          <SysGauge
+                            label="Диск"
+                            percent={(sys.disk.used / Math.max(1, sys.disk.total)) * 100}
+                            value={`${formatSize(sys.disk.used)} из ${formatSize(sys.disk.total)}`}
+                            sub={`свободно ${formatSize(sys.disk.free)}`}
                           />
-                          <SysStat
-                            label="Бэкап файлов"
-                            value={sys.backups.files ? formatAgo(sys.backups.files.at) : 'нет'}
-                            level={backupLevel(sys.backups.files?.at)}
-                            sub={sys.backups.files ? formatSize(sys.backups.files.bytes) : 'архивов ещё не было'}
-                          />
-                        </>
-                      )}
-                    </div>
+                        )}
+                        <SysStat
+                          label="Аптайм приложения"
+                          value={formatUptime(sys.process.uptimeSec)}
+                          sub={`машина: ${formatUptime(sys.host.uptimeSec)}`}
+                        />
+                        <SysStat
+                          label="База данных"
+                          value={sys.storage.dbBytes !== null ? formatSize(sys.storage.dbBytes) : '—'}
+                          sub="PostgreSQL"
+                        />
+                        <SysStat
+                          label="Вложения"
+                          value={sys.storage.uploadsBytes !== null ? formatSize(sys.storage.uploadsBytes) : '—'}
+                          sub={
+                            sys.storage.uploadsFiles !== null
+                              ? `${nf.format(sys.storage.uploadsFiles)} ${plural(sys.storage.uploadsFiles, 'файл', 'файла', 'файлов')}`
+                              : undefined
+                          }
+                        />
+                        {/* Бэкапы: cron на сервере пишет их молча, и до сих пор узнать,
+                            что он перестал отрабатывать, можно было только по ssh. */}
+                        {sys.backups && (
+                          <>
+                            <SysStat
+                              label="Бэкап базы"
+                              value={sys.backups.db ? formatAgo(sys.backups.db.at) : 'нет'}
+                              level={backupLevel(sys.backups.db?.at)}
+                              sub={
+                                sys.backups.db
+                                  ? `${formatSize(sys.backups.db.bytes)} · всего ${nf.format(sys.backups.count)} ${plural(sys.backups.count, 'копия', 'копии', 'копий')}, ${formatSize(sys.backups.totalBytes)}`
+                                  : 'дампов ещё не было'
+                              }
+                            />
+                            <SysStat
+                              label="Бэкап файлов"
+                              value={sys.backups.files ? formatAgo(sys.backups.files.at) : 'нет'}
+                              level={backupLevel(sys.backups.files?.at)}
+                              sub={sys.backups.files ? formatSize(sys.backups.files.bytes) : 'архивов ещё не было'}
+                            />
+                          </>
+                        )}
+                      </div>
+                    </>
                   )}
                 </div>
 
