@@ -237,7 +237,7 @@ export default function MobileMessages() {
                   className="mm-new-item"
                   onClick={() => {
                     setNewOpen(false)
-                    nav(`/messages/${f.id}`)
+                    void nav(`/messages/${f.id}`)
                   }}
                 >
                   <Avatar name={nameOf(f)} url={f.avatarUrl} size={40} online={online.has(f.id)} />

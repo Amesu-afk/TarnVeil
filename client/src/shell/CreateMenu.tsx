@@ -9,7 +9,7 @@ export default function CreateMenu({ onClose, onPick }: { onClose: () => void; o
   const nav = useNavigate()
   function goCommunities() {
     onClose()
-    nav('/communities')
+    void nav('/communities')
   }
 
   return (

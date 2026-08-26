@@ -37,7 +37,7 @@ export default function MobileCommunities() {
   useEffect(() => {
     if (servers.length === 0) return
     let cancelled = false
-    Promise.all(
+    void Promise.all(
       servers.map((s) =>
         api
           .listDiscussions(s.id, token)
@@ -128,7 +128,7 @@ export default function MobileCommunities() {
           onKeyDown={(event) => {
             if (event.key === 'Enter' || event.key === ' ') {
               event.preventDefault()
-              nav(`/communities/${s.id}`)
+              void nav(`/communities/${s.id}`)
             }
           }}
         >

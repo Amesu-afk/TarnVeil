@@ -105,7 +105,9 @@ export default function CallChatPanel({ peer, open }: Props) {
   const [e2eStatus, setE2eStatus] = useState<'active' | 'peer-not-ready' | 'unavailable'>('peer-not-ready')
   useEffect(() => {
     let cancelled = false
-    getStatus(peer.id).then((s) => { if (!cancelled) setE2eStatus(s) })
+    void getStatus(peer.id)
+      .then((s) => { if (!cancelled) setE2eStatus(s) })
+      .catch(() => { if (!cancelled) setE2eStatus('unavailable') })
     return () => { cancelled = true }
   }, [peer.id])
 
@@ -1150,7 +1152,7 @@ export default function CallChatPanel({ peer, open }: Props) {
                   }
                   if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                     e.preventDefault()
-                    send(e as unknown as FormEvent)
+                    void send(e as unknown as FormEvent)
                   }
                 }}
                 placeholder={editingMessage ? 'Измените сообщение…' : 'Написать сообщение…'}

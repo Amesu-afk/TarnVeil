@@ -42,7 +42,7 @@ async function sendTokenToServer(token: string) {
 if (typeof window !== 'undefined') {
   window.addEventListener('online', () => {
     if (currentToken && currentToken !== lastRegisteredToken) {
-      sendTokenToServer(currentToken)
+      void sendTokenToServer(currentToken)
     }
   })
 }
@@ -63,7 +63,7 @@ export async function initPush(authToken: string): Promise<void> {
 
   if (started) {
     if (currentToken && currentToken !== lastRegisteredToken) {
-      sendTokenToServer(currentToken)
+      void sendTokenToServer(currentToken)
     }
     return
   }
@@ -90,7 +90,7 @@ export async function initPush(authToken: string): Promise<void> {
     await PushNotifications.removeAllListeners()
     await PushNotifications.addListener('registration', (t: Token) => {
       currentToken = t.value
-      sendTokenToServer(t.value)
+      void sendTokenToServer(t.value)
     })
     await PushNotifications.addListener('registrationError', (err) => {
       console.error('Push registration error:', err)

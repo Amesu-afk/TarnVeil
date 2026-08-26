@@ -178,7 +178,9 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
   const gainNodeRef = useRef<GainNode | null>(null)
   const sinkNodeRef = useRef<GainNode | null>(null)
   const voiceRef = useRef(voice)
-  voiceRef.current = voice
+  useEffect(() => {
+    voiceRef.current = voice
+  }, [voice])
   const tuning = voice.voiceTuning
 
   const [pwCur, setPwCur] = useState('')
@@ -273,7 +275,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
     // and break routing/AEC. Keep the existing device list while in a call.
     if (androidAudioPath && voiceCallActive) return
     let alive = true
-    ;(async () => {
+    void (async () => {
       try {
         await navigator.mediaDevices
           ?.getUserMedia({ audio: true })
@@ -458,6 +460,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
       setMicTestClickSuppressor(null)
       return
     }
+    const meterElement = meterRef.current
     let alive = true
     let raf = 0
     let ctx: AudioContext | null = null
@@ -471,7 +474,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
     let disposeInputNoiseHints: (() => void) | null = null
     setMicTestNoiseSuppressor(null)
     setMicTestClickSuppressor(null)
-    ;(async () => {
+    void (async () => {
       try {
         ctx = new AudioContext({ sampleRate: 48000 })
         if (!androidAudioPath && isNeuralMode(ap.noiseSuppression)) {
@@ -648,7 +651,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
       ownVoiceGate?.disconnect()
       stream?.getTracks().forEach((t) => t.stop())
       ctx?.close().catch(() => {})
-      if (meterRef.current) meterRef.current.style.width = '0%'
+      if (meterElement) meterElement.style.width = '0%'
       }
     // ap.echoCancellation в зависимостях нет намеренно: на захвате проверки эходав
     // выключен всегда, и переключение тумблера в настройках зря перезапускало бы поток.
@@ -722,7 +725,9 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
   useEffect(() => {
     if (tab !== 'account') return
     let cancelled = false
-    countRetiredOnServer().then((n) => { if (!cancelled) setRetiredCount(n) })
+    void countRetiredOnServer()
+      .then((n) => { if (!cancelled) setRetiredCount(n) })
+      .catch(() => {})
     // Тем же заходом выясняем, открывается ли переписка ключом этого устройства.
     inspectRewrapOutlook()
       .then((outlook) => { if (!cancelled) setKeyOutlook(outlook) })
@@ -1755,7 +1760,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                     className="primary settings-action-btn"
                     onClick={() => {
                       onClose()
-                      nav('/admin')
+                      void nav('/admin')
                     }}
                   >
                     <Icon name="shield" size={16} /> Админ-панель

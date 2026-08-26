@@ -115,7 +115,7 @@ function useAttachmentUrl(item: ChatMediaItem): { url: string | null; loading: b
     let created: string | null = null
     setBlobUrl(null)
     setFailed(false)
-    ;(async () => {
+    void (async () => {
       try {
         const response = await fetch(fileUrl(item.attachmentUrl!))
         if (!response.ok) throw new Error('download failed')
@@ -230,9 +230,11 @@ function LinkMedia({ item, url, token }: { item: ChatMediaItem; url: string; tok
   useEffect(() => {
     if (!visible || !token) return
     let active = true
-    getLinkPreview(url, token).then((meta) => {
-      if (active) setPreviewMeta(meta)
-    })
+    void getLinkPreview(url, token)
+      .then((meta) => {
+        if (active) setPreviewMeta(meta)
+      })
+      .catch(() => {})
     return () => { active = false }
   }, [token, url, visible])
 
@@ -272,7 +274,9 @@ export default function ChatMediaGallery({
   const [reload, setReload] = useState(0)
   const [preview, setPreview] = useState<Preview | null>(null)
   const loadAllRef = useRef(loadAll)
-  loadAllRef.current = loadAll
+  useEffect(() => {
+    loadAllRef.current = loadAll
+  }, [loadAll])
   const tabsRef = useRef<HTMLDivElement | null>(null)
   const [tabsScroll, setTabsScroll] = useState({ canScrollPrev: false, canScrollNext: false })
 

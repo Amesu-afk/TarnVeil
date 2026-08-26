@@ -81,7 +81,7 @@ function ToastCard({ toast }: { toast: MessageToast }) {
     // маршрут не менялся, звонок оставался во весь экран, и нажатие на плашку выглядело
     // как «ничего не произошло».
     voice.setCallExpanded(false)
-    nav(`/messages/${toast.user.id}`)
+    void nav(`/messages/${toast.user.id}`)
   }
 
   async function send() {

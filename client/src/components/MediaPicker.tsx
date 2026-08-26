@@ -63,7 +63,9 @@ export default function MediaPicker({
   const rootRef = useRef<HTMLDivElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const onCloseRef = useRef(onClose)
-  onCloseRef.current = onClose
+  useEffect(() => {
+    onCloseRef.current = onClose
+  }, [onClose])
   const [query, setQuery] = useState('')
   const [items, setItems] = useState<GifItem[]>([])
   const [hasNext, setHasNext] = useState(false)

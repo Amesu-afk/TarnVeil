@@ -396,7 +396,7 @@ export default function AdminPage() {
 
   useEffect(() => {
     if (!user.isAdmin) return
-    ;(async () => {
+    void (async () => {
       try {
         const [u, r, a, s, an, srv] = await Promise.all([
           api.adminListUsers(token),
@@ -553,7 +553,7 @@ export default function AdminPage() {
   useEffect(() => {
     if (!accessTarget) return
     let cancelled = false
-    ;(async () => {
+    void (async () => {
       const canStore = await escrowStoreAvailable()
       if (cancelled) return
       setEscrowCanStore(canStore)

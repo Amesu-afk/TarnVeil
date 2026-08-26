@@ -98,7 +98,7 @@ export default function MessagesSidebar() {
   }
 
   function open(row: Row) {
-    nav(row.kind === 'dm' ? `/messages/${row.id}` : `/messages/group/${row.id}`)
+    void nav(row.kind === 'dm' ? `/messages/${row.id}` : `/messages/group/${row.id}`)
   }
 
   function preview(row: Row) {
@@ -282,7 +282,7 @@ export default function MessagesSidebar() {
                   className="ms-new-item"
                   onClick={() => {
                     setNewOpen(false)
-                    nav(`/messages/${f.id}`)
+                    void nav(`/messages/${f.id}`)
                   }}
                 >
                   <Avatar name={nameOf(f)} url={f.avatarUrl} size={36} online={online.has(f.id)} />

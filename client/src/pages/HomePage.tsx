@@ -116,7 +116,7 @@ function DesktopHome() {
       return
     }
     let cancelled = false
-    Promise.all(
+    void Promise.all(
       servers.map((s) =>
         api
           .listDiscussions(s.id, token)

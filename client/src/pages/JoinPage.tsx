@@ -20,7 +20,7 @@ export default function JoinPage() {
       .joinByCode(code, token)
       .then(async (r) => {
         await reloadServers()
-        if (!cancelled) nav(`/communities/${r.server.id}`, { replace: true })
+        if (!cancelled) void nav(`/communities/${r.server.id}`, { replace: true })
       })
       .catch((err) => {
         if (!cancelled) setError(err instanceof ApiError ? err.message : 'Не удалось вступить')

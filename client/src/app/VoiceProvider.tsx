@@ -347,6 +347,9 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     onConnectError,
     voiceTuning
   )
+  const setAudioContainer = useCallback((node: HTMLDivElement | null) => {
+    v.setAudioContainer(node)
+  }, [v.setAudioContainer])
   const participants = v.participants
   // Пространственная аудио-комната: позиции участников + громкость по расстоянию.
   const spatial = useSpatial(socket, voiceChannelId, user.id, v.setSpatialGains, v.isConnected)
@@ -643,9 +646,9 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     spatial,
     leave,
     muted: v.muted,
-    toggleMute: v.toggleMute,
+    toggleMute: () => { void v.toggleMute() },
     deafened: v.deafened,
-    toggleDeafen: v.toggleDeafen,
+    toggleDeafen: () => { void v.toggleDeafen() },
     micError: v.micError,
     micIssue: v.micIssue,
     retryMicrophone: v.retryMicrophone,
@@ -655,9 +658,9 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     participants,
     speaking: v.speaking,
     cameraOn: v.cameraOn,
-    toggleCamera: v.toggleCamera,
+    toggleCamera: () => { void v.toggleCamera() },
     screenOn: v.screenOn,
-    toggleScreen: v.toggleScreen,
+    toggleScreen: () => { void v.toggleScreen() },
     videos: v.videos,
     ping: v.ping,
     quality: v.quality,
@@ -694,7 +697,11 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   return (
     <Ctx.Provider value={value}>
       {children}
-      <div ref={v.audioContainerRef} style={{ position: 'absolute', width: 0, height: 0, overflow: 'hidden' }} aria-hidden />
+      <div
+        ref={setAudioContainer}
+        style={{ position: 'absolute', width: 0, height: 0, overflow: 'hidden' }}
+        aria-hidden
+      />
     </Ctx.Provider>
   )
 }

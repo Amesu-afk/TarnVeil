@@ -181,7 +181,7 @@ export function useWelcome(): WelcomeState {
   const joinCommunity = useCallback(() => {
     if (!community) return
     void ensureMember().then((ok) => {
-      if (ok) nav(`/communities/${community.id}`)
+      if (ok) void nav(`/communities/${community.id}`)
     })
   }, [community, ensureMember, nav])
 
@@ -190,7 +190,7 @@ export function useWelcome(): WelcomeState {
     void ensureMember().then((ok) => {
       if (!ok) return
       // Чата может не быть: сообщество отметили официальным, а обсуждение ещё не завели
-      nav(
+      void nav(
         community.welcomeDiscussionId
           ? `/communities/${community.id}/discussions/${community.welcomeDiscussionId}`
           : `/communities/${community.id}/discussions`
@@ -201,7 +201,7 @@ export function useWelcome(): WelcomeState {
   const openVoice = useCallback(() => {
     if (!community) return
     void ensureMember().then((ok) => {
-      if (ok) nav(`/communities/${community.id}/voice`)
+      if (ok) void nav(`/communities/${community.id}/voice`)
     })
   }, [community, ensureMember, nav])
 

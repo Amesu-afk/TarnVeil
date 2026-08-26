@@ -82,7 +82,7 @@ export default function ForcedPasswordChange({
     // пароля мимо себя — именно в этот зазор и теряется переписка.
     const pending = inspectRewrapOutlook().catch(() => null)
     outlookPending.current = pending
-    pending.then((next) => {
+    void pending.then((next) => {
       if (!cancelled && next) setOutlook(next)
     })
     return () => { cancelled = true }

@@ -24,45 +24,47 @@ export default function DesktopToastBridge() {
   // диалогов меняются на каждое сообщение, и подписка «по зависимостям» пересоздавалась
   // бы постоянно — а в момент между отпиской и подпиской нажатие в плашке пропало бы.
   const handler = useRef<(action: DesktopToastAction) => void>(() => {})
-  handler.current = (action: DesktopToastAction) => {
-    const peer =
-      friends.find((f) => f.id === action.userId) ||
-      conversations.find((c) => c.user.id === action.userId)?.user
-    if (action.action === 'accept') {
-      voice.acceptCall()
-      return
-    }
-    if (action.action === 'decline') {
-      voice.declineCall()
-      return
-    }
-    if (action.action === 'read') {
-      markDmRead(action.userId)
-      return
-    }
-    if (action.action === 'open') {
-      markDmRead(action.userId)
-      // Пишет собеседник по звонку — его переписка открывается прямо в звонке.
-      if (voice.callPeer?.id === action.userId && voice.callExpanded) {
-        voice.setCallChatOpen(true)
+  useEffect(() => {
+    handler.current = (action: DesktopToastAction) => {
+      const peer =
+        friends.find((f) => f.id === action.userId) ||
+        conversations.find((c) => c.user.id === action.userId)?.user
+      if (action.action === 'accept') {
+        voice.acceptCall()
         return
       }
-      // Иначе как и у плашки внутри приложения: полноэкранный звонок сворачивается по
-      // СМЕНЕ маршрута, а переписка нередко та же самая — просто спрятана за звонком.
-      voice.setCallExpanded(false)
-      nav(`/messages/${action.userId}`)
-      return
+      if (action.action === 'decline') {
+        voice.declineCall()
+        return
+      }
+      if (action.action === 'read') {
+        markDmRead(action.userId)
+        return
+      }
+      if (action.action === 'open') {
+        markDmRead(action.userId)
+        // Пишет собеседник по звонку — его переписка открывается прямо в звонке.
+        if (voice.callPeer?.id === action.userId && voice.callExpanded) {
+          voice.setCallChatOpen(true)
+          return
+        }
+        // Иначе как и у плашки внутри приложения: полноэкранный звонок сворачивается по
+        // СМЕНЕ маршрута, а переписка нередко та же самая — просто спрятана за звонком.
+        voice.setCallExpanded(false)
+        void nav(`/messages/${action.userId}`)
+        return
+      }
+      if (action.action === 'reply' && action.text.trim() && peer) {
+        void sendDm(peer, action.text.trim())
+          .then(() => markDmRead(action.userId))
+          .catch(() => {
+            // Ответ не ушёл (нет связи, не открыт ключ) — открываем переписку, чтобы
+            // человек увидел это сам, а не считал сообщение отправленным.
+            void nav(`/messages/${action.userId}`)
+          })
+      }
     }
-    if (action.action === 'reply' && action.text.trim() && peer) {
-      void sendDm(peer, action.text.trim())
-        .then(() => markDmRead(action.userId))
-        .catch(() => {
-          // Ответ не ушёл (нет связи, не открыт ключ) — открываем переписку, чтобы
-          // человек увидел это сам, а не считал сообщение отправленным.
-          nav(`/messages/${action.userId}`)
-        })
-    }
-  }
+  }, [conversations, friends, markDmRead, nav, sendDm, voice])
 
   useEffect(() => {
     if (!desktopNotificationsAvailable()) return

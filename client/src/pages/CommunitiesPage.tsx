@@ -56,7 +56,7 @@ function DesktopCommunities() {
       return
     }
 
-    Promise.all(
+    void Promise.all(
       currentServers.map(async (server) => {
         try {
           const result = await api.listDiscussions(server.id, token) as {
@@ -116,10 +116,10 @@ function DesktopCommunities() {
   function openCommunityChannel(s: Community, channel: Community['channels'][number]) {
     if (channel.type === 'voice') {
       voice.joinChannel(channel.id, channel.name)
-      nav(`/communities/${s.id}/voice`)
+      void nav(`/communities/${s.id}/voice`)
       return
     }
-    nav(`/communities/${s.id}/discussions?channel=${encodeURIComponent(channel.id)}`)
+    void nav(`/communities/${s.id}/discussions?channel=${encodeURIComponent(channel.id)}`)
   }
 
   function renderCard(s: Community) {

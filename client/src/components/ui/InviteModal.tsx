@@ -43,7 +43,7 @@ export default function InviteModal({
   }
 
   useEffect(() => {
-    generate(0, 0)
+    void generate(0, 0)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -107,7 +107,7 @@ export default function InviteModal({
           onChange={(e) => {
             const v = Number(e.target.value)
             setMaxUses(v)
-            generate(v, expiresIn)
+            void generate(v, expiresIn)
           }}
         >
           <option value={0}>Без ограничений</option>
@@ -127,7 +127,7 @@ export default function InviteModal({
           onChange={(e) => {
             const v = Number(e.target.value)
             setExpiresIn(v)
-            generate(maxUses, v)
+            void generate(maxUses, v)
           }}
         >
           <option value={0}>Никогда</option>

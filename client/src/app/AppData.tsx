@@ -363,7 +363,9 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const groupTypingSentRef = useRef(0)
   const nickSaveTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
   const onLogoutRef = useRef(onLogout)
-  onLogoutRef.current = onLogout
+  useEffect(() => {
+    onLogoutRef.current = onLogout
+  }, [onLogout])
 
   // Имя собеседника нужно обработчикам сокета, а те подписываются ОДИН раз: их эффект
   // не зависит от nicknames, иначе каждое переименование рвало бы подписку. Поэтому
@@ -375,7 +377,9 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   // Обработчики сокета подписываются ОДИН раз — читают список блокировок через ref
   // по той же причине, что и nameOf выше.
   const blockedIdsRef = useRef<Set<string>>(new Set())
-  blockedIdsRef.current = blockedIds
+  useEffect(() => {
+    blockedIdsRef.current = blockedIds
+  }, [blockedIds])
 
   const loadFriends = useCallback(async () => {
     try {
@@ -557,13 +561,13 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     // иначе заявка, пришедшая между начальной HTTP-загрузкой и первым handshake, видна только после F5.
     const onConnect = () => {
       emitAppState()
-      loadConversations()
-      loadGroupDms()
-      loadFriends()
-      loadRequests()
-      loadServers()
-      loadAnnouncements()
-      loadSecurityAlerts()
+      void loadConversations()
+      void loadGroupDms()
+      void loadFriends()
+      void loadRequests()
+      void loadServers()
+      void loadAnnouncements()
+      void loadSecurityAlerts()
       api
         .getUnread(token)
         .then((d) => {
@@ -758,17 +762,17 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     // живые заявки в друзья
     sock.on('friend_request', () => {
       playNotification()
-      loadFriends()
-      loadRequests()
+      void loadFriends()
+      void loadRequests()
     })
 
     // живое обновление дружбы на ОБЕИХ сторонах: принятие заявки, удаление из друзей,
     // блокировка. Сервер шлёт friend_update обоим участникам — обновляем списки.
     sock.on('friend_update', () => {
-      loadFriends()
-      loadRequests()
-      loadBlocks()
-      loadConversations()
+      void loadFriends()
+      void loadRequests()
+      void loadBlocks()
+      void loadConversations()
     })
 
     sock.on('server_updated', (data: Partial<Community> & { serverId: string }) => {
@@ -810,22 +814,22 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
         }
         return next
       })
-      loadServers()
+      void loadServers()
     }
     sock.on('server_access_revoked', onServerAccessRevoked)
     sock.on('server_kicked', onServerAccessRevoked)
     sock.on('server_structure_changed', loadServers)
 
-    loadFriends()
-    loadRequests()
-    loadBlocks()
-    loadNicknames()
-    loadConversations()
-    loadGroupDms()
-    loadServers()
-    loadAnnouncements()
-    loadSecurityAlerts()
-    loadFavorites()
+    void loadFriends()
+    void loadRequests()
+    void loadBlocks()
+    void loadNicknames()
+    void loadConversations()
+    void loadGroupDms()
+    void loadServers()
+    void loadAnnouncements()
+    void loadSecurityAlerts()
+    void loadFavorites()
     api
       .getUnread(token)
       .then((d) => {
@@ -872,6 +876,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     loadGroupDms,
     loadServers,
     loadAnnouncements,
+    loadSecurityAlerts,
     loadFavorites,
     refetchFavorites
   ])
@@ -1009,12 +1014,12 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     [token]
   )
   const reload = useCallback(() => {
-    loadFriends()
-    loadRequests()
-    loadNicknames()
-    loadConversations()
-    loadGroupDms()
-    loadServers()
+    void loadFriends()
+    void loadRequests()
+    void loadNicknames()
+    void loadConversations()
+    void loadGroupDms()
+    void loadServers()
   }, [loadFriends, loadRequests, loadNicknames, loadConversations, loadGroupDms, loadServers])
 
   // --- личка ---

@@ -144,7 +144,7 @@ export default function TopNav() {
   function goSearch(path: string) {
     setSearchOpen(false)
     setSearch('')
-    nav(path)
+    void nav(path)
   }
 
   const name = user.displayName || user.username
@@ -450,7 +450,7 @@ export default function TopNav() {
                   className="user-menu-settings"
                   onClick={() => {
                     setUserOpen(false)
-                    nav('/admin')
+                    void nav('/admin')
                   }}
                 >
                   <Icon name="shield" size={16} /> Админ-панель

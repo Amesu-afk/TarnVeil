@@ -54,7 +54,7 @@ export default function Discussions() {
     }
   }
   useEffect(() => {
-    load()
+    void load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [community.id, token])
 
@@ -74,7 +74,7 @@ export default function Discussions() {
       setContent('')
       setTagsInput('')
       await load()
-      nav(`/communities/${community.id}/discussions/${r.id}`)
+      void nav(`/communities/${community.id}/discussions/${r.id}`)
     } catch (e2) {
       setErr(e2 instanceof Error ? e2.message : 'Не удалось создать')
     } finally {
@@ -83,7 +83,7 @@ export default function Discussions() {
   }
 
   function openThread(id: string) {
-    nav(`/communities/${community.id}/discussions/${id}`)
+    void nav(`/communities/${community.id}/discussions/${id}`)
   }
 
   const query = q.trim().toLowerCase()

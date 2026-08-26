@@ -64,7 +64,7 @@ export default function InviteCard({ code }: { code: string }) {
     try {
       const r = await api.joinByCode(code, token)
       await reloadServers()
-      nav(`/communities/${r.server.id}`)
+      void nav(`/communities/${r.server.id}`)
     } catch (error) {
       setFailed(error instanceof Error ? error.message : 'Не удалось вступить')
       setJoining(false)

@@ -79,11 +79,14 @@ export function useSpatial(
   // setSpatialGains пересоздаётся каждый рендер useVoice — держим в рефе, чтобы он не попадал
   // в зависимости эффектов (иначе вход/выход из комнаты дёргался бы на каждом ререндере).
   const setGainsRef = useRef(setSpatialGains)
-  setGainsRef.current = setSpatialGains
+  useEffect(() => {
+    setGainsRef.current = setSpatialGains
+  }, [setSpatialGains])
 
   // Вход/выход из комнаты при смене активности + подписка на синхронизацию позиций.
   useEffect(() => {
     if (!socket || !active || !voiceChannelId) return
+    const reactionTimers = reactTimers.current
     // Стартуем не в центре, а со случайной точки — чтобы участники не накладывались друг на друга.
     const start = { x: 0.32 + Math.random() * 0.36, y: 0.32 + Math.random() * 0.36 }
     myPosRef.current = start
@@ -120,8 +123,8 @@ export function useSpatial(
       socket.off('spatial_left', onLeft)
       socket.off('spatial_reaction', onReaction)
       clearTimeout(trailing.current)
-      reactTimers.current.forEach(clearTimeout)
-      reactTimers.current.clear()
+      reactionTimers.forEach(clearTimeout)
+      reactionTimers.clear()
       socket.emit('spatial_leave')
       setPeers({})
       setReactions([])

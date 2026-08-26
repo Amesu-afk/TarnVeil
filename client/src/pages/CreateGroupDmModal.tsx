@@ -36,9 +36,9 @@ export default function CreateGroupDmModal({ onClose }: { onClose: () => void })
     setError('')
     try {
       const result = await api.createGroupDm(name.trim(), Array.from(selected), token)
-      reloadGroupDms()
+      void reloadGroupDms()
       onClose()
-      nav(`/messages/group/${result.group.id}`)
+      void nav(`/messages/group/${result.group.id}`)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Не удалось создать группу')
       setBusy(false)

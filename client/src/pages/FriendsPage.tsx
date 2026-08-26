@@ -79,7 +79,7 @@ function DesktopFriends() {
     setProfile(null)
   }
   function openChat(f: PersonUser) {
-    nav(`/messages/${f.id}`)
+    void nav(`/messages/${f.id}`)
   }
   function openAdd() {
     setAddMsg(null)

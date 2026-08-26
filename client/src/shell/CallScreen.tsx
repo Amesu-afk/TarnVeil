@@ -69,11 +69,12 @@ function useDevices(active: boolean) {
         /* нет доступа — оставляем пусто */
       }
     }
-    load()
-    navigator.mediaDevices.addEventListener?.('devicechange', load)
+    void load()
+    const onDeviceChange = () => { void load() }
+    navigator.mediaDevices.addEventListener?.('devicechange', onDeviceChange)
     return () => {
       live = false
-      navigator.mediaDevices.removeEventListener?.('devicechange', load)
+      navigator.mediaDevices.removeEventListener?.('devicechange', onDeviceChange)
     }
   }, [active])
   return devs
@@ -218,16 +219,17 @@ export default function CallScreen() {
   const androidAudioPath = isMobileAudioPath()
   // Выше 100 % поднимает Web Audio, которого на мобильном пути нет.
   const volumeCeiling = maxUserVolume(!androidAudioPath) * 100
+  const { callExpanded, setCallExpanded } = v
 
   // Звонок продолжает работать в фоне, но при переходе по верхней навигации
   // полноэкранный слой сворачивается и больше не перекрывает выбранный раздел.
   useEffect(() => {
     const routeChanged = routeRef.current !== location.pathname
     routeRef.current = location.pathname
-    if (!routeChanged || !v.callExpanded) return
+    if (!routeChanged || !callExpanded) return
     setChatOpen(false)
-    v.setCallExpanded(false)
-  }, [location.pathname, v.callExpanded, v.setCallExpanded])
+    setCallExpanded(false)
+  }, [callExpanded, location.pathname, setCallExpanded, setChatOpen])
 
   const callScreenVisible = Boolean(v.callPeer && v.callExpanded)
   useEffect(() => {
@@ -281,7 +283,7 @@ export default function CallScreen() {
 
   function minimizeTo(path: string) {
     v.setCallExpanded(false)
-    nav(path)
+    void nav(path)
   }
 
   // Правый клик по чужому участнику (плитка/панель) — меню громкости и локального мьюта

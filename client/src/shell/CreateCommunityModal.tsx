@@ -28,7 +28,7 @@ export default function CreateCommunityModal({ onClose }: { onClose: () => void 
       data.reload()
       onClose()
       const id = res?.server?.id
-      nav(id ? `/communities/${id}` : '/communities')
+      void nav(id ? `/communities/${id}` : '/communities')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Не удалось создать')
       setBusy(false)

@@ -58,12 +58,12 @@ export function NotificationsList({ onClose }: { onClose: () => void }) {
 
   // Открыли панель — считаем видимые объявления просмотренными (гасим бейдж на колокольчике).
   useEffect(() => {
-    if (unseenAnnouncementCount > 0) markAnnouncementsSeen()
+    if (unseenAnnouncementCount > 0) void markAnnouncementsSeen()
   }, [unseenAnnouncementCount, markAnnouncementsSeen])
 
   // То же самое для оповещений о входе: сам факт больше не «новый», но запись остаётся.
   useEffect(() => {
-    if (unseenSecurityAlertCount > 0) markSecurityAlertsSeen()
+    if (unseenSecurityAlertCount > 0) void markSecurityAlertsSeen()
   }, [unseenSecurityAlertCount, markSecurityAlertsSeen])
 
   if (
@@ -80,15 +80,15 @@ export function NotificationsList({ onClose }: { onClose: () => void }) {
 
   function openDm(id: string) {
     onClose()
-    nav(`/messages/${id}`)
+    void nav(`/messages/${id}`)
   }
   function openDiscussion(serverId: string, discussionId: string) {
     onClose()
-    nav(`/communities/${serverId}/discussions/${discussionId}`)
+    void nav(`/communities/${serverId}/discussions/${discussionId}`)
   }
   function openGroup(id: string) {
     onClose()
-    nav(`/messages/group/${id}`)
+    void nav(`/messages/group/${id}`)
   }
 
   return (
@@ -106,7 +106,7 @@ export function NotificationsList({ onClose }: { onClose: () => void }) {
               onClick={() => {
                 dismissEventReminder(r.eventId)
                 onClose()
-                nav(`/communities/${r.serverId}`)
+                void nav(`/communities/${r.serverId}`)
               }}
             >
               <Avatar name={r.serverName} size={40} />

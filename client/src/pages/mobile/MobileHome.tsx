@@ -76,7 +76,7 @@ export default function MobileHome() {
       return
     }
     let cancelled = false
-    Promise.all(
+    void Promise.all(
       servers.map((s) =>
         api
           .listDiscussions(s.id, token)
@@ -120,7 +120,7 @@ export default function MobileHome() {
   function goSearch(path: string) {
     setSearchOpen(false)
     setSearchQ('')
-    nav(path)
+    void nav(path)
   }
 
   const headerActions = (
@@ -336,7 +336,7 @@ export default function MobileHome() {
               onClick={() => {
                 const person = profile
                 setProfile(null)
-                nav(`/messages/${person.id}`)
+                void nav(`/messages/${person.id}`)
               }}
             >
               <Icon name="chat" size={17} /> Написать

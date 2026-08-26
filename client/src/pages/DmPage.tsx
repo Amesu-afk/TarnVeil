@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -137,6 +138,7 @@ export default function DmPage() {
   const messageMenuTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const searchLoadingRef = useRef(false)
   const searchRunRef = useRef(0)
+  const searchMessageCountRef = useRef(0)
   // Был ли разрыв сокета: ставим на disconnect, чтобы догрузить пропущенное только после
   // реального реконнекта, а не на первом (историю тогда грузит отдельный эффект).
   const reconnectRef = useRef(false)
@@ -165,7 +167,11 @@ export default function DmPage() {
   const [e2eStatus, setE2eStatus] = useState<'active' | 'peer-not-ready' | 'unavailable'>('peer-not-ready')
   useEffect(() => {
     let cancelled = false
-    getStatus(userId).then((s) => !cancelled && setE2eStatus(s))
+    void getStatus(userId)
+      .then((s) => !cancelled && setE2eStatus(s))
+      .catch(() => {
+        if (!cancelled) setE2eStatus('unavailable')
+      })
     return () => {
       cancelled = true
     }
@@ -187,14 +193,16 @@ export default function DmPage() {
       return
     }
     let cancelled = false
-    safetyCode(userId).then((code) => {
-      if (cancelled || !code) return
-      setCurrentCode(code)
-      setE2eVerified(readVerifiedCode(user.id, userId) === code)
-      const seen = readSeenCode(user.id, userId)
-      if (!seen) rememberSeenCode(user.id, userId, code)
-      else if (seen !== code) setCodeChanged(true)
-    })
+    void safetyCode(userId)
+      .then((code) => {
+        if (cancelled || !code) return
+        setCurrentCode(code)
+        setE2eVerified(readVerifiedCode(user.id, userId) === code)
+        const seen = readSeenCode(user.id, userId)
+        if (!seen) rememberSeenCode(user.id, userId, code)
+        else if (seen !== code) setCodeChanged(true)
+      })
+      .catch(() => {})
     return () => {
       cancelled = true
     }
@@ -260,7 +268,7 @@ export default function DmPage() {
     return () => {
       cancelled = true
     }
-  }, [userId, token])
+  }, [userId, token, meId])
 
   // Общие сообщества + закреплённые сообщения (для инфо-панели)
   useEffect(() => {
@@ -417,7 +425,7 @@ export default function DmPage() {
     setNewCount(0)
   }, [userId])
 
-  async function loadOlderMessages() {
+  const loadOlderMessages = useCallback(async () => {
     if (historyLoading || loadingOlderRef.current || searchLoadingRef.current || !hasMore || !nextCursor) return
     loadingOlderRef.current = true
     setLoadingOlder(true)
@@ -446,7 +454,7 @@ export default function DmPage() {
         setLoadingOlder(false)
       }
     }
-  }
+  }, [hasMore, historyLoading, meId, nextCursor, token, userId])
 
   // После добавления старой страницы компенсируем выросшую высоту ленты:
   // пользователь остаётся ровно на том сообщении, которое читал.
@@ -472,7 +480,7 @@ export default function DmPage() {
     if (!historyLoading && !loadingOlder && hasMore && el && el.scrollHeight <= el.clientHeight + 40) {
       void loadOlderMessages()
     }
-  }, [historyLoading, loadingOlder, hasMore, messages.length])
+  }, [historyLoading, loadingOlder, hasMore, messages.length, loadOlderMessages])
 
   // Умная автопрокрутка: при первом показе диалога и для своих сообщений — всегда вниз;
   // при чужом сообщении прокручиваем, только если пользователь уже у низа (иначе не
@@ -810,7 +818,7 @@ export default function DmPage() {
   }
   function send(e: FormEvent) {
     e.preventDefault()
-    submit()
+    void submit()
   }
   // Выбор гифки/стикера отправляет его сразу отдельным сообщением (как в Discord):
   // в тексте уезжает только URL, получатели рендерят его инлайн-анимацией.
@@ -824,14 +832,14 @@ export default function DmPage() {
     setMoreOpen(false)
     if (!window.confirm(`Удалить ${nameOf(peer)} из друзей? Переписка тоже будет удалена у обоих.`)) return
     await removeFriend(userId)
-    nav('/messages')
+    void nav('/messages')
   }
   async function clearConversation() {
     setMoreOpen(false)
     if (!window.confirm(`Удалить всю переписку с ${nameOf(peer)}? История исчезнет у обоих.`)) return
     try {
       await deleteDmConversation(userId)
-      nav('/messages')
+      void nav('/messages')
     } catch (error) {
       window.alert(error instanceof Error ? error.message : 'Не удалось удалить переписку')
     }
@@ -852,7 +860,7 @@ export default function DmPage() {
     if (!window.confirm(`Заблокировать ${nameOf(peer)}? Вы перестанете получать сообщения и звонки, дружба будет удалена.`)) return
     try {
       await api.blockUser(userId, token)
-      nav('/messages')
+      void nav('/messages')
     } catch {
       window.alert('Не удалось заблокировать пользователя')
     }
@@ -899,7 +907,7 @@ export default function DmPage() {
       }
     })
     return () => cancelAnimationFrame(frame)
-  }, [messages, hasMore, loadingOlder, historyError, searchQuery])
+  }, [messages, hasMore, loadingOlder, historyError, searchQuery, loadOlderMessages])
 
   function closeSearch() {
     searchRunRef.current += 1
@@ -1110,6 +1118,10 @@ export default function DmPage() {
 
   const sq = searchQuery.trim().toLocaleLowerCase('ru-RU')
 
+  useEffect(() => {
+    searchMessageCountRef.current = messages.length
+  }, [messages.length])
+
   // E2EE не позволяет серверу прочитать запрос и текст сообщений. Поэтому при первом
   // содержательном запросе догружаем зашифрованные страницы, расшифровываем их здесь и
   // строим полный индекс только в памяти текущего клиента.
@@ -1134,7 +1146,7 @@ export default function DmPage() {
       void (async () => {
         let cursor: string | null = initialCursor
         let more = true
-        let totalScanned = messages.length
+        let totalScanned = searchMessageCountRef.current
         let olderMessages: DMMessage[] = []
         setSearchScanned(totalScanned)
 
@@ -1887,7 +1899,7 @@ export default function DmPage() {
               onClick={() => {
                 const m = menuFor.msg
                 setMenuFor(null)
-                togglePin(m)
+                void togglePin(m)
               }}
             >
               <Icon name="pin" size={16} /> {menuFor.msg.pinned ? 'Открепить' : 'Закрепить'}

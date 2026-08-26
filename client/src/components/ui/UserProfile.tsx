@@ -137,7 +137,7 @@ export function UserProfileProvider({ children }: { children: ReactNode }) {
                   onClick={() => {
                     const userId = profile.id
                     close()
-                    navigate(`/messages/${userId}`)
+                    void navigate(`/messages/${userId}`)
                   }}
                 >
                   <Icon name="chat" size={17} /> Написать

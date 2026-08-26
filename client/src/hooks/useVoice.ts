@@ -136,7 +136,7 @@ function useTarnMediaVoice(
   })
 
   const transportRef = useRef<TarnMediaTransport | null>(null)
-  const audioContainerRef = useRef<HTMLDivElement>(null)
+  const [audioContainer, setAudioContainer] = useState<HTMLDivElement | null>(null)
   const participantsRef = useRef<Map<string, TarnMediaParticipant>>(new Map())
   const volumesRef = useRef(volumes)
   const mutedUsersRef = useRef(mutedUsers)
@@ -350,16 +350,18 @@ function useTarnMediaVoice(
         onConnectErrorRef.current?.(new Error(`Не удалось восстановить звонок TarnMedia: ${lastError.message}`))
         return
       }
-      reconnectTimer = setTimeout(async () => {
-        reconnectTimer = null
-        if (cancelled) return
-        try {
-          const fresh = await api.mediaSession(channelId, authToken) as TarnMediaSession
-          if (fresh.backend !== 'tarnmedia') throw new Error('Медиа-сервер сменился во время звонка')
-          await startTransport(fresh)
-        } catch (error) {
-          scheduleReconnect(error instanceof Error ? error : new Error('Не удалось обновить медиа-сессию'))
-        }
+      reconnectTimer = setTimeout(() => {
+        void (async () => {
+          reconnectTimer = null
+          if (cancelled) return
+          try {
+            const fresh = await api.mediaSession(channelId, authToken) as TarnMediaSession
+            if (fresh.backend !== 'tarnmedia') throw new Error('Медиа-сервер сменился во время звонка')
+            await startTransport(fresh)
+          } catch (error) {
+            scheduleReconnect(error instanceof Error ? error : new Error('Не удалось обновить медиа-сессию'))
+          }
+        })()
       }, 3000)
     }
 
@@ -397,7 +399,7 @@ function useTarnMediaVoice(
           if (cancelled || transportRef.current !== transport) return
           setFeedbackGuard(active)
         },
-        audioContainer: audioContainerRef.current,
+        audioContainer,
         getParticipantVolume: effectiveVolume,
         onConnected: () => {
           if (cancelled || transportRef.current !== transport) return
@@ -498,9 +500,9 @@ function useTarnMediaVoice(
       setFeedbackGuard(false)
       setNoiseSuppressor(null)
       setClickSuppressor(null)
-      if (audioContainerRef.current) audioContainerRef.current.innerHTML = ''
+      if (audioContainer) audioContainer.innerHTML = ''
     }
-  }, [voiceChannelId, authToken, mediaSession])
+  }, [voiceChannelId, authToken, mediaSession, audioContainer])
 
   async function toggleMute() {
     const transport = transportRef.current
@@ -566,7 +568,7 @@ function useTarnMediaVoice(
     micError,
     micIssue,
     retryMicrophone,
-    audioContainerRef,
+    setAudioContainer,
     speaking,
     cameraOn,
     toggleCamera,

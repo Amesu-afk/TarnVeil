@@ -16,7 +16,7 @@ export default function JoinByLinkModal({ onClose }: { onClose: () => void }) {
     const match = trimmed.match(/(?:join|invite)\/([^/?#]+)/)
     const code = match ? match[1] : trimmed
     onClose()
-    nav(`/join/${code}`)
+    void nav(`/join/${code}`)
   }
 
   return (

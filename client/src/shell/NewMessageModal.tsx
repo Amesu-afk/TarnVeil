@@ -34,7 +34,7 @@ export default function NewMessageModal({ onClose }: { onClose: () => void }) {
 
   function openDm(id: string) {
     onClose()
-    nav(`/messages/${id}`)
+    void nav(`/messages/${id}`)
   }
 
   return (

@@ -95,11 +95,11 @@ export default function App() {
         attempt++
         setOffline(true)
         setLoading(false)
-        timer = setTimeout(check, Math.min(2000 * attempt, 10000))
+        timer = setTimeout(() => void check(), Math.min(2000 * attempt, 10000))
       }
     }
 
-    check()
+    void check()
     return () => {
       cancelled = true
       if (timer) clearTimeout(timer)
@@ -121,9 +121,9 @@ export default function App() {
         /* сеть/сервер — попробуем в следующий раз, старый токен ещё жив */
       }
     }
-    const interval = setInterval(refresh, 4 * 60 * 60 * 1000)
+    const interval = setInterval(() => void refresh(), 4 * 60 * 60 * 1000)
     const onVisible = () => {
-      if (document.visibilityState === 'visible' && Date.now() - lastRefresh > 60 * 60 * 1000) refresh()
+      if (document.visibilityState === 'visible' && Date.now() - lastRefresh > 60 * 60 * 1000) void refresh()
     }
     document.addEventListener('visibilitychange', onVisible)
     return () => {

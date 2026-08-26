@@ -317,7 +317,7 @@ export default function Voice() {
     }
   }
   useEffect(() => {
-    loadEvents()
+    void loadEvents()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [community.id, token])
 

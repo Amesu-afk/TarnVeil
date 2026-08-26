@@ -323,7 +323,7 @@ export default function Members() {
                   onClick={() => {
                     const f = profile
                     setProfile(null)
-                    nav(`/messages/${f.id}`)
+                    void nav(`/messages/${f.id}`)
                   }}
                 >
                   <Icon name="chat" size={16} /> Написать

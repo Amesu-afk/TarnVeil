@@ -122,7 +122,7 @@ export default function Thread() {
     }
   }
   useEffect(() => {
-    load()
+    void load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [discussionId, token])
 
@@ -195,7 +195,7 @@ export default function Thread() {
   }
   function send(e: FormEvent) {
     e.preventDefault()
-    submit()
+    void submit()
   }
   // Гифка/стикер из пикера уезжает сразу отдельным постом: в тексте только URL,
   // получатели рендерят его инлайн-анимацией (см. renderContent в lib/format).
@@ -261,7 +261,7 @@ export default function Thread() {
   function handleFilePick(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     e.target.value = ''
-    if (file) uploadAttachment(file)
+    if (file) void uploadAttachment(file)
   }
   function handlePaste(e: ClipboardEvent<HTMLTextAreaElement>) {
     const items = e.clipboardData?.items
@@ -272,7 +272,7 @@ export default function Thread() {
         const file = it.getAsFile()
         if (file) {
           e.preventDefault()
-          uploadAttachment(file)
+          void uploadAttachment(file)
         }
         return
       }
@@ -293,7 +293,7 @@ export default function Thread() {
     if (!disc || !window.confirm('Удалить обсуждение со всеми сообщениями?')) return
     try {
       await api.deleteDiscussion(disc.id, token)
-      nav(`/communities/${community.id}/discussions`)
+      void nav(`/communities/${community.id}/discussions`)
     } catch {
       /* игнор */
     }
@@ -449,13 +449,13 @@ export default function Thread() {
                     value,
                     membersMap,
                     channelsMap,
-                    (userId) => nav(`/messages/${userId}`),
+                    (userId) => void nav(`/messages/${userId}`),
                     (channelId) => {
                       const chan = community.channels.find(c => c.id === channelId)
                       if (chan?.type === 'voice') {
-                        nav(`/communities/${community.id}/voice`)
+                        void nav(`/communities/${community.id}/voice`)
                       } else {
-                        nav(`/communities/${community.id}/discussions`)
+                        void nav(`/communities/${community.id}/discussions`)
                       }
                     },
                     token
@@ -693,7 +693,7 @@ export default function Thread() {
                   if (mentionQuery !== null && mentionCandidates.length > 0) { handleMentionKey(e); if (['ArrowDown','ArrowUp','Tab','Escape'].includes(e.key) || (e.key === 'Enter' && mentionCandidates.length > 0)) return }
                   if (!isMobile && e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                     e.preventDefault()
-                    submit()
+                    void submit()
                   }
                 }}
                 onPaste={handlePaste}

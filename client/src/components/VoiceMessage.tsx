@@ -55,7 +55,7 @@ export default function VoiceMessage({ src }: { src: string }) {
   // Infinity, а длительность декодированного буфера корректна — используем её.
   useEffect(() => {
     let cancelled = false
-    ;(async () => {
+    void (async () => {
       try {
         const res = await fetch(src)
         const buf = await res.arrayBuffer()

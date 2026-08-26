@@ -28,7 +28,7 @@ export default function DmAttachmentView({
     let created: string | null = null
     setBlobUrl(null)
     setFailed(false)
-    ;(async () => {
+    void (async () => {
       try {
         const res = await fetch(fileUrl(url))
         const buf = await res.arrayBuffer()

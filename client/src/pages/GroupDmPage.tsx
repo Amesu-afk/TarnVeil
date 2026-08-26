@@ -107,7 +107,7 @@ export default function GroupDmPage() {
   useEffect(() => {
     let cancelled = false
     setGroupChecked(false)
-    api
+    void api
       .listGroupDms(token)
       .then((result) => {
         if (!cancelled) setFallbackGroup((result.groups || []).find((item: GroupDm) => item.id === groupId) || null)
@@ -150,7 +150,7 @@ export default function GroupDmPage() {
       if (message.senderId !== user.id) markGroupDmRead(groupId)
     }
     function onUpdate(payload: { groupId?: string }) {
-      if (payload?.groupId === groupId) reloadGroupDms()
+      if (payload?.groupId === groupId) void reloadGroupDms()
     }
     function onMessageUpdated(message: GroupDmMessage) {
       if (message.groupId !== groupId) return
@@ -538,8 +538,8 @@ export default function GroupDmPage() {
     if (!group || !window.confirm(`Выйти из группы «${group.name}»?`)) return
     try {
       await api.leaveGroupDm(group.id, token)
-      reloadGroupDms()
-      nav('/messages', { state: { tab: 'groups' } })
+      void reloadGroupDms()
+      void nav('/messages', { state: { tab: 'groups' } })
     } catch (reason) {
       window.alert(reason instanceof Error ? reason.message : 'Не удалось выйти из группы')
     }
@@ -552,7 +552,7 @@ export default function GroupDmPage() {
     try {
       await api.updateGroupDm(group.id, { name: editName, avatarUrl: editAvatarUrl }, token)
       setSettingsOpen(false)
-      reloadGroupDms()
+      void reloadGroupDms()
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Ошибка')
     } finally {
@@ -579,7 +579,7 @@ export default function GroupDmPage() {
     if (!group || !window.confirm('Удалить участника?')) return
     try {
       await api.removeGroupDmMember(group.id, userId, token)
-      reloadGroupDms()
+      void reloadGroupDms()
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Ошибка')
     }
@@ -589,8 +589,8 @@ export default function GroupDmPage() {
     if (!group || !window.confirm(`Удалить группу «${group.name}» навсегда?`)) return
     try {
       await api.deleteGroupDm(group.id, token)
-      reloadGroupDms()
-      nav('/messages', { state: { tab: 'groups' } })
+      void reloadGroupDms()
+      void nav('/messages', { state: { tab: 'groups' } })
     } catch (reason) {
       window.alert(reason instanceof Error ? reason.message : 'Не удалось удалить группу')
     }

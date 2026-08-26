@@ -138,7 +138,7 @@ export default function CommunityLayout() {
       setSettingsTab('general')
       setSettingsOpen(true)
     }
-    nav(location.pathname, { replace: true })
+    void nav(location.pathname, { replace: true })
   }, [community, location.pathname, location.search, nav, user.id, user.isAdmin])
 
   if (!community) {
@@ -203,7 +203,7 @@ export default function CommunityLayout() {
     if (conf !== community!.name) return
     try {
       await api.deleteServer(community!.id, token)
-      nav('/communities')
+      void nav('/communities')
     } catch {
       /* игнор */
     }
@@ -214,7 +214,7 @@ export default function CommunityLayout() {
     if (!window.confirm(`Выйти из сообщества «${community!.name}»?`)) return
     try {
       await api.removeServerMember(community!.id, user.id, token)
-      nav('/communities')
+      void nav('/communities')
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Ошибка')
     }
