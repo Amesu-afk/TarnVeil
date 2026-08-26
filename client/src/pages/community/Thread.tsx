@@ -35,6 +35,7 @@ interface ThreadPost {
   parentId: string | null
   content: string
   createdAt: string
+  editedAt?: string | null
   attachmentUrl?: string | null
   attachmentName?: string | null
   attachmentType?: string | null
@@ -80,6 +81,11 @@ export default function Thread() {
   // Не путать с pickerFor — это пикер реакций на конкретный пост.
   const [pickerTab, setPickerTab] = useState<MediaTab | null>(null)
   const [pickerFor, setPickerFor] = useState<string | null>(null)
+  // Пост, который сейчас правят, и черновик его текста. Правка живёт прямо в ленте,
+  // а не в модалке: так видно соседние сообщения, ради которых текст и переписывают.
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [editText, setEditText] = useState('')
+  const [editBusy, setEditBusy] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [pendingFile, setPendingFile] = useState<PendingFile | null>(null)
   const [uploading, setUploading] = useState(false)
@@ -292,6 +298,34 @@ export default function Thread() {
       /* игнор */
     }
   }
+  function startEdit(p: ThreadPost) {
+    setEditingId(p.id)
+    setEditText(p.content)
+  }
+  function cancelEdit() {
+    setEditingId(null)
+    setEditText('')
+  }
+  async function saveEdit(p: ThreadPost) {
+    const content = editText.trim()
+    // Пустой текст допустим только у поста, который держится на вложении, — как на сервере.
+    if (!content && !p.attachmentUrl) return
+    if (content === p.content) return cancelEdit()
+    setEditBusy(true)
+    try {
+      const r = await api.editPost(p.id, content, token)
+      setDisc((prev) =>
+        prev
+          ? { ...prev, posts: prev.posts.map((x) => (x.id === p.id ? { ...x, ...r.post } : x)) }
+          : prev
+      )
+      cancelEdit()
+    } catch {
+      /* сообщение осталось прежним — черновик не трогаем, человек попробует ещё раз */
+    } finally {
+      setEditBusy(false)
+    }
+  }
   async function removePost(p: ThreadPost) {
     if (!window.confirm('Удалить это сообщение?')) return
     try {
@@ -376,29 +410,59 @@ export default function Thread() {
           <div className="th-post-head">
             <ProfileName user={p.author} className="th-post-author" />
             <span className="th-post-time">{formatAgo(p.createdAt)}</span>
+            {p.editedAt && <span className="th-post-edited">изменено</span>}
           </div>
-          {p.content && (
-            <div className="th-post-content">
-              <MessageText
-                text={p.content}
-                own={p.author.id === meId}
-                render={(value) => renderContent(
-                  value,
-                  membersMap,
-                  channelsMap,
-                  (userId) => nav(`/messages/${userId}`),
-                  (channelId) => {
-                    const chan = community.channels.find(c => c.id === channelId)
-                    if (chan?.type === 'voice') {
-                      nav(`/communities/${community.id}/voice`)
-                    } else {
-                      nav(`/communities/${community.id}/discussions`)
-                    }
-                  },
-                  token
-                )}
+          {editingId === p.id ? (
+            <div className="th-edit">
+              <textarea
+                className="th-edit-input"
+                value={editText}
+                autoFocus
+                rows={3}
+                onChange={(e) => setEditText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') cancelEdit()
+                  // Enter отправляет, как в композере; перенос строки — Shift+Enter.
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault()
+                    void saveEdit(p)
+                  }
+                }}
               />
+              <div className="th-edit-actions">
+                <button className="th-edit-save" onClick={() => saveEdit(p)} disabled={editBusy}>
+                  Сохранить
+                </button>
+                <button className="th-edit-cancel" onClick={cancelEdit} disabled={editBusy}>
+                  Отмена
+                </button>
+                <span className="th-edit-hint">Enter — сохранить, Esc — отменить</span>
+              </div>
             </div>
+          ) : (
+            p.content && (
+              <div className="th-post-content">
+                <MessageText
+                  text={p.content}
+                  own={p.author.id === meId}
+                  render={(value) => renderContent(
+                    value,
+                    membersMap,
+                    channelsMap,
+                    (userId) => nav(`/messages/${userId}`),
+                    (channelId) => {
+                      const chan = community.channels.find(c => c.id === channelId)
+                      if (chan?.type === 'voice') {
+                        nav(`/communities/${community.id}/voice`)
+                      } else {
+                        nav(`/communities/${community.id}/discussions`)
+                      }
+                    },
+                    token
+                  )}
+                />
+              </div>
+            )
           )}
           {p.attachmentUrl &&
             ((p.attachmentType || '').startsWith('image') ? (
@@ -438,6 +502,11 @@ export default function Thread() {
             {p.author.id !== meId && (
               <button className="th-reply-btn" onClick={() => reportPost(p)} title="Пожаловаться">
                 <Icon name="shield" size={15} /> Пожаловаться
+              </button>
+            )}
+            {p.author.id === meId && editingId !== p.id && (
+              <button className="th-reply-btn" onClick={() => startEdit(p)} title="Изменить сообщение">
+                <Icon name="edit" size={15} /> Изменить
               </button>
             )}
             {(p.author.id === meId || canModerate) && (

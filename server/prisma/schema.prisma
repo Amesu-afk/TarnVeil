@@ -550,12 +550,15 @@ model Discussion {
 
 // Пост в обсуждении (сообщение/ответ). parentId — одноуровневая вложенность (ответ на пост).
 model Post {
-  id           String   @id @default(cuid())
+  id           String    @id @default(cuid())
   discussionId String
   parentId     String? // null = пост верхнего уровня; иначе — ответ на пост parentId
   authorId     String
   content      String
-  createdAt    DateTime @default(now())
+  createdAt    DateTime  @default(now())
+  // Правка своего поста: null — не редактировался. Как editedAt у личных сообщений,
+  // из тех же соображений — читатель должен видеть, что текст изменили после отправки.
+  editedAt     DateTime?
 
   // Необязательное вложение (как у Message/DirectMessage): метаданные, файл в server/uploads
   attachmentUrl  String?

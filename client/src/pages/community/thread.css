@@ -118,6 +118,69 @@
   font-size: var(--fs-xs);
   color: var(--text-muted);
 }
+/* Отметка правки — рядом со временем, теми же приглушёнными буквами */
+.th-post-edited {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+/* Правка поста прямо в ленте */
+.th-edit {
+  margin-top: 4px;
+}
+.th-edit-input {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  padding: 8px 10px;
+  border: 1px solid var(--brand-control-border, var(--line));
+  border-radius: var(--r-sm);
+  background: var(--surface-inset);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-md);
+  line-height: 1.5;
+}
+.th-edit-input:focus {
+  outline: none;
+  border-color: var(--brand);
+}
+.th-edit-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  flex-wrap: wrap;
+}
+.th-edit-save,
+.th-edit-cancel {
+  padding: 5px 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid transparent;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+.th-edit-save {
+  background: var(--brand);
+  color: var(--brand-contrast);
+}
+.th-edit-save:disabled,
+.th-edit-cancel:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.th-edit-cancel {
+  background: transparent;
+  border-color: var(--line);
+  color: var(--text-muted);
+}
+.th-edit-hint {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+
 .th-post-content {
   margin-top: 3px;
   font-size: var(--fs-md);

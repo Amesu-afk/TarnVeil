@@ -698,6 +698,8 @@ export const api = {
     request(`/discussions/${id}/pin`, { method: 'POST', body: JSON.stringify({}) }, token),
   deleteDiscussion: (id: string, token: string) => request(`/discussions/${id}`, { method: 'DELETE' }, token),
   deletePost: (id: string, token: string) => request(`/posts/${id}`, { method: 'DELETE' }, token),
+  editPost: (id: string, content: string, token: string) =>
+    request(`/posts/${id}`, { method: 'PATCH', body: JSON.stringify({ content }) }, token),
 
   // --- События / встречи ---
   listEvents: (serverId: string, token: string) => request(`/servers/${serverId}/events`, {}, token),

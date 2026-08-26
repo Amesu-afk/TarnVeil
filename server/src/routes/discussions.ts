@@ -133,6 +133,7 @@ export async function discussionsRoutes(app: FastifyInstance) {
             parentId: true,
             content: true,
             createdAt: true,
+            editedAt: true,
             ...POST_ATTACH,
             author: { select: userCardSelect },
             reactions: { select: { emoji: true, userId: true } }
@@ -177,6 +178,7 @@ export async function discussionsRoutes(app: FastifyInstance) {
           parentId: visibleParent(p.parentId),
           content: p.content,
           createdAt: p.createdAt,
+          editedAt: p.editedAt,
           attachmentUrl: p.attachmentUrl,
           attachmentName: p.attachmentName,
           attachmentType: p.attachmentType,
@@ -221,7 +223,7 @@ export async function discussionsRoutes(app: FastifyInstance) {
         attachmentType: attachment?.type ?? null,
         attachmentSize: attachment?.size ?? null
       },
-      select: { id: true, parentId: true, content: true, createdAt: true, ...POST_ATTACH, author: { select: userCardSelect } }
+      select: { id: true, parentId: true, content: true, createdAt: true, editedAt: true, ...POST_ATTACH, author: { select: userCardSelect } }
     })
     // «подпрыгивает» в списке по активности
     await prisma.discussion.update({ where: { id }, data: { updatedAt: new Date() } })
@@ -334,6 +336,54 @@ export async function discussionsRoutes(app: FastifyInstance) {
 
   // Удалить отдельный пост/ответ (автор поста, модератор/владелец сервера или глобальный админ).
   // Реакции и дочерние ответы уходят каскадом (onDelete: Cascade в схеме на parent и reactions).
+  // Правка своего поста. Модератор может пост УДАЛИТЬ, но не переписать: чужие слова
+  // за подписью автора менять нельзя никому, поэтому здесь только сам автор.
+  app.patch('/posts/:id', async (request, reply) => {
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
+    const { id } = request.params as { id: string }
+    const content = ((request.body as { content?: string })?.content || '').trim()
+
+    const post = await prisma.post.findUnique({
+      where: { id },
+      select: {
+        authorId: true,
+        attachmentUrl: true,
+        discussion: { select: { serverId: true } }
+      }
+    })
+    if (!post) return reply.code(404).send({ error: 'Не найдено' })
+    if (post.authorId !== user.userId) return reply.code(403).send({ error: 'Можно изменять только свои сообщения' })
+    // Пост без текста имеет право на жизнь, только если держится на вложении, —
+    // ровно как при создании.
+    if (!content && !post.attachmentUrl) return reply.code(400).send({ error: 'Пустой пост' })
+    if (!(await canAccess(user.userId, post.discussion.serverId, isAdmin(user)))) {
+      return reply.code(403).send({ error: 'Нет доступа' })
+    }
+    // Мут запрещает писать в сообщество — правка это тоже письмо.
+    const muteCheck = await isUserMuted(user.userId, post.discussion.serverId)
+    if (muteCheck.muted) return reply.code(403).send({ error: 'Вы замучены в этом сообществе' })
+
+    const updated = await prisma.post.update({
+      where: { id },
+      data: { content, editedAt: new Date() },
+      select: {
+        id: true,
+        parentId: true,
+        content: true,
+        createdAt: true,
+        editedAt: true,
+        ...POST_ATTACH,
+        author: { select: userCardSelect },
+        reactions: { select: { emoji: true, userId: true } }
+      }
+    })
+    // Правка — не новая активность: тему в списке она не поднимает и колокольчик не трогает.
+    return reply.send({
+      post: { ...updated, reactions: summarizeReactions(updated.reactions, user.userId) }
+    })
+  })
+
   app.delete('/posts/:id', async (request, reply) => {
     const user = await requireActiveUser(request, reply)
     if (!user) return
