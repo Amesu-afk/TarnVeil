@@ -2,7 +2,6 @@ import {
   createContext,
   useContext,
   useEffect,
-  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -189,7 +188,7 @@ export function AndroidUpdateProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  const context = useMemo<AndroidUpdateContextValue>(() => ({
+  const context: AndroidUpdateContextValue = {
     supported,
     checking,
     installing,
@@ -199,7 +198,7 @@ export function AndroidUpdateProvider({ children }: { children: ReactNode }) {
     error,
     checkForUpdates,
     startUpdate,
-  }), [supported, checking, installing, installedVersion, update, progress, error])
+  }
 
   return (
     <AndroidUpdateContext.Provider value={context}>

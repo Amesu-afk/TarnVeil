@@ -32,3 +32,22 @@ if ($LASTEXITCODE -ne 0) {
 
 npm run dist:win
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+# SHA-256 protects the installer only after this manifest itself is authenticated.
+# Sign it with the same offline minisign/Ed25519 key as the Tauri updater; Electron
+# pins the matching public key in its main process and refuses unsigned metadata.
+. (Join-Path $PSScriptRoot 'load-tauri-signing-key.ps1')
+$clientRoot = Split-Path -Parent $PSScriptRoot
+$manifestPath = Join-Path $clientRoot 'public\desktop-release.json'
+npx tauri signer sign $manifestPath
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+$signaturePath = "$manifestPath.sig"
+if (-not (Test-Path -LiteralPath $signaturePath -PathType Leaf)) {
+  throw "Signed Electron update manifest was not produced: $signaturePath"
+}
+
+# dist:win builds Vite before hashes and signatures are generated. Keep the local
+# deployable dist directory in sync with the final signed public artifacts.
+Copy-Item -LiteralPath $manifestPath -Destination (Join-Path $clientRoot 'dist\desktop-release.json') -Force
+Copy-Item -LiteralPath $signaturePath -Destination (Join-Path $clientRoot 'dist\desktop-release.json.sig') -Force

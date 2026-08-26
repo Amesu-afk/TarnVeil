@@ -10,7 +10,10 @@ contextBridge.exposeInMainWorld('electronSafeStorage', {
 // сборки + скачивание и запуск установщика главным процессом с прогрессом загрузки.
 contextBridge.exposeInMainWorld('electronApp', {
   getVersion: () => ipcRenderer.invoke('app-get-version'),
-  downloadAndInstallUpdate: (url, sha256) => ipcRenderer.invoke('update-download-install', url, sha256),
+  checkForUpdate: () => ipcRenderer.invoke('update-check'),
+  // URL и хэш намеренно не принимаются из renderer: main process использует только
+  // данные из манифеста, проверенного закреплённым Ed25519/minisign-ключом.
+  downloadAndInstallUpdate: () => ipcRenderer.invoke('update-download-install'),
   // Возвращает функцию отписки — модалка снимает слушатель при размонтировании
   onUpdateDownloadProgress: (callback) => {
     const listener = (_event, progress) => callback(progress)

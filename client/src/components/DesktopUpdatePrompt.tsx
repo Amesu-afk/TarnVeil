@@ -2,7 +2,6 @@ import {
   createContext,
   useContext,
   useEffect,
-  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -141,8 +140,8 @@ export function DesktopUpdateProvider({ children }: { children: ReactNode }) {
 
         const release: DesktopRelease = {
           version: nativeUpdate.version,
-          downloadUrl: '',
-          sha256: '',
+          downloadUrl: nativeUpdate.downloadUrl ?? '',
+          sha256: nativeUpdate.sha256 ?? '',
           notes: nativeUpdate.notes,
         }
         const dismissed = localStorage.getItem(DISMISSED_VERSION_KEY)
@@ -226,7 +225,7 @@ export function DesktopUpdateProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  const context = useMemo<DesktopUpdateContextValue>(() => ({
+  const context: DesktopUpdateContextValue = {
     supported,
     checking,
     installing,
@@ -236,7 +235,7 @@ export function DesktopUpdateProvider({ children }: { children: ReactNode }) {
     error,
     checkForUpdates,
     startUpdate,
-  }), [supported, checking, installing, installedVersion, update, progress, error])
+  }
 
   // Классы android-update-* переиспользуем сознательно: модалка выглядит одинаково
   // на обеих платформах, отличается только текст про механику установки.

@@ -13,13 +13,15 @@ export interface NativeDesktopUpdate {
   installedVersion: string
   version: string
   notes: string[]
+  downloadUrl?: string
+  sha256?: string
 }
 
 export interface DesktopAppBridge {
   getVersion(): Promise<string>
   checkForUpdate?(): Promise<NativeDesktopUpdate | null>
-  // Electron receives the URL from desktop-release.json. Tauri ignores it and
-  // installs the update object already verified by the official updater plugin.
+  // Electron ignores renderer-provided values and uses the manifest verified
+  // in its main process. Tauri installs the object verified by its updater plugin.
   downloadAndInstallUpdate(url: string, sha256?: string): Promise<void>
   onUpdateDownloadProgress(callback: (progress: DownloadProgress) => void): () => void
 }

@@ -5,6 +5,7 @@ const crypto = require('crypto')
 const https = require('https')
 const path = require('path')
 const fs = require('fs')
+const { verifyTauriSignature } = require('./minisign.cjs')
 
 const NOISE_DATASET_ROOT = 'E:\\TarnVeil_GTCRN_Training\\smartnet\\real-noise'
 const NOISE_DATASET_CATEGORIES = new Set(['mouse', 'keyboard', 'breath', 'room'])
@@ -72,6 +73,10 @@ function safeNoiseMetadata(value) {
 // что и на клиенте) — рендерер передаёт URL, и без этой проверки скомпрометированная
 // страница могла бы попросить главный процесс скачать и запустить произвольный exe.
 const UPDATE_HOST = 'tarnveil.ru'
+const DESKTOP_RELEASE_URL = new URL(`https://${UPDATE_HOST}/desktop-release.json`)
+const DESKTOP_RELEASE_SIGNATURE_URL = new URL(`https://${UPDATE_HOST}/desktop-release.json.sig`)
+const MAX_RELEASE_METADATA_BYTES = 1024 * 1024
+let pendingElectronUpdate = null
 
 function requireTrustedUpdateUrl(value) {
   let target
@@ -90,6 +95,93 @@ function requireSha256(value) {
   const hash = typeof value === 'string' ? value.trim().toLowerCase() : ''
   if (!/^[a-f0-9]{64}$/.test(hash)) throw new Error('A valid SHA-256 is required for an update')
   return hash
+}
+
+function isNewerVersion(candidate, installed) {
+  const a = candidate.split('.').map((part) => Number.parseInt(part, 10) || 0)
+  const b = installed.split('.').map((part) => Number.parseInt(part, 10) || 0)
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const diff = (a[i] ?? 0) - (b[i] ?? 0)
+    if (diff !== 0) return diff > 0
+  }
+  return false
+}
+
+function fetchTrustedUpdateBuffer(targetValue, redirectsLeft = 3) {
+  const target = requireTrustedUpdateUrl(targetValue)
+  return new Promise((resolve, reject) => {
+    const request = https.get(target, (response) => {
+      const status = response.statusCode ?? 0
+      if (status >= 300 && status < 400 && response.headers.location) {
+        response.resume()
+        if (redirectsLeft <= 0) return reject(new Error('Too many update metadata redirects'))
+        let redirected
+        try {
+          redirected = requireTrustedUpdateUrl(new URL(response.headers.location, target))
+        } catch (error) {
+          reject(error)
+          return
+        }
+        fetchTrustedUpdateBuffer(redirected, redirectsLeft - 1).then(resolve, reject)
+        return
+      }
+      if (status !== 200) {
+        response.resume()
+        reject(new Error(`Update server returned ${status}`))
+        return
+      }
+
+      const declaredLength = Number(response.headers['content-length'] ?? 0) || 0
+      if (declaredLength > MAX_RELEASE_METADATA_BYTES) {
+        response.resume()
+        reject(new Error('Update metadata is too large'))
+        return
+      }
+      const chunks = []
+      let length = 0
+      response.on('data', (chunk) => {
+        length += chunk.length
+        if (length > MAX_RELEASE_METADATA_BYTES) {
+          response.destroy(new Error('Update metadata is too large'))
+          return
+        }
+        chunks.push(chunk)
+      })
+      response.on('end', () => resolve(Buffer.concat(chunks)))
+      response.on('error', reject)
+    })
+    request.setTimeout(15_000, () => request.destroy(new Error('Update metadata request timed out')))
+    request.on('error', reject)
+  })
+}
+
+function requireDesktopRelease(value) {
+  if (!value || typeof value !== 'object') throw new Error('Invalid desktop release manifest')
+  const version = typeof value.version === 'string' ? value.version.trim() : ''
+  if (!/^\d+(\.\d+)*$/.test(version)) throw new Error('Invalid desktop release version')
+  const downloadUrl = requireTrustedUpdateUrl(value.downloadUrl).toString()
+  const sha256 = requireSha256(value.sha256)
+  const notes = Array.isArray(value.notes)
+    ? value.notes.filter((note) => typeof note === 'string' && note.trim()).slice(0, 50)
+    : []
+  return { version, downloadUrl, sha256, notes }
+}
+
+async function loadVerifiedDesktopRelease() {
+  const [manifestBytes, signatureBytes] = await Promise.all([
+    fetchTrustedUpdateBuffer(DESKTOP_RELEASE_URL),
+    fetchTrustedUpdateBuffer(DESKTOP_RELEASE_SIGNATURE_URL),
+  ])
+  if (!verifyTauriSignature(manifestBytes, signatureBytes)) {
+    throw new Error('Подпись манифеста обновления не совпала — обновление отменено')
+  }
+  let parsed
+  try {
+    parsed = JSON.parse(manifestBytes.toString('utf8'))
+  } catch {
+    throw new Error('Не удалось прочитать подписанный манифест обновления')
+  }
+  return requireDesktopRelease(parsed)
 }
 
 function downloadUpdate(target, installerPath, event, redirectsLeft = 3) {
@@ -316,12 +408,24 @@ ipcMain.handle('noise-dataset-open-folder', async () => {
 // Рендереру самому её не узнать: страница «не знает», каким exe она открыта.
 ipcMain.handle('app-get-version', () => app.getVersion())
 
+ipcMain.handle('update-check', async () => {
+  pendingElectronUpdate = null
+  const installedVersion = app.getVersion()
+  const release = await loadVerifiedDesktopRelease()
+  if (!isNewerVersion(release.version, installedVersion)) return null
+  pendingElectronUpdate = release
+  return { installedVersion, ...release }
+})
+
 // Скачать установщик во временную папку и запустить. Качает главный процесс: у страницы
 // (file://) нет ни прав писать на диск, ни возможности запустить exe. Прогресс шлём
 // рендереру событиями update-download-progress — модалка рисует полосу загрузки.
-ipcMain.handle('update-download-install', async (event, url, expectedSha256) => {
-  const target = requireTrustedUpdateUrl(url)
-  const sha256 = requireSha256(expectedSha256)
+ipcMain.handle('update-download-install', async (event) => {
+  const release = pendingElectronUpdate
+  if (!release) throw new Error('Сначала проверьте подписанный манифест обновления')
+  const target = requireTrustedUpdateUrl(release.downloadUrl)
+  const sha256 = requireSha256(release.sha256)
+  pendingElectronUpdate = null
   const downloadDir = await fs.promises.mkdtemp(path.join(app.getPath('temp'), 'tarnveil-update-'))
   const installerPath = path.join(downloadDir, 'tarnveil-setup.exe')
   try {
