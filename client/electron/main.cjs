@@ -70,8 +70,8 @@ function safeNoiseMetadata(value) {
 }
 
 // Единственный хост, с которого разрешено скачивать обновления (тот же PROD_API,
-// что и на клиенте) — рендерер передаёт URL, и без этой проверки скомпрометированная
-// страница могла бы попросить главный процесс скачать и запустить произвольный exe.
+// что и на клиенте). Даже подписанный манифест не может направить главный процесс
+// на сторонний хост и заставить его скачать и запустить произвольный exe.
 const UPDATE_HOST = 'tarnveil.ru'
 const DESKTOP_RELEASE_URL = new URL(`https://${UPDATE_HOST}/desktop-release.json`)
 const DESKTOP_RELEASE_SIGNATURE_URL = new URL(`https://${UPDATE_HOST}/desktop-release.json.sig`)
@@ -294,7 +294,7 @@ function createWindow() {
 
 // Electron готов — открываем окно
 app.whenReady().then(() => {
-  // Разрешаем доступ к микрофону (для голосовых каналов). Для учебного приложения — разрешаем всё.
+  // Разрешаем только доступ к микрофону и камере для звонков и голосовых каналов.
   session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
     // Разрешаем только микрофон/камеру (для голосовых и видеозвонков). Остальное запрещаем.
     callback(permission === 'media')

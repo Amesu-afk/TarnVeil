@@ -6,11 +6,13 @@
 // Перекодирования здесь нет: пиксельные данные (IDAT) копируются байт в байт
 // и сверяются перед записью, так что картинка не теряет качество.
 //
-// Запуск:  node scripts/strip-image-provenance.mjs [--check] <файл.png>...
+// Запуск:  node scripts/strip-image-provenance.mjs [--check] [--tracked] <файл.png>...
 //          --check ничего не пишет: падает на C2PA, а про остальные
 //          метаданные только сообщает (Adobe ImageReady в android-сплэшах —
 //          безобидное наследство, ронять из-за него сборку незачем).
+//          --tracked добавляет все отслеживаемые Git PNG без Unix-only xargs.
 
+import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { relative } from 'node:path'
 
@@ -39,7 +41,15 @@ function pixels(buffer) {
 
 const args = process.argv.slice(2)
 const checkOnly = args.includes('--check')
-const files = args.filter((a) => a !== '--check')
+const trackedOnly = args.includes('--tracked')
+const explicitFiles = args.filter((a) => a !== '--check' && a !== '--tracked')
+const trackedFiles = trackedOnly
+  ? execFileSync('git', ['ls-files', '-z', '--', '*.png'])
+      .toString('utf8')
+      .split('\0')
+      .filter(Boolean)
+  : []
+const files = [...new Set([...explicitFiles, ...trackedFiles])]
 let provenanceFound = 0
 
 for (const file of files) {

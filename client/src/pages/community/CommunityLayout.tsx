@@ -123,7 +123,7 @@ export default function CommunityLayout() {
 
   useEffect(() => {
     if (!community || new URLSearchParams(location.search).get('settings') !== 'general') return
-    const role = community.members.find((member: any) => member.id === user.id)?.role
+    const role = community.members.find((member) => member.id === user.id)?.role
     const canManage = community.ownerId === user.id || !!user.isAdmin || role === 'admin'
     if (canManage) {
       setEditName(community.name)
@@ -155,8 +155,8 @@ export default function CommunityLayout() {
 
   const activeCommunity = community
   const base = `/communities/${id}`
-  const myRole = community.members.find((m: any) => m.id === user.id)?.role
-  const myRulesAccepted = community.members.find((m: any) => m.id === user.id)?.rulesAccepted
+  const myRole = community.members.find((member) => member.id === user.id)?.role
+  const myRulesAccepted = community.members.find((member) => member.id === user.id)?.rulesAccepted
   const isOwner = community.ownerId === user.id
   const canManageCommunity = isOwner || !!user.isAdmin || myRole === 'admin'
   const needsOnboarding = community.onboardingEnabled && myRole !== 'owner' && myRole !== 'admin' && myRole !== 'moderator' && myRulesAccepted === false

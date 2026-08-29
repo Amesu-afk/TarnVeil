@@ -10,7 +10,10 @@ export interface SocketUser extends TokenPayload {
 // Регистрация обработчика события. Не socket.on напрямую: index.ts подмешивает сюда
 // антифлуд и защиту процесса от исключений в обработчике — доменным модулям об этом
 // знать не нужно, они просто получают готовую функцию в контексте.
-export type RegisterEvent = (event: string, handler: (...args: any[]) => unknown) => void
+export type RegisterEvent = <Args extends unknown[]>(
+  event: string,
+  handler: (...args: Args) => unknown
+) => void
 
 // Всё, что доменный модуль знает о подключении. Собирается один раз на соединение
 // в index.ts и раздаётся в register*Handlers каждого домена.

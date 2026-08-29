@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api, type WelcomeCommunity } from '../lib/net/api'
 import { useAppCtx } from '../app/AppContext'
@@ -14,6 +14,22 @@ import { recoveryCodeState } from '../lib/crypto/recoveryCodeSaved'
 // стоял. Переменная модульная, а не ref: тот же вопрос задают и главная, и
 // гостевая плашка, и ответ у них обязан быть один.
 let frozen: { userId: string; newcomer: boolean } | null = null
+const frozenListeners = new Set<() => void>()
+
+function subscribeToFrozen(listener: () => void) {
+  frozenListeners.add(listener)
+  return () => frozenListeners.delete(listener)
+}
+
+function getFrozenSnapshot() {
+  return frozen
+}
+
+function freezeNewcomerDecision(userId: string, newcomer: boolean) {
+  if (frozen?.userId === userId) return
+  frozen = { userId, newcomer }
+  frozenListeners.forEach((listener) => listener())
+}
 // Чтобы два вызывающих не отправили завершение дважды.
 let completing: string | null = null
 
@@ -21,15 +37,18 @@ export function useIsNewcomer(): boolean {
   const { user, token, onUserUpdate } = useAppCtx()
   const { dataReady, servers, conversations } = useAppData()
   const completed = !!user.welcomeCompletedAt
+  const frozenSnapshot = useSyncExternalStore(subscribeToFrozen, getFrozenSnapshot, getFrozenSnapshot)
 
   // До первой загрузки списков не показываем шаги с ложными нулями: пустые списки на
   // старте и пустые списки у новичка выглядят одинаково.
-  if (!completed && dataReady && frozen?.userId !== user.id) {
-    // Экран заменяет главную целиком, потому что у новичка она показывала бы одни
-    // нули. Если показывать уже есть что — нулей нет, и главная полезнее знакомства.
-    frozen = { userId: user.id, newcomer: servers.length === 0 && conversations.length === 0 }
-  }
-  const settled = !completed && dataReady && frozen?.userId === user.id && !frozen.newcomer
+  useEffect(() => {
+    if (!completed && dataReady && frozenSnapshot?.userId !== user.id) {
+      // Экран заменяет главную целиком, потому что у новичка она показывала бы одни
+      // нули. Если показывать уже есть что — нулей нет, и главная полезнее знакомства.
+      freezeNewcomerDecision(user.id, servers.length === 0 && conversations.length === 0)
+    }
+  }, [completed, conversations.length, dataReady, frozenSnapshot?.userId, servers.length, user.id])
+  const settled = !completed && dataReady && frozenSnapshot?.userId === user.id && !frozenSnapshot.newcomer
 
   // Пришёл уже обжившимся — закрываем знакомство на сервере, иначе экран встречал бы
   // его и дальше, включая другие устройства. Тому, кто обжился ПРЯМО СЕЙЧАС, отметка
@@ -48,7 +67,7 @@ export function useIsNewcomer(): boolean {
   }, [settled, token, user, onUserUpdate])
 
   if (completed || !dataReady) return false
-  return frozen?.userId === user.id && frozen.newcomer
+  return frozenSnapshot?.userId === user.id && frozenSnapshot.newcomer
 }
 
 export interface WelcomeAlert {

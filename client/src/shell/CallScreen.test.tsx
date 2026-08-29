@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom'
 import CallScreen from './CallScreen'
 
 let mobileLayout = false
+let compactCallViewport = false
 const platform = vi.hoisted(() => ({ mobileAudioPath: false }))
 
 const mockUser = {
@@ -113,6 +114,7 @@ vi.mock('../lib/platform/mobileAudio', () => ({
 
 vi.mock('../hooks/useIsMobile', () => ({
   useIsMobile: () => mobileLayout,
+  useMediaQuery: () => compactCallViewport,
 }))
 
 vi.mock('../lib/net/api', () => ({
@@ -131,6 +133,7 @@ vi.mock('../lib/crypto/e2ee', () => ({
 afterEach(() => {
   cleanup()
   mobileLayout = false
+  compactCallViewport = false
   platform.mobileAudioPath = false
   vi.clearAllMocks()
 })
@@ -168,6 +171,45 @@ describe('CallScreen - кнопка открытия чата в личном з
     // Повторное нажатие закрывает чат
     fireEvent.click(chatBtn)
     expect(chatOverlay?.classList.contains('open')).toBe(false)
+  })
+
+  it('помечает сцену открытым чатом, чтобы фокусная плитка не растягивалась полосой', () => {
+    const { container } = render(
+      <MemoryRouter>
+        <CallScreen />
+      </MemoryRouter>
+    )
+
+    const tile = container.querySelector('.cs-tile') as HTMLElement
+    expect(tile).toBeTruthy()
+    fireEvent.click(tile)
+    expect(container.querySelector('.cs-stage')?.classList.contains('chat-open')).toBe(false)
+
+    fireEvent.click(screen.getAllByRole('button', { name: /Чат/i })[0])
+    expect(container.querySelector('.cs-stage')?.classList.contains('chat-open')).toBe(true)
+    expect(container.querySelector('.cs-tile.focus')).toBeTruthy()
+    const focusAvatar = container.querySelector('.cs-tile.focus .ui-avatar') as HTMLElement
+    expect(focusAvatar.style.width).toBe('96px')
+    expect(focusAvatar.style.height).toBe('96px')
+  })
+
+  it('уменьшает аватар фокусной плитки в низком окне', () => {
+    compactCallViewport = true
+    const { container } = render(
+      <MemoryRouter>
+        <CallScreen />
+      </MemoryRouter>
+    )
+
+    fireEvent.click(container.querySelector('.cs-tile') as HTMLElement)
+    let focusAvatar = container.querySelector('.cs-tile.focus .ui-avatar') as HTMLElement
+    expect(focusAvatar.style.width).toBe('80px')
+    expect(focusAvatar.style.height).toBe('80px')
+
+    fireEvent.click(screen.getAllByRole('button', { name: /Чат/i })[0])
+    focusAvatar = container.querySelector('.cs-tile.focus .ui-avatar') as HTMLElement
+    expect(focusAvatar.style.width).toBe('64px')
+    expect(focusAvatar.style.height).toBe('64px')
   })
 
   it('открывает настройки из нижней панели и применяет выбранный фильтр', () => {

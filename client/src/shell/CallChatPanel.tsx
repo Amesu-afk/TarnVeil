@@ -39,6 +39,10 @@ export const CALL_CHAT_MIN_HEIGHT = 240
 const CALL_CHAT_DEFAULT_HEIGHT = 320
 const CALL_CHAT_MAX_HEIGHT = 600
 const CALL_CHAT_MAX_VIEWPORT_RATIO = 0.45
+const CALL_CHAT_COMPACT_BREAKPOINT = 800
+const CALL_CHAT_COMPACT_VIEWPORT_RATIO = 0.34
+const CALL_CHAT_TINY_BREAKPOINT = 640
+const CALL_CHAT_TINY_MIN_HEIGHT = 192
 // Лента панели показывает хвост переписки: во время звонка листать всю историю незачем,
 // а вот перейти к найденному поиском сообщению — да, и тогда окно расширяется.
 const VISIBLE_MESSAGES_STEP = 50
@@ -46,9 +50,15 @@ const VISIBLE_MESSAGES_STEP = 50
 export function clampCallChatPanelHeight(height: number, viewportHeight: number): number {
   // Чат делит вертикальное место со сценой и контролами звонка.
   // Оставляем сцене больше половины окна, иначе плитки участников схлопываются.
-  const viewportMax = Math.round(viewportHeight * CALL_CHAT_MAX_VIEWPORT_RATIO)
-  const maxAllowed = Math.max(CALL_CHAT_MIN_HEIGHT, Math.min(CALL_CHAT_MAX_HEIGHT, viewportMax))
-  return Math.max(CALL_CHAT_MIN_HEIGHT, Math.min(maxAllowed, height))
+  const viewportRatio = viewportHeight < CALL_CHAT_COMPACT_BREAKPOINT
+    ? CALL_CHAT_COMPACT_VIEWPORT_RATIO
+    : CALL_CHAT_MAX_VIEWPORT_RATIO
+  const minHeight = viewportHeight < CALL_CHAT_TINY_BREAKPOINT
+    ? CALL_CHAT_TINY_MIN_HEIGHT
+    : CALL_CHAT_MIN_HEIGHT
+  const viewportMax = Math.round(viewportHeight * viewportRatio)
+  const maxAllowed = Math.max(minHeight, Math.min(CALL_CHAT_MAX_HEIGHT, viewportMax))
+  return Math.max(minHeight, Math.min(maxAllowed, height))
 }
 
 export default function CallChatPanel({ peer, open }: Props) {

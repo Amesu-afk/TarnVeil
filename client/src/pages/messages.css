@@ -503,25 +503,6 @@
   background: var(--brand);
   color: #fff;
 }
-.ms-side-note {
-  margin-top: auto;
-  display: flex;
-  align-items: flex-start;
-  gap: var(--sp-2);
-  padding: var(--sp-3);
-  border-radius: var(--r-md);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  color: var(--text-muted);
-  font-size: var(--fs-sm);
-  line-height: 1.45;
-}
-.ms-side-note > svg {
-  flex: none;
-  margin-top: 1px;
-  color: var(--brand);
-}
-
 /* --- Левая колонка: список диалогов --- */
 .ms-side-search {
   display: flex;

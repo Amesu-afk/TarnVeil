@@ -168,11 +168,16 @@ export function fileUrl(path: string): string {
 // от недоступности/перегрузки сервера (сеть/5xx/таймаут → сессию НЕ рвём).
 export class ApiError extends Error {
   status: number
-  data: any
-  constructor(message: string, status: number, data?: any) {
+  data: {
+    code?: string
+    error?: string
+    rescue?: { hasRecoveryCode?: boolean; hasEscrowBackup?: boolean }
+    [key: string]: unknown
+  } | null
+  constructor(message: string, status: number, data?: ApiError['data']) {
     super(message)
     this.status = status
-    this.data = data
+    this.data = data ?? null
   }
 }
 

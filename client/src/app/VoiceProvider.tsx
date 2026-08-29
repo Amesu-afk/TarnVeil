@@ -347,9 +347,10 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     onConnectError,
     voiceTuning
   )
+  const setVoiceAudioContainer = v.setAudioContainer
   const setAudioContainer = useCallback((node: HTMLDivElement | null) => {
-    v.setAudioContainer(node)
-  }, [v.setAudioContainer])
+    setVoiceAudioContainer(node)
+  }, [setVoiceAudioContainer])
   const participants = v.participants
   // Пространственная аудио-комната: позиции участников + громкость по расстоянию.
   const spatial = useSpatial(socket, voiceChannelId, user.id, v.setSpatialGains, v.isConnected)

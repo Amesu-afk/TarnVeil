@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type { FastifyInstance } from 'fastify'
+import type { GifItem } from '../src/routes/gifs'
 import { makeApp, closeApp, registerUser, authHeader, type TestUser } from './helpers'
 
 // Мок Klipy: отдаёт страницу в их формате и запоминает пришедшие URL —
@@ -89,7 +90,7 @@ describe('GET /gifs (прокси к Klipy)', () => {
     process.env.KLIPY_API_KEY = 'test-key'
     const res = await app.inject({ method: 'GET', url: '/gifs?q=котики', headers: authHeader(user) })
     expect(res.statusCode).toBe(200)
-    const body = res.json() as { items: any[]; hasNext: boolean }
+    const body = res.json() as { items: GifItem[]; hasNext: boolean }
     expect(body.hasNext).toBe(true)
     expect(body.items).toHaveLength(1)
     expect(body.items[0]).toEqual({

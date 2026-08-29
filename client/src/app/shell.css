@@ -1224,7 +1224,9 @@ button:is(
     position: absolute;
     top: var(--sp-8);
     right: calc(var(--sp-8) - 1px);
-    z-index: 50;
+    /* Навбар со своими меню находится выше контента (z-index: 31). Если оставить
+       здесь 50, гамбургер пробивает открытое меню профиля на узком десктопе. */
+    z-index: 30;
     width: 38px;
     height: 38px;
     border-radius: var(--r-sm);

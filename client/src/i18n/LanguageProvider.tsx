@@ -196,27 +196,29 @@ function readInitialLanguage(): AppLanguage {
   return browserPrefersRussian() ? 'ru' : 'en'
 }
 
-let activeLanguage: AppLanguage = 'ru'
 let originalDocumentBaseTitle: string | null = null
 
+function currentDocumentLanguage(): AppLanguage {
+  if (typeof document === 'undefined') return readInitialLanguage()
+  return document.documentElement.lang === 'en' ? 'en' : 'ru'
+}
+
 export function getAppLanguage() {
-  return activeLanguage
+  return currentDocumentLanguage()
 }
 
 export function getAppLocale() {
-  return activeLanguage === 'en' ? 'en-US' : 'ru-RU'
+  return currentDocumentLanguage() === 'en' ? 'en-US' : 'ru-RU'
 }
 
 // The privacy policy is a static page outside React, so the interface translator never
 // reaches it - each language has its own file, and the caller picks by current language.
-export function privacyPolicyPath(language: AppLanguage = activeLanguage): string {
+export function privacyPolicyPath(language: AppLanguage = currentDocumentLanguage()): string {
   return language === 'en' ? '/en/privacy.html' : '/privacy.html'
 }
 
 export function translateForCurrentLanguage(value: string) {
-  const language = typeof document === 'undefined'
-    ? activeLanguage
-    : document.documentElement.lang === 'en' ? 'en' : 'ru'
+  const language = currentDocumentLanguage()
   return language === 'en' ? translateRussian(value) : value
 }
 
@@ -293,10 +295,9 @@ const LanguageContext = createContext<LanguageContextValue>({
 
 export function LanguageProvider({ children }: { children: ReactNode }) {
   const [language, setLanguageState] = useState<AppLanguage>(readInitialLanguage)
-  activeLanguage = language
 
   const setLanguage = useCallback((next: AppLanguage) => {
-    activeLanguage = next
+    document.documentElement.lang = next
     try {
       localStorage.setItem(STORAGE_KEY, next)
     } catch {
@@ -310,7 +311,6 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
   }, [language, setLanguage])
 
   useEffect(() => {
-    activeLanguage = language
     document.documentElement.lang = language
     const unreadPrefix = document.title.match(/^\(\d+\+?\)\s*/)?.[0] ?? ''
     const baseTitle = document.title.slice(unreadPrefix.length)

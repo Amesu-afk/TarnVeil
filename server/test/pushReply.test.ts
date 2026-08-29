@@ -48,7 +48,9 @@ describe('Android notification inline reply', () => {
     const second = await app.inject({ method: 'POST', url: '/push/reply', headers: authHeader(sender), payload })
     expect(first.statusCode).toBe(200)
     expect(second.statusCode).toBe(200)
-    expect((first.json() as any).message.id).toBe((second.json() as any).message.id)
+    const firstBody = first.json() as { message: { id: string } }
+    const secondBody = second.json() as { message: { id: string } }
+    expect(firstBody.message.id).toBe(secondBody.message.id)
     expect(
       await prisma.directMessage.count({ where: { senderId: sender.id, clientId: payload.clientId } })
     ).toBe(1)

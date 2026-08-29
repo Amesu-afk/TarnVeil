@@ -116,6 +116,7 @@ vi.mock('../lib/platform/mobileAudio', () => ({
 
 vi.mock('../hooks/useIsMobile', () => ({
   useIsMobile: () => mobileLayout,
+  useMediaQuery: () => false,
 }))
 
 vi.mock('../lib/net/api', () => ({

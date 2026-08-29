@@ -248,10 +248,6 @@ export default function MessagesSidebar() {
           </button>
         )}
 
-        <div className="ms-side-note">
-          <Icon name="lock" size={16} />
-          <span>Сообщения видят только участники диалога.</span>
-        </div>
       </div>
 
       {newOpen && (

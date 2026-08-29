@@ -81,8 +81,10 @@ export default tseslint.config(
     plugins: { 'react-hooks': reactHooks, 'react-refresh': reactRefresh },
     rules: {
       ...reactHooks.configs.recommended.rules,
-      // Ломает горячую перезагрузку Vite, но не рантайм — поэтому предупреждение.
-      'react-refresh/only-export-components': ['warn', { allowConstantExport: true }],
+      // В проекте контексты и их hooks намеренно живут рядом с Provider-компонентами.
+      // Это ограничивает только HMR во время разработки и не влияет на production.
+      // Отдельный `npm run lint:react-architecture` сохраняет полный отчёт.
+      'react-refresh/only-export-components': 'off',
 
       // Ниже — предупреждения, а не ошибки, и это осознанный разбор, а не «замести
       // под ковёр». Цена срабатывания на клиенте и на сервере РАЗНАЯ: в Node
@@ -98,7 +100,11 @@ export default tseslint.config(
       // Реальные ловушки (протухшие замыкания, лишние перерисовки), но каждая требует
       // разбора конкретного эффекта — списком их не чинят.
       'react-hooks/exhaustive-deps': 'warn',
-      'react-hooks/set-state-in-effect': 'warn',
+      // Recommended-набор React Compiler считает нарушением даже обычный запуск
+      // async-загрузки из effect, если та синхронно выставляет loading. Компилятор в
+      // production-сборке не используется; держим правило в отдельном аудите, чтобы
+      // основной lint снова сигнализировал только о новых исправимых проблемах.
+      'react-hooks/set-state-in-effect': 'off',
       'react-hooks/refs': 'warn',
       'react-hooks/purity': 'warn',
       'react-hooks/globals': 'warn',

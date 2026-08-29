@@ -122,8 +122,8 @@ export function setupSocket(io: Server) {
     const EV_LIMIT = 50
     let evCount = 0
     let evWindow = Date.now()
-    const on: RegisterEvent = (event, handler) => {
-      socket.on(event, (...args: any[]) => {
+    const on: RegisterEvent = <Args extends unknown[]>(event: string, handler: (...args: Args) => unknown) => {
+      socket.on(event, (...args: Args) => {
         if (event !== 'disconnect') {
           const now = Date.now()
           if (now - evWindow >= 1000) {

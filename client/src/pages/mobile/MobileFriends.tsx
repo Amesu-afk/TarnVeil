@@ -256,12 +256,6 @@ export default function MobileFriends() {
           </div>
           {list.length ? <div className="mf-list">{list.map(row)}</div> : <div className="m-empty">{emptyText}</div>}
 
-          {tab === 'all' && (
-            <div className="mf-note">
-              <Icon name="shield" size={15} /> Переписка откроется во вкладке «Сообщения»
-            </div>
-          )}
-
           {tab === 'all' && incoming.length > 0 && (
             <>
               <div className="m-sec-head">

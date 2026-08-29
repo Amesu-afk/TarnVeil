@@ -1,5 +1,6 @@
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { dirname, extname, join, relative, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import ts from 'typescript'
 import { normalizeTranslation } from './en-catalog-rules.mjs'
 
@@ -35,7 +36,7 @@ async function sourceFiles(dir) {
   return result
 }
 
-async function collectCatalog() {
+export async function collectCatalog() {
   const catalog = new Set()
   for (const path of await sourceFiles(sourceRoot)) {
     const source = await readFile(path, 'utf8')
@@ -152,4 +153,5 @@ async function main() {
   process.stdout.write(`English catalog: ${Object.keys(ordered).length} entries -> ${relative(clientRoot, outputFile)}\n`)
 }
 
-await main()
+const invokedPath = process.argv[1] ? pathToFileURL(resolve(process.argv[1])).href : null
+if (invokedPath === import.meta.url) await main()

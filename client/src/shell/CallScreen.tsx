@@ -11,7 +11,7 @@ import { useAppCtx } from '../app/AppContext'
 import { useAppData, type PersonUser, useLastSeenLabel } from '../app/AppData'
 import { useVoiceCtx } from '../app/VoiceProvider'
 import { isMobileAudioPath } from '../lib/platform/mobileAudio'
-import { useIsMobile } from '../hooks/useIsMobile'
+import { useIsMobile, useMediaQuery } from '../hooks/useIsMobile'
 import { maxUserVolume } from '../lib/audio/audioTuning'
 import {
   formatKeyLabel,
@@ -201,6 +201,10 @@ export default function CallScreen() {
   const lastSeenLabel = useLastSeenLabel()
   const { nameOf, conversations, online, unreadDms } = data
   const isMobile = useIsMobile()
+  // Синхронно с компактной CSS-раскладкой: в низком окне фокусная плитка
+  // становится заметно ниже, поэтому фиксированный большой аватар начинает
+  // вылезать за её границы.
+  const compactCallViewport = useMediaQuery('(max-height: 640px)')
   const nav = useNavigate()
   const location = useLocation()
   const routeRef = useRef(location.pathname)
@@ -376,7 +380,15 @@ export default function CallScreen() {
   const renderTile = (t: CallTile, variant: 'grid' | 'strip' | 'focus') => {
     const vid = videoForUser(t.username)
     const big = variant === 'focus'
-    const av = big ? (isMobile ? 132 : 168) : variant === 'strip' ? 34 : tileAvatar
+    // В раскрытой плитке аватар не должен заполнять всю карточку: особенно при
+    // открытом чате доступная высота меньше, и большой круг визуально обрезается.
+    const av = big
+      ? isMobile
+        ? 80
+        : compactCallViewport
+          ? chatOpen ? 64 : 80
+          : chatOpen ? 96 : 132
+      : variant === 'strip' ? 34 : tileAvatar
     const label = t.isLocal ? 'Вы' : vid?.source === 'screen' ? `${t.name} · экран` : t.name
     // подпись (имя + индикатор мьюта). У видео — внутри рамки (чтобы «обнимала» кадр),
     // у аватара — прямо в плитке.
@@ -441,7 +453,7 @@ export default function CallScreen() {
 
   // Сцена: единая сетка участников / раскрытый на весь экран участник (фокус).
   const stage = (
-    <div className="cs-stage">
+    <div className={cx('cs-stage', chatOpen && 'chat-open')}>
       <div className="cs-status-row">
         <span className={cx('cs-pill', q.cls === 'bad' && 'warn')}>
           <span className="cs-dot" /> {goodLink}

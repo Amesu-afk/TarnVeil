@@ -221,9 +221,32 @@ html.call-screen-open .page-right.open {
   transform: scale(0.99);
 }
 .cs-tile.focus {
-  flex: 1;
-  width: 100%;
+  /* Фокусная плитка не должна превращаться в широкую полоску при нехватке
+     вертикального места. Размер ограничен высотой окна и остаётся 16:9. */
+  flex: 0 0 auto;
+  width: min(100%, 720px, max(180px, calc((100dvh - 420px) * 1.7778)));
+  max-width: 100%;
+  aspect-ratio: 16 / 9;
   min-height: 0;
+  align-self: center;
+}
+.cs-stage.chat-open .cs-focus {
+  /* Превью себя становится picture-in-picture: сцена не должна отдавать ему
+     отдельную строку и из-за этого ужимать основную плитку по высоте. */
+  position: relative;
+}
+.cs-stage.chat-open .cs-tile.focus {
+  /* При открытом чате сцена ниже. Карточка получает фиксированную пропорцию и
+     безопасный размер от высоты окна; flex не имеет права сжать её в полосу. */
+  width: min(100%, 420px, 28dvh);
+}
+.cs-stage.chat-open .cs-strip {
+  position: absolute;
+  right: var(--sp-3);
+  bottom: var(--sp-3);
+  z-index: 2;
+  justify-content: flex-end;
+  max-width: min(260px, 42vw);
 }
 .cs-tile.strip {
   width: 124px;
@@ -2324,5 +2347,45 @@ html.call-screen-open .page-right.open {
   }
   .cs-mhead-actions .cs-iconbtn:first-child {
     display: none;
+  }
+}
+
+/* Невысокое окно: уменьшаем занятое сценой место и оставляем нижнему управлению
+   гарантированный зазор. Иначе большая 16:9-плитка вместе с превью выталкивает
+   подписи кнопок ниже viewport. */
+@media (max-height: 800px) {
+  .cs-focus {
+    gap: 8px;
+    padding-top: 40px;
+    padding-bottom: 6px;
+  }
+  .cs-stage.chat-open .cs-tile.focus {
+    width: min(100%, 420px, 26dvh);
+  }
+  .cs-desktop .cs-dctls {
+    padding-top: 12px;
+    padding-bottom: 12px;
+  }
+}
+
+/* Очень низкое desktop-окно: сохраняем подписи, но делаем нижнее управление
+   компактным, чтобы оно целиком оставалось внутри viewport. */
+@media (max-height: 640px) {
+  .cs-desktop .cs-dctls {
+    gap: clamp(4px, 0.8vw, 8px);
+    padding: 6px 8px 8px;
+  }
+  .cs-desktop .cs-ctl-wrap {
+    gap: 2px;
+  }
+  .cs-desktop .cs-ctl {
+    width: 46px;
+    height: 46px;
+    border-radius: var(--r-md);
+  }
+  .cs-desktop .cs-ctl-label,
+  .cs-desktop .cs-ctl-caret {
+    font-size: 10px;
+    line-height: 12px;
   }
 }

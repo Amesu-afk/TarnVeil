@@ -9,8 +9,9 @@
     "dev:client": "npm --prefix client run dev",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
+    "lint:react-architecture": "eslint client/src --rule \"react-hooks/set-state-in-effect: warn\" --rule \"react-refresh/only-export-components: warn\"",
     "assets:strip-provenance": "node scripts/strip-image-provenance.mjs",
-    "assets:check-provenance": "git ls-files -z -- \"*.png\" | xargs -0 node scripts/strip-image-provenance.mjs --check"
+    "assets:check-provenance": "node scripts/strip-image-provenance.mjs --check --tracked"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

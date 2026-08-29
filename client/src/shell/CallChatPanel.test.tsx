@@ -116,6 +116,16 @@ describe('CallChatPanel (чат в звонке)', () => {
     expect(clampCallChatPanelHeight(600, 800)).toBe(360)
   })
 
+  it('на невысоком окне дополнительно освобождает место под сцену', () => {
+    expect(clampCallChatPanelHeight(600, 760)).toBe(258)
+    expect(clampCallChatPanelHeight(600, 664)).toBe(CALL_CHAT_MIN_HEIGHT)
+  })
+
+  it('на очень низком окне оставляет чату компактную рабочую высоту', () => {
+    expect(clampCallChatPanelHeight(600, 573)).toBe(195)
+    expect(clampCallChatPanelHeight(600, 527)).toBe(192)
+  })
+
   it('когда open=false, панель скрыта', () => {
     const { container } = render(<CallChatPanel peer={mockPeer} open={false} />)
     const panel = container.querySelector('.cs-chat-inline')

@@ -97,6 +97,9 @@ export default function NoiseDatasetRecorder({ deviceId, disabled, onBeforeRecor
     try {
       const recorder = await RawNoiseRecorder.start(deviceId)
       recorderRef.current = recorder
+      // start() выполняется только из пользовательского обработчика; React Compiler
+      // ошибочно относит эту строку к render из-за вложенной async-функции.
+      // eslint-disable-next-line react-hooks/purity
       startedAtRef.current = performance.now()
       setElapsed(0)
       setPhase('recording')

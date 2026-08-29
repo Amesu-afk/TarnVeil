@@ -279,12 +279,6 @@ function DesktopFriends() {
       <button className="fr-add-btn" onClick={openAdd}>
         <Icon name="user-plus" size={18} /> Добавить друга
       </button>
-      <div className="fr-note">
-        <Icon name="shield" size={18} />
-        <span>
-          Переписка откроется во вкладке <b>Сообщения</b>
-        </span>
-      </div>
     </div>
   )
 

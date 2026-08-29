@@ -30,6 +30,14 @@ type CacheEntry = { freshUntil: number; staleUntil: number; data: GifPage }
 const cache = new Map<string, CacheEntry>()
 const inFlight = new Map<string, Promise<GifPage>>()
 
+type UnknownRecord = Record<string, unknown>
+
+function asRecord(value: unknown): UnknownRecord | null {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? value as UnknownRecord
+    : null
+}
+
 function allowedMediaUrl(raw: string): URL | null {
   try {
     const url = new URL(raw)
@@ -49,39 +57,43 @@ function allowedMediaUrl(raw: string): URL | null {
 // { hd: { gif: {url,width,height}, webp: {...} }, md: {...}, sm: {...}, xs: {...} }.
 // Формат ответа не задокументирован жёстко, поэтому обходим варианты защитно.
 function pickVariant(
-  file: Record<string, any> | undefined,
+  file: unknown,
   sizes: string[],
   formats: string[]
 ): { url: string; width: number; height: number } | null {
-  if (!file || typeof file !== 'object') return null
+  const fileRecord = asRecord(file)
+  if (!fileRecord) return null
   for (const size of sizes) {
+    const sizeRecord = asRecord(fileRecord[size])
     for (const format of formats) {
-      const v = file?.[size]?.[format]
+      const v = asRecord(sizeRecord?.[format])
       // http допускаем ради локального мока в тестах; реальный Klipy отдаёт только https
-      if (v && typeof v.url === 'string' && /^https?:\/\//.test(v.url)) {
+      if (typeof v?.url === 'string' && /^https?:\/\//.test(v.url)) {
         return { url: v.url.slice(0, 2048), width: Number(v.width) || 0, height: Number(v.height) || 0 }
       }
     }
   }
   // Запасной случай: форматы лежат прямо в file, без вложенности по размерам
   for (const format of formats) {
-    const v = file?.[format]
-    if (v && typeof v.url === 'string' && v.url.startsWith('https://')) {
+    const v = asRecord(fileRecord[format])
+    if (typeof v?.url === 'string' && v.url.startsWith('https://')) {
       return { url: v.url.slice(0, 2048), width: Number(v.width) || 0, height: Number(v.height) || 0 }
     }
   }
   return null
 }
 
-function normalizeItem(item: any): GifItem | null {
+function normalizeItem(item: unknown): GifItem | null {
+  const itemRecord = asRecord(item)
+  if (!itemRecord) return null
   // Полный размер берём именно в .gif: он универсально рендерится <img> у всех получателей,
   // а клиентский renderContent узнаёт гифку по расширению в ссылке.
-  const full = pickVariant(item?.file, ['hd', 'md', 'sm'], ['gif'])
+  const full = pickVariant(itemRecord.file, ['hd', 'md', 'sm'], ['gif'])
   if (!full) return null
-  const preview = pickVariant(item?.file, ['sm', 'xs', 'md'], ['webp', 'gif', 'jpg']) || full
+  const preview = pickVariant(itemRecord.file, ['sm', 'xs', 'md'], ['webp', 'gif', 'jpg']) || full
   return {
-    id: String(item?.id ?? full.url),
-    title: typeof item?.title === 'string' ? item.title.slice(0, 200) : '',
+    id: String(itemRecord.id ?? full.url),
+    title: typeof itemRecord.title === 'string' ? itemRecord.title.slice(0, 200) : '',
     url: full.url,
     preview: preview.url,
     width: full.width,
@@ -92,12 +104,13 @@ function normalizeItem(item: any): GifItem | null {
 async function fetchPage(url: string): Promise<GifPage> {
   const res = await fetch(url, { signal: AbortSignal.timeout(UPSTREAM_TIMEOUT) })
   if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  const body: any = await res.json()
-  if (!Array.isArray(body?.data?.data)) throw new Error('Unexpected GIF response')
-  const raw: any[] = body.data.data
+  const body = asRecord(await res.json())
+  const data = asRecord(body?.data)
+  const raw = data?.data
+  if (!data || !Array.isArray(raw)) throw new Error('Unexpected GIF response')
   return {
     items: raw.map(normalizeItem).filter((item): item is GifItem => item !== null),
-    hasNext: !!body?.data?.has_next
+    hasNext: Boolean(data.has_next)
   }
 }
 
