@@ -10,7 +10,7 @@ import { channelRoutes } from './routes/channels'
 import { memberRoutes } from './routes/members'
 import { inviteRoutes } from './routes/invites'
 import { mediaRoutes } from './routes/media'
-import { uploadRoutes, UPLOAD_DIR } from './routes/upload'
+import { uploadRoutes, UPLOAD_DIR, MAX_UPLOAD_BYTES } from './routes/upload'
 import { adminRoutes } from './routes/admin'
 import { friendsRoutes } from './routes/friends'
 import { dmRoutes } from './routes/dm'
@@ -113,10 +113,11 @@ export async function buildApp() {
     allowedHeaders: ['Content-Type', 'Authorization'],
   })
 
-  // Загрузка файлов (вложения в чат): один файл за раз, максимум 10 МБ.
+  // Загрузка файлов (вложения в чат): один файл за раз. Лимит размера — единая
+  // константа MAX_UPLOAD_BYTES из routes/upload (там же текст ошибки 413).
   // throwFileSizeLimit: false — при превышении поток обрезается (truncated), без исключения.
   fastify.register(multipart, {
-    limits: { fileSize: 10 * 1024 * 1024, files: 1 },
+    limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 },
     throwFileSizeLimit: false
   })
 

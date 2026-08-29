@@ -31,6 +31,7 @@ import { api, fileUrl } from '../lib/net/api'
 import { decryptList, getStatus, encryptFile, safetyCode } from '../lib/crypto/e2ee'
 import E2eeVerifyModal, { readSeenCode, readVerifiedCode, rememberSeenCode } from '../components/E2eeVerifyModal'
 import { downscaleImage } from '../lib/image'
+import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENT_MB } from '../lib/uploadLimits'
 import { formatDayLabel, formatSize, formatTime, isGifOnly, isStickerOnly, isEmojiOnly, renderContent } from '../lib/format'
 import { findInviteInText } from '../lib/inviteLink'
 import { isVisualAttachment } from '../lib/messagePreview'
@@ -952,12 +953,16 @@ export default function DmPage() {
       return
     }
     const selected = files.slice(0, available)
+    // Не грузим заведомо большие файлы: сервер всё равно отдаст 413, а так пользователь
+    // видит причину сразу, не дожидаясь заливки.
+    const withinLimit = selected.filter((file) => file.size <= MAX_ATTACHMENT_BYTES)
+    const tooLarge = selected.length - withinLimit.length
     const uploaded: PendingDmAttachment[] = []
     let failed = 0
     setUploadError('')
     setUploading(true)
     try {
-      for (const file of selected) {
+      for (const file of withinLimit) {
         try {
           uploaded.push(await prepareAttachment(file))
         } catch {
@@ -972,9 +977,10 @@ export default function DmPage() {
         })
       }
       const skipped = files.length - selected.length
-      if (failed || skipped) {
+      if (failed || tooLarge || skipped) {
         const parts = []
         if (failed) parts.push(`Не удалось загрузить: ${failed}`)
+        if (tooLarge) parts.push(`Больше ${MAX_ATTACHMENT_MB} МБ: ${tooLarge}`)
         if (skipped) parts.push(`Лимит — ${MAX_PENDING_ATTACHMENTS} файлов`)
         setUploadError(parts.join('. '))
       }

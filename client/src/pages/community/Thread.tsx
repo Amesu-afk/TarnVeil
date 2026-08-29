@@ -10,6 +10,7 @@ import { cx } from '../../lib/ui'
 import { api, fileUrl } from '../../lib/net/api'
 import { replaceMentionsWithIds } from '../../lib/mentions'
 import { downscaleImage } from '../../lib/image'
+import { MAX_ATTACHMENT_BYTES, attachmentTooLargeMessage } from '../../lib/uploadLimits'
 import { EMOJIS } from '../../lib/emoji'
 import EmojiImg from '../../components/EmojiImg'
 import { formatAgo, formatSize, renderContent, displayOf, plural } from '../../lib/format'
@@ -247,6 +248,10 @@ export default function Thread() {
 
   async function uploadAttachment(file: File) {
     setUploadError('')
+    if (file.size > MAX_ATTACHMENT_BYTES) {
+      setUploadError(attachmentTooLargeMessage)
+      return
+    }
     setUploading(true)
     try {
       const prepared = await downscaleImage(file)

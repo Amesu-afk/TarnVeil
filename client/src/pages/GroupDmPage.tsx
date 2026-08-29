@@ -21,6 +21,7 @@ import Modal from '../components/ui/Modal'
 import { api, fileUrl } from '../lib/net/api'
 import { isVisualAttachment } from '../lib/messagePreview'
 import { downscaleImage } from '../lib/image'
+import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENT_MB, MAX_IMAGE_UPLOAD_BYTES, imageTooLargeMessage } from '../lib/uploadLimits'
 import { formatDayLabel, formatSize, formatTime, isGifOnly, isStickerOnly, isEmojiOnly, renderContent } from '../lib/format'
 import { copyText, cx } from '../lib/ui'
 import {
@@ -268,12 +269,15 @@ export default function GroupDmPage() {
       return
     }
     const selected = files.slice(0, available)
+    // Заведомо большие файлы отсекаем до заливки — сервер их всё равно отклонит 413.
+    const withinLimit = selected.filter((file) => file.size <= MAX_ATTACHMENT_BYTES)
+    const tooLarge = selected.length - withinLimit.length
     const uploaded: Attachment[] = []
     let failed = 0
     setUploading(true)
     setSendError('')
     try {
-      for (const file of selected) {
+      for (const file of withinLimit) {
         try {
           uploaded.push(await api.uploadFile(await downscaleImage(file), token))
         } catch {
@@ -282,9 +286,10 @@ export default function GroupDmPage() {
       }
       if (uploaded.length > 0) setPendingFiles((current) => [...current, ...uploaded])
       const skipped = files.length - selected.length
-      if (failed || skipped) {
+      if (failed || tooLarge || skipped) {
         const parts = []
         if (failed) parts.push(`Не удалось загрузить: ${failed}`)
+        if (tooLarge) parts.push(`Больше ${MAX_ATTACHMENT_MB} МБ: ${tooLarge}`)
         if (skipped) parts.push(`Лимит — ${MAX_GROUP_ATTACHMENTS} файлов`)
         setSendError(parts.join('. '))
       }
@@ -599,7 +604,7 @@ export default function GroupDmPage() {
   async function uploadGroupAvatar(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     if (!file) return
-    if (file.size > 5 * 1024 * 1024) return alert('Файл слишком большой (до 5 МБ)')
+    if (file.size > MAX_IMAGE_UPLOAD_BYTES) return alert(imageTooLargeMessage)
     try {
       setIsUpdating(true)
       const res = await api.uploadFile(file, token)

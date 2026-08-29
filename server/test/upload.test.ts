@@ -32,7 +32,7 @@ describe('загрузка вложений', () => {
     await closeApp(app)
   })
 
-  it('файл в пределах лимита (10 МБ) загружается', async () => {
+  it('файл в пределах лимита (50 МБ) загружается', async () => {
     const data = Buffer.alloc(1024, 1) // 1 КБ — заведомо ниже лимита
     const { body, contentType } = buildMultipartFile('small.bin', data)
     const res = await app.inject({
@@ -45,8 +45,8 @@ describe('загрузка вложений', () => {
     expect((res.json() as { url: string }).url).toMatch(/^\/uploads\//)
   })
 
-  it('файл больше 10 МБ отклоняется с 413', async () => {
-    const data = Buffer.alloc(11 * 1024 * 1024, 1) // 11 МБ — выше лимита в 10 МБ (upload.ts)
+  it('файл больше 50 МБ отклоняется с 413', async () => {
+    const data = Buffer.alloc(51 * 1024 * 1024, 1) // 51 МБ — выше лимита в 50 МБ (upload.ts)
     const { body, contentType } = buildMultipartFile('big.bin', data)
     const res = await app.inject({
       method: 'POST',

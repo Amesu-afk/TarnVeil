@@ -5,6 +5,7 @@
   "Вариант A": "Option A",
   "Звонок уже принят на другом устройстве": "The call was already answered on another device",
   "Официальное сообщество видит новичок на экране первого входа и вступает в него одним кликом, без приглашения. Приветственный чат — закреплённое обсуждение этого сообщества (если закреплённых нет, берём самое живое).": "A newcomer sees the official community on the first-run screen and joins it in one click, without an invitation. The welcome chat is a pinned discussion in that community (if nothing is pinned, the most active one is used).",
+  "PNG, JPG или WebP · до": "PNG, JPG or WebP · up to",
   "Похоже на акустическую заводку — звук приглушён. Наденьте наушники или отключите микрофон на одном из устройств.": "Audio feedback was detected, so the sound was reduced. Use headphones or mute the microphone on one of your devices.",
   "Прежний ключ возвращён и закрыт этим временным паролём — пользователь откроет всю историю с любого устройства, ничего не помня.": "The previous key was restored and protected with this temporary password. The user can access the full history from any device without entering the old password.",
   "Прежний ключ поднят — старые сообщения читаются. До перезагрузки приложения.": "The previous key was restored, so old messages are readable until the app restarts.",

@@ -12,6 +12,7 @@ import { useAppCtx } from '../../app/AppContext'
 import { useAppData } from '../../app/AppData'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { plural } from '../../lib/format'
+import { MAX_IMAGE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_MB, imageTooLargeMessage } from '../../lib/uploadLimits'
 import './community.css'
 import './community.mobile.css'
 
@@ -248,8 +249,8 @@ export default function CommunityLayout() {
     const file = e.target.files?.[0]
     input.value = ''
     if (!file) return
-    if (file.size > 5 * 1024 * 1024) {
-      return alert('Файл слишком большой (до 5 МБ)')
+    if (file.size > MAX_IMAGE_UPLOAD_BYTES) {
+      return alert(imageTooLargeMessage)
     }
     setMediaSourceFiles((current) => ({ ...current, [kind]: file }))
     setMediaCrop({ kind, file })
@@ -399,7 +400,7 @@ export default function CommunityLayout() {
                     </div>
                     <div>
                       <b>Аватар</b>
-                      <span>PNG, JPG или WebP · до 5 МБ</span>
+                      <span>PNG, JPG или WebP · до {MAX_IMAGE_UPLOAD_MB} МБ</span>
                     </div>
                   </div>
                   <div className="cmu-media-actions">

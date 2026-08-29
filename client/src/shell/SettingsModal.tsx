@@ -8,6 +8,7 @@ import AvatarCropModal from '../components/AvatarCropModal'
 import { Icon } from '../components/ui/Icon'
 import { api, appOrigin, setMediaToken, IS_DESKTOP, IS_ELECTRON, IS_TAURI } from '../lib/net/api'
 import { formatAgo } from '../lib/format'
+import { MAX_IMAGE_UPLOAD_BYTES, imageTooLargeMessage } from '../lib/uploadLimits'
 import {
   countRetiredOnServer,
   createRecoveryCode,
@@ -401,6 +402,10 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
   }
   async function uploadAvatar(file: File) {
     setAvatarCropFile(null)
+    if (file.size > MAX_IMAGE_UPLOAD_BYTES) {
+      setMsg(imageTooLargeMessage)
+      return
+    }
     setAvatarBusy(true)
     setMsg('')
     try {

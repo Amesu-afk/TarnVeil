@@ -13,6 +13,12 @@ import { signUploadUrl } from '../lib/auth'
 // бандлинга съезжает на глубину входной точки, а не этого модуля.
 export const UPLOAD_DIR = join(process.cwd(), 'uploads')
 
+// Единственный источник правды по размеру вложения: тем же числом ограничивается
+// multipart в app.ts и им же формулируется текст ошибки ниже. Аватары/иконки режутся
+// строже (5 МБ) на клиенте — сервер про их назначение не знает, /upload общий.
+export const MAX_UPLOAD_MB = 50
+export const MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024
+
 // Безопасное расширение из исходного имени: только буквы/цифры, максимум 10 символов.
 function safeExt(filename: string): string {
   const ext = extname(filename).slice(1).toLowerCase().replace(/[^a-z0-9]/g, '')
@@ -47,7 +53,7 @@ export async function uploadRoutes(app: FastifyInstance) {
     // Превышен лимит размера — @fastify/multipart обрезает поток и ставит truncated
     if (data.file.truncated) {
       await unlink(dest).catch(() => {})
-      return reply.code(413).send({ error: 'Файл слишком большой (максимум 10 МБ)' })
+      return reply.code(413).send({ error: `Файл слишком большой (максимум ${MAX_UPLOAD_MB} МБ)` })
     }
 
     const { size } = await stat(dest)
