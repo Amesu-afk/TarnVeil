@@ -1,10 +1,10 @@
 {
-  "version": "2.6.2",
+  "version": "2.6.3",
   "notes": "Перевод сообщений включён сразу: сообщения на чужом языке показываются на вашем, без похода в настройки.\nПереключатель языка в настройках больше не растягивается во всю ширину окна.",
   "pub_date": "2026-08-13T21:30:00Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSbE42b1dKeHljb0pvVU1UT1FKdlRqcFRhMm12TWlhUWJwbkExWmdtUkh1US9MdmhtcUN2VlNzQnpQRzdHNVNLSnlZS1VwUmJhQkhiTTZieXhJdU9tSnVPZ00zRFVHSXdZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzg3NjUwMDY3CWZpbGU6VGFyblZlaWwgVGF1cmkgQmV0YV8yLjYuMl94NjQtc2V0dXAuZXhlCjNrTGVxeG1PR1R3NEdpWWtlbU9sMGx3bDBLMWd1N25SYS9DekJsQXNFQXhuNTFXQnlOampxUThrUk54S2NwbndkNTdORVRnQmE2YS9LNmZhNXdwS0FnPT0K",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSbE42b1dKeHljb0JMN3NBK0ZnK3R6RzdZYW1BeFFUcG5USlplSm5mRjFNUE1lL2xYQ0RlUVF0Vkp3WnQ0MlBXR2tXSUFrVVZLaGhKMEtwVGdGaWlSRERQNXhXUk5UTUFZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzg4MDEzMDg0CWZpbGU6VGFyblZlaWwgVGF1cmkgQmV0YV8yLjYuM194NjQtc2V0dXAuZXhlCkJQalpuUmRjSVdLUDA4djJaOGtZNG1sc21zZEhNZWljaXBIZzJjcVJhZXcwUlJLSzFLeURCay92VFN4OTNTaFBmdjlMSmdGZXUzWXNJbm5iMlBJS0FRPT0K",
       "url": "https://tarnveil.ru/download/tarnveil-tauri-setup.exe"
     }
   }
