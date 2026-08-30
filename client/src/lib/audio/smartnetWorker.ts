@@ -12,7 +12,6 @@ import {
   SmartNetMultiresStft,
   SmartNetStft,
 } from './smartnetDsp'
-import { SmartNetMaskLookahead } from './smartnetMaskLookahead'
 
 // The recurrent width is read from the model rather than written here: a larger
 // checkpoint carries a wider state, and a hardcoded size would not fail, it
@@ -81,32 +80,45 @@ const framer = new SmartNetStft()
 // с весами. Обычная модель ничего этого не создаёт и идёт прежним путём.
 const FINE_LENGTH = SMARTNET_SUBFRAMES * SMARTNET_FINE_BINS * 2
 let multires: SmartNetMultiresStft | null = null
-let lookahead: SmartNetMaskLookahead | null = null
 let fineSpectrum: Float32Array = new Float32Array(0)
-let fineOutput: Float32Array = new Float32Array(0)
 
+// Заимствование маски у соседа справа (SmartNetMaskLookahead) отключено в боевом
+// тракте: на реальных клипах мыши/клавиатуры оно двигало подавление щелчка на ~0.01 дБ,
+// а чистой речи стоило 0.31 дБ (19.92 против 20.23 SI-SDR) и добавляло 5 мс задержки
+// (544 отсч вместо 304). Плохой обмен — синтезируем прямо выход модели. Класс и оффлайн-
+// флаг --no-mask-lookahead оставлены для сравнений в smartnet-offline.mjs.
 function configureGrid(active: ort.InferenceSession): void {
   if (!active.inputNames.includes('fine_spectrum')) {
     multires = null
-    lookahead = null
     return
   }
   multires = new SmartNetMultiresStft()
-  lookahead = new SmartNetMaskLookahead()
   fineSpectrum = new Float32Array(FINE_LENGTH)
-  fineOutput = new Float32Array(FINE_LENGTH)
 }
 
 let busy = false
 let audioPort: MessagePort | null = null
 let runtimeFailed = false
 
+// Диагностика стоимости: время обработки блока (инференс + DSP) при бюджете кадра 10 мс.
+// Раз в окно шлём наверх p50/p95 — так видно, подбирается ли слабая машина к потолку,
+// за которым начинается overrun и аварийный проход.
+const INFERENCE_WINDOW = 300
+const inferenceTimes: number[] = []
+function recordInference(ms: number): void {
+  inferenceTimes.push(ms)
+  if (inferenceTimes.length < INFERENCE_WINDOW) return
+  const sorted = inferenceTimes.slice().sort((a, b) => a - b)
+  const at = (p: number) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))]
+  self.postMessage({ type: 'metrics', p50: at(0.5), p95: at(0.95), count: sorted.length })
+  inferenceTimes.length = 0
+}
+
 function resetState(): void {
   hidden = new Float32Array(hiddenSize)
   previousLogMagnitude = new Float32Array(SMARTNET_BINS)
   framer.reset()
   multires?.reset()
-  lookahead?.reset()
 }
 
 function readHiddenSize(active: ort.InferenceSession): number {
@@ -182,10 +194,9 @@ async function processBlock(input: Float32Array): Promise<Float32Array | null> {
   const output = new Float32Array(SMARTNET_HOP)
   const enhanced = outputs.enhanced.data as Float32Array
   if (grid) {
-    // Заимствование маски у соседа справа стоит одного короткого кадра задержки
-    // (240 отсчётов, 5 мс) и ничего больше - см. smartnetMaskLookahead.
-    lookahead!.process(enhanced, fineSpectrum, fineOutput)
-    grid.synthesize(fineOutput, output)
+    // Синтез прямо из выхода модели: подкадровая сетка отдаёт звук на 304 отсчёта
+    // (6.33 мс) позже входа, без прежних +240 от заимствования маски.
+    grid.synthesize(enhanced, output)
   } else {
     framer.synthesize(enhanced, output)
   }
@@ -206,7 +217,9 @@ async function handleAudioMessage(event: MessageEvent): Promise<void> {
   }
   busy = true
   try {
+    const started = performance.now()
     const output = await processBlock(data.samples)
+    recordInference(performance.now() - started)
     if (output) audioPort?.postMessage({ type: 'block', samples: output }, [output.buffer])
   } catch {
     reportRuntimeFailure('inference')
