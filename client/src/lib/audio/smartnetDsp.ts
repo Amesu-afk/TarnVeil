@@ -208,3 +208,54 @@ export class SmartNetMultiresStft {
     }
   }
 }
+
+// Групповая задержка подкадрового синтеза БЕЗ заимствования маски: замерено импульсом
+// (пик выхода отстаёт от входа) и подтверждено выравниванием SI-SDR — ровно 304 отсчёта
+// (6.33 мс). С заимствованием было 544; после его отключения синтез отдаёт звук раньше.
+export const SMARTNET_SUBFRAME_DELAY = 304
+
+// Кольцо последних сырых отсчётов микрофона для аварийного прохода воркета.
+//
+// Когда обработанный блок опаздывает, воркет обязан что-то отдать в этот квант. Раньше
+// он отдавал СВЕЖИЙ сырой вход — но обработанный поток отстаёт от входа на всю задержку
+// тракта (синтез + очередь воркера, 16–40 мс), поэтому подмена свежим сырым звуком —
+// это скачок во времени на эту задержку, слышимый как щелчок, да ещё и парный при
+// возврате. Кольцо хранит сырой звук, чтобы отдать его ЗАДЕРЖАННЫМ ровно на ту же
+// величину: тогда на подмене и возврате звук непрерывен, а не прыгает.
+export class RawRing {
+  private readonly buf: Float32Array
+  private write = 0
+  private filled = 0
+
+  constructor(capacity: number) {
+    this.buf = new Float32Array(capacity)
+  }
+
+  reset(): void {
+    this.write = 0
+    this.filled = 0
+    this.buf.fill(0)
+  }
+
+  push(block: Float32Array): void {
+    for (let i = 0; i < block.length; i++) {
+      this.buf[this.write] = block[i]
+      this.write = (this.write + 1) % this.buf.length
+    }
+    this.filled = Math.min(this.buf.length, this.filled + block.length)
+  }
+
+  /**
+   * Заполнить output сырым звуком, задержанным на delaySamples. Возвращает false, если
+   * задержка меньше кванта (нельзя прочитать целый блок) или истории ещё не накопилось.
+   */
+  readDelayed(output: Float32Array, delaySamples: number): boolean {
+    if (delaySamples < output.length || delaySamples > this.filled) return false
+    let idx = (this.write - delaySamples + this.buf.length) % this.buf.length
+    for (let i = 0; i < output.length; i++) {
+      output[i] = this.buf[idx]
+      idx = idx + 1 === this.buf.length ? 0 : idx + 1
+    }
+    return true
+  }
+}

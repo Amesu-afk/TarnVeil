@@ -3,11 +3,17 @@
 // them directly to the inference Worker. Model failures open passthrough at
 // once; ordinary Worker scheduling jitter is absorbed by a small buffer.
 import { JitterBuffer } from './gtcrnDsp'
-import { SMARTNET_HOP } from './smartnetDsp'
+import { RawRing, SMARTNET_HOP, SMARTNET_SUBFRAME_DELAY } from './smartnetDsp'
 
 const NODE_NAME = 'tarnveil-smartnet'
 const STARTUP_TIMEOUT_BLOCKS = 75
 const STARTUP_BUFFER_BLOCKS = 2
+const MAX_BUFFER_BLOCKS = 4
+// Кольцу сырого звука хватает максимальной задержки тракта: синтез (304) + предельная
+// очередь (4 блока по 480) плюс запас на квант. 4096 покрывает с полем.
+const RAW_RING_CAPACITY = 4096
+// Раз в ~1 с (квант 128 отсч → ~2.67 мс) шлём наверх счётчики для диагностики.
+const STATS_EVERY_BLOCKS = 375
 
 type RuntimeFailureReason = 'overrun' | 'inference' | 'startup-timeout' | 'unknown'
 
@@ -21,12 +27,18 @@ declare abstract class AudioWorkletProcessor {
 class SmartNetProcessor extends AudioWorkletProcessor {
   private readonly pending = new Float32Array(SMARTNET_HOP)
   private pendingFill = 0
-  private readonly jitter = new JitterBuffer(STARTUP_BUFFER_BLOCKS, 4)
+  private readonly jitter = new JitterBuffer(STARTUP_BUFFER_BLOCKS, MAX_BUFFER_BLOCKS)
+  // Сырой звук про запас для аварийного прохода — отдаём его задержанным на задержку
+  // тракта, а не свежим, чтобы подмена шла без скачка во времени (см. RawRing).
+  private readonly rawRing = new RawRing(RAW_RING_CAPACITY)
   private audioPort: MessagePort | null = null
   private receivedProcessedAudio = false
   private receivedBlocks = 0
   private sentBlocks = 0
   private bypass = false
+  // Диагностика: сколько раз буфер опоздал и когда пора слать сводку наверх.
+  private underruns = 0
+  private statsCountdown = STATS_EVERY_BLOCKS
 
   constructor() {
     super()
@@ -59,11 +71,14 @@ class SmartNetProcessor extends AudioWorkletProcessor {
 
   private reset(): void {
     this.jitter.reset()
+    this.rawRing.reset()
     this.pendingFill = 0
     this.receivedProcessedAudio = false
     this.receivedBlocks = 0
     this.sentBlocks = 0
     this.bypass = false
+    this.underruns = 0
+    this.statsCountdown = STATS_EVERY_BLOCKS
   }
 
   private failOpen(reason: RuntimeFailureReason): void {
@@ -95,6 +110,9 @@ class SmartNetProcessor extends AudioWorkletProcessor {
         this.sentBlocks++
       }
     }
+    // Копим сырой звук про запас — история нужна ещё до первого обработанного блока.
+    this.rawRing.push(input)
+    this.reportStats()
 
     if (!this.receivedProcessedAudio) {
       output.set(input)
@@ -105,9 +123,24 @@ class SmartNetProcessor extends AudioWorkletProcessor {
       // A single late Worker delivery is not a model failure. JitterBuffer
       // increases its target automatically; keep the microphone live while it
       // refills instead of disabling SmartNet for the rest of the session.
-      output.set(input)
+      this.underruns++
+      // Свежий сырой звук здесь дал бы скачок во времени на всю задержку тракта.
+      // Отдаём сырой, задержанный ровно на неё: синтез (304) + текущая глубина
+      // очереди. Если истории ещё мало — падаем на прежнее поведение.
+      const delaySamples = SMARTNET_SUBFRAME_DELAY + this.jitter.targetBlocks * SMARTNET_HOP
+      if (!this.rawRing.readDelayed(output, delaySamples)) output.set(input)
     }
     return true
+  }
+
+  private reportStats(): void {
+    if (--this.statsCountdown > 0) return
+    this.statsCountdown = STATS_EVERY_BLOCKS
+    this.port.postMessage({
+      type: 'stats',
+      underruns: this.underruns,
+      queueBlocks: this.jitter.targetBlocks,
+    })
   }
 }
 

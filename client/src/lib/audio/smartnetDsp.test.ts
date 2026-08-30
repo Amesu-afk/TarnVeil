@@ -5,6 +5,7 @@ import {
   SMARTNET_HOP,
   SMARTNET_RATE,
   SMARTNET_WINDOW,
+  RawRing,
   SmartNetStft,
   smartnetWindow,
 } from './smartnetDsp'
@@ -46,5 +47,49 @@ describe('SmartNet streaming STFT', () => {
     for (let i = from; i < to; i++) {
       expect(restored[i]).toBeCloseTo(source[i - expectedDelay], 3)
     }
+  })
+})
+
+describe('RawRing (аварийный проход)', () => {
+  const quantum = 128
+
+  it('отдаёт сырой звук, задержанный ровно на заданную величину', () => {
+    const ring = new RawRing(4096)
+    // Пишем рампу поблочно по кванту: значение = глобальный индекс отсчёта.
+    let n = 0
+    for (let b = 0; b < 20; b++) {
+      const block = new Float32Array(quantum)
+      for (let i = 0; i < quantum; i++) block[i] = n++
+      ring.push(block)
+    }
+    const out = new Float32Array(quantum)
+    const delay = 480 // задержка в отсчётах
+    expect(ring.readDelayed(out, delay)).toBe(true)
+    // Последний записанный индекс = n-1; отсчёт «delay назад» от write = n-delay.
+    for (let i = 0; i < quantum; i++) expect(out[i]).toBe(n - delay + i)
+  })
+
+  it('отказывает, если задержка меньше кванта или истории мало', () => {
+    const ring = new RawRing(4096)
+    const out = new Float32Array(quantum)
+    ring.push(new Float32Array(quantum).fill(1))
+    expect(ring.readDelayed(out, 64)).toBe(false)   // меньше кванта
+    expect(ring.readDelayed(out, 5000)).toBe(false) // истории столько нет
+    expect(out.every((v) => v === 0)).toBe(true)     // выход не тронут при отказе
+  })
+
+  it('непрерывен на стыке блоков — без скачка во времени', () => {
+    const ring = new RawRing(4096)
+    let n = 0
+    const push = () => { const b = new Float32Array(quantum); for (let i = 0; i < quantum; i++) b[i] = n++; ring.push(b) }
+    for (let b = 0; b < 30; b++) push()
+    const delay = 960
+    const a = new Float32Array(quantum)
+    ring.readDelayed(a, delay)
+    push() // прошёл ещё один квант реального времени
+    const c = new Float32Array(quantum)
+    ring.readDelayed(c, delay)
+    // Второе чтение продолжает первое ровно на квант позже: стык непрерывен.
+    expect(c[0]).toBe(a[0] + quantum)
   })
 })
