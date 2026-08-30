@@ -183,9 +183,20 @@ function runtimeOrigin(): string {
   return import.meta.env.DEV ? window.location.origin : appOrigin()
 }
 
+// Диагностика реального времени: счётчики воркета (опоздания буфера, текущая глубина
+// очереди) и стоимость воркера (p50/p95 обработки блока при бюджете 10 мс). Поля
+// приходят порциями из двух потоков и накапливаются, поэтому все опциональны.
+export interface SmartNetStats {
+  underruns?: number
+  queueBlocks?: number
+  inferenceP50?: number
+  inferenceP95?: number
+}
+
 export interface SmartNetNode {
   node: AudioWorkletNode
   onFailure(listener: (reason: SmartNetRuntimeFailureReason) => void): () => void
+  onStats(listener: (stats: SmartNetStats) => void): () => void
   dispose(): void
 }
 
@@ -263,6 +274,16 @@ export async function createSmartNetNode(ctx: BaseAudioContext): Promise<SmartNe
       for (const listener of failureListeners) listener(failureReason)
     }
 
+    const statsListeners = new Set<(stats: SmartNetStats) => void>()
+    const stats: SmartNetStats = {}
+    const notifyStats = (patch: SmartNetStats) => {
+      Object.assign(stats, patch)
+      if (import.meta.env.DEV) {
+        console.debug('[smartnet]', stats)
+      }
+      for (const listener of statsListeners) listener(stats)
+    }
+
     const channel = new MessageChannel()
     let workletConnected = false
     let workerConnected = false
@@ -282,18 +303,20 @@ export async function createSmartNetNode(ctx: BaseAudioContext): Promise<SmartNe
       if (workletConnected && workerConnected) finishChannel?.(true)
     }
     node.port.onmessage = (event: MessageEvent) => {
-      const data = event.data as { type?: string; reason?: unknown }
+      const data = event.data as { type?: string; reason?: unknown; underruns?: number; queueBlocks?: number }
       if (data?.type === 'channel-ready') {
         workletConnected = true
         confirmChannel()
       } else if (data?.type === 'runtime-failure') notifyFailure(data.reason)
+      else if (data?.type === 'stats') notifyStats({ underruns: data.underruns, queueBlocks: data.queueBlocks })
     }
     activeWorker.onmessage = (event: MessageEvent) => {
-      const data = event.data as { type?: string; reason?: unknown }
+      const data = event.data as { type?: string; reason?: unknown; p50?: number; p95?: number }
       if (data?.type === 'channel-ready') {
         workerConnected = true
         confirmChannel()
       } else if (data?.type === 'runtime-failure') notifyFailure(data.reason)
+      else if (data?.type === 'metrics') notifyStats({ inferenceP50: data.p50, inferenceP95: data.p95 })
       else if (data?.type === 'model-loaded' && requestedModel) {
         announceModel(requestedModel, 'ready')
       } else if (data?.type === 'model-error' && requestedModel) {
@@ -318,9 +341,14 @@ export async function createSmartNetNode(ctx: BaseAudioContext): Promise<SmartNe
         if (runtimeFailed) queueMicrotask(() => listener(failureReason))
         return () => failureListeners.delete(listener)
       },
+      onStats(listener) {
+        statsListeners.add(listener)
+        return () => statsListeners.delete(listener)
+      },
       dispose() {
         disposed = true
         failureListeners.clear()
+        statsListeners.clear()
         node.port.onmessage = null
         node.disconnect()
         untrackWorker(activeWorker)
