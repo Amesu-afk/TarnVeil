@@ -29,23 +29,27 @@ export function hasIntegratedNoiseFeatures(mode: NoiseSuppressionMode): boolean 
 }
 
 // Отдельный transient-фильтр подстраиваем под тот сигнал, который он получает.
-// «Умное» идёт со своим профилем smartnet-v2 (см. ClickSuppressorV2), DeepFilterNet —
-// с самым агрессивным. Оба ставят фильтр ДО модели (см. clickSuppressorRunsBeforeDenoiser),
-// а браузерный/выключенный тракт оставляем осторожным: там фильтр видит необработанную
-// речь и легко испортит её.
+// DeepFilterNet идёт с самым агрессивным профилем и ставит фильтр ДО модели (она
+// размывает фронт удара, см. clickSuppressorRunsBeforeDenoiser). Браузерный/выключенный
+// тракт при ручном включении оставляем осторожным: там фильтр видит необработанную речь
+// и легко испортит её. «Умное» подавитель больше не поднимает вовсе.
 export function clickSuppressionProfile(mode: NoiseSuppressionMode): ClickSuppressionProfile {
   if (mode === 'deep') return 'strong'
-  if (mode === 'smartnet') return 'smartnet-v2'
   return 'balanced'
 }
 
-// «Умное» ведёт собственный подавитель ударов (профиль smartnet-v2) и включает его
-// всегда: отдельный тумблер там ничего не решает. Остальные режимы слушаются его.
+// «Умное» БОЛЬШЕ НЕ ведёт отдельный подавитель ударов. Слепой A/B на 8 источниках
+// (мышь+тачпад+клавиатура, включая невиденные) не услышал разницы v54 против
+// v54+ClickSuppressorV2, а объективно чистый v54 давил щелчок поверх речи даже сильнее
+// (медиана 22.6 против 15.5 дБ) и держал речь на 1.4 дБ вернее — при цене ClickV2 в 8 мс
+// задержки и постоянного воркета. Поэтому v54 давит щелчки сам, а ClickSuppressorV2
+// остаётся только у «Сильного»/DeepFilterNet, где модель размывает фронт удара.
+// Остальные режимы слушаются тумблера.
 export function effectiveClickSuppression(
   mode: NoiseSuppressionMode,
   requested: boolean,
 ): boolean {
-  if (mode === 'smartnet') return true
+  if (mode === 'smartnet') return false
   return requested
 }
 
@@ -192,7 +196,9 @@ export function clickSuppressorRunsBeforeDenoiser(
   denoiserActive: boolean,
   clickSuppressorActive: boolean,
 ): boolean {
-  return (mode === 'deep' || mode === 'smartnet') && denoiserActive && clickSuppressorActive
+  // Только «Сильное»: «Умное» подавитель щелчков больше не поднимает (см.
+  // effectiveClickSuppression), так что clickSuppressorActive у него и не бывает.
+  return mode === 'deep' && denoiserActive && clickSuppressorActive
 }
 
 // forceVoiceProcessing включает эходав/шумодав/АРУ поверх пользовательских настроек:

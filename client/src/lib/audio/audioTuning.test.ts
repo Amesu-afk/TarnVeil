@@ -242,15 +242,16 @@ describe('порядок подавителя щелчков', () => {
   it('каждому тракту свой профиль', () => {
     expect(clickSuppressionProfile('off')).toBe('balanced')
     expect(clickSuppressionProfile('browser')).toBe('balanced')
-    expect(clickSuppressionProfile('smartnet')).toBe('smartnet-v2')
+    // «Умное» подавитель не поднимает, профиль вырождается в осторожный balanced.
+    expect(clickSuppressionProfile('smartnet')).toBe('balanced')
     expect(clickSuppressionProfile('deep')).toBe('strong')
   })
 
   it('ставит его перед моделью, чтобы она не размыла фронт клика', () => {
-    // Оба нейросетевых тракта: DeepFilterNet сглаживает фронт, а у «Умного» окно 20 мс
-    // с шагом 10 — удар в 2.8 мс маска целиком не вырежет, его надо снять раньше.
+    // Только DeepFilterNet: он сглаживает фронт удара. «Умное» подавитель щелчков
+    // больше не поднимает вовсе, поэтому и порядок для него не встаёт.
     expect(clickSuppressorRunsBeforeDenoiser('deep', true, true)).toBe(true)
-    expect(clickSuppressorRunsBeforeDenoiser('smartnet', true, true)).toBe(true)
+    expect(clickSuppressorRunsBeforeDenoiser('smartnet', true, true)).toBe(false)
   })
 
   it('без живых узлов порядок не меняем', () => {
@@ -261,9 +262,9 @@ describe('порядок подавителя щелчков', () => {
 })
 
 describe('что «Умное» берёт на себя', () => {
-  it('подавитель щелчков включён всегда, тумблер там ничего не решает', () => {
-    expect(effectiveClickSuppression('smartnet', false)).toBe(true)
-    expect(effectiveClickSuppression('smartnet', true)).toBe(true)
+  it('подавитель щелчков в «Умном» больше не поднимается — v54 давит сам', () => {
+    expect(effectiveClickSuppression('smartnet', false)).toBe(false)
+    expect(effectiveClickSuppression('smartnet', true)).toBe(false)
   })
 
   it('остальные режимы слушаются тумблера', () => {
