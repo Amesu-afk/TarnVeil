@@ -1,4 +1,5 @@
 import type { MouseEvent, ReactNode } from 'react'
+import { cx } from '../../lib/ui'
 import { useLanguage } from '../../i18n/LanguageProvider'
 import { useMessageTranslation } from '../../i18n/translation'
 import { languageFrom } from '../../lib/translate/languages'
@@ -43,7 +44,7 @@ export default function MessageText({
 
   return (
     <>
-      <span className={className} data-i18n-skip>
+      <span className={cx('msg-text', className)} data-i18n-skip>
         {render(shown)}
       </span>
       {status.kind === 'ready' && (

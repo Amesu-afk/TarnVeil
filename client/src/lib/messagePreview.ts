@@ -1,3 +1,5 @@
+import { isVideoCircle } from './videoCircle'
+
 export type AttachmentPreviewSource = {
   attachmentUrl?: string | null
   attachmentName?: string | null
@@ -22,6 +24,7 @@ export function attachmentPreview(source: AttachmentPreviewSource): string {
   if (type.startsWith('audio/')) return 'Голосовое сообщение'
   if (type === 'image/gif') return 'GIF'
   if (type.startsWith('image/')) return 'Изображение'
+  if (isVideoCircle(source.attachmentName, type)) return 'Видеосообщение'
   if (type.startsWith('video/')) return 'Видео'
   return source.attachmentName ? `📎 ${source.attachmentName}` : '📎 Вложение'
 }

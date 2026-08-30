@@ -1192,6 +1192,30 @@ button:is(
   padding: var(--sp-6) var(--sp-8);
 }
 
+/* Карточка профиля в модалке — общая для «Друзей», лички и участников сообщества. Живёт
+   здесь (глобально), а не в friends.css, который грузится только на странице «Друзья»:
+   иначе профиль-модалка в лички открывалась без центрирования (аватар/имя липли влево). */
+.fr-profile {
+  --dot-ring: var(--surface-pop);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+.fr-profile-name {
+  margin-top: var(--sp-3);
+  font-size: var(--fs-xl);
+  font-weight: 700;
+  color: var(--text-bright);
+}
+.fr-profile-status {
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.fr-profile-status.online {
+  color: var(--online);
+}
+
 /* Узкие десктоп-ширины (планшет / узкое окно, 769–1080px): прячем правую панель
    и схлопываем в 2 колонки — иначе 3 фикс-колонки кромсали центр (на 800px он был
    всего ~180px → имена/статусы строк ломались). Отступы центра тоже ужимаем. */
@@ -1279,6 +1303,43 @@ button:is(
   }
   to {
     opacity: 1;
+  }
+}
+
+/* Личка на десктопе: инфо-панель по клику на аватар/имя РАЗДВИГАЕТ чат (push), а не
+   выезжает поверх. Ширина третьей колонки анимируется 0 → --rightpanel-w, чат (1fr)
+   сжимается. Повторный клик — назад. Мобилка — свой лист (нижний). */
+@media (min-width: 769px) {
+  .page-3col.ms-info-drawer {
+    grid-template-columns: var(--sidebar-w) minmax(0, 1fr) 0px;
+    transition: grid-template-columns 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .page-3col.ms-info-drawer.no-left {
+    grid-template-columns: minmax(0, 1fr) 0px;
+  }
+  .page-3col.ms-info-drawer.right-open {
+    grid-template-columns: var(--sidebar-w) minmax(0, 1fr) var(--rightpanel-w);
+  }
+  .page-3col.ms-info-drawer.no-left.right-open {
+    grid-template-columns: minmax(0, 1fr) var(--rightpanel-w);
+  }
+  /* Колонка обрезает содержимое, пока сжата; обёртка фикс-ширины — против переверстки. */
+  .ms-info-drawer .page-right {
+    overflow-x: hidden;
+    min-width: 0;
+    padding: 0;
+    border-left: none;
+  }
+  .ms-info-drawer .page-right-inner {
+    width: var(--rightpanel-w);
+    box-sizing: border-box;
+    padding: var(--sp-5);
+    border-left: 1px solid var(--line);
+  }
+  /* Гамбургер и затемнение не нужны — это push-панель, а не оверлей. */
+  .ms-info-drawer .page-right-toggle,
+  .ms-info-drawer .page-right-backdrop {
+    display: none;
   }
 }
 

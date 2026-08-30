@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import ChatImage from './ui/ChatImage'
 import VoiceMessage from './VoiceMessage'
+import VideoCircle from './VideoCircle'
+import { isVideoCircle } from '../lib/videoCircle'
 import { Icon } from './ui/Icon'
 import { fileUrl } from '../lib/net/api'
 import { decryptFile } from '../lib/crypto/e2ee'
@@ -55,6 +57,10 @@ export default function DmAttachmentView({
   }
   if (mimeType.startsWith('audio')) {
     return <VoiceMessage src={displayUrl} />
+  }
+  if (mimeType.startsWith('video')) {
+    if (isVideoCircle(name, mimeType)) return <VideoCircle src={displayUrl} />
+    return <video className="ms-video" src={displayUrl} controls playsInline preload="metadata" />
   }
   return (
     <a className="ms-file" href={displayUrl} target="_blank" rel="noreferrer">

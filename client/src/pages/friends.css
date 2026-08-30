@@ -665,26 +665,9 @@
   background: rgba(240, 67, 106, 0.12);
   color: #f5a3b2;
 }
-.fr-profile {
-  --dot-ring: var(--surface-pop);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-}
-.fr-profile-name {
-  margin-top: var(--sp-3);
-  font-size: var(--fs-xl);
-  font-weight: 700;
-  color: var(--text-bright);
-}
-.fr-profile-status {
-  font-size: var(--fs-sm);
-  color: var(--text-muted);
-}
-.fr-profile-status.online {
-  color: var(--online);
-}
+/* Стили карточки профиля (.fr-profile / -name / -status) вынесены в глобальный shell.css:
+   их используют не только «Друзья», но и профиль-модалка в лички и в участниках сообщества,
+   а friends.css грузится только на странице «Друзья» (иначе модалка была без центрирования). */
 .fr-profile-actions {
   display: flex;
   /* Кнопок стало три («Позвонить») — без переноса они сжимались, и svg-иконки

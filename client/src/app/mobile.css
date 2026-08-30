@@ -390,6 +390,14 @@
 .app-root.mobile .page-center.ms-center {
   padding: 0;
 }
+/* Долгое нажатие/двойной тап на мобилке — это наши жесты выбора, а не выделение текста:
+   гасим нативное выделение и iOS-каллаут в пузыре (копирование доступно из меню/выбора). */
+.app-root.mobile .ms-bubble,
+.app-root.mobile .gdm-bubble {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
 .app-root.mobile .ms-dlg-head {
   min-width: 0;
   gap: var(--sp-2);

@@ -1222,7 +1222,10 @@ button.ms-empty-action:hover {
    .gdm-create-*) — она открывается и из навбара на любой странице, не только отсюда. */
 
 /* --- Диалог --- */
-.ms-center {
+/* Специфичность .page-center.ms-center — чтобы перебить .page-center { padding: 24px 32px }
+   из shell.css (иначе центр чата висел в отступах, не касаясь боковой панели и с зазором
+   сверху). У мобильной версии свой такой же перебивающий селектор. */
+.page-center.ms-center {
   padding: 0;
   overflow: hidden;
   display: flex;
@@ -1268,12 +1271,194 @@ button.ms-empty-action:hover {
 }
 .ms-dlg-head {
   --dot-ring: var(--bg-app);
+  position: relative;
   flex: none;
   display: flex;
   align-items: center;
   gap: var(--sp-3);
-  padding: var(--sp-3) var(--sp-5);
+  /* Боковой отступ (--sp-3) совпадает с лентой и композером — шапка на одной линии;
+     вертикальный крупнее, чтобы шапка «дышала». */
+  padding: var(--sp-4) var(--sp-3);
   border-bottom: 1px solid var(--line);
+}
+
+/* --- Режим выделения сообщений --- */
+.ms-time-select {
+  cursor: pointer;
+}
+.ms-time-select:hover {
+  text-decoration: underline;
+}
+.ms-row.selecting {
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  border-radius: 10px;
+  transition: background 0.12s;
+}
+.ms-row.selecting .ms-bubble,
+.ms-row.selecting .ms-time-select {
+  cursor: pointer;
+}
+.ms-row.selected {
+  background: color-mix(in srgb, var(--brand) 16%, transparent);
+}
+/* Панель выделения поверх шапки */
+.ms-sel-bar {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: 0 var(--sp-3);
+  background: var(--bg-app);
+  z-index: 3;
+  animation: msSelBarIn 0.14s ease;
+}
+@keyframes msSelBarIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.ms-sel-x {
+  flex: none;
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--text-bright);
+  transition: background 0.12s;
+}
+.ms-sel-x:hover {
+  background: var(--surface-2);
+}
+.ms-sel-count {
+  flex: 1;
+  min-width: 0;
+  font-weight: 700;
+  color: var(--text-bright);
+}
+/* Кнопки действий — в едином «пузыре» (пилюле) */
+.ms-sel-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+.ms-sel-actions button {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--text-bright);
+  transition: background 0.12s, color 0.12s;
+}
+.ms-sel-actions button:hover:not(:disabled) {
+  background: var(--surface-3);
+}
+.ms-sel-actions button.danger:hover:not(:disabled) {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 16%, transparent);
+}
+.ms-sel-actions button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+/* Диалог удаления: текст + галочка «у всех» + кнопки */
+.ms-del-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.ms-del-text {
+  margin: 0;
+  color: var(--text-bright);
+  font-size: var(--fs-md);
+  line-height: 1.45;
+}
+.ms-del-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  color: var(--text-bright);
+  font-size: var(--fs-md);
+  user-select: none;
+}
+.ms-del-check input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--brand);
+  cursor: pointer;
+}
+.ms-del-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+/* Кнопки в стиле сайта: скругление --r-sm, ghost с рамкой, основная — заливкой. */
+.ms-del-opt {
+  padding: 8px 16px;
+  border-radius: var(--r-sm);
+  border: 1px solid transparent;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  transition: background 0.14s, border-color 0.14s, color 0.14s, filter 0.14s;
+}
+.ms-del-opt.danger {
+  background: var(--danger);
+  color: #fff;
+}
+.ms-del-opt.danger:hover {
+  filter: brightness(1.08);
+}
+.ms-del-opt.ghost {
+  background: transparent;
+  border-color: var(--line-strong);
+  color: var(--text);
+  font-weight: 600;
+}
+.ms-del-opt.ghost:hover,
+.ms-del-opt.ghost:focus-visible {
+  border-color: var(--brand-ring);
+  background: var(--brand-bg-glow);
+  color: var(--text-bright);
+}
+
+/* Список получателей при пересылке */
+.ms-fwd-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+.ms-fwd-item {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: 8px 10px;
+  border-radius: var(--r-md);
+  text-align: left;
+  transition: background 0.12s;
+}
+.ms-fwd-item:hover {
+  background: var(--surface-2);
+}
+.ms-fwd-name {
+  font-weight: 600;
+  color: var(--text-bright);
+}
+.ms-fwd-empty {
+  padding: 20px;
+  text-align: center;
+  color: var(--text-muted);
 }
 .ms-back {
   display: none;
@@ -1429,7 +1614,10 @@ button.ms-e2e:hover {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: var(--sp-5) var(--sp-6);
+  /* Боковые отступы небольшие и единые с шапкой/композером — лента идёт ближе к краю и по
+     одной линии (справа держим запас под хвостик: он выступает на 8px, иначе появлялся бы
+     горизонтальный скролл). */
+  padding: var(--sp-5) var(--sp-3);
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -1579,7 +1767,9 @@ button.ms-e2e:hover {
 .ms-bubble {
   box-sizing: border-box;
   max-width: 100%;
-  padding: 8px 12px;
+  position: relative;
+  /* По бокам просторнее — текст не липнет к краям пузыря. */
+  padding: 8px 16px;
   border-radius: 14px;
   border-bottom-left-radius: 5px;
   background: var(--surface);
@@ -1594,12 +1784,308 @@ button.ms-e2e:hover {
   user-select: text;
   -webkit-user-select: text;
 }
+/* Удаление сообщения запускается классом из React сразу после подтверждения. Пузырь
+   стирается с одного края, а отдельный слой мелких частиц уходит вслед за этой кромкой.
+   WAAPI в DmPage дублирует основной слой как fallback для старых уже смонтированных чатов. */
+.ms-row {
+  --delete-row-x: 10px;
+  --delete-row-mid-x: 6px;
+  --delete-bubble-x: 11px;
+  --delete-bubble-near-x: 2px;
+  --delete-bubble-mid-x: 7px;
+}
+.ms-row:not(.own) {
+  --delete-row-x: -10px;
+  --delete-row-mid-x: -6px;
+  --delete-bubble-x: -11px;
+  --delete-bubble-near-x: -2px;
+  --delete-bubble-mid-x: -7px;
+}
+@keyframes msDmDeleteRow {
+  0% {
+    opacity: 1;
+    max-height: 1000px;
+    transform: translate3d(0, 0, 0);
+  }
+  72% {
+    opacity: 0.45;
+    max-height: 1000px;
+    transform: translate3d(var(--delete-row-mid-x), -8px, 0);
+  }
+  100% {
+    opacity: 0;
+    max-height: 0;
+    transform: translate3d(var(--delete-row-x), -16px, 0);
+  }
+}
+@keyframes msDmDeleteBubbleFromLeft {
+  0% {
+    opacity: 1;
+    filter: blur(0);
+    transform: translate3d(0, 0, 0) scale(1);
+    clip-path: inset(0 0 0 0);
+  }
+  38% {
+    opacity: 0.94;
+    filter: blur(1px);
+    transform: translate3d(var(--delete-bubble-near-x), -2px, 0) scale(1.01);
+    clip-path: inset(0 0 0 0);
+  }
+  58% {
+    opacity: 0.7;
+    filter: blur(2px);
+    transform: translate3d(var(--delete-bubble-mid-x), -6px, 0) skewX(-4deg) scale(1.03);
+    clip-path: inset(0 0 0 24%);
+  }
+  80% {
+    opacity: 0.26;
+    filter: blur(4px);
+    transform: translate3d(var(--delete-bubble-mid-x), -11px, 0) skewX(-7deg) scale(1.05);
+    clip-path: inset(0 0 0 68%);
+  }
+  94% {
+    opacity: 0.06;
+    filter: blur(7px);
+    transform: translate3d(var(--delete-bubble-x), -15px, 0) skewX(-10deg) scale(1.06);
+    clip-path: inset(0 0 0 94%);
+  }
+  100% {
+    opacity: 0;
+    filter: blur(8px);
+    transform: translate3d(var(--delete-bubble-x), -17px, 0) skewX(-10deg) scale(1.06);
+    clip-path: inset(0 0 0 100%);
+  }
+}
+@keyframes msDmDeleteBubbleFromRight {
+  0% {
+    opacity: 1;
+    filter: blur(0);
+    transform: translate3d(0, 0, 0) scale(1);
+    clip-path: inset(0 0 0 0);
+  }
+  38% {
+    opacity: 0.94;
+    filter: blur(1px);
+    transform: translate3d(var(--delete-bubble-near-x), -2px, 0) scale(1.01);
+    clip-path: inset(0 0 0 0);
+  }
+  58% {
+    opacity: 0.7;
+    filter: blur(2px);
+    transform: translate3d(var(--delete-bubble-mid-x), -6px, 0) skewX(4deg) scale(1.03);
+    clip-path: inset(0 24% 0 0);
+  }
+  80% {
+    opacity: 0.26;
+    filter: blur(4px);
+    transform: translate3d(var(--delete-bubble-mid-x), -11px, 0) skewX(7deg) scale(1.05);
+    clip-path: inset(0 68% 0 0);
+  }
+  94% {
+    opacity: 0.06;
+    filter: blur(7px);
+    transform: translate3d(var(--delete-bubble-x), -15px, 0) skewX(10deg) scale(1.06);
+    clip-path: inset(0 94% 0 0);
+  }
+  100% {
+    opacity: 0;
+    filter: blur(8px);
+    transform: translate3d(var(--delete-bubble-x), -17px, 0) skewX(10deg) scale(1.06);
+    clip-path: inset(0 100% 0 0);
+  }
+}
+/* Распад при удалении делает JS (playMessageDeletionAnimation через Web Animations API):
+   он прячет пузырь и разлетает его клоны-осколки. Здесь только базовое состояние строки —
+   без CSS-анимаций, чтобы не конфликтовать с WAAPI и не обнуляться «уменьшением движения». */
+.ms-row.ms-deleting,
+.ms-system.ms-deleting {
+  overflow: visible;
+  pointer-events: none;
+  will-change: max-height;
+}
+.ms-bubble-stage {
+  position: relative;
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  overflow: visible;
+}
+.ms-bubble-stage .ms-bubble {
+  max-width: 100%;
+}
+.ms-dissolve-fragments {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  overflow: visible;
+  pointer-events: none;
+}
+.ms-dissolve-piece {
+  position: absolute;
+  display: block;
+  left: var(--piece-left);
+  top: var(--piece-top);
+  width: var(--piece-width);
+  height: var(--piece-height);
+  min-width: 1px;
+  min-height: 1px;
+  overflow: visible;
+  pointer-events: none;
+}
+.ms-dissolve-core {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  border: 1px solid color-mix(in srgb, var(--text-bright) 42%, transparent);
+  border-radius: 55% 35% 65% 25%;
+  background: color-mix(in srgb, var(--surface) 76%, var(--text-bright));
+  box-shadow: 0 0 7px color-mix(in srgb, var(--text-bright) 48%, transparent);
+  transform: translate3d(0, 0, 0) rotate(0deg) scale(0.72);
+  will-change: opacity, transform, filter;
+}
+.ms-row.own .ms-dissolve-core {
+  background: var(--brand);
+  border-color: color-mix(in srgb, #fff 62%, var(--brand));
+  box-shadow: 0 0 8px color-mix(in srgb, var(--brand) 78%, transparent);
+}
+.ms-row.own .ms-dissolve-subpiece {
+  --sub-drift-out: var(--sub-drift-right);
+  background: var(--brand);
+  border-color: color-mix(in srgb, #fff 70%, var(--brand));
+  box-shadow: 0 0 6px color-mix(in srgb, var(--brand) 82%, transparent);
+}
+.ms-dissolve-subpiece {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  display: block;
+  width: var(--sub-size);
+  height: var(--sub-size);
+  opacity: 0;
+  border: 1px solid color-mix(in srgb, var(--text-bright) 56%, transparent);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--surface) 60%, var(--text-bright));
+  box-shadow: 0 0 6px color-mix(in srgb, var(--text-bright) 60%, transparent);
+  transform: translate3d(-50%, -50%, 0) scale(0.2);
+  will-change: opacity, transform, filter;
+}
+.ms-row.ms-deleting .ms-dissolve-core {
+  animation: msDmDissolveCore var(--piece-duration) cubic-bezier(0.18, 0.74, 0.28, 1) var(--piece-delay) both;
+  animation-duration: var(--piece-duration) !important;
+}
+.ms-row.ms-deleting .ms-dissolve-subpiece {
+  animation: msDmDissolveSubPiece var(--sub-duration) cubic-bezier(0.18, 0.74, 0.28, 1)
+    calc(var(--piece-delay) + var(--sub-delay)) both;
+  animation-duration: var(--sub-duration) !important;
+}
+/* Небольшая асимметрия делает центральные частицы осколками, а не ровной мозаикой. */
+.ms-dissolve-piece:nth-child(3n) .ms-dissolve-core {
+  clip-path: polygon(7% 0, 100% 13%, 84% 100%, 0 78%);
+}
+.ms-dissolve-piece:nth-child(3n + 1) .ms-dissolve-core {
+  clip-path: polygon(0 12%, 78% 0, 100% 84%, 18% 100%);
+}
+.ms-dissolve-piece:nth-child(3n + 2) .ms-dissolve-core {
+  clip-path: polygon(14% 0, 100% 22%, 86% 100%, 0 72%);
+}
+@keyframes msDmDissolveCore {
+  0% {
+    opacity: 0;
+    filter: blur(0);
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(0.72);
+  }
+  14% {
+    opacity: 0.96;
+    filter: blur(0);
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+  42% {
+    opacity: 0.92;
+    filter: blur(0.2px);
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(0.94);
+  }
+  100% {
+    opacity: 0;
+    filter: blur(2px);
+    transform: translate3d(var(--piece-drift-out), var(--piece-lift), 0) rotate(var(--piece-rotate)) scale(0.16);
+  }
+}
+@keyframes msDmDissolveSubPiece {
+  0% {
+    opacity: 0;
+    filter: blur(0);
+    transform: translate3d(-50%, -50%, 0) scale(0.2);
+  }
+  18% {
+    opacity: 0.96;
+    filter: blur(0);
+    transform: translate3d(-50%, -50%, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    filter: blur(2px);
+    transform: translate3d(calc(-50% + var(--sub-drift-out)), calc(-50% + var(--sub-lift)), 0)
+      rotate(var(--sub-rotate)) scale(0.12);
+  }
+}
+.ms-row:not(.own) .ms-dissolve-piece {
+  --piece-drift-out: var(--piece-drift-left);
+  --piece-delay: var(--piece-delay-left);
+}
+.ms-row.own .ms-dissolve-piece {
+  --piece-drift-out: var(--piece-drift-right);
+  --piece-delay: var(--piece-delay-right);
+}
+.ms-row:not(.own) .ms-dissolve-subpiece {
+  --sub-drift-out: var(--sub-drift-left);
+}
 .ms-row.own .ms-bubble {
+  position: relative;
   border-bottom-left-radius: 14px;
   border-bottom-right-radius: 5px;
   background: var(--brand);
   color: #fff;
 }
+/* Хвостик у своего сообщения (обычный текстовый пузырь): маленький треугольник в правом
+   нижнем углу, того же цвета, что пузырь. Не для картинок/кружков/гифок/стикеров/эмодзи
+   и удалённых — у них нет плотного фона. */
+.ms-row.own
+  .ms-bubble:not(.slim):not(.circle):not(.media-only):not(.emoji-only):not(.sticker-only):not(.deleted) {
+  border-bottom-right-radius: 4px;
+}
+.ms-row.own
+  .ms-bubble:not(.slim):not(.circle):not(.media-only):not(.emoji-only):not(.sticker-only):not(.deleted)::after {
+  content: '';
+  position: absolute;
+  right: -8px;
+  bottom: 0;
+  width: 13px;
+  height: 16px;
+  background: var(--brand);
+  /* Хвостик в стиле iMessage/Telegram: правая грань пузыря уходит вниз, вылетает к
+     кончику вправо и вогнутой дугой возвращается к нижней грани — «крыло» у угла. */
+  clip-path: path('M0 0 L0 10 C 0 14 5 16 13 16 C 8 15 5 12 5 6 L5 0 Z');
+}
+/* Хвостик у входящих — та же форма, отражённая по X, слева и цветом пузыря (--surface). */
+.ms-row:not(.own)
+  .ms-bubble:not(.slim):not(.circle):not(.media-only):not(.emoji-only):not(.sticker-only):not(.deleted) {
+  position: relative;
+  border-bottom-left-radius: 4px;
+}
+.ms-row:not(.own)
+  .ms-bubble:not(.slim):not(.circle):not(.media-only):not(.emoji-only):not(.sticker-only):not(.deleted)::after {
+  content: '';
+  position: absolute;
+  left: -8px;
+  bottom: 0;
+  width: 13px;
+  height: 16px;
+  background: var(--surface);
+  clip-path: path('M13 0 L13 10 C 13 14 8 16 0 16 C 5 15 8 12 8 6 L8 0 Z');
+}
+/* Анимация «вылета из кнопки» для только что отправленного сообщения делается в JS
+   (useLayoutEffect в DmPage через Web Animations API): пузырь стартует у кнопки отправки
+   маленьким и летит на своё место. Здесь CSS-правил для неё нет намеренно. */
 .ms-bubble.deleted {
   background: var(--surface);
   color: var(--text-muted);
@@ -1684,6 +2170,15 @@ button.ms-e2e:hover {
   margin-left: 8px;
   font-size: 11px;
   color: var(--text-muted);
+  /* Служебная подпись не выделяется: двойной клик по тексту (=ответ) больше не
+     подхватывает время и галочки в выделение. */
+  user-select: none;
+  -webkit-user-select: none;
+}
+.ms-edited,
+.ms-delivery {
+  user-select: none;
+  -webkit-user-select: none;
 }
 .ms-row.own .ms-time {
   color: rgba(255, 255, 255, 0.7);
@@ -1750,10 +2245,10 @@ button.ms-e2e:hover {
    натуральному размеру снимка, — и кнопка «⋯», стоящая в ряду после неё, уезжала
    вправо от пузыря даже после того, как сам пузырь ужался. Каждая коробка на пути
    от картинки к ряду считает ширину сама, поэтому потолок нужен на каждой.
-   Селектор идёт цепочкой `> .ms-bubble.slim > img`, а не вложенным :has() внутри
+   Селектор идёт цепочкой `> .ms-bubble-stage > .ms-bubble.slim > img`, а не вложенным :has() внутри
    :has(): вложенность запрещена, и браузер выбрасывает ВЕСЬ список селекторов —
    вместе с правилом для пузыря, которое до того работало. */
-.ms-message:has(> .ms-bubble.slim > img),
+.ms-message:has(> .ms-bubble-stage > .ms-bubble.slim > img),
 .gdm-message:has(> .gdm-bubble.slim > img) {
   max-width: min(calc(320px + 4px), 100%);
 }
@@ -2167,6 +2662,12 @@ button.ms-e2e:hover {
   gap: var(--sp-2);
   padding: var(--sp-3) var(--sp-5) var(--sp-5);
 }
+/* Десктоп: строку ввода опускаем ниже; боковой отступ — как у шапки и ленты (одна линия). */
+@media (min-width: 769px) {
+  .ms-composer {
+    padding: var(--sp-3) var(--sp-3) var(--sp-2);
+  }
+}
 .ms-replying {
   display: flex;
   align-items: center;
@@ -2373,6 +2874,61 @@ button.ms-e2e:hover {
   opacity: 0.5;
   cursor: default;
 }
+/* Обёртка кнопки записи + выезжающая сверху кнопка выбора режима (мобилка, удержание) */
+.ms-send-wrap {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+.ms-mode-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+}
+.ms-mode-switch {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 12px);
+  width: 46px;
+  height: 46px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  color: var(--text-bright);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.32);
+  z-index: 41;
+  transform-origin: bottom center;
+  animation: msModeSwitchIn 0.2s cubic-bezier(0.34, 1.4, 0.5, 1) both;
+}
+@keyframes msModeSwitchIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 14px) scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+/* Значок кнопки записи/отправки. При смене (микрофон ↔ видео по правому клику, или на
+   «отправить») span перемонтируется по React-ключу и проигрывает плавную смену. */
+.ms-send-ic {
+  display: grid;
+  place-items: center;
+  animation: msSendIcSwap 0.18s ease;
+}
+@keyframes msSendIcSwap {
+  from {
+    opacity: 0;
+    transform: scale(0.6) rotate(-30deg);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) rotate(0);
+  }
+}
 .ms-comp-ic:disabled {
   opacity: 0.4;
   cursor: default;
@@ -2541,6 +3097,32 @@ button.ms-e2e:hover {
   background: var(--danger);
   animation: msRecPulse 1.1s ease-in-out infinite;
 }
+/* Живая дорожка громкости при записи голосового */
+.ms-rec-wave {
+  flex: 1;
+  min-width: 0;
+  height: 16px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  overflow: hidden;
+}
+/* Тонкие столбики фиксированной ширины; их число подогнано под ширину строки (JS),
+   поэтому волна заполняет всю строку и ползёт, а не растягивается блоками. Шаг 3+2=5px
+   должен совпадать с PITCH в RecordWave.tsx. */
+.ms-rec-wave span {
+  flex: none;
+  width: 3px;
+  /* min-height 0: ещё не записанные слоты (высота 0) невидимы — дорожка появляется по мере
+     записи, а не нарисована заранее. */
+  min-height: 0;
+  border-radius: 2px;
+  background: var(--brand);
+}
+.ms-rec-time {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
 @keyframes msRecPulse {
   0%,
   100% {
@@ -2549,6 +3131,222 @@ button.ms-e2e:hover {
   50% {
     opacity: 0.25;
   }
+}
+
+/* --- Видеосообщения-«кружки»: запись --- */
+.ms-circle-rec {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+.ms-circle-rec-preview {
+  position: relative;
+  width: 132px;
+  height: 132px;
+  flex: none;
+  border-radius: 50%;
+  overflow: hidden;
+  background: #000;
+  box-shadow: 0 0 0 2px var(--danger);
+}
+.ms-circle-rec-preview video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1); /* превью-«селфи» зеркалим; в файл камера пишет незеркально */
+}
+.ms-circle-rec-time {
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 9px;
+  border-radius: var(--r-pill);
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- Видеосообщения-«кружки»: плеер в ленте --- */
+.ms-video-circle {
+  position: relative;
+  /* НЕ обрезаем контейнер: кольцо прогресса и головка с ореолом стоят у самого края и
+     при overflow:hidden срезались. По кругу обрезаем только видео (ниже). */
+  overflow: visible;
+  max-width: 100%;
+}
+.ms-video-circle video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  cursor: pointer;
+  display: block;
+  border-radius: 50%;
+  background: #000;
+}
+.ms-video-circle-ring {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  transform-origin: 50% 50%;
+  transform: rotate(-90deg);
+  transition: transform 0.22s ease, opacity 0.18s ease;
+}
+/* На старте воспроизведения кольцо чуть «выдыхает» к краю круга. Только при чистой игре:
+   в момент перемотки возвращается на место (иначе разъехалось бы с головкой). */
+.ms-video-circle.playing:not(.scrubbing) .ms-video-circle-ring {
+  transform: rotate(-90deg) scale(1.07);
+}
+/* Пока не запущено или уже досмотрено — ни кольца, ни головки: чистый круг с кнопкой play. */
+.ms-video-circle.idle .ms-video-circle-ring,
+.ms-video-circle.idle .ms-video-circle-head {
+  opacity: 0;
+}
+.ms-video-circle-ring .track {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.25);
+  stroke-width: 4;
+  transition: stroke-width 0.12s ease, opacity 0.15s ease;
+}
+/* Во время воспроизведения дорожку непросмотренного не показываем — остаётся только
+   фиолетовая дуга пройденного (как в Telegram). На паузе/перемотке дорожка снова видна. */
+.ms-video-circle.playing:not(.scrubbing) .ms-video-circle-ring .track {
+  opacity: 0;
+}
+.ms-video-circle-ring .fill {
+  fill: none;
+  stroke: var(--accent, #5b8cff);
+  stroke-width: 4;
+  stroke-linecap: round;
+  /* dashoffset без плавности: позицию гонит rAF покадрово, кольцо и так идёт гладко;
+     CSS-переход только смазывал бы и отставал. */
+  transition: stroke-width 0.15s ease;
+}
+/* Во время воспроизведения полоса тоньше (спокойный вид), кроме момента перемотки. */
+.ms-video-circle.playing:not(.scrubbing) .ms-video-circle-ring .track,
+.ms-video-circle.playing:not(.scrubbing) .ms-video-circle-ring .fill {
+  stroke-width: 2.5;
+}
+/* Захватили полоску — она утолщается (как в YouTube). */
+.ms-video-circle.scrubbing .ms-video-circle-ring .track,
+.ms-video-circle.scrubbing .ms-video-circle-ring .fill {
+  stroke-width: 8;
+}
+
+/* Головка (endpoint) — отдельный неповёрнутый слой поверх кольца */
+.ms-video-circle-head {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+/* Во время воспроизведения головку прячем (спокойный вид); на паузе и перемотке — видна. */
+.ms-video-circle.playing:not(.scrubbing) .ms-video-circle-head {
+  opacity: 0;
+}
+.ms-video-circle-head .knob {
+  fill: #fff;
+  stroke: var(--accent, #5b8cff);
+  stroke-width: 3;
+  transition: r 0.12s ease;
+}
+.ms-video-circle-head .halo {
+  fill: var(--accent, #5b8cff);
+  opacity: 0;
+  transition: opacity 0.12s ease, r 0.12s ease;
+}
+/* При захвате головка заметно вырастает и подсвечивается ореолом */
+.ms-video-circle.scrubbing .ms-video-circle-head .knob {
+  r: 8;
+}
+.ms-video-circle.scrubbing .ms-video-circle-head .halo {
+  opacity: 0.32;
+}
+.ms-video-circle-btn {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 52px;
+  height: 52px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.45);
+  color: #fff;
+  transition: opacity 0.15s, background 0.15s;
+}
+.ms-video-circle-btn:hover {
+  background: rgba(0, 0, 0, 0.6);
+}
+/* Во время проигрывания кнопка полностью прячется (и не ловит клики — паузу ставим
+   кликом по самому видео); на паузе/стопе — снова видна. */
+.ms-video-circle-btn.playing {
+  opacity: 0;
+  pointer-events: none;
+}
+.ms-video-circle-time {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
+  padding: 2px 9px;
+  border-radius: var(--r-pill);
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+/* Пузырь-кружок: никакой прямоугольной рамки и фона — только сам круг. Время и галочки
+   доставки кладём поверх круга снизу-справа маленькой плашкой (как у фото/гифок). */
+.ms-bubble.circle,
+.ms-row.own .ms-bubble.circle {
+  position: relative;
+  padding: 0;
+  border: none;
+  background: transparent;
+  overflow: visible;
+  width: fit-content;
+}
+.ms-bubble.circle .ms-time {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  margin-left: 0;
+  padding: 2px 7px;
+  border-radius: 9px;
+  background: rgba(0, 0, 0, 0.55);
+  color: rgba(255, 255, 255, 0.92);
+  z-index: 2;
+}
+.ms-bubble.circle:has(.ms-delivery) .ms-time {
+  padding-right: 25px;
+}
+.ms-bubble.circle .ms-delivery {
+  position: absolute;
+  right: 17px;
+  bottom: 14px;
+  margin-left: 0;
+  z-index: 3;
+}
+
+/* Обычное видео-вложение (не кружок) */
+.ms-video {
+  max-width: min(360px, 100%);
+  max-height: 360px;
+  border-radius: var(--r-md);
+  display: block;
 }
 
 /* --- Диалог: инфо-панель --- */

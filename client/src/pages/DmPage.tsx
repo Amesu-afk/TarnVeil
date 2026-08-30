@@ -29,6 +29,7 @@ import { Icon } from '../components/ui/Icon'
 import { copyText, cx } from '../lib/ui'
 import { api, fileUrl } from '../lib/net/api'
 import { decryptList, getStatus, encryptFile, safetyCode } from '../lib/crypto/e2ee'
+import { VIDEO_CIRCLE_NAME, isVideoCircle } from '../lib/videoCircle'
 import E2eeVerifyModal, { readSeenCode, readVerifiedCode, rememberSeenCode } from '../components/E2eeVerifyModal'
 import { downscaleImage } from '../lib/image'
 import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENT_MB } from '../lib/uploadLimits'
@@ -47,6 +48,7 @@ import {
 } from '../lib/dmMessages'
 import { highlight } from '../lib/highlight'
 import DmAttachmentView from '../components/DmAttachmentView'
+import RecordWave from '../components/RecordWave'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData, type Attachment, type DMMessage, type DMReactionSummary, type PersonUser, useLastSeenLabel } from '../app/AppData'
 import { useVoiceCtx } from '../app/VoiceProvider'
@@ -56,6 +58,10 @@ import MessagesSidebar from './MessagesSidebar'
 import './messages.css'
 
 const MAX_PENDING_ATTACHMENTS = 10
+
+// Эффект удаления: сам пузырь дробится на клоны-осколки и разлетается
+// (см. playMessageDeletionAnimation) — декоративной сетки частиц больше нет.
+const DELETE_ANIMATION_MS = 1200
 
 interface PendingDmAttachment {
   attachment: Attachment
@@ -84,6 +90,8 @@ export default function DmPage() {
   coveredByCallRef.current = coveredByCall
 
   const [messages, setMessages] = useState<DMMessage[]>([])
+  const messageStateRef = useRef<DMMessage[]>([])
+  messageStateRef.current = messages
   const [replyTo, setReplyTo] = useState<DMMessage | null>(null)
   // Контекстное меню сообщения (действия по клику/правой кнопке/тапу) — позиция у курсора
   const [menuFor, setMenuFor] = useState<{ msg: DMMessage; x: number; y: number } | null>(null)
@@ -117,6 +125,21 @@ export default function DmPage() {
   const [moreOpen, setMoreOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
   const [infoOpen, setInfoOpen] = useState(false)
+  // Десктоп: правая инфо-панель выезжает по клику на аватар/имя и прячется повторным кликом.
+  const [desktopInfoOpen, setDesktopInfoOpen] = useState(false)
+  // Удаляемые сообщения: гвард от двойного запуска анимации исчезновения (своё + эхо сокета).
+  const fadingRef = useRef<Set<string>>(new Set())
+  // Пока удаление подтверждается, реконнект/догрузка истории не должны заменить строку
+  // на deletedAt-сообщение раньше, чем она успеет проиграть анимацию.
+  const deletingMessageIdsRef = useRef<Set<string>>(new Set())
+  // Класс удаления должен появиться сразу после подтверждения, до ответа API. Иначе socket
+  // успевает заменить сообщение на deletedAt-версию, а React убирает строку раньше анимации.
+  const [deletingMessageIds, setDeletingMessageIds] = useState<Set<string>>(new Set())
+  const deletionTimersRef = useRef<Map<string, number>>(new Map())
+  const deletionAnimationsRef = useRef<Map<string, Animation[]>>(new Map())
+  // Если сокет успел прислать deletedAt-версию, на время анимации оставляем исходное
+  // содержимое пузыря, а не пустую серверную заглушку.
+  const deletionSnapshotsRef = useRef<Map<string, DMMessage>>(new Map())
   const [commonServers, setCommonServers] = useState<{ id: string; name: string }[]>([])
   const [pinnedMsgs, setPinnedMsgs] = useState<DMMessage[]>([])
   const bottomRef = useRef<HTMLDivElement>(null)
@@ -145,6 +168,43 @@ export default function DmPage() {
   const reconnectRef = useRef(false)
   activeUserIdRef.current = userId
 
+  // Режим выделения сообщений (вход по клику на часики): массовые копировать/переслать/удалить.
+  const [selectMode, setSelectMode] = useState(false)
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set())
+  const [forwardOpen, setForwardOpen] = useState(false)
+  // Ловим двойной тап вручную (dblclick на тач-экране не приходит): последний тап по строке.
+  const lastTapRef = useRef<{ t: number; x: number; y: number; id: string } | null>(null)
+  // После двойного тапа гасим следующий синтетический click, чтобы он не снял выделение.
+  const swallowClickRef = useRef(false)
+  // Диалог удаления: список id + галочка «удалить у всех».
+  const [deleteDialog, setDeleteDialog] = useState<string[] | null>(null)
+  const [deleteForAll, setDeleteForAll] = useState(false)
+  // «Удалить только у меня» = локальное скрытие (одностороннего удаления на сервере нет).
+  // Держим набор скрытых id в localStorage по паре собеседников, чтобы не возвращались.
+  const hiddenKey = `dm-hidden:${meId}:${userId}`
+  const [hiddenIds, setHiddenIds] = useState<ReadonlySet<string>>(() => new Set())
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(`dm-hidden:${meId}:${userId}`)
+      setHiddenIds(new Set(raw ? (JSON.parse(raw) as string[]) : []))
+    } catch {
+      setHiddenIds(new Set())
+    }
+  }, [meId, userId])
+  function hideForMe(id: string) {
+    fadeOutMessage(id)
+    setHiddenIds((prev) => {
+      if (prev.has(id)) return prev
+      const next = new Set(prev).add(id)
+      try {
+        localStorage.setItem(hiddenKey, JSON.stringify([...next]))
+      } catch {
+        /* приватный режим / нет доступа — скрытие проживёт только до перезагрузки */
+      }
+      return next
+    })
+  }
+
   // Голосовые сообщения (MediaRecorder → загрузка как audio-вложение)
   const [recording, setRecording] = useState(false)
   const [recordSeconds, setRecordSeconds] = useState(0)
@@ -154,6 +214,29 @@ export default function DmPage() {
   const recStreamRef = useRef<MediaStream | null>(null)
   const recTimerRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined)
   const recCancelRef = useRef(false)
+
+  // Видеосообщения-«кружки»: та же схема (MediaRecorder → video-вложение), но с камерой.
+  // Переиспользуем recorder-рефы (одновременно идёт только одна запись); режим — в recModeRef.
+  const [circleRecording, setCircleRecording] = useState(false)
+  const [circleSending, setCircleSending] = useState(false)
+  // Режим кнопки записи (когда текста нет): микрофон или видео-«кружок». Переключается
+  // правым кликом по кнопке; левый — запуск записи в текущем режиме.
+  const [recordMode, setRecordMode] = useState<'mic' | 'video'>('mic')
+  // clientId только что отправленных своих сообщений — для анимации «влёта». Держим класс
+  // весь срок анимации, даже если сервер подтвердил доставку мгновенно (иначе класс
+  // снимался бы вместе со сменой id и анимация обрывалась).
+  // «Вылет из кнопки»: замеряем центр кнопки отправки в момент отправки и после появления
+  // пузыря пускаем его от кнопки к своему месту (FLIP через Web Animations API).
+  const sendBtnRef = useRef<HTMLButtonElement>(null)
+  const flyQueueRef = useRef<{ clientId: string; from: { x: number; y: number } }[]>([])
+  // Свайп по кнопке записи (мобилка) переключает режим микрофон ↔ видео — без правого клика.
+  const swipeStartRef = useRef<{ x: number; y: number } | null>(null)
+  const swipedRef = useRef(false)
+  // Удержание кнопки записи (мобилка) выдвигает сверху кнопку выбора другого режима.
+  const longPressRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const [modeSwitcher, setModeSwitcher] = useState(false)
+  const recModeRef = useRef<'voice' | 'circle'>('voice')
+  const circlePreviewRef = useRef<HTMLVideoElement>(null)
 
   // Собеседник: из друзей (там есть lastSeenAt) → из диалогов → из сообщений → заглушка.
   const peer: PersonUser =
@@ -228,6 +311,14 @@ export default function DmPage() {
   // Загрузка истории
   useEffect(() => {
     if (!userId) return
+    for (const timer of deletionTimersRef.current.values()) window.clearTimeout(timer)
+    deletionTimersRef.current.clear()
+    for (const animations of deletionAnimationsRef.current.values()) animations.forEach((animation) => animation.cancel())
+    deletionAnimationsRef.current.clear()
+    fadingRef.current.clear()
+    deletingMessageIdsRef.current.clear()
+    deletionSnapshotsRef.current.clear()
+    setDeletingMessageIds(new Set())
     setMessages([])
     setReplyTo(null)
     setEditingMessage(null)
@@ -252,7 +343,15 @@ export default function DmPage() {
         const decrypted = await decryptList<DMMessage>(userId, d.messages) // снимаем E2E-шифрование истории
         const msgs = withDeliveryFromRead(decrypted, meId, d.peerReadAt ?? null)
         if (!cancelled) {
-          setMessages(msgs)
+          setMessages((prev) => {
+            const previousById = new Map(prev.map((message) => [message.id, message]))
+            return msgs.map((message) => {
+              const previous = previousById.get(message.id)
+              return previous && deletingMessageIdsRef.current.has(message.id) && !previous.deletedAt && message.deletedAt
+                ? deletionSnapshotsRef.current.get(message.id) ?? previous
+                : message
+            })
+          })
           setHasMore(!!d.hasMore)
           setNextCursor(d.nextCursor || null)
         }
@@ -268,6 +367,13 @@ export default function DmPage() {
       })
     return () => {
       cancelled = true
+      for (const timer of deletionTimersRef.current.values()) window.clearTimeout(timer)
+      deletionTimersRef.current.clear()
+      for (const animations of deletionAnimationsRef.current.values()) animations.forEach((animation) => animation.cancel())
+      deletionAnimationsRef.current.clear()
+      fadingRef.current.clear()
+      deletingMessageIdsRef.current.clear()
+      deletionSnapshotsRef.current.clear()
     }
   }, [userId, token, meId])
 
@@ -304,7 +410,8 @@ export default function DmPage() {
       const other = m.senderId === meId ? m.recipientId : m.senderId
       if (other !== userId) return
       const [openMessage] = await decryptList<DMMessage>(userId, [m])
-      setMessages((prev) => mergeDelivered(prev, { ...openMessage, delivery: 'sent' }))
+      if (openMessage.deletedAt) fadeOutMessage(openMessage.id)
+      else setMessages((prev) => mergeDelivered(prev, { ...openMessage, delivery: 'sent' }))
       // «Прочитано» — только если переписку действительно видно: за развёрнутым звонком
       // страница закрыта, и отправитель получал бы две галочки за непрочитанное.
       if (m.senderId !== meId && !coveredByCallRef.current) markDmRead(userId)
@@ -313,7 +420,9 @@ export default function DmPage() {
       const other = m.senderId === meId ? m.recipientId : m.senderId
       if (other !== userId) return
       const [openMessage] = await decryptList<DMMessage>(userId, [m])
-      setMessages((prev) => applyMessageUpdate(prev, openMessage))
+      // Удаление — плавно убираем сообщение, а не подменяем плашкой «удалено».
+      if (openMessage.deletedAt) fadeOutMessage(openMessage.id)
+      else setMessages((prev) => applyMessageUpdate(prev, openMessage))
       setPinnedMsgs((prev) =>
         openMessage.deletedAt
           ? prev.filter((item) => item.id !== openMessage.id)
@@ -370,6 +479,8 @@ export default function DmPage() {
           const merged = prev.map((x) => {
             const f = freshById.get(x.id)
             if (!f) return x
+            if (deletingMessageIdsRef.current.has(x.id) && !x.deletedAt && f.deletedAt)
+              return deletionSnapshotsRef.current.get(x.id) ?? x
             if (f.content !== x.content || f.editedAt !== x.editedAt || f.deletedAt !== x.deletedAt) changed = true
             return { ...f, reactions: f.reactions ?? x.reactions }
           })
@@ -474,6 +585,31 @@ export default function DmPage() {
     if (isMobile && pickerTab) pinChatToBottomDuringLayout(msgsRef.current)
   }, [isMobile, pickerTab])
 
+  // «Вылет из кнопки»: как только пузырь только что отправленного сообщения появился в DOM,
+  // пускаем его от центра кнопки отправки к своему месту — из маленького, растёт и доезжает.
+  useLayoutEffect(() => {
+    const queue = flyQueueRef.current
+    if (queue.length === 0) return
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    flyQueueRef.current = []
+    for (const { clientId, from } of queue) {
+      const bubble = document.querySelector<HTMLElement>(`[data-mid="pending:${clientId}"] .ms-bubble`)
+      if (!bubble) continue
+      if (reduce) continue
+      const r = bubble.getBoundingClientRect()
+      const dx = from.x - (r.left + r.width / 2)
+      const dy = from.y - (r.top + r.height / 2)
+      bubble.animate(
+        [
+          { transform: `translate(${dx}px, ${dy}px) scale(0.2)`, opacity: 0, filter: 'blur(3px)' },
+          { opacity: 1, offset: 0.45, filter: 'blur(0)' },
+          { transform: 'translate(0, 0) scale(1)', opacity: 1, filter: 'blur(0)' },
+        ],
+        { duration: 480, easing: 'cubic-bezier(0.22, 1, 0.32, 1)' },
+      )
+    }
+  }, [messages])
+
   // На высоком экране первая страница может не создать полосу прокрутки.
   // В таком случае автоматически добираем страницы, пока лента не заполнится.
   useEffect(() => {
@@ -555,6 +691,11 @@ export default function DmPage() {
     const openText = content.trim()
     if (!openText && !attachment) return
     const clientId = existingClientId || newDmClientId()
+    // Свежая отправка (не повтор): запоминаем центр кнопки — от неё пузырь полетит на место.
+    if (!existingClientId) {
+      const btn = sendBtnRef.current?.getBoundingClientRect()
+      if (btn) flyQueueRef.current.push({ clientId, from: { x: btn.left + btn.width / 2, y: btn.top + btn.height / 2 } })
+    }
     const optimistic: DMMessage = {
       id: `pending:${clientId}`,
       clientId,
@@ -617,6 +758,7 @@ export default function DmPage() {
   // Один клик открывает меню с небольшой задержкой: так двойной клик успевает отменить меню
   // и сразу включает ответ на сообщение. Правая кнопка открывает меню без задержки.
   function showCopyAction(e: MouseEvent<HTMLElement>, m: DMMessage) {
+    if (selectMode) return
     if (!m.content || m.deletedAt) return
     const target = e.target as HTMLElement
     if (target.closest('button, input, textarea, audio, video')) return
@@ -644,6 +786,7 @@ export default function DmPage() {
   }
 
   function canOpenMessageMenu(e: MouseEvent<HTMLDivElement>, m: DMMessage) {
+    if (selectMode) return false
     if (m.delivery === 'sending' || m.delivery === 'error' || m.deletedAt) return false
     // «Хвост» тапа по пикеру гифок (мобилка): после его закрытия клик долетает
     // до сообщения под пальцем — меню от такого клика не открываем
@@ -661,14 +804,16 @@ export default function DmPage() {
     setMenuFor({ msg: m, x, y })
   }
 
-  function scheduleMessageMenu(e: MouseEvent<HTMLDivElement>, m: DMMessage) {
-    clearTimeout(messageMenuTimerRef.current)
-    if (e.detail > 1 || !canOpenMessageMenu(e, m)) return
-    const { clientX, clientY } = e
-    messageMenuTimerRef.current = setTimeout(() => showMessageMenu(m, clientX, clientY), 220)
-  }
-
   function openMessageMenu(e: MouseEvent<HTMLDivElement>, m: DMMessage) {
+    // Мобилка: долгое нажатие (contextmenu) = выделение сообщения, а не меню.
+    if (isMobile) {
+      if (selectMode) return
+      if (m.delivery === 'sending' || m.delivery === 'error' || m.deletedAt) return
+      if (mediaPickerRecentlyUsed()) return
+      e.preventDefault()
+      toggleSelect(m.id)
+      return
+    }
     clearTimeout(messageMenuTimerRef.current)
     if (!canOpenMessageMenu(e, m)) return
     e.preventDefault()
@@ -676,6 +821,7 @@ export default function DmPage() {
   }
 
   function openMessageMenuFromButton(e: MouseEvent<HTMLButtonElement>, m: DMMessage) {
+    if (selectMode) return
     clearTimeout(messageMenuTimerRef.current)
     e.stopPropagation()
     const rect = e.currentTarget.getBoundingClientRect()
@@ -684,8 +830,15 @@ export default function DmPage() {
 
   function replyOnDoubleClick(e: MouseEvent<HTMLDivElement>, m: DMMessage) {
     clearTimeout(messageMenuTimerRef.current)
+    // Двойной клик по кружку/видео — это play→пауза, а не «ответить»: не реагируем.
+    if ((e.target as HTMLElement).closest('video')) return
+    // Мобилка: dblclick на тач-экране почти не приходит — двойной тап ловим вручную по
+    // touch-событиям (см. onTouchEnd у строки). Здесь на мобилке ничего не делаем.
+    if (isMobile) return
     if (!canOpenMessageMenu(e, m)) return
     e.preventDefault()
+    // Двойной клик нативно выделяет слово под курсором — убираем выделение, оно тут лишнее.
+    window.getSelection()?.removeAllRanges()
     setMenuFor(null)
     beginReply(m)
   }
@@ -749,17 +902,237 @@ export default function DmPage() {
     }
   }
 
-  async function removeDmMessage(m: DMMessage) {
-    if (m.senderId !== meId || m.deletedAt) return
-    if (!window.confirm('Удалить это сообщение для всех?')) return
+  function findMessageRow(id: string): HTMLElement | null {
+    return Array.from(document.querySelectorAll<HTMLElement>('[data-mid]')).find((element) => element.dataset.mid === id) ?? null
+  }
+
+  function cancelMessageDeletionAnimation(id: string) {
+    const animations = deletionAnimationsRef.current.get(id)
+    if (!animations) return
+    animations.forEach((animation) => animation.cancel())
+    deletionAnimationsRef.current.delete(id)
+  }
+
+  function playMessageDeletionAnimation(id: string, row: HTMLElement | null) {
+    if (!row || typeof row.animate !== 'function') return
+    const animations: Animation[] = []
+    // Место под сообщением схлопываем к концу (когда осколки уже разлетелись).
+    const rowH = row.getBoundingClientRect().height
+    animations.push(
+      row.animate(
+        [
+          { maxHeight: `${rowH}px` },
+          { maxHeight: `${rowH}px`, offset: 0.72 },
+          { maxHeight: '0px', marginTop: '-3px' },
+        ],
+        { duration: DELETE_ANIMATION_MS, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', fill: 'forwards' }
+      )
+    )
+    const bubble = row.querySelector<HTMLElement>('.ms-bubble')
+    if (bubble && bubble.offsetWidth > 0) {
+      const parent = bubble.parentElement as HTMLElement
+      if (getComputedStyle(parent).position === 'static') parent.style.position = 'relative'
+      const bw = bubble.offsetWidth
+      const bh = bubble.offsetHeight
+      const bx = bubble.offsetLeft
+      const by = bubble.offsetTop
+      const overlay = document.createElement('div')
+      overlay.className = 'ms-shatter-overlay'
+      overlay.style.cssText = `position:absolute;left:${bx}px;top:${by}px;width:${bw}px;height:${bh}px;pointer-events:none;z-index:5;`
+      parent.appendChild(overlay)
+
+      // Пузырь НЕ прячем сразу: «съедаем» его слева направо (clip с левого края), а песок
+      // появляется на кромке разрушения. Так сообщение не превращается в песок мгновенно.
+      const spread = DELETE_ANIMATION_MS * 0.62
+      animations.push(
+        bubble.animate(
+          [{ clipPath: 'inset(0 0 0 0%)' }, { clipPath: 'inset(0 0 0 100%)' }],
+          { duration: spread, easing: 'linear', fill: 'forwards' }
+        )
+      )
+
+      // Песчинки: лёгкие div-квадратики цвета пузыря (не клоны — почти без нагрузки), мелкие,
+      // с вариацией размера/яркости. Появляются по мере прохода кромки и улетают.
+      const grainColor = getComputedStyle(bubble).backgroundColor
+      const cols = Math.max(12, Math.min(46, Math.round(bw / 4)))
+      const rows = Math.max(5, Math.min(16, Math.round(bh / 4)))
+      const cw = bw / cols
+      const ch = bh / rows
+      const cell = Math.min(cw, ch)
+      const frag = document.createDocumentFragment()
+      for (let cxi = 0; cxi < cols; cxi++) {
+        for (let cyi = 0; cyi < rows; cyi++) {
+          const size = Math.max(1.4, cell * (0.55 + Math.random() * 0.4))
+          const gx = cxi * cw + (cw - size) / 2 + (Math.random() - 0.5) * 1.4
+          const gy = cyi * ch + (ch - size) / 2 + (Math.random() - 0.5) * 1.4
+          const grain = document.createElement('div')
+          grain.style.cssText =
+            `position:absolute;left:${gx}px;top:${gy}px;width:${size}px;height:${size}px;opacity:0;` +
+            `background:${grainColor};border-radius:1px;` +
+            `filter:brightness(${(0.82 + Math.random() * 0.4).toFixed(2)});will-change:transform,opacity;`
+          frag.appendChild(grain)
+          // Момент осыпания столбца привязан к проходу кромки — слева направо.
+          const delay = (cxi / cols) * spread + Math.random() * 55
+          const dx = 6 + (Math.random() - 0.5) * 38
+          const dy = -8 - Math.random() * 36
+          const rot = (Math.random() - 0.5) * 60
+          animations.push(
+            grain.animate(
+              [
+                { transform: 'translate(0,0) rotate(0deg)', opacity: 0, offset: 0 },
+                { transform: 'translate(0,0) rotate(0deg)', opacity: 1, offset: 0.16 },
+                { transform: `translate(${dx}px, ${dy}px) rotate(${rot}deg)`, opacity: 0, offset: 1 },
+              ],
+              { duration: DELETE_ANIMATION_MS * 0.5, delay, easing: 'cubic-bezier(0.2, 0.5, 0.3, 1)', fill: 'both' }
+            )
+          )
+        }
+      }
+      overlay.appendChild(frag)
+    }
+    deletionAnimationsRef.current.set(id, animations)
+  }
+
+  // Удаляем строку только после завершения CSS-анимации. Сам класс ставится React-состоянием
+  // сразу после подтверждения, поэтому socket/API не могут «съесть» DOM до старта анимации.
+  function clearMessageDeletion(id: string) {
+    const timer = deletionTimersRef.current.get(id)
+    if (timer !== undefined) window.clearTimeout(timer)
+    deletionTimersRef.current.delete(id)
+    fadingRef.current.delete(id)
+    deletingMessageIdsRef.current.delete(id)
+    const snapshot = deletionSnapshotsRef.current.get(id)
+    deletionSnapshotsRef.current.delete(id)
+    cancelMessageDeletionAnimation(id)
+    const restoreRow = findMessageRow(id)
+    restoreRow?.classList.remove('ms-deleting')
+    // Откат распада: убираем оверлей-осколки и возвращаем видимость пузыря.
+    restoreRow?.querySelector<HTMLElement>('.ms-shatter-overlay')?.remove()
+    const restoreBubble = restoreRow?.querySelector<HTMLElement>('.ms-bubble')
+    if (restoreBubble) restoreBubble.style.visibility = ''
+    setDeletingMessageIds((prev) => {
+      if (!prev.has(id)) return prev
+      const next = new Set(prev)
+      next.delete(id)
+      return next
+    })
+    // Если удаление не подтвердилось, откатываем возможную deletedAt-версию,
+    // которую успел положить в state реконнект или история.
+    if (snapshot && !snapshot.deletedAt) {
+      setMessages((prev) => prev.map((message) => (message.id === id && message.deletedAt ? snapshot : message)))
+    }
+  }
+
+  function fadeOutMessage(id: string) {
+    if (fadingRef.current.has(id)) return
+    const snapshot = messageStateRef.current.find((message) => message.id === id)
+    if (snapshot && !snapshot.deletedAt) deletionSnapshotsRef.current.set(id, snapshot)
+    fadingRef.current.add(id)
+    deletingMessageIdsRef.current.add(id)
+    // Не ждём React commit: это закрывает окно между подтверждением удаления и первым
+    // рендером, особенно заметное у уже загруженной старой переписки.
+    const row = findMessageRow(id)
+    row?.classList.add('ms-deleting')
+    playMessageDeletionAnimation(id, row)
+    setDeletingMessageIds((prev) => {
+      if (prev.has(id)) return prev
+      return new Set(prev).add(id)
+    })
+
+    const timer = window.setTimeout(() => {
+      deletionTimersRef.current.delete(id)
+      fadingRef.current.delete(id)
+      deletingMessageIdsRef.current.delete(id)
+      deletionSnapshotsRef.current.delete(id)
+      deletionAnimationsRef.current.delete(id)
+      setDeletingMessageIds((prev) => {
+        if (!prev.has(id)) return prev
+        const next = new Set(prev)
+        next.delete(id)
+        return next
+      })
+      setMessages((prev) => prev.filter((m) => m.id !== id))
+    }, DELETE_ANIMATION_MS) // CSS/WAAPI-анимация + последний кадр
+    deletionTimersRef.current.set(id, timer)
+  }
+
+  function removeDmMessage(m: DMMessage) {
+    if (m.deletedAt) return
+    requestDelete([m.id])
+  }
+
+  // Спросить «удалить у меня / у обоих» для набора сообщений.
+  function requestDelete(ids: string[]) {
+    const valid = ids.filter((id) => !fadingRef.current.has(id) && !hiddenIds.has(id))
+    if (valid.length === 0) return
+    setDeleteForAll(false)
+    setDeleteDialog(valid)
+  }
+  // Удалить у обоих (только свои — сервер иначе не даст): tombstone + рассылка.
+  async function deleteForBoth(m: DMMessage) {
+    fadeOutMessage(m.id)
     try {
-      const updated = await deleteDm(peer, m.id)
-      setMessages((prev) => applyMessageUpdate(prev, updated))
+      await deleteDm(peer, m.id)
       setPinnedMsgs((prev) => prev.filter((item) => item.id !== m.id))
       if (editingMessage?.id === m.id) finishEditing()
       if (replyTo?.id === m.id) setReplyTo(null)
-    } catch (error) {
-      window.alert(error instanceof Error ? error.message : 'Не удалось удалить сообщение')
+    } catch {
+      clearMessageDeletion(m.id)
+    }
+  }
+  async function confirmDelete(both: boolean) {
+    const ids = deleteDialog ?? []
+    setDeleteDialog(null)
+    exitSelect()
+    for (const id of ids) {
+      const m = messageStateRef.current.find((x) => x.id === id)
+      if (!m || m.deletedAt) continue
+      // «У обоих» доступно только для своих; чужие в этом же наборе прячем у себя.
+      if (both && m.senderId === meId) await deleteForBoth(m)
+      else hideForMe(id)
+    }
+  }
+
+  // --- Режим выделения сообщений ---
+  function toggleSelect(id: string) {
+    setSelectMode(true)
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      if (next.size === 0) setSelectMode(false)
+      return next
+    })
+  }
+  function exitSelect() {
+    setSelectMode(false)
+    setSelectedIds(new Set())
+    setForwardOpen(false)
+  }
+  // Выбранные сообщения в порядке ленты (пропускаем удаляемые/удалённые).
+  function selectedMessages(): DMMessage[] {
+    return messages.filter((m) => selectedIds.has(m.id) && !m.deletedAt)
+  }
+  async function copySelected() {
+    const text = selectedMessages()
+      .map((m) => m.content)
+      .filter(Boolean)
+      .join('\n')
+    if (text) await copyText(text)
+    exitSelect()
+  }
+  function deleteSelected() {
+    requestDelete(selectedMessages().map((m) => m.id))
+  }
+  async function forwardSelectedTo(target: PersonUser) {
+    const msgs = selectedMessages().filter((m) => m.content.trim())
+    exitSelect()
+    for (const m of msgs) {
+      try {
+        await sendDm(target, m.content)
+      } catch {
+        /* пропускаем неотправленное; остальные уходят */
+      }
     }
   }
 
@@ -1040,9 +1413,11 @@ export default function DmPage() {
     recStreamRef.current = null
     clearInterval(recTimerRef.current)
     setRecording(false)
+    setCircleRecording(false)
   }
   async function startRecording() {
-    if (recording) return
+    if (recording || circleRecording) return
+    recModeRef.current = 'voice'
     setUploadError('')
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
@@ -1074,9 +1449,9 @@ export default function DmPage() {
     mediaRecorderRef.current?.stop() // → onRecordStop (отбросит)
   }
   function sendRecording() {
-    if (!recording) return
+    if (!recording && !circleRecording) return
     recCancelRef.current = false
-    mediaRecorderRef.current?.stop() // → onRecordStop (загрузит и отправит)
+    mediaRecorderRef.current?.stop() // → onRecordStop / onCircleStop (загрузит и отправит)
   }
   async function onRecordStop() {
     const mime = mediaRecorderRef.current?.mimeType || 'audio/webm'
@@ -1108,6 +1483,84 @@ export default function DmPage() {
       setVoiceSending(false)
     }
   }
+  // --- Видеосообщения-«кружки» ---
+  function circleMime(): string {
+    const cands = ['video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9,opus', 'video/webm', 'video/mp4']
+    for (const c of cands) if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported?.(c)) return c
+    return ''
+  }
+  async function startCircleRecording() {
+    if (recording || circleRecording) return
+    recModeRef.current = 'circle'
+    setUploadError('')
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'user', width: { ideal: 480 }, height: { ideal: 480 }, frameRate: { ideal: 30 } },
+        audio: true,
+      })
+      recStreamRef.current = stream
+      const mime = circleMime()
+      const mr = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined)
+      recChunksRef.current = []
+      recCancelRef.current = false
+      mr.ondataavailable = (e) => {
+        if (e.data && e.data.size) recChunksRef.current.push(e.data)
+      }
+      mr.onstop = onCircleStop
+      mediaRecorderRef.current = mr
+      mr.start()
+      setCircleRecording(true) // превью с камеры привяжет эффект ниже (ref к этому моменту ещё не смонтирован)
+      setRecordSeconds(0)
+      let sec = 0
+      recTimerRef.current = setInterval(() => {
+        sec += 1
+        setRecordSeconds(sec)
+        if (sec >= 60) sendRecording() // кружки короткие — мягкий предел 60 с
+      }, 1000)
+    } catch (err) {
+      const name = err instanceof DOMException ? err.name : ''
+      setUploadError(
+        name === 'NotAllowedError'
+          ? 'Доступ к камере запрещён — разрешите его в настройках браузера'
+          : name === 'NotFoundError'
+            ? 'Камера не найдена'
+            : name === 'NotReadableError'
+              ? 'Камера занята другим приложением'
+              : 'Не удалось включить камеру',
+      )
+    }
+  }
+  async function onCircleStop() {
+    const mime = mediaRecorderRef.current?.mimeType || 'video/webm'
+    const cancelled = recCancelRef.current
+    const chunks = recChunksRef.current
+    recChunksRef.current = []
+    if (circlePreviewRef.current) circlePreviewRef.current.srcObject = null
+    stopRecTracks()
+    if (cancelled || chunks.length === 0) return
+    const blob = new Blob(chunks, { type: mime })
+    const ext = mime.includes('mp4') ? 'mp4' : 'webm'
+    const file = new File([blob], `${VIDEO_CIRCLE_NAME}.${ext}`, { type: mime.split(';')[0] })
+    setCircleSending(true)
+    try {
+      let res: Attachment
+      let fileKey: string | undefined
+      if (e2eStatus === 'active') {
+        const enc = await encryptFile(file)
+        res = await api.uploadFile(new File([enc.blob], file.name, { type: file.type }), token)
+        fileKey = enc.keyB64
+      } else {
+        res = await api.uploadFile(file, token)
+      }
+      const selectedReply = replyTo
+      setReplyTo(null)
+      await enqueueDm('', res, undefined, selectedReply, fileKey) // отправляем как видеосообщение (video-вложение)
+    } catch {
+      setUploadError('Не удалось отправить видеосообщение')
+    } finally {
+      setCircleSending(false)
+    }
+  }
   function fmtRec(s: number): string {
     return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
   }
@@ -1119,8 +1572,23 @@ export default function DmPage() {
     return () => {
       recStreamRef.current?.getTracks().forEach((t) => t.stop())
       clearInterval(recTimerRef.current)
+      clearTimeout(longPressRef.current)
     }
   }, [])
+
+  // Живое превью «кружка»: элемент <video> существует только пока идёт запись, поэтому
+  // поток камеры привязываем здесь — после того как React смонтировал его и ref заполнен.
+  useEffect(() => {
+    if (!circleRecording) return
+    const v = circlePreviewRef.current
+    const stream = recStreamRef.current
+    if (!v || !stream) return
+    v.srcObject = stream
+    void v.play().catch(() => {})
+    return () => {
+      v.srcObject = null
+    }
+  }, [circleRecording])
 
   const sq = searchQuery.trim().toLocaleLowerCase('ru-RU')
 
@@ -1245,7 +1713,15 @@ export default function DmPage() {
 
   const items: ReactNode[] = []
   let lastDay = ''
-  for (const m of messages) {
+  for (const stateMessage of messages) {
+    const isDeleting = deletingMessageIds.has(stateMessage.id) || deletingMessageIdsRef.current.has(stateMessage.id)
+    const m = isDeleting ? deletionSnapshotsRef.current.get(stateMessage.id) ?? stateMessage : stateMessage
+    const isDeleted = Boolean(stateMessage.deletedAt) && !isDeleting
+    // Уже удалённые сообщения из истории пропускаем. Сообщение, для которого сейчас идёт
+    // удаление, оставляем на месте: класс ms-deleting успевает проиграть CSS-анимацию.
+    if (isDeleted) continue
+    // Скрытые «только у меня» не показываем (но во время их анимации удаления — оставляем).
+    if (hiddenIds.has(stateMessage.id) && !isDeleting) continue
     const day = formatDayLabel(m.createdAt)
     if (day !== lastDay) {
       items.push(
@@ -1258,14 +1734,18 @@ export default function DmPage() {
     const own = m.senderId === meId
     // Ищем приглашение только в живом тексте: у удалённого сообщения содержимого нет,
     // а поиск по переписке подсвечивает совпадения в исходном тексте.
-    const invite = m.deletedAt || sq ? null : findInviteInText(m.content)
+    const invite = isDeleted || sq ? null : findInviteInText(m.content)
+    // Кружок без текста, ответа и приглашения — вообще без пузыря: только сам круг,
+    // прямоугольная обводка вокруг него не нужна (у круга своя, кольцевая).
+    const circleOnly =
+      !isDeleted && !m.replyTo && !m.content && !invite && isVideoCircle(m.attachmentName, m.attachmentType || '')
 
     // Пропущенный звонок — не сообщение, а отметка о событии: без пузыря, аватарки и
     // действий (отвечать, реагировать и закреплять тут нечего). Зато с кнопкой
     // «Перезвонить» — за ней сюда и приходят.
     if (m.kind === 'missed_call') {
       items.push(
-        <div className="ms-system" key={m.id} data-mid={m.id}>
+        <div className={cx('ms-system', isDeleting && 'ms-deleting')} key={m.id} data-mid={m.id}>
           <Icon name="phone" size={14} className="ms-system-ic" />
           <span>{own ? 'Вы звонили — не дозвонились' : 'Пропущенный звонок'}</span>
           <span className="ms-system-time">{formatTime(m.createdAt)}</span>
@@ -1280,8 +1760,61 @@ export default function DmPage() {
     }
 
     items.push(
-      <div className={cx('ms-row', own && 'own', m.pinned && 'pinned')} key={m.id} data-mid={m.id}>
-        {own && !m.deletedAt && m.delivery !== 'sending' && m.delivery !== 'error' && (
+      <div
+        className={cx(
+          'ms-row',
+          own && 'own',
+          isDeleting && 'ms-deleting',
+          m.pinned && 'pinned',
+          selectMode && 'selecting',
+          selectedIds.has(m.id) && 'selected',
+        )}
+        // Ключ стабилен по clientId: пузырь не пересоздаётся при доставке, и анимация
+        // «вылета из кнопки» (см. useLayoutEffect) не обрывается.
+        key={m.clientId || m.id}
+        data-mid={m.id}
+        onClick={
+          selectMode && !isDeleting
+            ? () => {
+                if (swallowClickRef.current) {
+                  swallowClickRef.current = false
+                  return
+                }
+                toggleSelect(m.id)
+              }
+            : undefined
+        }
+        onTouchEnd={
+          isMobile && !selectMode && !isDeleting
+            ? (e) => {
+                const touch = e.changedTouches[0]
+                if (!touch) return
+                if (m.deletedAt || m.delivery === 'sending' || m.delivery === 'error') return
+                if ((e.target as HTMLElement).closest('a, button, video, audio')) return
+                const now = Date.now()
+                const last = lastTapRef.current
+                if (
+                  last &&
+                  last.id === m.id &&
+                  now - last.t < 300 &&
+                  Math.abs(touch.clientX - last.x) < 24 &&
+                  Math.abs(touch.clientY - last.y) < 24
+                ) {
+                  // Двойной тап → выделяем сообщение (входим в режим выбора).
+                  e.preventDefault()
+                  window.getSelection()?.removeAllRanges()
+                  lastTapRef.current = null
+                  swallowClickRef.current = true // гасим следующий click, чтобы не снял выбор
+                  window.setTimeout(() => (swallowClickRef.current = false), 400)
+                  toggleSelect(m.id)
+                } else {
+                  lastTapRef.current = { t: now, x: touch.clientX, y: touch.clientY, id: m.id }
+                }
+              }
+            : undefined
+        }
+      >
+        {own && !isDeleted && m.delivery !== 'sending' && m.delivery !== 'error' && (
           <button type="button" className="ms-message-more" aria-label="Действия сообщения" onClick={(event) => openMessageMenuFromButton(event, m)}>⋯</button>
         )}
         <div className="ms-message">
@@ -1295,32 +1828,34 @@ export default function DmPage() {
               {copyAction.copied ? 'Скопировано' : copyAction.label}
             </button>
           )}
-          <div
-            className={cx(
-              'ms-bubble',
-              m.deletedAt && 'deleted',
-              // Одна гифка/стикер без ответа и вложений — без пузыря (media-only)
-              !m.deletedAt && !m.attachmentUrl && !m.replyTo && !!m.content && isGifOnly(m.content) && 'media-only',
-              // Стикер компактнее гифки — пузырь не растягивается на мобильную ширину
-              !m.deletedAt && !m.attachmentUrl && !m.replyTo && !!m.content && isStickerOnly(m.content) && 'sticker-only',
-              // Сообщение из одних эмодзи — тоже без фиолетового пузыря, только крупные эмодзи
-              !m.deletedAt && !m.attachmentUrl && !m.replyTo && !!m.content && isEmojiOnly(m.content) && 'emoji-only',
-              // Картинка/видео и карточка приглашения — от пузыря только тонкий контур
-              !m.deletedAt && (!!invite || isVisualAttachment(m)) && 'slim'
-            )}
-            onClick={(event) => scheduleMessageMenu(event, m)}
-            onMouseUp={(event) => showCopyAction(event, m)}
-            onDoubleClick={(event) => replyOnDoubleClick(event, m)}
-            onContextMenu={(event) => openMessageMenu(event, m)}
-          >
-          {!m.deletedAt && m.replyTo && (
+          <div className="ms-bubble-stage">
+            <div
+              className={cx(
+                'ms-bubble',
+                isDeleted && 'deleted',
+                // Одна гифка/стикер без ответа и вложений — без пузыря (media-only)
+                !isDeleted && !m.attachmentUrl && !m.replyTo && !!m.content && isGifOnly(m.content) && 'media-only',
+                // Стикер компактнее гифки — пузырь не растягивается на мобильную ширину
+                !isDeleted && !m.attachmentUrl && !m.replyTo && !!m.content && isStickerOnly(m.content) && 'sticker-only',
+                // Сообщение из одних эмодзи — тоже без фиолетового пузыря, только крупные эмодзи
+                !isDeleted && !m.attachmentUrl && !m.replyTo && !!m.content && isEmojiOnly(m.content) && 'emoji-only',
+                // Картинка/видео и карточка приглашения — от пузыря только тонкий контур
+                !isDeleted && !circleOnly && (!!invite || isVisualAttachment(m)) && 'slim',
+                // Кружок — совсем без пузыря и рамки
+                circleOnly && 'circle'
+              )}
+              onMouseUp={(event) => showCopyAction(event, m)}
+              onDoubleClick={(event) => replyOnDoubleClick(event, m)}
+              onContextMenu={(event) => openMessageMenu(event, m)}
+            >
+          {!isDeleted && m.replyTo && (
             <ReplyQuote
               name={nameOf(m.replyTo.sender)}
               preview={replyPreviewText(m.replyTo)}
               onClick={() => scrollToMessage(m.replyTo!.id)}
             />
           )}
-          {m.deletedAt ? (
+          {isDeleted ? (
             <span className="ms-deleted-text">Сообщение удалено</span>
           ) : (
             <>
@@ -1354,8 +1889,17 @@ export default function DmPage() {
               )}
             </>
           )}
-          {m.editedAt && !m.deletedAt && <span className="ms-edited">изменено</span>}
-          <span className="ms-time">{formatTime(m.createdAt)}</span>
+          {m.editedAt && !isDeleted && <span className="ms-edited">изменено</span>}
+          <span
+            className="ms-time ms-time-select"
+            title="Выбрать сообщение"
+            onClick={(e) => {
+              e.stopPropagation()
+              if (!isDeleting) toggleSelect(m.id)
+            }}
+          >
+            {formatTime(m.createdAt)}
+          </span>
             {own && (
               m.delivery === 'error' ? (
                 <button
@@ -1381,12 +1925,16 @@ export default function DmPage() {
                 </span>
               )
             )}
+            </div>
+            {/* При удалении сам пузырь дробится на кусочки-клоны и разлетается — их строит
+                playMessageDeletionAnimation в JS (оверлей поверх пузыря). Декоративных
+                частиц в разметке нет. */}
           </div>
-          {!m.deletedAt && (
+          {!isDeleted && (
             <MessageReactions reactions={m.reactions} onToggle={(emoji) => void toggleDmReaction(m, emoji)} />
           )}
         </div>
-        {!own && !m.deletedAt && m.delivery !== 'sending' && m.delivery !== 'error' && (
+        {!own && !isDeleted && m.delivery !== 'sending' && m.delivery !== 'error' && (
           <button type="button" className="ms-message-more" aria-label="Действия сообщения" onClick={(event) => openMessageMenuFromButton(event, m)}>⋯</button>
         )}
       </div>
@@ -1468,7 +2016,14 @@ export default function DmPage() {
 
   return (
     <>
-      <PageShell sidebar={sidebar} right={isMobile ? undefined : right} className="ms-dlg-shell" centerClassName="ms-center">
+      <PageShell
+        sidebar={sidebar}
+        right={isMobile ? undefined : right}
+        rightOpen={isMobile ? undefined : desktopInfoOpen}
+        onRightOpenChange={setDesktopInfoOpen}
+        className="ms-dlg-shell ms-info-drawer"
+        centerClassName="ms-center"
+      >
         <ChatFileDropZone
           className="ms-dlg chat-enter"
           disabled={uploading || !!editingMessage}
@@ -1476,6 +2031,25 @@ export default function DmPage() {
           key={userId}
         >
         <div className="ms-dlg-head">
+          {selectMode && (
+            <div className="ms-sel-bar">
+              <button type="button" className="ms-sel-x" onClick={exitSelect} aria-label="Отмена">
+                <Icon name="close" size={20} />
+              </button>
+              <span className="ms-sel-count">Выбрано: {selectedIds.size}</span>
+              <div className="ms-sel-actions">
+                <button type="button" onClick={() => void copySelected()} disabled={selectedIds.size === 0} title="Копировать">
+                  <Icon name="copy" size={18} />
+                </button>
+                <button type="button" onClick={() => setForwardOpen(true)} disabled={selectedIds.size === 0} title="Переслать">
+                  <Icon name="send" size={18} />
+                </button>
+                <button type="button" className="danger" onClick={() => void deleteSelected()} disabled={selectedIds.size === 0} title="Удалить">
+                  <Icon name="trash" size={18} />
+                </button>
+              </div>
+            </div>
+          )}
           {isMobile && (
             <button className="ms-back" onClick={() => nav('/messages')} aria-label="Назад">
               <Icon name="chevron-left" size={22} />
@@ -1484,15 +2058,15 @@ export default function DmPage() {
           <button
             type="button"
             className="ms-peer-avatar-btn"
-            aria-label={`Открыть профиль ${nameOf(peer)}`}
-            onClick={() => (isMobile ? setInfoOpen(true) : setProfileOpen(true))}
+            aria-label={desktopInfoOpen ? `Скрыть профиль ${nameOf(peer)}` : `Открыть профиль ${nameOf(peer)}`}
+            onClick={() => (isMobile ? setInfoOpen(true) : setDesktopInfoOpen((v) => !v))}
           >
             <Avatar name={nameOf(peer)} url={peer.avatarUrl} size={40} online={isOnline} />
           </button>
           <div
             className="ms-dlg-meta"
-            onClick={isMobile ? () => setInfoOpen(true) : undefined}
-            style={isMobile ? { cursor: 'pointer' } : undefined}
+            onClick={isMobile ? () => setInfoOpen(true) : () => setDesktopInfoOpen((v) => !v)}
+            style={{ cursor: 'pointer' }}
           >
             <div className="ms-dlg-name">{nameOf(peer)}</div>
             <div className={cx('ms-dlg-status', isOnline && 'online')}>
@@ -1768,14 +2342,36 @@ export default function DmPage() {
               <span className="ms-attach-load">Отправка голосового…</span>
             </div>
           )}
-          {recording ? (
+          {circleSending && (
+            <div className="ms-attach">
+              <span className="ms-attach-load">Отправка видеосообщения…</span>
+            </div>
+          )}
+          {circleRecording ? (
+            <div className="ms-circle-rec">
+              <button type="button" className="ms-rec-cancel" title="Отменить запись" onClick={cancelRecording}>
+                <Icon name="trash" size={20} />
+              </button>
+              <div className="ms-circle-rec-preview">
+                <video ref={circlePreviewRef} autoPlay muted playsInline />
+                <span className="ms-circle-rec-time">
+                  <span className="ms-rec-dot" />
+                  {fmtRec(recordSeconds)}
+                </span>
+              </div>
+              <button type="button" className="ms-send" title="Отправить видеосообщение" onClick={sendRecording}>
+                <Icon name="send" size={20} />
+              </button>
+            </div>
+          ) : recording ? (
             <div className="ms-rec-bar">
               <button type="button" className="ms-rec-cancel" title="Отменить запись" onClick={cancelRecording}>
                 <Icon name="trash" size={20} />
               </button>
               <div className="ms-rec-info">
                 <span className="ms-rec-dot" />
-                Запись… {fmtRec(recordSeconds)}
+                <RecordWave streamRef={recStreamRef} active={recording} />
+                <span className="ms-rec-time">{fmtRec(recordSeconds)}</span>
               </div>
               <button type="button" className="ms-send" title="Отправить голосовое" onClick={sendRecording}>
                 <Icon name="send" size={20} />
@@ -1840,15 +2436,94 @@ export default function DmPage() {
                   <Icon name="smile" size={20} />
                 </button>
               </div>
-              <button
-                type={canSubmitMessage ? 'submit' : 'button'}
-                className="ms-send"
-                disabled={uploading || voiceSending || editingBusy || (!!editingMessage && !canSubmitMessage)}
-                title={editingMessage ? 'Сохранить изменения' : canSubmitMessage ? 'Отправить' : 'Записать голосовое'}
-                onClick={canSubmitMessage || editingMessage ? undefined : startRecording}
-              >
-                <Icon name={editingMessage || canSubmitMessage ? 'send' : 'mic'} size={20} />
-              </button>
+              {(() => {
+                const isSend = !!editingMessage || canSubmitMessage
+                const sendIcon = isSend ? 'send' : recordMode === 'mic' ? 'mic' : 'video'
+                const altMode = recordMode === 'mic' ? 'video' : 'mic'
+                return (
+                  <div className="ms-send-wrap">
+                    {modeSwitcher && !isSend && (
+                      <>
+                        <div className="ms-mode-backdrop" onClick={() => setModeSwitcher(false)} />
+                        <button
+                          type="button"
+                          className="ms-mode-switch"
+                          title={altMode === 'video' ? 'Видеосообщение' : 'Голосовое'}
+                          onClick={() => {
+                            setRecordMode(altMode)
+                            setModeSwitcher(false)
+                          }}
+                        >
+                          <Icon name={altMode === 'video' ? 'video' : 'mic'} size={20} />
+                        </button>
+                      </>
+                    )}
+                    <button
+                      ref={sendBtnRef}
+                      type={canSubmitMessage ? 'submit' : 'button'}
+                      className="ms-send"
+                      disabled={uploading || voiceSending || circleSending || editingBusy || (!!editingMessage && !canSubmitMessage)}
+                      title={
+                        editingMessage
+                          ? 'Сохранить изменения'
+                          : canSubmitMessage
+                            ? 'Отправить'
+                            : recordMode === 'mic'
+                              ? 'Записать голосовое (правый клик или свайп — видео)'
+                              : 'Записать видео (правый клик или свайп — голосовое)'
+                      }
+                      onClick={(e) => {
+                        if (isSend) return // отправку берёт на себя type=submit
+                        if (swipedRef.current) {
+                          // Это был свайп/удержание, а не тап — запись не запускаем
+                          swipedRef.current = false
+                          e.preventDefault()
+                          return
+                        }
+                        void (recordMode === 'mic' ? startRecording : startCircleRecording)()
+                      }}
+                      // Правый клик по кнопке записи переключает микрофон ↔ видео (пока нет текста)
+                      onContextMenu={(e) => {
+                        if (isSend) return
+                        e.preventDefault()
+                        setRecordMode((m) => (m === 'mic' ? 'video' : 'mic'))
+                      }}
+                      // Мобилка: свайп переключает режим, удержание — выдвигает кнопку выбора сверху
+                      onTouchStart={(e) => {
+                        if (isSend) return
+                        const t = e.touches[0]
+                        swipeStartRef.current = { x: t.clientX, y: t.clientY }
+                        swipedRef.current = false
+                        clearTimeout(longPressRef.current)
+                        longPressRef.current = setTimeout(() => {
+                          swipedRef.current = true // тап после удержания запись не запускает
+                          setModeSwitcher(true)
+                        }, 350)
+                      }}
+                      onTouchMove={(e) => {
+                        if (isSend || !swipeStartRef.current) return
+                        const t = e.touches[0]
+                        const dx = t.clientX - swipeStartRef.current.x
+                        const dy = t.clientY - swipeStartRef.current.y
+                        // Любое заметное движение — это не удержание
+                        if (Math.abs(dx) > 10 || Math.abs(dy) > 10) clearTimeout(longPressRef.current)
+                        if (!swipedRef.current && Math.abs(dx) > 24 && Math.abs(dx) > Math.abs(dy)) {
+                          swipedRef.current = true // дальше жест — свайп, тап отменим
+                          setRecordMode((m) => (m === 'mic' ? 'video' : 'mic'))
+                        }
+                      }}
+                      onTouchEnd={() => {
+                        clearTimeout(longPressRef.current)
+                        swipeStartRef.current = null
+                      }}
+                    >
+                      <span key={sendIcon} className="ms-send-ic">
+                        <Icon name={sendIcon} size={20} />
+                      </span>
+                    </button>
+                  </div>
+                )
+              })()}
             </div>
           )}
         </form>
@@ -1895,6 +2570,9 @@ export default function DmPage() {
             <button type="button" onClick={() => { beginReply(menuFor.msg); setMenuFor(null) }}>
               <Icon name="reply" size={16} /> Ответить
             </button>
+            <button type="button" onClick={() => { toggleSelect(menuFor.msg.id); setMenuFor(null) }}>
+              <Icon name="check-double" size={16} /> Выбрать
+            </button>
             {menuFor.msg.senderId === meId && !!menuFor.msg.content && (
               <button type="button" onClick={() => { beginEdit(menuFor.msg); setMenuFor(null) }}>
                 <Icon name="edit" size={16} /> Изменить
@@ -1910,21 +2588,76 @@ export default function DmPage() {
             >
               <Icon name="pin" size={16} /> {menuFor.msg.pinned ? 'Открепить' : 'Закрепить'}
             </button>
-            {menuFor.msg.senderId === meId && (
-              <button
-                type="button"
-                className="danger"
-                onClick={() => {
-                  const m = menuFor.msg
-                  setMenuFor(null)
-                  void removeDmMessage(m)
-                }}
-              >
-                <Icon name="trash" size={16} /> Удалить
-              </button>
-            )}
+            <button
+              type="button"
+              className="danger"
+              onClick={() => {
+                const m = menuFor.msg
+                setMenuFor(null)
+                removeDmMessage(m)
+              }}
+            >
+              <Icon name="trash" size={16} /> Удалить
+            </button>
           </div>
         </>
+      )}
+
+      {deleteDialog &&
+        (() => {
+          const hasOwn = deleteDialog.some((id) => {
+            const m = messageStateRef.current.find((x) => x.id === id)
+            return !!m && m.senderId === meId && !m.deletedAt
+          })
+          const n = deleteDialog.length
+          return (
+            <Modal title="Удаление" onClose={() => setDeleteDialog(null)}>
+              <div className="ms-del-dialog">
+                <p className="ms-del-text">
+                  Вы точно хотите удалить {n > 1 ? `${n} сообщений` : 'это сообщение'}?
+                </p>
+                {hasOwn && (
+                  <label className="ms-del-check">
+                    <input
+                      type="checkbox"
+                      checked={deleteForAll}
+                      onChange={(e) => setDeleteForAll(e.target.checked)}
+                    />
+                    <span>Удалить у всех</span>
+                  </label>
+                )}
+                <div className="ms-del-buttons">
+                  <button type="button" className="ms-del-opt ghost" onClick={() => setDeleteDialog(null)}>
+                    Отмена
+                  </button>
+                  <button type="button" className="ms-del-opt danger" onClick={() => void confirmDelete(hasOwn && deleteForAll)}>
+                    Удалить
+                  </button>
+                </div>
+              </div>
+            </Modal>
+          )
+        })()}
+
+      {forwardOpen && (
+        <Modal title={`Переслать (${selectedIds.size})`} onClose={() => setForwardOpen(false)}>
+          <div className="ms-fwd-list">
+            {(() => {
+              const map = new Map<string, PersonUser>()
+              for (const f of friends) map.set(f.id, f)
+              for (const c of conversations) if (c.user) map.set(c.user.id, c.user)
+              map.delete(userId)
+              const targets = [...map.values()]
+              if (targets.length === 0) return <div className="ms-fwd-empty">Нет других чатов</div>
+              return targets.map((u) => (
+                <button type="button" key={u.id} className="ms-fwd-item" onClick={() => void forwardSelectedTo(u)}>
+                  <Avatar name={nameOf(u)} url={u.avatarUrl} size={36} online={online.has(u.id)} />
+                  <span className="ms-fwd-name">{nameOf(u)}</span>
+                </button>
+              ))
+            })()}
+          </div>
+        </Modal>
       )}
 
       {profileOpen && (
