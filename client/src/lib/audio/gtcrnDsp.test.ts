@@ -453,4 +453,33 @@ describe('буфер дрожания', () => {
     expect(buffer.targetBlocks).toBe(1)
     expect(buffer.read(out)).toBe(false)
   })
+
+  it('в паузе постепенно отдаёт накопленную на старте задержку', () => {
+    const buffer = new JitterBuffer(1, 4)
+    const out = new Float32Array(BLOCK_48K)
+    // Разовый джиттер (прогрев onnx) загнал буфер в потолок.
+    for (let a = 0; a < 10; a++) { buffer.push(block(0.5)); buffer.read(out); buffer.read(out) }
+    expect(buffer.targetBlocks).toBe(4)
+    // Дальше машина спокойна и человек молчит: ровная подача ТИШИНЫ с запасом в очереди.
+    for (let i = 0; i < 6; i++) buffer.push(block(0))
+    let breaks = 0
+    for (let r = 0; r < 2000; r++) {
+      buffer.push(block(0))
+      if (!buffer.read(out)) breaks++
+    }
+    // Ни одного разрыва — спуск идёт по стыкам тишина→тишина. И задержка вернулась к минимуму.
+    expect(breaks).toBe(0)
+    expect(buffer.targetBlocks).toBe(1)
+  })
+
+  it('на непрерывной речи задержку не трогает — щелчка не будет', () => {
+    const buffer = new JitterBuffer(1, 4)
+    const out = new Float32Array(BLOCK_48K)
+    for (let a = 0; a < 10; a++) { buffer.push(block(0.5)); buffer.read(out); buffer.read(out) }
+    expect(buffer.targetBlocks).toBe(4)
+    // Та же ровная подача, но сигнал громкий: ронять блок нельзя, target обязан устоять.
+    for (let i = 0; i < 6; i++) buffer.push(block(0.5))
+    for (let r = 0; r < 2000; r++) { buffer.push(block(0.5)); buffer.read(out) }
+    expect(buffer.targetBlocks).toBe(4)
+  })
 })

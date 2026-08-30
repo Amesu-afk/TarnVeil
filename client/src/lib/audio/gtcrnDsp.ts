@@ -498,14 +498,32 @@ export class HighBandPath {
 // Раньше здесь стояло жёстких три блока (48 мс), взятых с запасом «чтобы точно не рвалось».
 // Столько нужно далеко не всем: на спокойной машине хватает одного. Поэтому буфер
 // адаптивный — начинает с минимума и подрастает РОВНО у того, у кого рвётся, а не у всех
-// сразу. Обратно не сжимается: выкинуть накопленное можно только выбросив звук, а
-// щелчок ради экономии 16 мс — плохой размен.
+// сразу.
+//
+// Подъём асимметричен спуску, и это осознанно. Разрыв слышен сразу, поэтому наверх буфер
+// идёт по первому же опустошению. Вниз — осторожно: отдать накопленную задержку можно
+// только выбросив из очереди целый блок, а посреди речи это щелчок. Поэтому спуск
+// разрешён лишь в ПАУЗЕ — когда и уже отданный квант, и следующий блок в очереди тихие
+// (нейросетевой шумодав обнуляет паузы почти в ноль): стык тишина→тишина неслышен, а
+// «съеденные» 10 мс — это ровно лишняя задержка, накопленная разовым джиттером на старте
+// (прогрев onnx), которая без этого висела бы весь звонок. Так буфер держит задержку по
+// текущему состоянию машины, а не по худшей секунде за весь разговор.
 export class JitterBuffer {
   private readonly queue: Float32Array[] = []
   private current: Float32Array | null = null
   private currentRead = 0
   private playing = false
   private target: number
+  // Сколько квантов подряд отдано без разрыва с последнего спуска. Спуск разрешаем
+  // только после длинной ровной серии — один-два опоздавших блока задержку не роняют.
+  private cleanReads = 0
+
+  // Порог тишины для безопасного спуска (пик по модулю). Пауза после нейросети — почти
+  // цифровой ноль; комфортный шум подмешивается позже и в этот буфер не попадает.
+  private static readonly SILENCE_PEAK = 1e-3
+  // Ждём ровной выдачи перед каждым шагом вниз. Спуск идёт по блоку за раз, поэтому
+  // 40→20 мс отдаются за пару таких окон, встретив пару речевых пауз.
+  private static readonly RECOVER_AFTER_READS = 400
 
   constructor(
     private readonly minBlocks = 1,
@@ -528,6 +546,7 @@ export class JitterBuffer {
     this.currentRead = 0
     this.playing = false
     this.target = this.minBlocks
+    this.cleanReads = 0
   }
 
   push(block: Float32Array): void {
@@ -553,12 +572,43 @@ export class JitterBuffer {
         // Опустели посреди выдачи — это и есть разрыв, который слышно. Ждём, пока
         // наберётся заново, и в следующий раз держим на блок больше.
         this.playing = false
+        this.cleanReads = 0
         if (this.target < this.maxBlocks) this.target++
         output.fill(0, i)
         return false
       }
       output[i] = this.current[this.currentRead++]
     }
+    this.cleanReads++
+    this.maybeReclaim(output)
     return true
+  }
+
+  // Спуск задержки без щелчка: только в паузе и только после ровной серии. Условия
+  // намеренно строгие — лучше не отдать 10 мс, чем отдать их разрывом на речи.
+  private maybeReclaim(justPlayed: Float32Array): void {
+    if (this.target <= this.minBlocks) return
+    if (this.cleanReads < JitterBuffer.RECOVER_AFTER_READS) return
+    // Оставляем запас: роняем следующий блок только если за ним есть ещё один, иначе
+    // сами устроили бы опустошение на ближайшем чтении.
+    if (this.queue.length < 2) return
+    const head = this.queue[0]
+    if (!head) return
+    if (JitterBuffer.peak(justPlayed) >= JitterBuffer.SILENCE_PEAK) return
+    if (JitterBuffer.peak(head) >= JitterBuffer.SILENCE_PEAK) return
+    // И отданный квант, и выбрасываемый блок — тишина: стык неслышен. Снимаем один блок
+    // задержки и опускаем цель, чтобы она не набралась обратно на той же ровной подаче.
+    this.queue.shift()
+    this.target--
+    this.cleanReads = 0
+  }
+
+  private static peak(block: Float32Array): number {
+    let max = 0
+    for (let i = 0; i < block.length; i++) {
+      const a = block[i] < 0 ? -block[i] : block[i]
+      if (a > max) max = a
+    }
+    return max
   }
 }
