@@ -1612,6 +1612,15 @@ html.call-screen-open .page-right.open {
   flex-direction: column;
   transform: translateX(-36px);
 }
+/* Обёртка ленты и поля ввода: принимает файлы, перетащенные в панель чата звонка
+   (оверлей .ms-file-drop позиционируется от неё). */
+.cs-chat-drop {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
 .cs-chat-materials {
   overflow: hidden;
   border-radius: 0 0 19px 19px;
@@ -1855,6 +1864,98 @@ html.call-screen-open .page-right.open {
      Правая грань на 1px заходит в пузырь, иначе на дробном масштабе видна щель. */
   clip-path: path('M9,0 C9,8 5,15 0,15 L9,15 Z');
 }
+/* Картинка/видео во вложении: от пузыря остаётся только тонкая обводка вплотную по
+   краю снимка — так же, как в обычной переписке (.ms-bubble.slim). Плотная заливка
+   вокруг картинки читалась второй рамкой, и чат звонка отличался от лички. */
+.cs-chat-bubble.slim,
+.cs-chat-msg-row.mine .cs-chat-bubble.slim {
+  padding: 0;
+  overflow: clip;
+  border: 2px solid var(--line);
+  background: transparent;
+  color: var(--text-bright);
+}
+.cs-chat-msg-row.mine .cs-chat-bubble.slim {
+  border-color: var(--brand-ring);
+}
+/* Хвостик рисуется цветом заливки — на прозрачном пузыре он превратился бы в кляксу. */
+.cs-chat-msg-row.mine .cs-chat-bubble.slim::after,
+.cs-chat-msg-row.mine .cs-chat-bubble.circle::after {
+  content: none;
+}
+/* Ширину коробка считает по НАТУРАЛЬНОМУ размеру снимка, а сам снимок зажат до 280px, —
+   без потолка обводка уезжала далеко вправо от картинки (та же грабля, что в личке).
+   Потолок нужен и КОЛОНКЕ сообщения: она считает ширину так же, и кнопка «⋯», стоящая
+   в ряду после неё, уезжала бы вправо от пузыря. 4px — две линии обводки. */
+.cs-chat-bubble.slim:has(> img),
+.cs-chat-msg-col:has(> .cs-chat-bubble.slim > img) {
+  max-width: min(calc(280px + 4px), 100%);
+}
+/* А высоту снимку режет max-height: тогда его ширина меньше потолка, и коробке остаётся
+   ужаться по содержимому — иначе у вертикальных фотографий обводка висела бы с запасом. */
+.cs-chat-bubble.slim {
+  position: relative;
+  width: fit-content;
+}
+/* Картинка занимает пузырь целиком: форму задаёт обводка, своё скругление оставляло бы
+   просветы в углах. */
+.cs-chat-bubble.slim > img,
+.cs-chat-bubble.slim .ms-video {
+  display: block;
+  margin: 0;
+  border-radius: 0;
+}
+/* Текст, цитата и подпись рядом с картинкой не должны липнуть к контуру */
+.cs-chat-bubble.slim > .msg-text,
+.cs-chat-bubble.slim > span {
+  display: inline-block;
+  padding: 4px 7px;
+}
+.cs-chat-bubble.slim .ms-reply-quote {
+  margin: 4px 7px 7px;
+}
+/* Время и галочки — тёмной плашкой поверх снимка снизу справа (как в личке у гифок и
+   как в Telegram): под картинкой они занимали отдельную строку, а плавающая коробка
+   в строке снимка добавляла себя к ширине и отрывала обводку от края.
+   Плашка отсчитывается от края КАРТИНКИ, поэтому отступ учитывает линию обводки. */
+.cs-chat-bubble.slim .cs-chat-msg-foot {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  float: none;
+  margin: 0;
+  padding: 2px 7px;
+  border-radius: 9px;
+  background: rgba(0, 0, 0, 0.55);
+  z-index: 1;
+}
+.cs-chat-bubble.slim .cs-chat-msg-time,
+.cs-chat-bubble.slim .cs-chat-edited {
+  color: rgba(255, 255, 255, 0.92);
+}
+/* Кружок: ни рамки, ни фона — только сам круг, время плашкой поверх него (как в личке) */
+.cs-chat-bubble.circle,
+.cs-chat-msg-row.mine .cs-chat-bubble.circle {
+  position: relative;
+  width: fit-content;
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+.cs-chat-bubble.circle .cs-chat-msg-foot {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  float: none;
+  margin: 0;
+  padding: 2px 7px;
+  border-radius: 9px;
+  background: rgba(0, 0, 0, 0.55);
+  z-index: 2;
+}
+.cs-chat-bubble.circle .cs-chat-msg-time {
+  color: rgba(255, 255, 255, 0.92);
+}
 .cs-chat-bubble span,
 .cs-chat-bubble .msg-link {
   user-select: text;
@@ -1956,6 +2057,12 @@ html.call-screen-open .page-right.open {
   object-fit: contain;
   transform: translateZ(0);
 }
+/* Стикер компактнее гифки — тот же потолок, что в личке. Правило идёт ПОСЛЕ .msg-gif:
+   специфичность у них одинаковая, и порядок решает, чей потолок останется. */
+.cs-chat-bubble img.msg-sticker {
+  max-width: min(160px, 100%);
+  max-height: 160px;
+}
 .cs-chat-bubble .ms-file,
 .cs-chat-bubble .ms-voice {
   max-width: 100%;
@@ -2055,6 +2162,10 @@ html.call-screen-open .page-right.open {
 }
 .cs-comp-field:focus-within {
   border-color: var(--brand);
+}
+/* Многострочное поле: обычный радиус вместо «пилюли» (высокая пилюля даёт уродливые торцы) */
+.cs-comp-field.multiline {
+  border-radius: var(--r-lg);
 }
 .cs-comp-field textarea {
   flex: 1;

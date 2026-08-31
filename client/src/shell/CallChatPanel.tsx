@@ -12,18 +12,22 @@ import {
   replyPreviewText,
   withDeliveryFromRead,
 } from '../lib/dmMessages'
-import { formatDayLabel, formatTime, renderContent } from '../lib/format'
+import { formatDayLabel, formatTime, isGifOnly, isStickerOnly, isEmojiOnly, renderContent } from '../lib/format'
 import { highlight } from '../lib/highlight'
 import { copyText, cx } from '../lib/ui'
 import ChatMediaGallery, { hasChatMedia, type ChatMediaItem, type GalleryTab } from '../components/ChatMediaGallery'
 import DmAttachmentView from '../components/DmAttachmentView'
 import MediaPicker, { type MediaTab } from '../components/MediaPicker'
+import ChatFileDropZone from '../components/chat/ChatFileDropZone'
 import ComposerBanner from '../components/chat/ComposerBanner'
 import MessageReactions from '../components/chat/MessageReactions'
 import MessageText from '../components/chat/MessageText'
 import ReplyQuote from '../components/chat/ReplyQuote'
 import EmojiImg from '../components/EmojiImg'
 import { QUICK_REACTIONS } from '../lib/reactions'
+import { isVisualAttachment } from '../lib/messagePreview'
+import { isVideoCircle } from '../lib/videoCircle'
+import { MAX_ATTACHMENT_BYTES, attachmentTooLargeMessage } from '../lib/uploadLimits'
 import '../pages/messages.css'
 
 import Avatar from '../components/ui/Avatar'
@@ -96,6 +100,19 @@ export default function CallChatPanel({ peer, open }: Props) {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const draftBeforeEditRef = useRef('')
+
+  // Авто-рост поля ввода под текст (как в обычной переписке): без него перенос строки
+  // оставлял поле высотой в одну строку и верхние строки уезжали под скролл — их не было видно.
+  // multiline — стало больше одной строки: радиус «пилюли» на высоком поле выглядит уродливо.
+  const [multiline, setMultiline] = useState(false)
+  useEffect(() => {
+    const ta = textareaRef.current
+    if (!ta) return
+    ta.style.height = 'auto'
+    const sh = ta.scrollHeight
+    if (text) ta.style.height = Math.min(sh, 120) + 'px'
+    setMultiline(!!text && sh > 34)
+  }, [text])
 
   // MediaPicker (emoji / GIF / стикеры)
   const [pickerTab, setPickerTab] = useState<MediaTab | null>(null)
@@ -347,30 +364,47 @@ export default function CallChatPanel({ peer, open }: Props) {
     void sendMessage(url, undefined, undefined, selectedReply)
   }
 
-  async function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0]
-    if (!file) return
+  // Отправка вложений: и по кнопке «скрепка», и перетаскиванием файлов в панель.
+  // Файлы уходят по одному сообщением каждый — так же, как их показывает переписка.
+  async function uploadFiles(files: File[]) {
+    if (uploading || editingMessage || files.length === 0) return
     setUploading(true)
     setError('')
+    let tooLarge = 0
+    let failed = 0
     try {
-      let res: Attachment
-      let fileKey: string | undefined
-      if (e2eStatus === 'active') {
-        const enc = await encryptFile(file)
-        res = await api.uploadFile(new File([enc.blob], file.name, { type: file.type }), token)
-        fileKey = enc.keyB64
-      } else {
-        res = await api.uploadFile(file, token)
+      for (const file of files) {
+        if (file.size > MAX_ATTACHMENT_BYTES) {
+          tooLarge += 1
+          continue
+        }
+        try {
+          let res: Attachment
+          let fileKey: string | undefined
+          if (e2eStatus === 'active') {
+            const enc = await encryptFile(file)
+            res = await api.uploadFile(new File([enc.blob], file.name, { type: file.type }), token)
+            fileKey = enc.keyB64
+          } else {
+            res = await api.uploadFile(file, token)
+          }
+          const selectedReply = replyTo
+          setReplyTo(null)
+          await sendMessage('', res, fileKey, selectedReply)
+        } catch {
+          failed += 1
+        }
       }
-      const selectedReply = replyTo
-      setReplyTo(null)
-      await sendMessage('', res, fileKey, selectedReply)
-    } catch {
-      setError('Не удалось загрузить файл')
+      if (tooLarge && !failed) setError(attachmentTooLargeMessage)
+      else if (failed) setError('Не удалось загрузить файл')
     } finally {
       setUploading(false)
       if (fileInputRef.current) fileInputRef.current.value = ''
     }
+  }
+
+  async function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
+    await uploadFiles(Array.from(e.target.files || []))
   }
 
   // ── Голосовые сообщения ──
@@ -973,6 +1007,11 @@ export default function CallChatPanel({ peer, open }: Props) {
           aria-hidden={activeSection !== 'chat'}
           inert={activeSection !== 'chat'}
         >
+        <ChatFileDropZone
+          className="cs-chat-drop"
+          disabled={uploading || !!editingMessage}
+          onFiles={(files) => void uploadFiles(files)}
+        >
         <div className="cs-chat-messages" aria-live="polite">
         {loading && <div className="cs-chat-state">Загружаем сообщения…</div>}
         {!loading && messages.length === 0 && <div className="cs-chat-state">Сообщений пока нет</div>}
@@ -993,6 +1032,22 @@ export default function CallChatPanel({ peer, open }: Props) {
               </div>
             )
           }
+
+          // Пузырь вокруг картинки/видео: от него остаётся только тонкая обводка, как
+          // в обычной переписке (плотная заливка вокруг снимка читается второй рамкой),
+          // а у кружка нет и её. Ровно те же условия, что на странице лички.
+          const circleOnly =
+            !message.deletedAt &&
+            !message.replyTo &&
+            !message.content &&
+            isVideoCircle(message.attachmentName, message.attachmentType || '')
+          const slim = !message.deletedAt && !circleOnly && isVisualAttachment(message)
+          // Одна гифка/стикер или одни эмодзи — тоже без плотного пузыря: вокруг картинки
+          // он читается цветной рамкой, а крупные эмодзи в нём выглядят наклейкой.
+          const bare = !message.deletedAt && !message.attachmentUrl && !message.replyTo && !!message.content
+          const mediaOnly = bare && isGifOnly(message.content)
+          const stickerOnly = bare && isStickerOnly(message.content)
+          const emojiOnly = bare && isEmojiOnly(message.content)
 
           return (
             <div
@@ -1018,7 +1073,15 @@ export default function CallChatPanel({ peer, open }: Props) {
                   </button>
                 )}
                 <div
-                  className={cx('cs-chat-bubble', message.deletedAt && 'deleted')}
+                  className={cx(
+                    'cs-chat-bubble',
+                    message.deletedAt && 'deleted',
+                    slim && 'slim',
+                    circleOnly && 'circle',
+                    mediaOnly && 'media-only',
+                    stickerOnly && 'sticker-only',
+                    emojiOnly && 'emoji-only'
+                  )}
                   onClickCapture={(event) => showCopyAction(event, message)}
                   onDoubleClick={(event) => {
                     if (!window.getSelection()?.toString()) {
@@ -1066,8 +1129,25 @@ export default function CallChatPanel({ peer, open }: Props) {
                     {message.editedAt && !message.deletedAt && <small className="cs-chat-edited">изменено</small>}
                     {message.pinned && <Icon name="pin" size={11} />}
                     <span className="cs-chat-msg-time">{formatTime(message.createdAt)}</span>
-                    {message.delivery === 'sending' && <span className="cs-chat-msg-status">отправка…</span>}
-                    {message.delivery === 'error' && <span className="cs-chat-msg-status error">ошибка</span>}
+                    {/* Состояние отправки своими же значками, что и в переписке: часы —
+                        уходит, галочка — доставлено, две — прочитано. Словами «отправка…»
+                        подпись растягивалась вдвое и не влезала плашкой поверх снимка. */}
+                    {mine &&
+                      (message.delivery === 'error' ? (
+                        <span className="cs-chat-msg-status error">ошибка</span>
+                      ) : message.delivery === 'sending' ? (
+                        <span className="ms-delivery sending" title="Отправляется">
+                          <Icon name="clock" size={13} />
+                        </span>
+                      ) : message.delivery === 'read' ? (
+                        <span className="ms-delivery read" title="Прочитано">
+                          <Icon name="check-double" size={15} />
+                        </span>
+                      ) : (
+                        <span className="ms-delivery" title="Доставлено">
+                          <Icon name="check" size={14} />
+                        </span>
+                      ))}
                   </div>
                 </div>
                 {!message.deletedAt && (
@@ -1096,7 +1176,7 @@ export default function CallChatPanel({ peer, open }: Props) {
       {uploading && <div className="cs-chat-voice-sending"><Icon name="paperclip" size={14} /> Загрузка файла…</div>}
 
       <form className="cs-chat-compose" onSubmit={send}>
-        <input type="file" ref={fileInputRef} hidden onChange={handleFileSelect} />
+        <input type="file" ref={fileInputRef} hidden multiple onChange={handleFileSelect} />
         <ComposerBanner
           editing={!!editingMessage}
           editError={editError}
@@ -1143,7 +1223,7 @@ export default function CallChatPanel({ peer, open }: Props) {
             >
               <Icon name="paperclip" size={20} />
             </button>
-            <div className="cs-comp-field">
+            <div className={cx('cs-comp-field', multiline && 'multiline')}>
               <textarea
                 ref={textareaRef}
                 value={text}
@@ -1190,6 +1270,7 @@ export default function CallChatPanel({ peer, open }: Props) {
           </div>
         )}
       </form>
+        </ChatFileDropZone>
         </div>
 
         {open && (

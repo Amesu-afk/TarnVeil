@@ -56,6 +56,7 @@ const mockGetLinkPreview = vi.fn()
 const mockTogglePinDm = vi.fn()
 const mockWriteText = vi.fn()
 const mockGetPinnedDms = vi.fn().mockResolvedValue({ messages: [] })
+const mockUploadFile = vi.fn()
 
 vi.mock('../lib/net/api', () => ({
   api: {
@@ -64,6 +65,7 @@ vi.mock('../lib/net/api', () => ({
     togglePinDm: (...args: unknown[]) => mockTogglePinDm(...args),
     getPinnedDms: (...args: unknown[]) => mockGetPinnedDms(...args),
     searchGifs: vi.fn().mockResolvedValue({ items: [], hasNext: false }),
+    uploadFile: (...args: unknown[]) => mockUploadFile(...args),
   },
   fileUrl: (url: string) => url,
 }))
@@ -470,6 +472,86 @@ describe('CallChatPanel (чат в звонке)', () => {
     )
     await waitFor(() => {
       expect(screen.getByText('Тестовое сообщение')).toBeTruthy()
+    })
+  })
+
+  it('вокруг картинки оставляет тонкую обводку, как в обычной переписке', async () => {
+    mockGetDmMessages.mockResolvedValue({
+      messages: [
+        {
+          id: 'msg-photo',
+          sender: mockPeer,
+          content: '',
+          createdAt: new Date().toISOString(),
+          senderId: mockPeer.id,
+          recipientId: mockUser.id,
+          attachmentUrl: '/uploads/photo.jpg',
+          attachmentType: 'image/jpeg',
+          attachmentName: 'photo.jpg',
+        },
+        {
+          id: 'msg-doc',
+          sender: mockPeer,
+          content: '',
+          createdAt: new Date().toISOString(),
+          senderId: mockPeer.id,
+          recipientId: mockUser.id,
+          attachmentUrl: '/uploads/plan.pdf',
+          attachmentType: 'application/pdf',
+          attachmentName: 'plan.pdf',
+        },
+      ],
+      peerReadAt: null,
+    })
+
+    const { container } = render(<CallChatPanel peer={mockPeer} open={true} />)
+    await waitFor(() => {
+      expect(container.querySelector('[data-call-message-id="msg-photo"]')).toBeTruthy()
+    })
+
+    const photoBubble = container.querySelector('[data-call-message-id="msg-photo"] .cs-chat-bubble')
+    expect(photoBubble?.classList.contains('slim')).toBe(true)
+    // Обычный файл остаётся в плотном пузыре — обводка нужна только тому, что смотрят
+    const docBubble = container.querySelector('[data-call-message-id="msg-doc"] .cs-chat-bubble')
+    expect(docBubble?.classList.contains('slim')).toBe(false)
+  })
+
+  it('принимает файл, перетащенный в панель чата', async () => {
+    mockGetDmMessages.mockResolvedValue({ messages: [], peerReadAt: null })
+    mockUploadFile.mockResolvedValue({ url: '/uploads/plan.pdf', name: 'plan.pdf', mimeType: 'application/pdf', size: 10 })
+    mockSendDm.mockResolvedValue({
+      id: 'msg-file',
+      content: '',
+      createdAt: new Date().toISOString(),
+      senderId: mockUser.id,
+      recipientId: mockPeer.id,
+      delivery: 'sent',
+    })
+
+    const { container } = render(<CallChatPanel peer={mockPeer} open={true} />)
+    await waitFor(() => {
+      expect(screen.getByText('Сообщений пока нет')).toBeTruthy()
+    })
+
+    const zone = container.querySelector('.cs-chat-drop')!
+    const file = new File(['x'], 'plan.pdf', { type: 'application/pdf' })
+    const dataTransfer = { types: ['Files'], files: [file], dropEffect: '' }
+    fireEvent.dragEnter(zone, { dataTransfer })
+    expect(screen.getByText('Отпустите, чтобы прикрепить')).toBeTruthy()
+    fireEvent.drop(zone, { dataTransfer })
+
+    await waitFor(() => {
+      expect(mockUploadFile).toHaveBeenCalledWith(file, 'test-token')
+    })
+    await waitFor(() => {
+      expect(mockSendDm).toHaveBeenCalledWith(
+        mockPeer,
+        '',
+        expect.objectContaining({ name: 'plan.pdf' }),
+        undefined,
+        expect.any(String),
+        undefined
+      )
     })
   })
 
