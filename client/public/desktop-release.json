@@ -2,12 +2,12 @@
   "version": "2.8.0",
   "publishedAt": "2026-08-31",
   "downloadUrl": "https://tarnveil.ru/download/tarnveil-setup.exe",
-  "sha256": "6602a75ded165f8eb5254f9ee410b0f2cfa8a7d96e313342d23fce54c1349ce5",
-  "size": 103960920,
+  "sha256": "85a9c4a938dc754b3a4c67192ff21a80441d89d9a285173537d8da5e5121cd0e",
+  "size": 103964483,
   "portable": {
     "downloadUrl": "https://tarnveil.ru/download/tarnveil-portable.exe",
-    "sha256": "bfe9f5ca77c0c6a655a5441c785959e67e1d55c011310e4083c02a631746dd06",
-    "size": 103655227
+    "sha256": "7ad9fc030ed9e2d79c4e349fa1706fd3e60048564a9bc769ee5c4b8a9f65c8b1",
+    "size": 103658796
   },
   "notes": [
     "Клавиатура на телефоне больше не закрывается после каждого отправленного сообщения.",
@@ -19,7 +19,7 @@
   ],
   "tauri": {
     "downloadUrl": "https://tarnveil.ru/download/tarnveil-tauri-setup.exe",
-    "sha256": "532156816f91c4e7b92c6b0a06fe125eb62a2d5eaf4ccd402587b5a0377bb4dd",
-    "size": 7098033
+    "sha256": "46b0eb14827bd0532dd22a473b9b540424bc41318ffaa483d3e75310e95328e9",
+    "size": 7100317
   }
 }
