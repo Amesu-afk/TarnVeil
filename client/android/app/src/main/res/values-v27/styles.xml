@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Надстройка над values/styles.xml для API 27+: windowLightNavigationBar появился
+  именно здесь, и в общей папке lint валит его как [NewApi] при minSdk 24.
+  Переопределяем ТОЛЬКО Base.* — общая часть остаётся в Base.V24.* и не дублируется.
+-->
+<resources>
+
+    <style name="Base.AppTheme.NoActionBar" parent="Base.V24.AppTheme.NoActionBar">
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+
+    <style name="Base.AppTheme.NoActionBarLaunch" parent="Base.V24.AppTheme.NoActionBarLaunch">
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+</resources>

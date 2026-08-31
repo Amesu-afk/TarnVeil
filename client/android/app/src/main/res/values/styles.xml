@@ -1,5 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<!--
+  Атрибуты тем, появившиеся позже minSdk (24), лежат НЕ здесь, а в values-v27/ и
+  values-v35/: в общей папке lint валит их как [NewApi]. Ресурс выбирается по имени
+  целиком, а не сливается по атрибутам, поэтому «общая часть» вынесена в Base.V24.*,
+  а надстройки наследуют её — иначе каждую версию пришлось бы копировать целиком.
+
+  Цепочка: Base.V24.* (безопасное) → Base.* (+API 27) → AppTheme.* (+API 35).
+-->
+<resources xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Base application theme. -->
     <style name="AppTheme" parent="Theme.AppCompat.Light.DarkActionBar">
@@ -9,26 +17,38 @@
         <item name="colorAccent">@color/colorAccent</item>
     </style>
 
-    <style name="AppTheme.NoActionBar" parent="Theme.AppCompat.DayNight.NoActionBar">
+    <!--
+      Тему NoActionBar в разметке никто не упоминает: её ставит сам Capacitor из своего
+      BridgeActivity (setTheme(R.style.AppTheme_NoActionBar)). Ссылка идёт через R
+      библиотеки, и lint эту связь не видит — отсюда ignore на всей цепочке, иначе
+      каждый стиль в ней числился бы неиспользуемым.
+
+      Всё, что понимает уже API 24. windowLightStatusBar — с API 23, поэтому здесь.
+    -->
+    <style name="Base.V24.AppTheme.NoActionBar" parent="Theme.AppCompat.DayNight.NoActionBar" tools:ignore="UnusedResources">
         <item name="windowActionBar">false</item>
         <item name="windowNoTitle">true</item>
         <item name="android:background">@null</item>
-        <!-- Не растягивать контент под системные панели (Android 15+ иначе включает edge-to-edge) -->
-        <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
         <!-- Тёмные системные панели под палитру приложения + светлые иконки -->
         <item name="android:statusBarColor">#0C0C12</item>
         <item name="android:navigationBarColor">#0C0C12</item>
         <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowLightNavigationBar">false</item>
     </style>
 
+    <!-- Надстройка под API 27 (см. values-v27). До неё — ничего лишнего. -->
+    <style name="Base.AppTheme.NoActionBar" parent="Base.V24.AppTheme.NoActionBar" tools:ignore="UnusedResources" />
 
-    <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
+    <!-- Надстройка под API 35 (см. values-v35). -->
+    <style name="AppTheme.NoActionBar" parent="Base.AppTheme.NoActionBar" tools:ignore="UnusedResources" />
+
+    <style name="Base.V24.AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
         <item name="android:background">@drawable/splash</item>
-        <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
         <item name="android:statusBarColor">#0C0C12</item>
         <item name="android:navigationBarColor">#0C0C12</item>
         <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowLightNavigationBar">false</item>
     </style>
+
+    <style name="Base.AppTheme.NoActionBarLaunch" parent="Base.V24.AppTheme.NoActionBarLaunch" />
+
+    <style name="AppTheme.NoActionBarLaunch" parent="Base.AppTheme.NoActionBarLaunch" />
 </resources>

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Надстройка над values/styles.xml для API 35+.
+
+  windowOptOutEdgeToEdgeEnforcement нужен ровно с 35: начиная с этой версии Android
+  сам включает edge-to-edge, и без отказа контент лезет под статус-бар (поэтому же
+  targetSdk держим на 35, см. variables.gradle). До 35 атрибута не существует.
+
+  Base.* сюда не копируем: ресурс выбирается по имени независимо, поэтому на API 35
+  родитель Base.AppTheme.* возьмётся из values-v27 вместе со своим API 27 атрибутом.
+-->
+<resources>
+
+    <style name="AppTheme.NoActionBar" parent="Base.AppTheme.NoActionBar">
+        <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
+    </style>
+
+    <style name="AppTheme.NoActionBarLaunch" parent="Base.AppTheme.NoActionBarLaunch">
+        <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
+    </style>
+</resources>
