@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify'
+import { Prisma } from '@prisma/client'
 import { prisma } from '../lib/prisma'
 import { emitToUser } from '../lib/realtime'
 import { fetchLinkPreview, type LinkPreviewData } from '../lib/linkPreview'
@@ -45,17 +46,35 @@ async function unreadDiscussions(
     select: { id: true, serverId: true, title: true, updatedAt: true }
   })
 
+  // Отсекаем те, где с моей отметки ничего не писали: COUNT по ним всё равно дал бы ноль.
+  const candidates = discussions.filter((d) => d.updatedAt > (lastRead.get(d.id) ?? joinedAt.get(d.serverId) ?? EPOCH))
+  if (candidates.length === 0) return {}
+
+  // Один агрегирующий запрос вместо COUNT на каждое обсуждение: до 200 отдельных
+  // round-trip в БД на КАЖДЫЙ опрос индикатора — это первое, во что упирается сервер
+  // при росте базы. Порог «с какого момента считать» у каждого обсуждения свой, и
+  // выразить это одним prisma.count нельзя, поэтому COALESCE прямо в SQL:
+  // моя отметка о прочтении → дата вступления в сообщество → эпоха.
+  const counts = await prisma.$queryRaw<{ discussionId: string; count: bigint }[]>`
+    SELECT p."discussionId" AS "discussionId", count(*) AS count
+    FROM "Post" p
+    JOIN "Discussion" d ON d.id = p."discussionId"
+    JOIN "Membership" m ON m."serverId" = d."serverId" AND m."userId" = ${userId}
+    LEFT JOIN "ReadState" r
+      ON r."userId" = ${userId} AND r.kind = 'discussion' AND r."refId" = p."discussionId"
+    WHERE p."discussionId" IN (${Prisma.join(candidates.map((d) => d.id))})
+      AND p."authorId" <> ${userId}
+      AND p."createdAt" > COALESCE(r."lastReadAt", m."joinedAt", to_timestamp(0))
+    GROUP BY p."discussionId"
+  `
+  const byId = new Map(candidates.map((d) => [d.id, d]))
+
   const out: Record<string, { serverId: string; title: string; count: number }> = {}
-  await Promise.all(
-    discussions.map(async (d) => {
-      const since = lastRead.get(d.id) ?? joinedAt.get(d.serverId) ?? EPOCH
-      if (d.updatedAt <= since) return // с тех пор здесь ничего не писали
-      const count = await prisma.post.count({
-        where: { discussionId: d.id, authorId: { not: userId }, createdAt: { gt: since } }
-      })
-      if (count > 0) out[d.id] = { serverId: d.serverId, title: d.title, count }
-    })
-  )
+  for (const row of counts) {
+    const d = byId.get(row.discussionId)
+    if (!d) continue
+    out[d.id] = { serverId: d.serverId, title: d.title, count: Number(row.count) }
+  }
   return out
 }
 
@@ -68,29 +87,24 @@ export async function readRoutes(app: FastifyInstance) {
     const user = await requireActiveUser(request, reply)
     if (!user) return
 
-    const states = await prisma.readState.findMany({ where: { userId: user.userId, kind: 'dm' } })
-    const lastRead = new Map<string, Date>() // refId (собеседник) -> когда прочитано
-    for (const s of states) lastRead.set(s.refId, s.lastReadAt)
-
     // Личка: ВСЕ, кто когда-либо писал мне (на счётчик влияют только входящие).
     // Раньше собеседники брались из последних 500 сообщений — старый непрочитанный
     // диалог выпадал из счётчиков, если его вытесняла активная переписка.
-    const senders = await prisma.directMessage.groupBy({
-      by: ['senderId'],
-      where: { recipientId: user.userId }
-    })
-    const partnerIds = new Set<string>(senders.map((s) => s.senderId))
+    // Один запрос вместо «собрать отправителей + COUNT на каждого»: раньше опрос
+    // индикатора стоил по round-trip на каждого, кто мне когда-либо писал. Порог у
+    // каждого собеседника свой (моя отметка о прочтении), поэтому COALESCE в SQL.
+    const rows = await prisma.$queryRaw<{ senderId: string; count: bigint }[]>`
+      SELECT dm."senderId" AS "senderId", count(*) AS count
+      FROM "DirectMessage" dm
+      LEFT JOIN "ReadState" r
+        ON r."userId" = ${user.userId} AND r.kind = 'dm' AND r."refId" = dm."senderId"
+      WHERE dm."recipientId" = ${user.userId}
+        AND dm."createdAt" > COALESCE(r."lastReadAt", to_timestamp(0))
+      GROUP BY dm."senderId"
+    `
 
     const dms: Record<string, number> = {}
-    await Promise.all(
-      Array.from(partnerIds).map(async (pid) => {
-        const since = lastRead.get(pid) ?? EPOCH
-        const count = await prisma.directMessage.count({
-          where: { senderId: pid, recipientId: user.userId, createdAt: { gt: since } }
-        })
-        if (count > 0) dms[pid] = count
-      })
-    )
+    for (const row of rows) dms[row.senderId] = Number(row.count)
 
     return reply.send({ dms, discussions: await unreadDiscussions(user.userId) })
   })
