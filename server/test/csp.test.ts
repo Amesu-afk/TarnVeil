@@ -14,17 +14,17 @@ describe('Content-Security-Policy', () => {
     await closeApp(app)
   })
 
-  it('уходит в режиме отчёта, пока политику не обкатали на проде', async () => {
+  it('уходит боевым заголовком, а не отчётом', async () => {
     const res = await app.inject({ method: 'GET', url: '/health' })
-    // Боевой заголовок включается CSP_REPORT_ONLY=false и только осознанно: пока он
-    // report-only, ошибка в политике не роняет звонки, а лишь пишет в консоль.
-    expect(res.headers['content-security-policy-report-only']).toBeTruthy()
-    expect(res.headers['content-security-policy']).toBeUndefined()
+    // Отчётный режим остаётся рубильником на случай беды (CSP_REPORT_ONLY=true), но
+    // по умолчанию политика должна именно блокировать — иначе она не защищает.
+    expect(res.headers['content-security-policy']).toBeTruthy()
+    expect(res.headers['content-security-policy-report-only']).toBeUndefined()
   })
 
   it('запрещает чужие скрипты — ради этого CSP и заводится', async () => {
     const res = await app.inject({ method: 'GET', url: '/health' })
-    const policy = String(res.headers['content-security-policy-report-only'])
+    const policy = String(res.headers['content-security-policy'])
     // Токен, при котором внедрённый скрипт может утащить токен из localStorage и
     // ключи E2EE куда угодно. Его тут быть не должно ни при каких правках.
     expect(policy).not.toContain("script-src 'self' 'unsafe-inline'")
