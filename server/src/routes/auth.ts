@@ -286,10 +286,11 @@ export async function authRoutes(app: FastifyInstance) {
     const { username, password } = (request.body ?? {}) as AuthBody
     if (!username || !password) return reply.code(400).send({ error: 'Укажи имя и пароль' })
 
-    // По нормализованному логину: занятость имени всегда считалась без учёта регистра,
-    // а вход требовал попасть в регистр символ в символ — «Alice» и «alice» не могут
-    // быть разными людьми, значит и различать их на входе незачем.
-    const user = await prisma.user.findUnique({ where: { usernameLower: normalizeUsername(username) } })
+    // Логин вводится РОВНО так, как заведён: регистр значим. Занятость имени при этом
+    // считается без учёта регистра (usernameLower), поэтому «Alice» и «alice» — всегда
+    // один и тот же аккаунт; строгое сравнение здесь лишь требует набрать имя точно,
+    // а не открывает вход в чужой.
+    const user = await prisma.user.findUnique({ where: { username } })
     if (!user || !(await verifyPassword(password, user.passwordHash))) {
       return reply.code(401).send({ error: 'Неверное имя или пароль' })
     }
@@ -339,7 +340,8 @@ export async function authRoutes(app: FastifyInstance) {
     const npErr = passwordError(newPassword)
     if (npErr) return reply.code(400).send({ error: npErr })
 
-    const user = await prisma.user.findUnique({ where: { usernameLower: normalizeUsername(username) } })
+    // Регистр значим, как и при обычном входе (см. /auth/login).
+    const user = await prisma.user.findUnique({ where: { username } })
     // Один и тот же ответ на «нет такого логина», «код не заводился» и «код не подошёл».
     // Иначе форма превратилась бы в проверку существования аккаунтов, а заодно
     // подсказывала бы, у кого код есть, а у кого нет.
