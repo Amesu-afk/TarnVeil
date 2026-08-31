@@ -6,6 +6,7 @@ const https = require('https')
 const path = require('path')
 const fs = require('fs')
 const { verifyTauriSignature } = require('./minisign.cjs')
+const { safeEncrypt, safeDecrypt } = require('./safeStorage.cjs')
 
 const NOISE_DATASET_ROOT = 'E:\\TarnVeil_GTCRN_Training\\smartnet\\real-noise'
 const NOISE_DATASET_CATEGORIES = new Set(['mouse', 'keyboard', 'breath', 'room'])
@@ -335,26 +336,11 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
 })
 
-// IPC-обработчики безопасного шифрования ключей (safeStorage)
-ipcMain.handle('safe-encrypt', async (event, plaintext) => {
-  try {
-    if (!safeStorage.isEncryptionAvailable()) return plaintext
-    const encryptedBuffer = safeStorage.encryptString(plaintext)
-    return encryptedBuffer.toString('base64')
-  } catch {
-    return plaintext
-  }
-})
+// IPC-обработчики безопасного шифрования ключей (safeStorage).
+// Сама логика (fail-closed + версия блоба) живёт в safeStorage.cjs — там её покрывает тест.
+ipcMain.handle('safe-encrypt', async (event, plaintext) => safeEncrypt(safeStorage, plaintext))
 
-ipcMain.handle('safe-decrypt', async (event, ciphertextB64) => {
-  try {
-    if (!safeStorage.isEncryptionAvailable()) return ciphertextB64
-    const encryptedBuffer = Buffer.from(ciphertextB64, 'base64')
-    return safeStorage.decryptString(encryptedBuffer)
-  } catch {
-    return ciphertextB64
-  }
-})
+ipcMain.handle('safe-decrypt', async (event, stored) => safeDecrypt(safeStorage, stored))
 
 ipcMain.handle('safe-is-available', async () => {
   return safeStorage.isEncryptionAvailable()
