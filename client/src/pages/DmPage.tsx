@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
+import { keepFocusOnMouseDown, refocusComposer } from '../lib/composerFocus'
 import PageShell from '../components/ui/PageShell'
 import Avatar from '../components/ui/Avatar'
 import ExpandableAvatar from '../components/ui/ExpandableAvatar'
@@ -1257,6 +1258,8 @@ export default function DmPage() {
     clearPendingFiles()
     setUploadError('')
     setPickerTab(null)
+    // Отправка не должна закрывать клавиатуру на телефоне (см. composerFocus).
+    refocusComposer(textareaRef.current)
   }
   function send(e: FormEvent) {
     e.preventDefault()
@@ -2546,6 +2549,10 @@ export default function DmPage() {
                               ? 'Записать голосовое (правый клик или свайп — видео)'
                               : 'Записать видео (правый клик или свайп — голосовое)'
                       }
+                      // В режиме отправки не отдаём кнопке фокус: иначе поле теряет его
+                      // ещё до сабмита и Android прячет клавиатуру. В режиме записи —
+                      // не трогаем, там свои touch-жесты.
+                      onMouseDown={isSend ? keepFocusOnMouseDown : undefined}
                       onClick={(e) => {
                         if (isSend) return // отправку берёт на себя type=submit
                         if (swipedRef.current) {

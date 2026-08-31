@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type FormEvent, type MouseEvent, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
+import { keepFocusOnMouseDown, refocusComposer } from '../lib/composerFocus'
 import PageShell from '../components/ui/PageShell'
 import Avatar from '../components/ui/Avatar'
 import ExpandableAvatar from '../components/ui/ExpandableAvatar'
@@ -364,6 +365,7 @@ export default function GroupDmPage() {
     setText('')
     setPendingFiles([])
     setReplyTo(null)
+    refocusComposer(textareaRef.current)
     if (files.length > 0) {
       files.forEach((file, index) => {
         void deliver(index === 0 ? openText : '', file, index === 0 ? selectedReply : null)
@@ -956,6 +958,9 @@ export default function GroupDmPage() {
             <button
               className="ms-send"
               type="submit"
+              // Не отдаём кнопке фокус: иначе поле теряет его ещё до сабмита и Android
+              // прячет клавиатуру после каждого сообщения (см. composerFocus).
+              onMouseDown={keepFocusOnMouseDown}
               disabled={uploading || editingBusy || (editingMessage ? !text.trim() || text.trim() === editingMessage.content.trim() : !text.trim() && pendingFiles.length === 0)}
               title={editingMessage ? 'Сохранить изменения' : 'Отправить'}
             >

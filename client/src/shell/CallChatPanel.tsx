@@ -3,6 +3,7 @@ import { Icon } from '../components/ui/Icon'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData, type Attachment, type DMMessage, type DMReactionSummary, type PersonUser } from '../app/AppData'
 import { api } from '../lib/net/api'
+import { keepFocusOnMouseDown, refocusComposer } from '../lib/composerFocus'
 import { decryptList, encryptFile, getStatus } from '../lib/crypto/e2ee'
 import {
   applyMessageUpdate,
@@ -353,6 +354,7 @@ export default function CallChatPanel({ peer, open }: Props) {
     setText('')
     setReplyTo(null)
     setPickerTab(null)
+    refocusComposer(textareaRef.current)
     await sendMessage(content, undefined, undefined, selectedReply)
   }
 
@@ -1261,6 +1263,10 @@ export default function CallChatPanel({ peer, open }: Props) {
             <button
               type={canSubmit ? 'submit' : 'button'}
               className="cs-comp-send"
+              // Не отдаём кнопке фокус в режиме отправки: иначе поле теряет его ещё до
+              // сабмита и Android прячет клавиатуру (см. composerFocus). В режиме записи
+              // не трогаем — там свой обработчик.
+              onMouseDown={canSubmit ? keepFocusOnMouseDown : undefined}
               disabled={voiceSending || uploading || editingBusy || (!!editingMessage && !canSubmit)}
               title={editingMessage ? 'Сохранить изменения' : canSubmit ? 'Отправить' : 'Записать голосовое'}
               onClick={editingMessage || canSubmit ? undefined : startRecording}

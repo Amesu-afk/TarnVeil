@@ -475,6 +475,44 @@ describe('CallChatPanel (чат в звонке)', () => {
     })
   })
 
+  // На Android тап по кнопке отправки уводил фокус из поля, и система прятала
+  // экранную клавиатуру — после каждой реплики её открывали заново.
+  it('после отправки оставляет фокус в поле ввода — иначе на телефоне закрывается клавиатура', async () => {
+    mockGetDmMessages.mockResolvedValue({ messages: [], peerReadAt: null })
+    mockSendDm.mockResolvedValue({
+      id: 'msg-focus',
+      content: 'Не теряй фокус',
+      createdAt: new Date().toISOString(),
+      senderId: mockUser.id,
+      recipientId: mockPeer.id,
+      delivery: 'sent',
+    })
+
+    render(<CallChatPanel peer={mockPeer} open={true} />)
+    await waitFor(() => expect(screen.getByText('Сообщений пока нет')).toBeTruthy())
+
+    const input = screen.getByPlaceholderText('Написать сообщение…')
+    input.focus()
+    fireEvent.change(input, { target: { value: 'Не теряй фокус' } })
+    expect(document.activeElement).toBe(input)
+
+    // Первый рубеж: mousedown на кнопке отменяется, поэтому браузер вообще не переводит
+    // на неё фокус. Именно на mousedown фокус и назначается — на тапе это событие
+    // совместимости, которое приходит перед click.
+    const sendBtn = screen.getByTitle('Отправить')
+    expect(fireEvent.mouseDown(sendBtn)).toBe(false)
+
+    // Второй рубеж: если фокус всё же ушёл (отправка с клавиатуры, из пикера), он
+    // возвращается. jsdom по клику фокус не двигает, поэтому уводим его руками —
+    // иначе проверка была бы зелёной и без починки.
+    input.blur()
+    expect(document.activeElement).not.toBe(input)
+
+    fireEvent.click(sendBtn)
+    await waitFor(() => expect(mockSendDm).toHaveBeenCalled())
+    expect(document.activeElement).toBe(input)
+  })
+
   it('вокруг картинки оставляет тонкую обводку, как в обычной переписке', async () => {
     mockGetDmMessages.mockResolvedValue({
       messages: [
