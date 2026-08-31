@@ -1,7 +1,7 @@
 {
   "version": "2.8.0",
-  "notes": "Перевод сообщений включён сразу: сообщения на чужом языке показываются на вашем, без похода в настройки.\nПереключатель языка в настройках больше не растягивается во всю ширину окна.",
-  "pub_date": "2026-08-13T21:30:00Z",
+  "notes": "Клавиатура на телефоне больше не закрывается после каждого отправленного сообщения.\nВ чате во время звонка теперь можно отправлять файлы — кнопкой «скрепка» или перетаскиванием, а поле ввода растёт под длинный текст.\nФайлы размером от 10 до 50 МБ снова прикрепляются: раньше такой файл загружался целиком и молча не отправлялся.\nУдаление сообщения красиво осыпается песком, а если в системе выключены анимации — просто гаснет.\nВход стал строже к регистру логина: имя вводится ровно так, как вы его завели.\nПод капотом: усилена защита сохранённых ключей на компьютере и добавлена защита от подмены скриптов на сайте.",
+  "pub_date": "2026-08-31T18:20:00Z",
   "platforms": {
     "windows-x86_64": {
       "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSbE42b1dKeHljb0RyaGE3WFJZUVRDTTBWZ2RYTFVubUl4aVEvL1hyT0FFV2hRQktGdjV5NW9CUmpMWENwNjlzSGNmM3NsSXZJMlFhdTFvYVFudXhEanZPYmkyZVYrd0FvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzg4MjAwMDk5CWZpbGU6VGFyblZlaWwgVGF1cmkgQmV0YV8yLjguMF94NjQtc2V0dXAuZXhlClpSTXlqM2J6bjNyQ3drMG1ORE5oM3hzV0hYdEtzNnIwSWI2RFdwSHNMbW9NU0w2S25MZURXcGV5RnU2Z2hHSjdSUDkwNzlRajA1VHd3aVBZcHJtckFBPT0K",
