@@ -2270,6 +2270,49 @@ button.ms-e2e:hover {
 .gdm-bubble.slim .gdm-time {
   padding: 0 7px 4px;
 }
+/* Время и галочки — тёмной плашкой поверх снимка снизу справа (как у гифок ниже и как
+   в Telegram): отдельной строкой под картинкой они занимали место внутри обводки.
+   Плашка нужна только там, где под ней картинка или видео: у карточки приглашения
+   пузырь тоже slim, но накрывать там нечего. */
+.ms-bubble.slim {
+  position: relative;
+}
+/* Обычно коробка подписи прозрачна для вёрстки — время и галочка ведут себя так, будто
+   её нет, и все правила ниже (гифки, кружки) работают по-прежнему. */
+.ms-meta {
+  display: contents;
+}
+/* Селектор с `> .ms-meta` перебивает `.ms-bubble.slim > span` — иначе общий отступ для
+   текста внутри обводки превратил бы коробку обратно в inline-block. */
+.ms-bubble.slim:has(> img) > .ms-meta,
+.ms-bubble.slim:has(> .ms-video) > .ms-meta {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 9px;
+  background: rgba(0, 0, 0, 0.55);
+  z-index: 2;
+}
+/* Внутри плашки оба значка стоят в строке: ни абсолютных координат, ни отступов,
+   которыми они разъезжались в обычном пузыре. */
+.ms-bubble.slim:has(> img) > .ms-meta .ms-time,
+.ms-bubble.slim:has(> .ms-video) > .ms-meta .ms-time,
+.ms-row.own .ms-bubble.slim:has(> img) > .ms-meta .ms-time,
+.ms-row.own .ms-bubble.slim:has(> .ms-video) > .ms-meta .ms-time {
+  position: static;
+  margin: 0;
+  padding: 0;
+  color: rgba(255, 255, 255, 0.92);
+}
+.ms-bubble.slim:has(> img) > .ms-meta .ms-delivery,
+.ms-bubble.slim:has(> .ms-video) > .ms-meta .ms-delivery {
+  position: static;
+  margin: 0;
+}
 /* Текст рядом с картинкой не должен липнуть к контуру */
 .ms-bubble.slim > span,
 .gdm-bubble.slim > span {

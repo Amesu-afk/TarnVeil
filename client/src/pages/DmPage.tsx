@@ -63,6 +63,13 @@ const MAX_PENDING_ATTACHMENTS = 10
 // (см. playMessageDeletionAnimation) — декоративной сетки частиц больше нет.
 const DELETE_ANIMATION_MS = 1200
 
+// Прозрачный цвет (у пузыря-обводки заливки нет): rgba с нулевой альфой или ключевое
+// слово. Песку такой «цвет» не годится — он был бы невидим.
+function isTransparent(color: string): boolean {
+  const value = color.trim().toLowerCase()
+  return value === 'transparent' || /^rgba\(.+,\s*0(\.0+)?\)$/.test(value)
+}
+
 interface PendingDmAttachment {
   attachment: Attachment
   fileKey: string | null
@@ -913,23 +920,54 @@ export default function DmPage() {
     deletionAnimationsRef.current.delete(id)
   }
 
+  // Снимок картинки/видео в том размере, в каком его видно на экране: из него потом
+  // нарезаются песчинки. Чужой домен сделал бы canvas «грязным» — тогда снимка нет и
+  // распад идёт обычным цветом.
+  function mediaSnapshot(element: HTMLImageElement | HTMLVideoElement, width: number, height: number): string | null {
+    if (width < 1 || height < 1) return null
+    try {
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.round(width)
+      canvas.height = Math.round(height)
+      const ctx = canvas.getContext('2d')
+      if (!ctx) return null
+      ctx.drawImage(element, 0, 0, canvas.width, canvas.height)
+      return canvas.toDataURL('image/jpeg', 0.72)
+    } catch {
+      return null
+    }
+  }
+
   function playMessageDeletionAnimation(id: string, row: HTMLElement | null) {
     if (!row || typeof row.animate !== 'function') return
     const animations: Animation[] = []
+    // Распад — чистая декорация: при просьбе убрать анимации сообщение просто гаснет и
+    // сворачивается, без сотен разлетающихся частиц. Держим это ЗДЕСЬ, а не у вызывающего:
+    // ветка удаления одна, и забыть про неё в новом месте было бы легко.
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
     // Место под сообщением схлопываем к концу (когда осколки уже разлетелись).
     const rowH = row.getBoundingClientRect().height
-    animations.push(
-      row.animate(
-        [
+    const collapse: Keyframe[] = reduce
+      ? [
+          // Без осколков ждать нечего: гасим сразу и сворачиваем место.
+          { maxHeight: `${rowH}px`, opacity: 1 },
+          { maxHeight: `${rowH}px`, opacity: 0, offset: 0.4 },
+          { maxHeight: '0px', marginTop: '-3px', opacity: 0 },
+        ]
+      : [
           { maxHeight: `${rowH}px` },
           { maxHeight: `${rowH}px`, offset: 0.72 },
           { maxHeight: '0px', marginTop: '-3px' },
-        ],
-        { duration: DELETE_ANIMATION_MS, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', fill: 'forwards' }
-      )
+        ]
+    animations.push(
+      row.animate(collapse, {
+        duration: DELETE_ANIMATION_MS,
+        easing: 'cubic-bezier(0.4, 0, 0.2, 1)',
+        fill: 'forwards',
+      })
     )
     const bubble = row.querySelector<HTMLElement>('.ms-bubble')
-    if (bubble && bubble.offsetWidth > 0) {
+    if (!reduce && bubble && bubble.offsetWidth > 0) {
       const parent = bubble.parentElement as HTMLElement
       if (getComputedStyle(parent).position === 'static') parent.style.position = 'relative'
       const bw = bubble.offsetWidth
@@ -953,12 +991,33 @@ export default function DmPage() {
 
       // Песчинки: лёгкие div-квадратики цвета пузыря (не клоны — почти без нагрузки), мелкие,
       // с вариацией размера/яркости. Появляются по мере прохода кромки и улетают.
-      const grainColor = getComputedStyle(bubble).backgroundColor
+      // У пузыря со снимком заливки нет (от него остаётся только обводка), и песок такого
+      // «цвета» был бы невидим — там песчинки берут свой кусок САМОЙ картинки. Кадр
+      // снимаем в canvas заранее: пузырь исчезает раньше, чем осыпется песок, а у
+      // зашифрованных вложений вместе с ним умирает и blob-ссылка на файл.
+      const bubbleStyle = getComputedStyle(bubble)
+      const grainColor = isTransparent(bubbleStyle.backgroundColor)
+        ? isTransparent(bubbleStyle.borderTopColor)
+          ? bubbleStyle.color
+          : bubbleStyle.borderTopColor
+        : bubbleStyle.backgroundColor
+      const media = bubble.querySelector<HTMLImageElement | HTMLVideoElement>('img, video')
+      const bubbleRect = bubble.getBoundingClientRect()
+      const mediaRect = media?.getBoundingClientRect()
+      const mediaShot = media && mediaRect ? mediaSnapshot(media, mediaRect.width, mediaRect.height) : null
+      const mx = mediaRect ? mediaRect.left - bubbleRect.left : 0
+      const my = mediaRect ? mediaRect.top - bubbleRect.top : 0
+      const mw = mediaRect?.width ?? 0
+      const mh = mediaRect?.height ?? 0
       const cols = Math.max(12, Math.min(46, Math.round(bw / 4)))
       const rows = Math.max(5, Math.min(16, Math.round(bh / 4)))
       const cw = bw / cols
       const ch = bh / rows
       const cell = Math.min(cw, ch)
+      // Кадр держим ОДНОЙ строкой в переменной оверлея. Раньше data URL снимка попадал в
+      // cssText каждой песчинки — сотни копий одного base64 (у крупного фото это десятки
+      // мегабайт строк на одно удаление).
+      if (mediaShot !== null) overlay.style.setProperty('--ms-grain-shot', `url(${mediaShot})`)
       const frag = document.createDocumentFragment()
       for (let cxi = 0; cxi < cols; cxi++) {
         for (let cyi = 0; cyi < rows; cyi++) {
@@ -966,9 +1025,18 @@ export default function DmPage() {
           const gx = cxi * cw + (cw - size) / 2 + (Math.random() - 0.5) * 1.4
           const gy = cyi * ch + (ch - size) / 2 + (Math.random() - 0.5) * 1.4
           const grain = document.createElement('div')
+          // Песчинка над картинкой несёт свой кусочек кадра, за её пределами (подпись,
+          // цитата) — обычный цвет пузыря.
+          const overMedia =
+            mediaShot !== null && gx + size > mx && gx < mx + mw && gy + size > my && gy < my + mh
+          const fill = overMedia
+            ? `background-image:var(--ms-grain-shot);background-size:${mw}px ${mh}px;` +
+              `background-position:${-(gx - mx)}px ${-(gy - my)}px;`
+            : `background:${grainColor};`
           grain.style.cssText =
             `position:absolute;left:${gx}px;top:${gy}px;width:${size}px;height:${size}px;opacity:0;` +
-            `background:${grainColor};border-radius:1px;` +
+            fill +
+            `border-radius:1px;` +
             `filter:brightness(${(0.82 + Math.random() * 0.4).toFixed(2)});will-change:transform,opacity;`
           frag.appendChild(grain)
           // Момент осыпания столбца привязан к проходу кромки — слева направо.
@@ -1890,6 +1958,11 @@ export default function DmPage() {
             </>
           )}
           {m.editedAt && !isDeleted && <span className="ms-edited">изменено</span>}
+          {/* Время и состояние доставки — в одной коробке. Обычно она «прозрачная»
+              (display: contents), и оба значка ведут себя как раньше; а там, где подпись
+              кладётся плашкой поверх снимка, коробка становится самой плашкой — тогда
+              время и галочка стоят в строке и наложиться друг на друга не могут. */}
+          <span className="ms-meta">
           <span
             className="ms-time ms-time-select"
             title="Выбрать сообщение"
@@ -1925,6 +1998,7 @@ export default function DmPage() {
                 </span>
               )
             )}
+          </span>
             </div>
             {/* При удалении сам пузырь дробится на кусочки-клоны и разлетается — их строит
                 playMessageDeletionAnimation в JS (оверлей поверх пузыря). Декоративных
