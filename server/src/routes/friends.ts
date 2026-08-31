@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify'
+import { normalizeUsername } from '../lib/auth'
 import { prisma } from '../lib/prisma'
 import { emitToUser } from '../lib/realtime'
 import { isBlocked } from '../lib/blocks'
@@ -58,8 +59,11 @@ export async function friendsRoutes(app: FastifyInstance) {
     const name = (username ?? '').trim()
     if (!name) return reply.code(400).send({ error: 'Укажи имя пользователя' })
 
+    // По нормализованному логину: имена уникальны без учёта регистра, поэтому требовать
+    // от человека попасть в регистр символ в символ незачем — «Alice» и «alice» это один
+    // и тот же адресат.
     const target = await prisma.user.findUnique({
-      where: { username: name },
+      where: { usernameLower: normalizeUsername(name) },
       select: userWithPresenceSelect
     })
     if (!target) return reply.code(404).send({ error: 'Пользователь не найден' })

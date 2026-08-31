@@ -7,6 +7,7 @@ import {
   signToken,
   isAdmin,
   usernameError,
+  normalizeUsername,
   passwordError,
   issueMediaToken
 } from '../lib/auth'
@@ -57,13 +58,29 @@ function validEncryptedPrivateKey(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= 4000 && /^[A-Za-z0-9+/=]+$/.test(value)
 }
 
-// Имя занято — проверяем БЕЗ учёта регистра. Регистраций мало и они под rate-limit,
-// поэтому скан всех имён тут допустим (при росте — отдельная нормализованная колонка).
+// Имя занято — БЕЗ учёта регистра, точечным запросом по уникальному индексу. Раньше сюда
+// вычитывались ВСЕ пользователи и сравнивались в памяти: O(N) на каждую регистрацию и
+// переименование. Гонку эта проверка всё равно не закрывала — «Alice» и «alice» могли
+// пройти её одновременно и обе записаться; теперь последнюю линию держит сама БД
+// (уникальный индекс на usernameLower), а здесь мы лишь отвечаем понятной ошибкой.
 // excludeId — для закрепления гостя: своё текущее имя не считается занятым.
 async function usernameTaken(username: string, excludeId?: string): Promise<boolean> {
-  const lower = username.toLowerCase()
-  const all = await prisma.user.findMany({ select: { id: true, username: true } })
-  return all.some((u) => u.username.toLowerCase() === lower && u.id !== excludeId)
+  const existing = await prisma.user.findUnique({
+    where: { usernameLower: normalizeUsername(username) },
+    select: { id: true },
+  })
+  return existing !== null && existing.id !== excludeId
+}
+
+// Гонка: между проверкой выше и вставкой имя мог занять кто-то ещё. Prisma отдаёт на
+// это P2002 — переводим в тот же 409, что и обычная занятость, вместо 500.
+function isUsernameConflict(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    (error as { code?: string }).code === 'P2002' &&
+    JSON.stringify((error as { meta?: unknown }).meta ?? '').includes('username')
+  )
 }
 
 // Логин для гостя: «гость-» + 6 символов без визуальных двойников (0/o, 1/l, i).
@@ -96,9 +113,20 @@ export async function authRoutes(app: FastifyInstance) {
       return reply.code(409).send({ error: 'Это имя уже занято' })
     }
 
-    const user = await prisma.user.create({
-      data: { username: cleanUsername, displayName: dn, passwordHash: await hashPassword(password) }
-    })
+    let user
+    try {
+      user = await prisma.user.create({
+        data: {
+          username: cleanUsername,
+          usernameLower: normalizeUsername(cleanUsername),
+          displayName: dn,
+          passwordHash: await hashPassword(password),
+        }
+      })
+    } catch (error) {
+      if (isUsernameConflict(error)) return reply.code(409).send({ error: 'Это имя уже занято' })
+      throw error
+    }
 
     const sid = await createSession(request, user.id)
     const token = signToken({ userId: user.id, username: user.username, sessionVersion: user.sessionVersion, sid })
@@ -136,7 +164,12 @@ export async function authRoutes(app: FastifyInstance) {
     if (await usernameTaken(username)) return reply.code(503).send({ error: 'Не удалось создать гостя, попробуйте ещё раз' })
 
     const user = await prisma.user.create({
-      data: { username, passwordHash: await hashPassword(password), isGuest: true }
+      data: {
+        username,
+        usernameLower: normalizeUsername(username),
+        passwordHash: await hashPassword(password),
+        isGuest: true,
+      }
     })
 
     const sid = await createSession(request, user.id)
@@ -197,10 +230,13 @@ export async function authRoutes(app: FastifyInstance) {
     // Закрепление гостя парой не ротирует — но если клиент всё же прислал другой
     // открытый ключ, прежняя пара обязана уехать в архив, а не исчезнуть.
     const claimRotating = isRotation(user, pubKey)
-    const updated = await prisma.user.update({
+    let updated
+    try {
+      updated = await prisma.user.update({
       where: { id: user.id },
       data: {
         username: cleanUsername,
+        usernameLower: normalizeUsername(cleanUsername),
         passwordHash: await hashPassword(password),
         isGuest: false,
         sessionVersion: { increment: 1 },
@@ -210,7 +246,11 @@ export async function authRoutes(app: FastifyInstance) {
         ...(claimRotating ? retirementData(user) : {})
       },
       select: { ...ME_SELECT, sessionVersion: true }
-    })
+      })
+    } catch (error) {
+      if (isUsernameConflict(error)) return reply.code(409).send({ error: 'Это имя уже занято' })
+      throw error
+    }
     disconnectUserStaleSockets(updated.id, updated.sessionVersion)
     // TarnMedia holds media connections outside Socket.IO. A new sessionVersion
     // blocks new joins at the SFU, while this control call removes peers that
@@ -246,7 +286,10 @@ export async function authRoutes(app: FastifyInstance) {
     const { username, password } = (request.body ?? {}) as AuthBody
     if (!username || !password) return reply.code(400).send({ error: 'Укажи имя и пароль' })
 
-    const user = await prisma.user.findUnique({ where: { username } })
+    // По нормализованному логину: занятость имени всегда считалась без учёта регистра,
+    // а вход требовал попасть в регистр символ в символ — «Alice» и «alice» не могут
+    // быть разными людьми, значит и различать их на входе незачем.
+    const user = await prisma.user.findUnique({ where: { usernameLower: normalizeUsername(username) } })
     if (!user || !(await verifyPassword(password, user.passwordHash))) {
       return reply.code(401).send({ error: 'Неверное имя или пароль' })
     }
@@ -296,7 +339,7 @@ export async function authRoutes(app: FastifyInstance) {
     const npErr = passwordError(newPassword)
     if (npErr) return reply.code(400).send({ error: npErr })
 
-    const user = await prisma.user.findUnique({ where: { username } })
+    const user = await prisma.user.findUnique({ where: { usernameLower: normalizeUsername(username) } })
     // Один и тот же ответ на «нет такого логина», «код не заводился» и «код не подошёл».
     // Иначе форма превратилась бы в проверку существования аккаунтов, а заодно
     // подсказывала бы, у кого код есть, а у кого нет.

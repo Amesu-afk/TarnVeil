@@ -114,6 +114,13 @@ export function verifyUploadProof(filename: string, proof: string, userId: strin
 // ===== Валидация учётных данных (общая для регистрации и смены пароля) =====
 // Логин — идентификатор для входа и добавления в друзья, поэтому ограничиваем длину и
 // набор символов (без пробелов/управляющих/эмодзи). Красивое имя задаётся через displayName.
+// Логин в том виде, в каком он лежит в User.usernameLower: по нему идут и проверка
+// занятости, и вход, и поиск для добавления в друзья. Имена уникальны БЕЗ учёта
+// регистра, поэтому нормализация должна быть ровно одна на всё приложение.
+export function normalizeUsername(username: string): string {
+  return username.trim().toLowerCase()
+}
+
 export function usernameError(raw: string): string | null {
   const u = raw.trim()
   if (u.length < 3) return 'Имя — минимум 3 символа'
