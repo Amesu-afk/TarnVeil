@@ -4,6 +4,7 @@
 // URL, можно было бы «отмыть» доступ к нему через собственное сообщение. В БД храним
 // уже чистый путь без query.
 import { verifyUploadProof } from './auth'
+import { MAX_UPLOAD_BYTES } from '../routes/upload'
 
 export interface Attachment {
   url: string
@@ -12,7 +13,10 @@ export interface Attachment {
   size: number
 }
 
-const MAX_ATTACHMENT_SIZE = 10 * 1024 * 1024 // 10 МБ — как лимит загрузки
+// Ровно тот же потолок, что и у самой загрузки: своё число здесь уже разъезжалось с
+// /upload — файл заливался целиком, а на отправке сообщения молча отваливался. Берём
+// константу оттуда, чтобы поднять лимит можно было в одном месте (тест это стережёт).
+const MAX_ATTACHMENT_SIZE = MAX_UPLOAD_BYTES
 
 // Имя файла в том виде, как его генерирует upload.ts: 32 hex-символа + короткое расширение
 const UPLOAD_FILENAME = /^[a-f0-9]{32}(\.[a-z0-9]{1,10})?$/

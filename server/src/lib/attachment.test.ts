@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { signUploadUrl } from './auth'
 import { acceptUploadUrl, parseUploadUrl, sanitizeAttachment } from './attachment'
+import { MAX_UPLOAD_BYTES } from '../routes/upload'
 
 // Подпись загрузки — то, что не даёт «отмыть» доступ к чужому файлу: узнав URL из
 // чужой лички, приложить его к своему сообщению или поставить аватаркой нельзя,
@@ -84,13 +85,22 @@ describe('sanitizeAttachment — можно приложить только св
   it('отвергает недопустимый размер', () => {
     expect(sanitizeAttachment(attachment({ size: 0 }), OWNER)).toBeNull()
     expect(sanitizeAttachment(attachment({ size: -1 }), OWNER)).toBeNull()
-    expect(sanitizeAttachment(attachment({ size: 10 * 1024 * 1024 + 1 }), OWNER)).toBeNull()
+    expect(sanitizeAttachment(attachment({ size: MAX_UPLOAD_BYTES + 1 }), OWNER)).toBeNull()
     expect(sanitizeAttachment(attachment({ size: Number.NaN }), OWNER)).toBeNull()
     expect(sanitizeAttachment(attachment({ size: '1024' }), OWNER)).toBeNull()
   })
 
   it('принимает ровно предельный размер', () => {
-    expect(sanitizeAttachment(attachment({ size: 10 * 1024 * 1024 }), OWNER)).not.toBeNull()
+    expect(sanitizeAttachment(attachment({ size: MAX_UPLOAD_BYTES }), OWNER)).not.toBeNull()
+  })
+
+  // Своё число здесь однажды отстало от /upload: файл на 10–50 МБ заливался целиком и
+  // молча отвергался уже на отправке. Стережём именно совпадение, а не конкретные МБ.
+  it('держит тот же потолок, что и сама загрузка', () => {
+    const justOver = sanitizeAttachment(attachment({ size: MAX_UPLOAD_BYTES + 1 }), OWNER)
+    const atLimit = sanitizeAttachment(attachment({ size: MAX_UPLOAD_BYTES }), OWNER)
+    expect(justOver).toBeNull()
+    expect(atLimit?.size).toBe(MAX_UPLOAD_BYTES)
   })
 
   it('обрезает слишком длинные имя и тип, а не отвергает вложение', () => {
