@@ -88,9 +88,15 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.24.x'
+          # Версию тулчейна держим в go.mod (там патч-минимум под закрытые CVE),
+          # чтобы CI и Docker не разъезжались с ней по отдельным числам.
+          go-version-file: tarnmedia/go.mod
           cache-dependency-path: tarnmedia/go.sum
       - run: go test ./...
+        working-directory: tarnmedia
+      # Гейт на известные уязвимости: govulncheck считает достижимость по вызовам,
+      # поэтому падает только на том, что наш код реально дёргает.
+      - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
         working-directory: tarnmedia
 
   android-debug:
@@ -105,10 +111,18 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          # 21, а не 17: capacitor-android собирается с source release 21, и на 17
+          # джоб падал ещё до компиляции («invalid source release: 21»).
+          java-version: '21'
       - run: npm ci --no-audit --no-fund
         working-directory: client
       - run: npm run cap:sync
         working-directory: client
       - run: ./gradlew compileDebugJavaWithJavac
+        working-directory: client/android
+      # Одной компиляции мало: атрибуты тем новее minSdk ломают приложение только на
+      # устройстве, а lint ловит их статически (см. res/values-v27, values-v35).
+      - run: ./gradlew :app:lintDebug
+        working-directory: client/android
+      - run: ./gradlew :app:testDebugUnitTest
         working-directory: client/android
