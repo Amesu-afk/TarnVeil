@@ -11,6 +11,7 @@ import { memberRoutes } from './routes/members'
 import { inviteRoutes } from './routes/invites'
 import { mediaRoutes } from './routes/media'
 import { uploadRoutes, UPLOAD_DIR, MAX_UPLOAD_BYTES } from './routes/upload'
+import { cspDirectives, CSP_ENABLED, CSP_REPORT_ONLY } from './lib/csp'
 import { adminRoutes } from './routes/admin'
 import { friendsRoutes } from './routes/friends'
 import { dmRoutes } from './routes/dm'
@@ -65,11 +66,10 @@ export async function buildApp() {
   const fastify = Fastify({ logger: { level: 'warn' }, trustProxy: 1 })
 
   // Security-заголовки (X-Frame-Options против кликджекинга, nosniff, Referrer-Policy и пр.).
-  // CSP и CORP отключаем намеренно: строгая CSP сломала бы WebRTC/blob/inline-стили, а CORP
-  // (=same-origin) — загрузку картинок/файлов из Electron-рендерера (у него другой origin).
-  // Это безопасный, не ломающий приложение набор заголовков; строгую CSP можно добавить позже.
+  // CORP отключаем намеренно: =same-origin сломал бы загрузку картинок/файлов из
+  // Electron-рендерера (у него другой origin).
   fastify.register(helmet, {
-    contentSecurityPolicy: false,
+    contentSecurityPolicy: CSP_ENABLED ? { directives: cspDirectives(), reportOnly: CSP_REPORT_ONLY } : false,
     crossOriginResourcePolicy: false,
     crossOriginEmbedderPolicy: false
   })
