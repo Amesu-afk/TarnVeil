@@ -1,10 +1,10 @@
 {
-  "version": "2.8.0",
-  "notes": "Клавиатура на телефоне больше не закрывается после каждого отправленного сообщения.\nВ чате во время звонка теперь можно отправлять файлы — кнопкой «скрепка» или перетаскиванием, а поле ввода растёт под длинный текст.\nФайлы размером от 10 до 50 МБ снова прикрепляются: раньше такой файл загружался целиком и молча не отправлялся.\nУдаление сообщения красиво осыпается песком, а если в системе выключены анимации — просто гаснет.\nВход стал строже к регистру логина: имя вводится ровно так, как вы его завели.\nПод капотом: усилена защита сохранённых ключей на компьютере и добавлена защита от подмены скриптов на сайте.",
-  "pub_date": "2026-08-31T18:20:00Z",
+  "version": "3.0.0",
+  "notes": "Новая главная: слева сообщества и группы, в центре — кто сейчас в голосовом, диалоги и лента обсуждений, справа профиль, ближайшие события и друзья в сети.\nКарточка «Мой профиль» по клику: аватар меняется прямо в ней, рядом статус, «О себе» и дата регистрации.\nПоявился раздел «О себе» — пара строк о вас, их видно в карточке профиля.\nВ «Сообщениях» добавился фильтр «Группы»: групповые чаты отдельным списком.\nСообщество, групповой чат и заявку в друзья теперь можно создать одной кнопкой прямо с главной.\nОформление стало спокойнее: приглушённые кнопки, светлее аватары, ровнее шрифт и плавные переходы между вкладками.",
+  "pub_date": "2026-09-04T12:00:00Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSbE42b1dKeHljb0RyaGE3WFJZUVRDTTBWZ2RYTFVubUl4aVEvL1hyT0FFV2hRQktGdjV5NW9CUmpMWENwNjlzSGNmM3NsSXZJMlFhdTFvYVFudXhEanZPYmkyZVYrd0FvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzg4MjAwMDk5CWZpbGU6VGFyblZlaWwgVGF1cmkgQmV0YV8yLjguMF94NjQtc2V0dXAuZXhlClpSTXlqM2J6bjNyQ3drMG1ORE5oM3hzV0hYdEtzNnIwSWI2RFdwSHNMbW9NU0w2S25MZURXcGV5RnU2Z2hHSjdSUDkwNzlRajA1VHd3aVBZcHJtckFBPT0K",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSbE42b1dKeHljb0JpY2xWOElBem11L1h2OHlWOHl0bDFkNnVRaWxKM2VIZWZMa3AwYW9DKzhVWFdyME9oZ3JjQzJPUG4vTldzSEp1UDJQYkVzWUo1eVpFaDMxTldJYUFNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzg4NTA5NDQ5CWZpbGU6VGFyblZlaWwgVGF1cmkgQmV0YV8zLjAuMF94NjQtc2V0dXAuZXhlCnhNZHg4MHNVcTNWSCtQY3hVNnV5cTJ4UjJ4YnhFNEl6OGZPREk0S3krQStON2E3WmNWMTczOFBvZzhSVG56cTlqenFRbmpVby9lbDRpcXVKWEwzbUNBPT0K",
       "url": "https://tarnveil.ru/download/tarnveil-tauri-setup.exe"
     }
   }
