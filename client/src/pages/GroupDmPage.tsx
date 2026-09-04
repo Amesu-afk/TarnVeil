@@ -33,6 +33,7 @@ import {
   replyPreviewText,
 } from '../lib/groupDmMessages'
 import { useAppCtx } from '../app/AppContext'
+import { useVoiceCtx } from '../app/VoiceProvider'
 import { useAppData, type Attachment, type DMReactionSummary, type GroupDm, type GroupDmMessage } from '../app/AppData'
 import { useIsMobile } from '../hooks/useIsMobile'
 import { QUICK_REACTIONS } from '../lib/reactions'
@@ -44,6 +45,7 @@ const MAX_GROUP_ATTACHMENTS = 10
 export default function GroupDmPage() {
   const { groupId = '' } = useParams()
   const { token, user } = useAppCtx()
+  const voice = useVoiceCtx()
   const {
     socket,
     groupDms,
@@ -762,7 +764,7 @@ export default function GroupDmPage() {
         <div className="ms-info-name">{group.name}</div>
         <div className="ms-info-status">{group.members.length} участников</div>
         {isOwner && (
-          <button className="gdm-action-btn" style={{ marginTop: 8, padding: '6px 12px', background: 'var(--bg-3)', borderRadius: 4, display: 'flex', alignItems: 'center', gap: 6, justifyContent: 'center' }} onClick={() => {
+          <button className="gdm-action-btn" style={{ marginTop: 8, padding: '6px 12px', background: 'var(--surface-2)', borderRadius: 4, display: 'flex', alignItems: 'center', gap: 6, justifyContent: 'center' }} onClick={() => {
             setEditName(group.name)
             setEditAvatarUrl(group.avatarUrl || null)
             setSettingsOpen(true)
@@ -849,6 +851,18 @@ export default function GroupDmPage() {
             <div className="ms-dlg-name">{group?.name || 'Групповой чат'}</div>
             <div className="ms-dlg-status">{group?.members.length || 0} участников</div>
           </div>
+          {/* Звонок всей группе: сервер создаёт комнату сразу и зовёт всех участников
+              одновременно, поэтому отказ одного не отменяет звонок для остальных. */}
+          {group && group.members.length > 1 && (
+            <button
+              className="ms-icon-btn ms-action-call"
+              title="Позвонить группе"
+              aria-label={`Позвонить группе «${group.name}»`}
+              onClick={() => voice.startGroupCall({ id: group.id, name: group.name, avatarUrl: group.avatarUrl })}
+            >
+              <Icon name="phone" size={18} />
+            </button>
+          )}
         </div>
 
         <div className="ms-scrollwrap">
@@ -988,8 +1002,8 @@ export default function GroupDmPage() {
               </div>
             </div>
             <div>
-              <label style={{ display: 'block', marginBottom: 4, color: 'var(--fg-3)', fontSize: 12 }}>НАЗВАНИЕ</label>
-              <input value={editName} onChange={e => setEditName(e.target.value)} required minLength={2} maxLength={50} style={{ width: '100%', padding: '8px 12px', background: 'var(--bg-1)', border: '1px solid var(--bg-3)', borderRadius: 4, color: 'var(--fg-1)' }} />
+              <label style={{ display: 'block', marginBottom: 4, color: 'var(--text-muted)', fontSize: 12 }}>НАЗВАНИЕ</label>
+              <input value={editName} onChange={e => setEditName(e.target.value)} required minLength={2} maxLength={50} style={{ width: '100%', padding: '8px 12px', background: 'var(--surface-inset)', border: '1px solid var(--line)', borderRadius: 8, color: 'var(--text)' }} />
             </div>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
               <button type="button" className="fr-btn" onClick={() => setSettingsOpen(false)}>Отмена</button>
@@ -1007,7 +1021,7 @@ export default function GroupDmPage() {
                 <div className="ms-empty">Нет друзей для добавления</div>
               ) : (
                 friends.filter(f => !group.members.some(m => m.id === f.id)).map(f => (
-                  <div key={f.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 12px', background: 'var(--bg-3)', borderRadius: 4 }}>
+                  <div key={f.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 12px', background: 'var(--surface-2)', borderRadius: 4 }}>
                     <input id={`group-member-${f.id}`} type="checkbox" checked={selectedFriends.includes(f.id)} onChange={(e) => {
                       if (e.target.checked) {
                         if (group.members.length + selectedFriends.length >= 10) return alert('Максимум 10 участников')

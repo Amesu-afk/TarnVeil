@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import Avatar from '../components/ui/Avatar'
 import Modal from '../components/ui/Modal'
@@ -89,12 +89,17 @@ function VideoTile({
   mirror,
   fullscreen,
   onFullscreenFallback,
+  onAspect,
   children,
 }: {
   video: CallVideo
   mirror?: boolean
   fullscreen?: boolean
   onFullscreenFallback?: () => void
+  // Пропорции источника нужны и снаружи: по ним сцена задаёт форму ячейки сетки и
+  // раскрытой плитки, иначе портрет с телефона вписывается в ландшафтную коробку
+  // по высоте и выходит узкой полоской.
+  onAspect?: (ar: number) => void
   children?: ReactNode
 }) {
   const wrapRef = useRef<HTMLDivElement>(null)
@@ -104,6 +109,10 @@ function VideoTile({
   const [isFS, setIsFS] = useState(false)
   const availRef = useRef({ w: 0, h: 0 })
   const arRef = useRef(0)
+  const onAspectRef = useRef(onAspect)
+  useEffect(() => {
+    onAspectRef.current = onAspect
+  })
 
   useEffect(() => {
     const wrap = wrapRef.current
@@ -121,8 +130,11 @@ function VideoTile({
     }
     const onMeta = () => {
       if (el.videoWidth && el.videoHeight) {
-        arRef.current = el.videoWidth / el.videoHeight
+        const ar = el.videoWidth / el.videoHeight
+        const changed = ar !== arRef.current
+        arRef.current = ar
         recompute()
+        if (changed) onAspectRef.current?.(ar)
       }
     }
     el.addEventListener('loadedmetadata', onMeta)
@@ -194,6 +206,10 @@ function VideoTile({
   )
 }
 
+// Значение focusKey «человек свернул демонстрацию обратно в сетку». Отдельное от null,
+// которое означает «выбор не сделан» и разрешает автоматический разворот.
+const GRID_FOCUS = '__grid__'
+
 export default function CallScreen() {
   const v = useVoiceCtx()
   const { user } = useAppCtx()
@@ -217,6 +233,12 @@ export default function CallScreen() {
   const setChatOpen = v.setCallChatOpen
   const [paramsOpen, setParamsOpen] = useState(false) // планшетный drawer параметров звонка
   const [focusKey, setFocusKey] = useState<string | null>(null) // раскрытый на весь экран участник
+  // Пропорции видео каждого участника (ширина/высота), приходят из VideoTile по метаданным
+  // дорожки. Нужны, чтобы ячейка сетки и раскрытая плитка принимали форму источника:
+  // портрет с телефона в жёстко ландшафтной коробке превращался в узкую полоску.
+  const [aspects, setAspects] = useState<Record<string, number>>({})
+  // Кто говорил последним (ключ плитки). Нужен только плашке поверх трансляции.
+  const [lastSpeakerKey, setLastSpeakerKey] = useState<string | null>(null)
   const [audioMenu, setAudioMenu] = useState<UserAudioMenuState | null>(null) // правый клик по участнику
   const [capturingPtt, setCapturingPtt] = useState(false) // ждём нажатие клавиши «по кнопке»
   const devices = useDevices(!!v.callPeer)
@@ -270,9 +292,23 @@ export default function CallScreen() {
     return () => window.removeEventListener('keydown', onKey)
   }, [capturingPtt, androidAudioPath, v])
 
+  // Кто говорил последним: плашка поверх трансляции не должна прыгать между людьми,
+  // когда все замолчали. Считаем по username — ключи плиток совпадают с identity.
+  useEffect(() => {
+    // Свой голос не считаем: плашка показывает собеседника, а не превью себя.
+    const speaker = v.participants.find((p) => !p.isLocal && p.username && v.speaking.has(p.username))
+    if (speaker) setLastSpeakerKey(speaker.identity)
+  }, [v.speaking, v.participants])
+
   if (!v.callPeer || !v.callExpanded) return null
   const peer = v.callPeer
   const active = v.callStatus === 'active'
+  // Групповой звонок: шапка, подпись и возврат ведут в ГРУППУ, а не к позвонившему.
+  // Чат внутри звонка при этом недоступен — он пишет в личку, а здесь личка не та.
+  const callGroup = v.callGroupId ? data.groupDms.find((g) => g.id === v.callGroupId) ?? null : null
+  const headName = callGroup ? callGroup.name : nameOf(peer)
+  const headAvatar = callGroup ? callGroup.avatarUrl ?? null : peer.avatarUrl
+  const backPath = callGroup ? `/messages/group/${callGroup.id}` : `/messages/${peer.id}`
 
   const q = qualityInfo(v.quality as string | null)
   const goodLink = q.cls === 'bad' ? 'Связь слабая' : 'Связь хорошая'
@@ -318,7 +354,9 @@ export default function CallScreen() {
   if (!peerInRoster) {
     tiles.push({ key: 'peer', name: nameOf(peer), avatarUrl: peer.avatarUrl ?? null, isLocal: false, micMuted: false, username: null })
   }
-  const callLabel = tiles.length > 2 ? `Групповой · ${tiles.length}` : 'Личный звонок'
+  // В групповом чате звонок групповой с самого начала, даже пока трубку взял один
+  // человек: подпись «Личный звонок» там просто врала бы.
+  const callLabel = v.callGroupId || tiles.length > 2 ? `Групповой · ${tiles.length}` : 'Личный звонок'
   const chatUnread = unreadDms[peer.id] || 0
   const chatAriaLabel = chatUnread > 0
     ? `Чат, ${chatUnread} непрочитанных сообщений`
@@ -341,12 +379,69 @@ export default function CallScreen() {
   const scaleFactor = chatOpen ? (isMobile ? 0.65 : 0.72) : (isMobile ? 0.85 : 1)
   const baseMax = n <= 2 ? 380 : n <= 4 ? 290 : n <= 6 ? 230 : n <= 9 ? 180 : 140
   const tileMax = Math.round(baseMax * scaleFactor)
-  const tileH = Math.round(tileMax * 0.62)
+  // Высоту строки задаёт самый «высокий» из источников: 0.62 от ширины — ландшафтная
+  // догадка, при которой портретной плитке доставалась та же низкая ячейка и видео
+  // ужималось по высоте, оставляя пустоту по бокам. Потолок в 2.2 ширины держит
+  // сцену осмысленной, если участник прислал совсем узкую дорожку.
+  const narrowestAr = tiles.reduce((min, t) => Math.min(min, aspects[t.key] ?? 1.62), Infinity)
+  const tileH = Math.round(tileMax / Math.max(0.45, Math.min(1.62, narrowestAr)))
   const tileAvatar = Math.round((cols <= 1 ? 116 : cols === 2 ? 100 : cols === 3 ? 76 : 58) * (chatOpen ? 0.72 : 1) * (isMobile ? 0.8 : 1))
 
   // Фокус: раскрытая на весь экран плитка (клик по участнику). Если её участник вышел —
   // focusedTile станет null и покажется сетка.
   const focusedTile = focusKey ? tiles.find((t) => t.key === focusKey) ?? null : null
+
+  // На телефоне сцена по умолчанию показывает ОДНОГО участника во всю область, а
+  // остальных — маленькой плашкой поверх (как в звонках FaceTime и WhatsApp). Сетка
+  // равных плиток на узком экране оставляла большую часть площади пустой: видео жалось
+  // в полоску наверху, а под ним был пустой фон до самых кнопок.
+  // Крупной становится ТОЛЬКО плитка с видео: у участника с выключенной камерой
+  // разворачивать нечего, кроме аватара во весь экран. Проверяем тем же videoForUser,
+  // которым плитка рисуется, — иначе выбор главного и то, что реально видно, могут
+  // разойтись, и крупным встанет как раз тот, у кого видео нет.
+  // Приоритет: чужая демонстрация экрана → любая демонстрация → чужая камера → своя.
+  const videoTiles = tiles.filter((t) => !!videoForUser(t.username))
+  const autoMainTile =
+    videoTiles.find((t) => !t.isLocal && videoForUser(t.username)?.source === 'screen') ??
+    videoTiles.find((t) => videoForUser(t.username)?.source === 'screen') ??
+    videoTiles.find((t) => !t.isLocal) ??
+    videoTiles[0] ??
+    null
+  // Тап по маленькой плашке делает её главной, тап по главной — возвращает выбор по умолчанию.
+  // Демонстрация экрана разворачивается крупно и на ДЕСКТОПЕ: в сетке равных ячеек она
+  // получала ту же клетку, что и аватары, и портретный экран телефона (9:19.5) сжимался
+  // в узкую полоску — самое важное на экране оказывалось самым мелким.
+  const sharedScreenTile = videoTiles.find((t) => videoForUser(t.username)?.source === 'screen') ?? null
+
+  // Пока камеры у всех выключены (videoTiles пуст), раскладка остаётся сеткой равных
+  // плиток — переключение происходит в тот момент, когда в звонке появляется первое видео.
+  // Выбор тапом уважаем всегда, в том числе для участника без камеры: он уезжает в центр
+  // карточкой (см. .cs-tile.focus.novideo), а тот, у кого видео, встаёт на его место в
+  // плашке. САМ по себе, без тапа, участник без видео крупным никогда не становится —
+  // это решает autoMainTile.
+  const mainTile = isMobile
+    ? videoTiles.length > 0
+      ? (focusedTile ?? autoMainTile)
+      : null
+    : focusKey === GRID_FOCUS
+      ? null
+      : (focusedTile ?? sharedScreenTile)
+  // Демонстрация в главной плитке — особый случай (см. .cs-focus.sharing).
+  const mainIsScreen = !!mainTile && videoForUser(mainTile.username)?.source === 'screen'
+  // Поверх трансляции висит ОДНА плашка — с тем, кто сейчас говорит: лента из всех
+  // участников закрыла бы существенную часть показываемого экрана. Пока молчат все,
+  // держим последнего говорившего, иначе плашка прыгала бы между людьми на каждой паузе.
+  const strippedTiles = mainTile ? tiles.filter((t) => t.key !== mainTile.key) : []
+  // Себя в этой плашке не показываем: смотреть на собственное превью, пока идёт чужая
+  // трансляция, незачем — место занимает собеседник. Своя плитка остаётся последним
+  // запасным вариантом, когда в звонке больше никого.
+  const speakerCandidates = strippedTiles.filter((t) => !t.isLocal)
+  const speakerTile =
+    speakerCandidates.find((t) => t.username && v.speaking.has(t.username)) ??
+    speakerCandidates.find((t) => t.key === lastSpeakerKey) ??
+    speakerCandidates[0] ??
+    strippedTiles[0] ??
+    null
 
   // ---- маленькие переиспользуемые куски ----
   const deviceMenuEl = (kind: 'mic' | 'cam') => {
@@ -375,11 +470,25 @@ export default function CallScreen() {
     )
   }
 
+  // Клик по плитке: отмечаем участника выбранным, повторный клик снимает отметку.
+  // Развернётся ли он крупно — решает mainTile: у участника без видео разворачивать нечего,
+  // но сам клик обязан оставаться живым и заметным.
+  //
+  // Клик по РАЗВЁРНУТОЙ плитке на десктопе возвращает сетку. Просто обнулить выбор мало:
+  // демонстрация развернулась бы обратно сама на следующем же рендере. Поэтому «человек
+  // попросил сетку» — это отдельное состояние, а не отсутствие выбора.
+  const toggleFocus = (key: string, isBig: boolean) =>
+    setFocusKey((prev) => {
+      if (isBig) return !isMobile && sharedScreenTile ? GRID_FOCUS : null
+      return prev === key ? null : key
+    })
+
   // Плитка участника: видео (камера/экран) или аватар, имя + индикатор мьюта.
-  // Клик — развернуть на весь экран (фокус) либо свернуть обратно (если уже раскрыт).
-  const renderTile = (t: CallTile, variant: 'grid' | 'strip' | 'focus') => {
+  // Клик — выбрать участника (и развернуть, если у него есть видео) либо снять выбор.
+  const renderTile = (t: CallTile, variant: 'grid' | 'strip' | 'focus' | 'speaker', overlay?: ReactNode) => {
     const vid = videoForUser(t.username)
     const big = variant === 'focus'
+    const ar = aspects[t.key]
     // В раскрытой плитке аватар не должен заполнять всю карточку: особенно при
     // открытом чате доступная высота меньше, и большой круг визуально обрезается.
     const av = big
@@ -388,7 +497,7 @@ export default function CallScreen() {
         : compactCallViewport
           ? chatOpen ? 64 : 80
           : chatOpen ? 96 : 132
-      : variant === 'strip' ? 34 : tileAvatar
+      : variant === 'speaker' ? 50 : variant === 'strip' ? 34 : tileAvatar
     const label = t.isLocal ? 'Вы' : vid?.source === 'screen' ? `${t.name} · экран` : t.name
     // подпись (имя + индикатор мьюта). У видео — внутри рамки (чтобы «обнимала» кадр),
     // у аватара — прямо в плитке.
@@ -415,20 +524,26 @@ export default function CallScreen() {
         className={cx(
           'cs-tile',
           big && 'focus',
-          variant === 'strip' && 'strip',
+          // «speaker» — та же плашка, что в ленте, только компактнее и с крупным аватаром.
+          (variant === 'strip' || variant === 'speaker') && 'strip',
+          variant === 'speaker' && 'speaker',
           t.isLocal && 'self',
           vid ? 'hasvideo' : 'novideo',
+          // Тап отмечает участника выбранным всегда — даже когда разворачивать нечего
+          // (камера выключена). Иначе нажатие выглядит сломанным: ничего не происходит.
+          focusKey === t.key && 'selected',
           t.username && v.speaking.has(t.username) && 'speaking'
         )}
-        onClick={() => setFocusKey(big ? null : t.key)}
+        onClick={() => toggleFocus(t.key, big)}
         onKeyDown={(event) => {
           if (event.key === 'Enter' || event.key === ' ') {
             event.preventDefault()
-            setFocusKey(big ? null : t.key)
+            toggleFocus(t.key, big)
           }
         }}
         onContextMenu={(e) => openAudioMenu(e, t.username, t.name, t.isLocal)}
         title={big ? 'Свернуть' : 'Развернуть на весь экран'}
+        style={ar && variant !== 'grid' ? ({ '--tile-ar': ar } as CSSProperties) : undefined}
       >
         {vid ? (
           <VideoTile
@@ -436,8 +551,10 @@ export default function CallScreen() {
             mirror={t.isLocal && vid.source === 'camera'}
             fullscreen={vid.source === 'screen'}
             onFullscreenFallback={() => setFocusKey(t.key)}
+            onAspect={(value) => setAspects((prev) => (prev[t.key] === value ? prev : { ...prev, [t.key]: value }))}
           >
             {bar}
+            {overlay}
           </VideoTile>
         ) : (
           <>
@@ -463,12 +580,21 @@ export default function CallScreen() {
         </span>
       </div>
 
-      {focusedTile ? (
-        <div className="cs-focus">
-          {renderTile(focusedTile, 'focus')}
-          {tiles.length > 1 && (
+      {mainTile ? (
+        <div className={cx('cs-focus', mainIsScreen && 'sharing')}>
+          {renderTile(
+            mainTile,
+            'focus',
+            mainIsScreen && isMobile && speakerTile ? (
+              // Клик по плашке не должен заодно срабатывать как клик по самой трансляции.
+              <div className="cs-strip cs-strip-inframe" onClick={(event) => event.stopPropagation()}>
+                {renderTile(speakerTile, 'speaker')}
+              </div>
+            ) : undefined
+          )}
+          {!(mainIsScreen && isMobile) && tiles.length > 1 && (
             <div className="cs-strip">
-              {tiles.filter((t) => t.key !== focusedTile.key).map((t) => renderTile(t, 'strip'))}
+              {strippedTiles.map((t) => renderTile(t, 'strip'))}
             </div>
           )}
         </div>
@@ -478,7 +604,9 @@ export default function CallScreen() {
           style={{
             gridTemplateColumns: `repeat(${cols}, minmax(0, ${tileMax}px))`,
             gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))`,
-            maxHeight: `${rows * tileH + 46}px`,
+            // 100% — доступная высота сцены: строка под портрет просит больше, чем есть
+            // на невысоком окне, и без этого ограничителя сетка вылезала бы за экран.
+            maxHeight: `min(100%, ${rows * tileH + 46}px)`,
           }}
         >
           {tiles.map((t) => renderTile(t, 'grid'))}
@@ -731,10 +859,10 @@ export default function CallScreen() {
             <span>Сообщения</span>
           </button>
           <div className="cs-mhead-peer">
-            <Avatar name={nameOf(peer)} url={peer.avatarUrl} size={36} online />
+            <Avatar name={headName} url={headAvatar} size={36} online={!callGroup} />
             <div className="cs-mhead-meta">
               <div className="cs-chead-top">
-                <span className="cs-chead-name">{nameOf(peer)}</span>
+                <span className="cs-chead-name">{headName}</span>
                 <span className="cs-badge">{callLabel}</span>
               </div>
               <span className="cs-mhead-time">
@@ -755,6 +883,9 @@ export default function CallScreen() {
           {ctlMic}
           {ctlCam}
           {ctlScreen}
+          {/* Чат звонка пишет в личку собеседника. В групповом звонке такой лички нет —
+              кнопку убираем; переписка группы остаётся доступной, если свернуть звонок. */}
+          {!callGroup && (
           <div className="cs-ctl-wrap">
             <button
               className={cx('cs-ctl cs-chat-trigger', chatOpen && 'accent active')}
@@ -767,11 +898,12 @@ export default function CallScreen() {
             </button>
             <span className="cs-ctl-label">Чат</span>
           </div>
+          )}
           {ctlSettings}
           {ctlHangup}
         </div>
 
-        <CallChatPanel peer={peer} open={chatOpen} />
+        {!callGroup && <CallChatPanel peer={peer} open={chatOpen} />}
 
         {callSettingsPanel}
 
@@ -853,7 +985,7 @@ export default function CallScreen() {
     <div className="cs-root cs-desktop">
       {/* левая колонка — диалоги */}
       <aside className="cs-side">
-        <button className="cs-side-back" onClick={() => minimizeTo(`/messages/${peer.id}`)}>
+        <button className="cs-side-back" onClick={() => minimizeTo(backPath)}>
           <Icon name="chevron-left" size={16} /> К диалогу
         </button>
         <div className="cs-side-list">
@@ -878,10 +1010,10 @@ export default function CallScreen() {
       {/* центр — сцена */}
       <main className="cs-center">
         <header className="cs-chead">
-          <Avatar name={nameOf(peer)} url={peer.avatarUrl} size={44} online />
+          <Avatar name={headName} url={headAvatar} size={44} online={!callGroup} />
           <div className="cs-chead-meta">
             <div className="cs-chead-top">
-              <span className="cs-chead-name">{nameOf(peer)}</span>
+              <span className="cs-chead-name">{headName}</span>
               <span className="cs-badge">{callLabel}</span>
             </div>
             <div className="cs-chead-sub">
@@ -911,6 +1043,9 @@ export default function CallScreen() {
           {ctlMic}
           {ctlCam}
           {ctlScreen}
+          {/* Чат звонка пишет в личку собеседника. В групповом звонке такой лички нет —
+              кнопку убираем; переписка группы остаётся доступной, если свернуть звонок. */}
+          {!callGroup && (
           <div className="cs-ctl-wrap">
             <button
               className={cx('cs-ctl cs-chat-trigger', chatOpen && 'accent active')}
@@ -923,11 +1058,12 @@ export default function CallScreen() {
             </button>
             <span className="cs-ctl-label">Чат</span>
           </div>
+          )}
           {ctlSettings}
           {ctlHangup}
         </div>
 
-        <CallChatPanel peer={peer} open={chatOpen} />
+        {!callGroup && <CallChatPanel peer={peer} open={chatOpen} />}
         {callSettingsPanel}
       </main>
 

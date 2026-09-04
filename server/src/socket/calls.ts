@@ -1,5 +1,7 @@
 import type { Server, Socket } from 'socket.io'
+import { prisma } from '../lib/prisma'
 import { canContact } from '../lib/friendship'
+import { isBlocked } from '../lib/blocks'
 import { sendPushToUser, hasPushTarget } from '../lib/push'
 import { recordMissedCall } from '../lib/missedCall'
 import { grantCallAccess, revokeCallAccess, revokeCallRoom } from '../lib/callGrants'
@@ -31,6 +33,12 @@ const PENDING_CALL_TTL = 45000 // 45с — сколько ждём, пока в�
 // Имя TarnMedia-комнаты для звонка пары (детерминированно — обе стороны вычисляют одинаково)
 function dmRoom(a: string, b: string): string {
   return 'dmcall:' + [a, b].sort().join('_')
+}
+
+// Комната звонка в групповом чате. Префикс `dmcall:` обязателен: по нему и клиент, и
+// проверки ниже отличают комнату звонка от голосового канала сообщества.
+function groupRoom(groupId: string): string {
+  return 'dmcall:gdm_' + groupId
 }
 
 function clearCallInvite(call: CallState, inviteeId: string) {
@@ -167,8 +175,105 @@ export function deliverPendingCall({ socket, user }: SocketContext) {
   }
 }
 
-// Звонки 1-на-1 (голос). Сигналинг-реле; медиа — в TarnMedia-комнате dmcall:*
+// Звонки (голос). Сигналинг-реле; медиа — в TarnMedia-комнате dmcall:*
 export function registerCallHandlers({ io, socket, user, displayName, on }: SocketContext) {
+  // Звонок всему групповому чату. В отличие от пары, комната создаётся СРАЗУ и
+  // приглашения уходят всем участникам одновременно: кто взял трубку — тот и вошёл.
+  // Иначе пришлось бы звонить первому и подтягивать остальных только после его ответа,
+  // и отказ одного человека отменял бы звонок для всей группы.
+  on('call_invite_group', async (p?: { groupId?: string }) => {
+    const groupId = p?.groupId
+    if (!groupId) return
+
+    // Право звонить даёт САМО членство в группе, а не дружба: в групповом чате можно
+    // оказаться с человеком, которого нет в друзьях. Блокировку при этом уважаем —
+    // заблокированные друг для друга просто не получают приглашения.
+    const members = await prisma.groupDmMember.findMany({
+      where: { groupId },
+      select: { userId: true }
+    })
+    if (!members.some((m) => m.userId === user.userId)) return
+    const others = members.map((m) => m.userId).filter((id) => id !== user.userId)
+    if (others.length === 0) return
+
+    const room = groupRoom(groupId)
+
+    // Уже в другом звонке — вторую комнату незаметно не открываем (как и в паре).
+    const callersCall = Array.from(activeCalls.values()).find(
+      (call) => call.participants.has(user.userId) && call.room !== room
+    )
+    if (callersCall) {
+      socket.emit('call_unavailable', { groupId, reason: 'already_in_call' })
+      return
+    }
+
+    let call = activeCalls.get(room)
+    if (!call) {
+      call = {
+        room,
+        participants: new Set<string>(),
+        sockets: new Set<string>(),
+        invites: new Map<string, string>(),
+        inviteTimers: new Map<string, NodeJS.Timeout>()
+      }
+      activeCalls.set(room, call)
+    }
+
+    socket.join(`call:${room}`)
+    call.participants.add(user.userId)
+    claimCallSocket(io, socket, call, user.userId)
+    grantCallAccess(room, user.userId)
+
+    const from: CallFrom = {
+      id: user.userId,
+      username: user.username,
+      displayName,
+      avatarUrl: socket.data.avatarUrl ?? null
+    }
+
+    let invited = 0
+    for (const toUserId of others) {
+      // Уже в этой же комнате или уже позван — второй раз не звоним.
+      if (call.participants.has(toUserId) || call.invites.has(toUserId)) continue
+      if (await isBlocked(user.userId, toUserId)) continue
+      // Занят другим разговором — пропускаем его, но звонок остальным не отменяем.
+      const busyElsewhere = Array.from(activeCalls.values()).some(
+        (c) => c.room !== room && (c.participants.has(toUserId) || c.invites.has(toUserId))
+      )
+      if (busyElsewhere) {
+        void recordMissedCall(user.userId, toUserId)
+        continue
+      }
+
+      const connected = isConnected(toUserId)
+      if (!connected && !(await hasPushTarget(toUserId))) {
+        // Ни соединения, ни push: молча пропускаем, но след о пропущенном оставляем.
+        void recordMissedCall(user.userId, toUserId)
+        continue
+      }
+
+      call.invites.set(toUserId, user.userId)
+      grantCallAccess(room, toUserId)
+      const timer = scheduleInviteTimeout(io, call, toUserId, user.userId)
+      if (!hasForeground(toUserId)) pendingCalls.set(toUserId, { from, room, timer })
+      void sendPushToUser(
+        toUserId,
+        { title: 'Входящий звонок', body: `${displayName} звонит в групповом чате`, data: { type: 'call', fromUserId: user.userId, room } },
+        'call'
+      ).catch(() => {})
+      if (connected) io.to(`user:${toUserId}`).emit('incoming_call', { from, room, groupId })
+      invited++
+    }
+
+    if (invited === 0) {
+      // Позвать оказалось некого — комнату не оставляем висеть.
+      closeCall(io, call, user.userId, false)
+      socket.emit('call_unavailable', { groupId, reason: 'offline' })
+      return
+    }
+    socket.emit('call_ringing', { room, groupId })
+  })
+
   on('call_invite', async (p?: { toUserId?: string; room?: string }) => {
     const toUserId = p?.toUserId
     const existingRoom = p?.room
@@ -304,7 +409,14 @@ export function registerCallHandlers({ io, socket, user, displayName, on }: Sock
       room = dmRoom(user.userId, toUserId)
     }
     if (!room.startsWith('dmcall:')) return reply({ ok: false, reason: 'bad_room' })
-    if (!(await canContact(user.userId, toUserId))) return reply({ ok: false, reason: 'not_friends' })
+    // В групповом чате звонить и отвечать можно и тому, кого нет в друзьях: право даёт
+    // членство в группе (проверено при рассылке приглашений) плюс само наличие
+    // приглашения ниже. Блокировку уважаем и здесь.
+    const groupCall = room.startsWith('dmcall:gdm_')
+    const allowed = groupCall
+      ? !(await isBlocked(user.userId, toUserId))
+      : await canContact(user.userId, toUserId)
+    if (!allowed) return reply({ ok: false, reason: 'not_friends' })
 
     const call = activeCalls.get(room)
     // Приглашения уже нет — значит трубку взяли раньше (на другом устройстве) или

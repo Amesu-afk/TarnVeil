@@ -26,6 +26,8 @@ import { useAppData, type PersonUser } from './AppData'
 interface IncomingCall {
   from: PersonUser
   room: string
+  // Проставлен, если зовут в групповой чат: экран звонка покажет группу, а не звонящего.
+  groupId?: string
 }
 type CallStatus = 'outgoing' | 'active' | null
 type MediaJoinAck = { ok: true } | { ok: false; error: string }
@@ -89,6 +91,8 @@ interface VoiceCtxValue {
   setVoiceTuning: (t: VoiceTuning) => void
   // звонки
   callPeer: PersonUser | null
+  // id группового чата, если звонок групповой (иначе null). Имя/аватар берутся из AppData.
+  callGroupId: string | null
   callStatus: CallStatus
   incomingCall: IncomingCall | null
   callNote: string
@@ -100,6 +104,7 @@ interface VoiceCtxValue {
   setCallChatOpen: (v: boolean) => void
   setCallExpanded: (v: boolean) => void
   startCall: (peer: PersonUser) => void
+  startGroupCall: (group: { id: string; name: string; avatarUrl?: string | null }) => void
   acceptCall: () => void
   declineCall: () => void
   hangUp: () => void
@@ -243,6 +248,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const [voiceChannelId, setVoiceChannelId] = useState<string | null>(null)
   const [voiceLabel, setVoiceLabel] = useState('')
   const [callPeer, setCallPeer] = useState<PersonUser | null>(null)
+  const [callGroupId, setCallGroupId] = useState<string | null>(null)
   const [callStatus, setCallStatus] = useState<CallStatus>(null)
   const [incomingCall, setIncomingCall] = useState<IncomingCall | null>(null)
   const [callNote, setCallNote] = useState('')
@@ -298,6 +304,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const endCallLocal = useCallback(() => {
     setVoiceChannelId(null)
     setCallPeer(null)
+    setCallGroupId(null)
     setCallStatus(null)
     setCallExpanded(true)
     setCallChatOpen(false)
@@ -315,7 +322,12 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   }, [socket])
 
   const hangUp = useCallback(() => {
-    if (callPeer) {
+    if (callGroupId) {
+      // В групповом звонке нет одного «того самого» собеседника: и отмена дозвона, и
+      // выход из разговора адресуются комнатой. call_end снимает нас из участников, а
+      // сервер сам разошлёт остальным call_participant_left / call_ended.
+      socket?.emit('call_end', { room: voiceChannelId })
+    } else if (callPeer) {
       if (callStatus === 'outgoing') {
         socket?.emit('call_cancel', { toUserId: callPeer.id, room: voiceChannelId })
       } else {
@@ -323,7 +335,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       }
     }
     endCallLocal()
-  }, [socket, callPeer, callStatus, voiceChannelId, endCallLocal])
+  }, [socket, callPeer, callGroupId, callStatus, voiceChannelId, endCallLocal])
 
   const onConnectError = useCallback((err: Error) => {
     alert(err.message)
@@ -588,9 +600,33 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     },
     [socket, voiceChannelId, callPeer]
   )
+  // Звонок всему групповому чату: сервер создаёт комнату сразу и зовёт всех участников
+  // одновременно. Свой «собеседник» здесь синтетический — экран звонка держится за
+  // callPeer, а показывает при этом группу (см. callGroupId).
+  const startGroupCall = useCallback(
+    (group: { id: string; name: string; avatarUrl?: string | null }) => {
+      if (voiceChannelId && !callPeer) {
+        socket?.emit(voiceChannelId.startsWith('spatial:') ? 'spatial_leave' : 'voice_leave')
+      }
+      socket?.emit('call_invite_group', { groupId: group.id })
+      setCallGroupId(group.id)
+      setCallPeer({
+        id: 'gdm:' + group.id,
+        username: '',
+        displayName: group.name,
+        avatarUrl: group.avatarUrl ?? null,
+      } as PersonUser)
+      setCallStatus('outgoing')
+      setCallNote('')
+      setCallExpanded(true)
+      setCallChatOpen(false)
+    },
+    [socket, voiceChannelId, callPeer]
+  )
+
   const acceptCall = useCallback(() => {
     if (!incomingCall) return
-    const { from, room } = incomingCall
+    const { from, room, groupId } = incomingCall
     // Если приняли звонок, будучи в голосовом/пространственном канале — выйти из него,
     // иначе сервер продолжит числить нас там (голосовые каналы не связаны с activeCalls).
     if (voiceChannelId) socket?.emit(voiceChannelId.startsWith('spatial:') ? 'spatial_leave' : 'voice_leave')
@@ -602,6 +638,8 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     const enter = () => {
       setVoiceChannelId(room)
       setCallPeer(from)
+      // Звали в группу — экран должен показать её, а не одного лишь позвонившего.
+      setCallGroupId(groupId ?? null)
       setCallStatus('active')
       setCallExpanded(true)
       setCallChatOpen(false)
@@ -689,6 +727,8 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     callChatOpen,
     setCallChatOpen,
     startCall,
+    startGroupCall,
+    callGroupId,
     acceptCall,
     declineCall,
     hangUp,
