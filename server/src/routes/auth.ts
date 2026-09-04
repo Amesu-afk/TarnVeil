@@ -38,6 +38,8 @@ const ME_SELECT = {
   username: true,
   displayName: true,
   avatarUrl: true,
+  bio: true,
+  createdAt: true,
   isGuest: true,
   isGlobalAdmin: true,
   welcomeCompletedAt: true,
@@ -571,6 +573,21 @@ export async function authRoutes(app: FastifyInstance) {
     const u = await prisma.user.update({
       where: { id: user.userId },
       data: { displayName: dn },
+      select: ME_SELECT
+    })
+    return reply.send({ user: publicUser(u) })
+  })
+
+  // «О себе» в карточке профиля. Ограничение длины дублирует @db.VarChar(300) в схеме —
+  // без обрезки здесь длинный текст ронял бы запрос ошибкой БД, а не понятным ответом.
+  app.post('/auth/bio', async (request, reply) => {
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
+    const { bio } = (request.body ?? {}) as { bio?: string }
+    const value = (bio ?? '').trim().slice(0, 300) || null
+    const u = await prisma.user.update({
+      where: { id: user.userId },
+      data: { bio: value },
       select: ME_SELECT
     })
     return reply.send({ user: publicUser(u) })

@@ -5,6 +5,8 @@ export interface AppUser {
   username: string
   displayName?: string | null
   avatarUrl?: string | null
+  bio?: string | null
+  createdAt?: string
   isAdmin?: boolean
   isGuest?: boolean
   welcomeCompletedAt?: string | null

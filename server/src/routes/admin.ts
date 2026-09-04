@@ -32,8 +32,11 @@ function cpuTimes(): { idle: number; total: number } {
   return { idle, total }
 }
 
-// «Доступная» память: os.freemem() на Linux — это MemFree без реклейма кэшей,
-// он сильно занижает; берём MemAvailable из /proc/meminfo, где он есть.
+// «Доступная» память: читаем MemAvailable из /proc/meminfo — это то же число, что
+// показывает `free` в колонке available (с ним used = total - available сходится с free).
+// os.freemem() в нынешнем libuv возвращает ровно его же, но раньше отдавал MemFree
+// (без реклейма кэшей, в разы меньше), поэтому не полагаемся на версию рантайма
+// и оставляем его только фоллбеком для не-Linux.
 async function memAvailableBytes(): Promise<number> {
   try {
     const txt = await fsp.readFile('/proc/meminfo', 'utf8')

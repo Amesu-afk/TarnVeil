@@ -9,7 +9,7 @@
 .cm-side-title {
   margin-bottom: var(--sp-4);
   font-size: var(--fs-xl);
-  font-weight: 800;
+  font-weight: 700;
   color: var(--text-bright);
 }
 .cm-filters {
@@ -59,7 +59,7 @@
    из shell.css → заголовок и подзаголовок вставали в ряд и жались на узком экране). */
 .cm-list-head h1 {
   font-size: var(--fs-2xl);
-  font-weight: 800;
+  font-weight: 700;
   color: var(--text-bright);
 }
 .cm-list-head p {
@@ -310,7 +310,7 @@
   display: block;
   color: var(--brand);
   font-size: 11px;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
@@ -403,7 +403,7 @@
   padding: 2px 5px;
   border-radius: 5px;
   font-size: 9px;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: 0.03em;
   text-transform: uppercase;
 }
@@ -438,7 +438,7 @@
 .cm-card-channel.more {
   flex: none;
   color: var(--brand);
-  font-weight: 800;
+  font-weight: 700;
 }
 .cm-card-channel.discussion-more {
   color: #d98bef;
@@ -472,7 +472,7 @@
 .cm-rp-title {
   margin-bottom: var(--sp-4);
   font-size: var(--fs-lg);
-  font-weight: 800;
+  font-weight: 700;
   color: var(--text-bright);
 }
 .cm-rp-card {

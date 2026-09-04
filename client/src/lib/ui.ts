@@ -1,11 +1,19 @@
 // Общие UI-хелперы для нового интерфейса.
 // avatarColor/initial — 1-в-1 как в Chat.tsx, чтобы цвета аватаров совпадали во всём приложении.
 
-export function avatarColor(name?: string | null): string {
+// Оттенок аватара по имени: один и тот же хэш даёт и фон, и цвет буквы.
+function avatarHue(name?: string | null): number {
   const s = name || '?'
   let hash = 0
   for (let i = 0; i < s.length; i++) hash = s.charCodeAt(i) + ((hash << 5) - hash)
-  return `hsl(${Math.abs(hash) % 360}, 60%, 50%)`
+  return Math.abs(hash) % 360
+}
+
+// Буквенные аватары: слегка осветлённые, с усиленной насыщенностью.
+// Буква поверх — белая; чтобы она не «плыла» на светлых оттенках (жёлтый, салатовый),
+// её держит мягкая тень, см. .ui-avatar в shell.css.
+export function avatarColor(name?: string | null): string {
+  return `hsl(${avatarHue(name)}, 70%, 64%)`
 }
 
 export function initial(name?: string | null): string {

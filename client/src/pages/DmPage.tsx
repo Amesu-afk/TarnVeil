@@ -18,6 +18,7 @@ import ExpandableAvatar from '../components/ui/ExpandableAvatar'
 import Modal from '../components/ui/Modal'
 import MediaPicker, { mediaPickerRecentlyUsed, type MediaTab } from '../components/MediaPicker'
 import { pinChatToBottomDuringLayout } from '../lib/platform/keyboardScroll'
+import { captureHistoryScroll, restoreHistoryScroll, type HistoryScrollAnchor } from '../lib/platform/historyScroll'
 import EmojiImg from '../components/EmojiImg'
 import ChatMediaGallery, { hasChatMedia, type ChatMediaItem } from '../components/ChatMediaGallery'
 import ComposerBanner from '../components/chat/ComposerBanner'
@@ -162,7 +163,7 @@ export default function DmPage() {
   const prevLenRef = useRef(0)
   const justOpenedRef = useRef(true)
   const loadingOlderRef = useRef(false)
-  const restoreScrollHeightRef = useRef<number | null>(null)
+  const historyScrollRef = useRef<HistoryScrollAnchor | null>(null)
   const skipAutoScrollRef = useRef(false)
   const activeUserIdRef = useRef(userId)
   const pendingScrollIdRef = useRef<string | null>(null)
@@ -538,7 +539,7 @@ export default function DmPage() {
     justOpenedRef.current = true
     prevLenRef.current = 0
     loadingOlderRef.current = false
-    restoreScrollHeightRef.current = null
+    historyScrollRef.current = null
     skipAutoScrollRef.current = false
     pendingScrollIdRef.current = null
     setShowScrollBtn(false)
@@ -557,7 +558,7 @@ export default function DmPage() {
       if (activeUserIdRef.current !== requestedUserId) return
       const older = withDeliveryFromRead(decrypted, meId, d.peerReadAt ?? null)
       if (older.length > 0) {
-        restoreScrollHeightRef.current = msgsRef.current?.scrollHeight ?? null
+        historyScrollRef.current = captureHistoryScroll(msgsRef.current)
         skipAutoScrollRef.current = true
         setMessages((prev) => {
           const known = new Set(prev.map((m) => m.id))
@@ -576,14 +577,10 @@ export default function DmPage() {
     }
   }, [hasMore, historyLoading, meId, nextCursor, token, userId])
 
-  // После добавления старой страницы компенсируем выросшую высоту ленты:
-  // пользователь остаётся ровно на том сообщении, которое читал.
+  // После добавления старой страницы удерживаем видимое сообщение на месте.
   useLayoutEffect(() => {
-    const el = msgsRef.current
-    const oldHeight = restoreScrollHeightRef.current
-    if (!el || oldHeight === null) return
-    el.scrollTop += el.scrollHeight - oldHeight
-    restoreScrollHeightRef.current = null
+    restoreHistoryScroll(msgsRef.current, historyScrollRef.current)
+    historyScrollRef.current = null
   }, [messages])
 
   // На мобильном пикер встраивается под композером и отнимает высоту у ленты.
@@ -651,7 +648,7 @@ export default function DmPage() {
       return
     }
     const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 160
-    if (nearBottom || lastOwn) {
+    if (nearBottom || (grew && lastOwn)) {
       bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
       setNewCount(0)
     } else if (grew) {

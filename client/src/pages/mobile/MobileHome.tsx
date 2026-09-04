@@ -11,7 +11,7 @@ import { NotificationsList, useNotifCount } from '../../shell/Notifications'
 import SettingsModal from '../../shell/SettingsModal'
 import { api, fileUrl } from '../../lib/net/api'
 import { cx } from '../../lib/ui'
-import { formatAgo, formatEventWhen, plural, convoTime, greetingWord } from '../../lib/format'
+import { formatAgo, formatEventWhen, plural, convoTime } from '../../lib/format'
 import ConversationPreview from '../../components/chat/ConversationPreview'
 import { useAppCtx } from '../../app/AppContext'
 import { useAppData, type Conversation, type PersonUser, useLastSeenLabel } from '../../app/AppData'
@@ -174,7 +174,9 @@ export default function MobileHome() {
 
   return (
     <div className="m-screen">
-      <MobileHeader large title={`${greetingWord()}, ${meName}`} subtitle="Рады видеть вас снова!" actions={headerActions} />
+      {/* Без приветствия: на маленьком экране оно съедало первый экран, ничего не сообщая.
+          Шапка остаётся ради ряда действий (поиск, уведомления, настройки). */}
+      <MobileHeader large actions={headerActions} />
 
       {/* Карточки-сводки */}
       <div className="m-stats">

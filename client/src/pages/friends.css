@@ -10,7 +10,7 @@
 .fr-side-title {
   margin-bottom: var(--sp-4);
   font-size: var(--fs-xl);
-  font-weight: 800;
+  font-weight: 700;
   color: var(--text-bright);
 }
 .fr-filters {
@@ -84,7 +84,7 @@
 /* --- Центр --- */
 .fr-head h1 {
   font-size: var(--fs-3xl);
-  font-weight: 800;
+  font-weight: 700;
   color: var(--text-bright);
 }
 .fr-head p {
@@ -518,7 +518,7 @@
 .fr-rp-title {
   margin-bottom: var(--sp-4);
   font-size: var(--fs-lg);
-  font-weight: 800;
+  font-weight: 700;
   color: var(--text-bright);
 }
 .fr-rp-card {

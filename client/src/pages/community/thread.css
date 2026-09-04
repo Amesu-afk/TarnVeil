@@ -45,7 +45,7 @@
   align-items: center;
   gap: 8px;
   font-size: var(--fs-2xl);
-  font-weight: 800;
+  font-weight: 700;
   color: var(--text-bright);
   /* Заголовок темы тоже содержимое, а не элемент интерфейса: его копируют, когда
      пересказывают обсуждение. Выделение включаем явно, см. .th-post-content. */
@@ -488,7 +488,7 @@
 .th-rp-title {
   margin-bottom: var(--sp-3);
   font-size: var(--fs-lg);
-  font-weight: 800;
+  font-weight: 700;
   color: var(--text-bright);
 }
 .th-rp-sub {

@@ -610,7 +610,7 @@ html.call-screen-open .page-right.open {
 }
 .cs-chead-name {
   font-size: var(--fs-lg);
-  font-weight: 800;
+  font-weight: 700;
 }
 .cs-chead-sub {
   display: flex;
@@ -721,7 +721,7 @@ html.call-screen-open .page-right.open {
 }
 .cs-params-title {
   font-size: var(--fs-lg);
-  font-weight: 800;
+  font-weight: 700;
   margin-bottom: 0;
 }
 .cs-params-toggle {
@@ -795,7 +795,7 @@ html.call-screen-open .page-right.open {
   background: rgba(240, 67, 106, 0.16);
   color: var(--danger);
   font-size: 10px;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: 0.03em;
 }
 .cs-rrow-sub {
@@ -1175,7 +1175,7 @@ html.call-screen-open .page-right.open {
   border-bottom: 1px solid var(--line);
 }
 .cs-sheet-title {
-  font-weight: 800;
+  font-weight: 700;
   font-size: var(--fs-lg);
 }
 .cs-sheet-subtitle {
@@ -1216,7 +1216,7 @@ html.call-screen-open .page-right.open {
   margin-bottom: 10px;
   color: var(--text-bright);
   font-size: var(--fs-md);
-  font-weight: 800;
+  font-weight: 700;
 }
 .cs-filter-label {
   margin-bottom: 8px;

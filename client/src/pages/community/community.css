@@ -246,7 +246,7 @@
 }
 .cmu-head h1 {
   font-size: var(--fs-2xl);
-  font-weight: 800;
+  font-weight: 700;
   color: var(--text-bright);
 }
 .cmu-head p {
@@ -413,7 +413,7 @@
 }
 .cmu-banner-info h1 {
   font-size: var(--fs-2xl);
-  font-weight: 800;
+  font-weight: 700;
   color: var(--text-bright);
   overflow-wrap: anywhere;
 }
@@ -691,7 +691,7 @@
 .cmu-rp-title {
   margin-bottom: var(--sp-4);
   font-size: var(--fs-lg);
-  font-weight: 800;
+  font-weight: 700;
   color: var(--text-bright);
 }
 .cmu-rp-card {
@@ -854,7 +854,7 @@
   color: var(--text-muted);
 }
 .cmu-role-count {
-  font-weight: 800;
+  font-weight: 700;
   color: var(--text-bright);
 }
 
@@ -1160,7 +1160,7 @@
   background: rgba(5, 6, 9, 0.78);
   color: #fff;
   font-size: 10px;
-  font-weight: 800;
+  font-weight: 700;
 }
 .cmu-vscreen-name {
   display: block;
@@ -1428,7 +1428,7 @@
   background: var(--brand-soft);
   color: var(--brand);
   font-size: 9px;
-  font-weight: 800;
+  font-weight: 700;
   text-transform: uppercase;
 }
 .cmu-vpart-status {
@@ -2089,7 +2089,7 @@
   min-height: 34px;
   color: var(--text-bright);
   font-size: var(--fs-lg);
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .cmu-room-channel span {
@@ -2299,7 +2299,7 @@
   text-shadow: 0 0 18px rgba(124, 92, 255, 0.72);
   font-size: 29px;
   font-style: normal;
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .sp-zone-quiet {
@@ -2455,7 +2455,7 @@
   background: rgba(124, 92, 255, 0.2);
   color: var(--brand);
   font-size: var(--fs-xs);
-  font-weight: 800;
+  font-weight: 700;
   white-space: nowrap;
 }
 
@@ -2528,7 +2528,7 @@
   border-radius: 9px;
   color: var(--text-muted);
   background: rgba(255, 255, 255, 0.05);
-  font-weight: 800;
+  font-weight: 700;
   font-size: 18px;
   cursor: pointer;
   transition: background 0.14s, color 0.14s;
@@ -3238,7 +3238,7 @@
   background: var(--surface-2);
   color: var(--text-bright);
   font-size: 16px;
-  font-weight: 800;
+  font-weight: 700;
   cursor: pointer;
 }
 .sp-set-zoom b {
@@ -3594,7 +3594,7 @@
   overflow: hidden;
   color: var(--text-bright);
   font-size: var(--fs-lg);
-  font-weight: 800;
+  font-weight: 700;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

@@ -61,6 +61,30 @@
 .ui-modal {
   animation: tvPop var(--t-base) var(--ease);
 }
+/* Крупные карточки (профиль, настройки) открываются заметнее и медленнее обычной
+   модалки: они занимают половину экрана, и мгновенный «щелчок» на такой площади
+   читается как рывок. Затемнение под ними тянется столько же — иначе фон уже готов,
+   а окно ещё едет. Селектор с двумя классами специально: базовые правила
+   .ui-modal/.ui-modal-overlay живут в shell.css, который грузится ПОСЛЕ этого файла. */
+@keyframes tvRise {
+  from {
+    opacity: 0;
+    transform: scale(0.94) translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.ui-modal.mp-modal,
+.ui-modal.settings-modal {
+  animation: tvRise var(--t-slow) var(--ease);
+}
+.ui-modal-overlay.mp-overlay,
+.ui-modal-overlay.settings-overlay {
+  animation: tvFade var(--t-slow) var(--ease);
+}
+
 /* На узком экране настройки разворачиваются во весь экран (см. shell.css) */
 @media (max-width: 640px) {
   .ui-modal.settings-modal {
@@ -86,6 +110,47 @@
 }
 
 /* --- Переходы контента --- */
+/* Смена вкладки навбара (Главная / Сообщения / Друзья / Сообщества): контейнер
+   .page-fade перезапускается по key={section} в AppShell и делает чистый fade.
+   Сдвигать САМ контейнер нельзя — transform создаёт containing block и ломает
+   position:fixed у вложенных модалок (см. комментарий у .page-fade в shell.css).
+   Поэтому лёгкий заезд вешаем на боковые колонки: модалок в них нет, а вместе с
+   fade центра переключение читается как одно плавное движение, а не как подмена
+   картинки. Без задержки и backwards: страницы грузятся лениво, и колонка появляется
+   уже после старта fade — «спрятать» её ещё на 40 мс значило бы моргнуть пустотой. */
+.page-fade .page-sidebar {
+  animation: tvSlideLeft var(--t-slow) var(--ease);
+}
+.page-fade .page-right {
+  animation: tvSlideRight var(--t-slow) var(--ease);
+}
+/* Центр — только opacity, без transform (containing block, см. выше). Собственная
+   анимация нужна из-за ленивых маршрутов: на «холодной» вкладке fade контейнера
+   успевает пройти по заглушке «Загрузка…», и сам контент иначе появлялся бы рывком. */
+.page-fade .page-center {
+  animation: tvFade var(--t-slow) var(--ease);
+}
+@keyframes tvSlideLeft {
+  from {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes tvSlideRight {
+  from {
+    opacity: 0;
+    transform: translateX(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 /* Смена собеседника/группы: вешается на .ms-dlg вместе с key={userId} —
    React пересоздаёт поддерево, анимация проигрывается заново. */
 .chat-enter {

@@ -9,6 +9,7 @@ import { ProfileAvatar, ProfileName, useUserProfile } from '../components/ui/Use
 import VoiceMessage from '../components/VoiceMessage'
 import MediaPicker, { mediaPickerRecentlyUsed, type MediaTab } from '../components/MediaPicker'
 import { pinChatToBottomDuringLayout } from '../lib/platform/keyboardScroll'
+import { captureHistoryScroll, restoreHistoryScroll, type HistoryScrollAnchor } from '../lib/platform/historyScroll'
 import EmojiImg from '../components/EmojiImg'
 import ChatMediaGallery, { hasChatMedia, type ChatMediaItem } from '../components/ChatMediaGallery'
 import ComposerBanner from '../components/chat/ComposerBanner'
@@ -86,7 +87,7 @@ export default function GroupDmPage() {
   const draftBeforeEditRef = useRef('')
   const listRef = useRef<HTMLDivElement>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
-  const restoreHeightRef = useRef<number | null>(null)
+  const historyScrollRef = useRef<HistoryScrollAnchor | null>(null)
   const activeGroupRef = useRef(groupId)
   activeGroupRef.current = groupId
   // Кто сейчас печатает в этой группе: userId -> отображаемое имя. Событие эфемерное,
@@ -231,11 +232,8 @@ export default function GroupDmPage() {
   }, [loading, isMobile])
 
   useLayoutEffect(() => {
-    const element = listRef.current
-    const oldHeight = restoreHeightRef.current
-    if (!element || oldHeight === null) return
-    element.scrollTop += element.scrollHeight - oldHeight
-    restoreHeightRef.current = null
+    restoreHistoryScroll(listRef.current, historyScrollRef.current)
+    historyScrollRef.current = null
   }, [messages])
 
   useLayoutEffect(() => {
@@ -248,7 +246,7 @@ export default function GroupDmPage() {
     try {
       const result = await api.getGroupDmMessages(groupId, token, nextCursor)
       if (activeGroupRef.current !== groupId) return
-      restoreHeightRef.current = listRef.current?.scrollHeight ?? null
+      historyScrollRef.current = captureHistoryScroll(listRef.current)
       setMessages((prev) => {
         const known = new Set(prev.map((message) => message.id))
         return [...(result.messages || []).filter((message: GroupDmMessage) => !known.has(message.id)), ...prev]

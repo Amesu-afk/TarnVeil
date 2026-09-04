@@ -44,6 +44,22 @@ function rgba(hex: string, a: number): string {
   const [r, g, b] = hexToRgb(hex)
   return `rgba(${r}, ${g}, ${b}, ${a})`
 }
+// Осветление: подмешиваем белый. Нужно для акцента в роли ЦВЕТА ТЕКСТА.
+function lighten(hex: string, whiteWeight: number): string {
+  const [r, g, b] = hexToRgb(hex)
+  const mix = (c: number) => Math.round(c * (1 - whiteWeight) + 255 * whiteWeight)
+  const hx = (c: number) => c.toString(16).padStart(2, '0')
+  return `#${hx(mix(r))}${hx(mix(g))}${hx(mix(b))}`
+}
+// Приглушение: подмешиваем нейтральный серый (--offline из tokens.css). Чистый акцент
+// на кнопках светился неоном рядом с остальным интерфейсом; weight — доля акцента.
+const MUTE_GRAY: [number, number, number] = [0x6a, 0x6e, 0x7b]
+function mute(hex: string, weight: number): string {
+  const [r, g, b] = hexToRgb(hex)
+  const mix = (c: number, gray: number) => Math.round(c * weight + gray * (1 - weight))
+  const hx = (c: number) => c.toString(16).padStart(2, '0')
+  return `#${hx(mix(r, MUTE_GRAY[0]))}${hx(mix(g, MUTE_GRAY[1]))}${hx(mix(b, MUTE_GRAY[2]))}`
+}
 // Одинаковый сдвиг RGB-каналов сохраняет насыщенность лучше, чем смешивание с
 // белым/чёрным, и даёт спокойный вертикальный градиент как на референсе.
 function shiftChannels(hex: string, amount: number): string {
@@ -70,6 +86,10 @@ export function getThemeMode(): ThemeMode {
 
 export function applyThemeMode(mode: ThemeMode): void {
   document.documentElement.setAttribute('data-theme', mode)
+  // Пересчитываем акцент: часть его производных зависит от режима (--brand-text
+  // на тёмном фоне осветляется). Без этого переключение темы оставляло бы
+  // инлайновое значение от прежнего режима — ссылки блёкли или наоборот резали.
+  applyAccentColor(getAccentColor())
   try {
     localStorage.setItem(MODE_KEY, mode)
   } catch {
@@ -117,18 +137,20 @@ export function applyAccentColor(hex: string): void {
   s.setProperty('--brand-bg-tint-soft', rgba(hex, 0.055))
   s.setProperty('--brand-bg-glow-light', rgba(hex, 0.08))
   s.setProperty('--brand-bg-tint-light', rgba(hex, 0.045))
-  s.setProperty('--brand-grad', `linear-gradient(180deg, ${light} 0%, ${hex} 52%, ${dark} 100%)`)
-  s.setProperty('--brand-grad-hover', `linear-gradient(180deg, ${lighter} 0%, ${hover} 52%, ${shiftChannels(hex, -12)} 100%)`)
-  s.setProperty('--brand-control-border', rgba(hex, 0.48))
-  s.setProperty(
-    '--brand-control-shadow',
-    `0 7px 18px ${rgba(hex, 0.22)}, inset 0 1px 0 rgba(255, 255, 255, 0.2), inset 0 -1px 0 rgba(0, 0, 0, 0.16)`,
-  )
+  // Заливка главных кнопок — приглушённая (см. mute). Тени без цветного свечения.
+  s.setProperty('--brand-grad', `linear-gradient(180deg, ${mute(light, 0.62)} 0%, ${mute(dark, 0.62)} 100%)`)
+  s.setProperty('--brand-grad-hover', `linear-gradient(180deg, ${mute(lighter, 0.8)} 0%, ${mute(hover, 0.8)} 100%)`)
+  s.setProperty('--brand-control-border', rgba(mute(hex, 0.5), 0.9))
+  s.setProperty('--brand-control-shadow', '0 2px 6px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.12)')
   s.setProperty(
     '--brand-control-shadow-hover',
-    `0 9px 22px ${rgba(hex, 0.28)}, inset 0 1px 0 rgba(255, 255, 255, 0.24), inset 0 -1px 0 rgba(0, 0, 0, 0.14)`,
+    '0 4px 10px rgba(0, 0, 0, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.14)',
   )
   s.setProperty('--brand-contrast', perceivedLightness > 168 ? '#141827' : '#fff')
+  // Акцент для текста и ссылок (см. --brand-text в tokens.css): на тёмной теме
+  // осветляем, на светлой оставляем как есть — иначе ссылка сливается с фоном.
+  const lightMode = document.documentElement.getAttribute('data-theme') === 'light'
+  s.setProperty('--brand-text', lightMode ? hex : lighten(hex, 0.38))
   try {
     localStorage.setItem(STORAGE_KEY, hex)
   } catch {

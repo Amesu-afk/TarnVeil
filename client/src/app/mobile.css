@@ -74,7 +74,7 @@
 }
 .m-header-titles h1 {
   font-size: var(--fs-xl);
-  font-weight: 800;
+  font-weight: 700;
   color: var(--text-bright);
   line-height: 1.2;
 }
@@ -281,7 +281,7 @@
 }
 .m-sheet-head h2 {
   font-size: var(--fs-2xl);
-  font-weight: 800;
+  font-weight: 700;
   color: var(--text-bright);
 }
 .m-sheet-head p {
@@ -533,7 +533,7 @@
   padding: calc(env(safe-area-inset-top) + 10px) var(--sp-3) 10px;
   border-bottom: 1px solid var(--line);
   font-size: var(--fs-lg);
-  font-weight: 800;
+  font-weight: 700;
   color: var(--text-bright);
 }
 .ms-info-sheet-body {

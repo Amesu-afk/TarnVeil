@@ -1,149 +1,215 @@
-/* ===== «Главная» (дашборд). Префикс hm-. ===== */
+/* ===== «Главная» (дашборд). Префикс hm-. =====
+   Три колонки: сообщества и группы слева, лента и голос в центре,
+   профиль/события/друзья справа. */
 
-.page-3col.no-left.hm-shell {
-  grid-template-columns: minmax(0, 1fr) clamp(340px, 24.2vw, 418px);
+.page-3col.hm-shell {
+  grid-template-columns: 268px minmax(0, 1fr) clamp(320px, 23vw, 384px);
 }
-/* 769–1080px: правая панель уходит в оверлей (shell.css прячет .page-right и показывает
-   кнопку-меню). Здесь тоже схлопываем грид в одну колонку — иначе более специфичное
-   правило выше держит 2 колонки и колонка правой панели остаётся пустой (центр не
-   занимает всю ширину). Совпадает с брейкпоинтом shell.css. */
-@media (max-width: 1080px) {
-  .page-3col.no-left.hm-shell {
-    grid-template-columns: minmax(0, 1fr);
+/* Нейтральная серая палитра главной по референсу. */
+:root:not([data-theme='light']) .hm-shell {
+  --bg-main: #181818;
+  --bg-rail: #181818;
+  --surface: #1b1b1b;
+  --surface-2: #232323;
+  --surface-3: #2e2e2e;
+  --surface-inset: #141414;
+  --line: #353535;
+  --text-bright: #e0e3ec;
+}
+:root:not([data-theme='light']) .hm-center {
+  background: var(--bg-main);
+}
+/* 769–1080px: shell.css прячет правую панель и вешает кнопку-язычок у края.
+   Здесь мы этого по возможности избегаем: до 941px все три колонки помещаются, если
+   ужать боковые, — панель остаётся на месте, кнопка не нужна и ничего не перекрывает.
+   Плавающий элемент поверх контента появляется только там, где места правда нет. */
+@media (min-width: 941px) and (max-width: 1080px) {
+  .page-3col.hm-shell {
+    grid-template-columns: 216px minmax(0, 1fr) 296px;
+  }
+  .hm-shell .page-right {
+    display: block;
+  }
+  .hm-shell .page-right-toggle {
+    display: none;
+  }
+}
+/* Уже 941px третья колонка съела бы центр (карточка голосового не уже 320px). Но и
+   выдвижная панель с кнопкой поверх контента здесь не нужна: правая колонка просто
+   становится продолжением страницы — её блоки уезжают ПОД ленту, в тот же поток.
+   Ничего не всплывает над контентом, прокрутка одна на всю страницу. */
+@media (min-width: 769px) and (max-width: 940px) {
+  .page-3col.hm-shell {
+    grid-template-columns: 216px minmax(0, 1fr);
+    grid-template-rows: max-content max-content;
+    /* Скроллится вся сетка целиком, а не каждая колонка отдельно. */
+    overflow-y: auto;
+  }
+  .page-3col.hm-shell .page-sidebar {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    overflow: visible;
+  }
+  /* Панель идёт ПЕРВОЙ, лента — под ней: на узком экране профиль со статусом и
+     ближайшими событиями — то, ради чего сюда заходят на секунду, и прятать его
+     в самый низ длинной ленты неправильно. */
+  .page-3col.hm-shell .page-right {
+    display: block;
+    grid-column: 2;
+    grid-row: 1;
+    overflow: visible;
+    border-left: 0;
+    background: transparent;
+    padding: var(--sp-5) var(--sp-6) 0;
+  }
+  .page-3col.hm-shell .page-center {
+    grid-column: 2;
+    grid-row: 2;
+    overflow: visible;
+    padding-bottom: var(--sp-8);
+  }
+  /* Кнопка-язычок и затемнение под выдвижной панелью тут не нужны вовсе. */
+  .page-3col.hm-shell .page-right-toggle,
+  .page-3col.hm-shell .page-right-backdrop {
+    display: none;
+  }
+  /* Ширина — как у секций ленты под ней: в стопке колонка одна, и блоки панели
+     должны попадать в ту же сетку, а не стоять узким столбиком слева. */
+  .page-3col.hm-shell .page-right-inner {
+    width: 100%;
   }
 }
 .page-center.hm-center {
-  padding: 44px 76px 40px 52px;
+  /* Сверху — как у боковых колонок (--sp-5), чтобы три колонки начинались на одной линии. */
+  padding: var(--sp-5) 40px 40px;
+}
+.hm-shell .page-sidebar {
+  padding: var(--sp-5) var(--sp-4);
 }
 .hm-shell .page-right {
-  margin: 20px 0 28px;
-  padding: var(--sp-5);
-}
-.hm-shell .page-right:not(.open) {
-  background: transparent;
-  border: 0;
-  border-radius: 0;
-}
-:root:not([data-theme='light']) .hm-shell .page-right:not(.open) {
-  background: transparent;
-  box-shadow: none;
+  padding: var(--sp-5) var(--sp-4);
 }
 
-.hm-greet h1 {
-  font-size: 38px;
-  font-weight: 800;
-  line-height: 1.1;
-  color: var(--text-bright);
-}
-.hm-greet p {
-  margin: 6px 0 var(--sp-6);
-  font-size: var(--fs-md);
-  color: var(--text-muted);
-}
-.emoji-img.hm-greet-wave {
-  width: 32px;
-  height: 32px;
-  margin-left: 5px;
-  vertical-align: -0.08em;
-}
-
-/* Карточки-сводки */
-.hm-cards {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--sp-5);
-}
-.hm-card {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  grid-template-areas: 'ic main' 'go go';
-  align-items: center;
-  gap: var(--sp-2) var(--sp-4);
-  min-height: 170px;
-  padding: 22px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--r-lg);
-  text-align: left;
-  transition: border-color 0.14s, background 0.14s;
-}
-:root:not([data-theme='light']) .hm-card,
-:root:not([data-theme='light']) .hm-convo,
-:root:not([data-theme='light']) .hm-comm,
-:root:not([data-theme='light']) .hm-disc,
-:root:not([data-theme='light']) .hm-rp-card,
-:root:not([data-theme='light']) .hm-quick button {
-  background: var(--surface);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.022);
-}
-.hm-card:hover {
-  border-color: var(--line-strong);
-  background: var(--surface-2);
-}
-.hm-card-ic {
-  grid-area: ic;
-  width: 52px;
-  height: 52px;
-  display: grid;
-  place-items: center;
-  border: 1px solid var(--brand-ring);
-  border-radius: var(--r-md);
-}
-.hm-card-ic.purple {
-  background: var(--brand-soft);
-  color: var(--brand);
-}
-.hm-card-ic.blue {
-  background: var(--brand-soft);
-  color: var(--brand);
-}
-.hm-card-main {
-  grid-area: main;
-}
-.hm-card-label {
-  font-size: var(--fs-sm);
-  color: var(--text-muted);
-}
-.hm-card-num {
-  font-size: var(--fs-3xl);
-  font-weight: 800;
-  line-height: 1.05;
-  color: var(--text-bright);
-}
-.hm-card-sub {
-  font-size: var(--fs-sm);
-  color: var(--text-muted);
-}
-.hm-card-go {
-  grid-area: go;
+/* ===================== Левая колонка ===================== */
+.hm-side-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-top: var(--sp-3);
-  padding-top: var(--sp-3);
-  border-top: 1px solid var(--line);
-  color: var(--brand);
-  font-size: var(--fs-sm);
+  margin: var(--sp-5) 4px var(--sp-3);
+}
+.hm-side-head:first-child {
+  margin-top: 0;
+}
+.hm-side-head h2 {
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--text-bright);
+}
+.hm-side-add {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--r-sm);
+  color: var(--text-muted);
+  transition: background var(--t-base) var(--ease), color var(--t-base) var(--ease);
+}
+.hm-side-add:hover {
+  background: var(--surface-2);
+  color: var(--text-bright);
+}
+.hm-side-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.hm-side-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: var(--r-md);
+  text-align: left;
+  transition: background var(--t-base) var(--ease);
+}
+.hm-side-row:hover {
+  background: var(--surface-2);
+}
+.hm-side-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.hm-side-name {
+  font-size: var(--fs-base);
   font-weight: 600;
+  color: var(--text-bright);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hm-side-sub {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hm-dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--online);
+}
+.hm-side-badge {
+  flex: none;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--r-pill);
+  background: var(--brand);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+}
+.hm-side-empty {
+  padding: var(--sp-2) 10px var(--sp-3);
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
 }
 
-/* Секции */
+/* ===================== Секции центра ===================== */
 .hm-sec-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin: 30px 0 12px;
+  margin: 28px 0 12px;
+}
+/* Первая секция страницы: сверху её держит только паддинг центра. */
+.hm-sec-head.first {
+  margin-top: 0;
 }
 .hm-sec-head h2 {
   font-size: var(--fs-xl);
-  font-weight: 800;
+  font-weight: 700;
+  letter-spacing: -0.015em;
   color: var(--text-bright);
 }
 .hm-sec-link {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: var(--brand);
+  color: var(--brand-text);
   font-size: var(--fs-sm);
   font-weight: 600;
 }
@@ -164,19 +230,168 @@
   border-radius: var(--r-lg);
 }
 
-/* Диалог в «Продолжить общение» */
+/* ===================== «Сейчас в эфире» ===================== */
+.hm-live {
+  display: grid;
+  /* auto-fit, а не две жёстких колонки: одна комната занимает всю ширину, а не половину. */
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: var(--sp-3);
+}
+.hm-live-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3) var(--sp-4);
+  padding: var(--sp-4);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+}
+.hm-live-people {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-3);
+}
+.hm-live-person {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  width: 56px;
+  --dot-ring: var(--surface);
+}
+.hm-live-person-name {
+  max-width: 100%;
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hm-live-more {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+}
+.hm-live-body {
+  flex: 1;
+  min-width: 140px;
+}
+.hm-live-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+  color: var(--text-bright);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hm-live-title > svg {
+  flex: none;
+  color: var(--brand-text);
+}
+.hm-live-sub {
+  margin-top: 2px;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Кнопки «Присоединиться»/«Зайти» подмешивают серый (--offline): чистый брендовый
+   и чистый зелёный на тёмном фоне светились неоном. На ховере — полный цвет. */
+.hm-live-join {
+  flex: none;
+  padding: 9px 18px;
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--success) 60%, var(--offline));
+  color: #0b1f14;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  transition: background var(--t-base) var(--ease);
+}
+.hm-live-join:hover {
+  background: color-mix(in srgb, var(--success) 80%, var(--offline));
+}
+/* Личный звонок чужой — туда не зайти, кнопка ведёт в переписку и не зовёт зелёным. */
+.hm-live-join.ghost {
+  background: var(--surface-2);
+  color: var(--text-bright);
+}
+.hm-live-join.ghost:hover {
+  background: var(--surface-3);
+}
+.hm-live-here {
+  flex: none;
+  padding: 9px 16px;
+  text-align: center;
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--success) 16%, transparent);
+  color: var(--success);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+}
+.hm-live-empty {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-4);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+}
+.hm-live-empty-ic {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-md);
+  background: var(--brand-soft);
+  color: var(--brand-text);
+}
+.hm-live-empty-text {
+  flex: 1;
+  min-width: 0;
+}
+.hm-live-empty-title {
+  font-weight: 700;
+  color: var(--text-bright);
+}
+.hm-live-empty-sub {
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.hm-live-empty .hm-live-join {
+  flex: none;
+  background: var(--surface-2);
+  color: var(--text-bright);
+}
+.hm-live-empty .hm-live-join:hover {
+  background: var(--surface-3);
+}
+
+/* ===================== Диалог в «Продолжить общение» ===================== */
 .hm-convo {
   --dot-ring: var(--surface);
   display: flex;
   align-items: center;
   gap: var(--sp-3);
-  min-height: 72px;
+  min-height: 66px;
   padding: 10px 12px;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--r-lg);
   text-align: left;
-  transition: border-color 0.14s, background 0.14s;
 }
 .hm-convo:hover {
   border-color: var(--line-strong);
@@ -258,156 +473,163 @@
 .hm-convo.unread .hm-convo-last {
   color: var(--text);
 }
-.hm-tag {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
-  border-radius: var(--r-sm);
-  background: var(--surface-2);
-  color: var(--text-muted);
-  font-size: var(--fs-sm);
-}
 
-/* Сообщество в «Ваши сообщества» */
-.hm-comm {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-3);
-  min-height: 76px;
-  padding: 10px 12px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--r-lg);
-  text-align: left;
-  transition: border-color 0.14s, background 0.14s;
-}
-.hm-comm:hover {
-  border-color: var(--line-strong);
-  background: var(--surface-2);
-}
-.hm-comm-info {
-  flex: 1;
-  min-width: 0;
-}
-.hm-comm-title-row {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  min-width: 0;
-}
-.hm-comm-name {
-  font-weight: 700;
-  color: var(--text-bright);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.hm-comm-sub {
-  margin-top: 2px;
-  font-size: var(--fs-sm);
-  color: var(--text-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.hm-role-badge {
-  flex: none;
-  padding: 2px 7px;
-  border-radius: var(--r-xs);
-  background: var(--brand-soft);
-  color: var(--brand);
-  font-size: 11px;
-  font-weight: 700;
-}
-.hm-comm-members,
-.hm-comm-last {
-  flex: none;
-  width: 140px;
+/* ===================== Лента сообществ ===================== */
+.hm-feed {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  color: var(--text-muted);
-  font-size: var(--fs-sm);
-  text-align: left;
-}
-.hm-comm-online {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-}
-.hm-comm-online i {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--online);
-  box-shadow: 0 0 10px rgba(45, 212, 111, 0.28);
-}
-.hm-comm-last strong {
-  color: var(--text);
-  font-weight: 500;
-}
-.hm-comm-arrow {
-  flex: none;
-  color: var(--text-muted);
-}
-
-/* Лента обсуждений «В сообществах» */
-.hm-disc {
-  display: flex;
-  align-items: center;
   gap: var(--sp-3);
-  padding: var(--sp-3);
+}
+.hm-post {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--r-lg);
-  text-align: left;
-  cursor: pointer;
-  transition: background 0.14s, border-color 0.14s;
+  overflow: hidden;
 }
-.hm-disc:hover {
-  border-color: var(--line-strong);
-  background: var(--surface-2);
+.hm-post-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4) 0;
 }
-.hm-disc-ic {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  border-radius: var(--r-md);
-  background: var(--surface-3);
-  color: var(--brand);
-}
-.hm-disc-info {
-  flex: 1;
+.hm-post-who {
   min-width: 0;
 }
-.hm-disc-title {
+.hm-post-server {
   display: flex;
   align-items: center;
   gap: 6px;
   font-weight: 700;
   color: var(--text-bright);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
-.hm-disc-pin {
-  flex: none;
+.hm-post-pin {
+  color: var(--brand-text);
+}
+.hm-post-when {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+.hm-post-body {
+  display: block;
+  width: 100%;
+  padding: var(--sp-3) var(--sp-4);
+  text-align: left;
+}
+.hm-post-title {
+  font-size: var(--fs-md);
+  font-weight: 700;
+  color: var(--text-bright);
+}
+.hm-post-body:hover .hm-post-title {
   color: var(--brand);
 }
-.hm-disc-sub {
+.hm-post-text {
+  margin-top: 4px;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  /* Превью темы — две строки: карточка ленты не должна расти на длинный первый пост. */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+.hm-post-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: var(--sp-3);
+}
+.hm-post-tag {
+  padding: 3px 9px;
+  border-radius: var(--r-pill);
+  background: var(--brand-soft);
+  color: var(--brand-text);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+.hm-post-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px var(--sp-4);
+  border-top: 1px solid var(--line);
+}
+.hm-post-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-size: var(--fs-sm);
   color: var(--text-muted);
 }
+.hm-post-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--brand-text);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.hm-post-open:hover {
+  text-decoration: underline;
+}
 
-/* Правая панель */
+/* Пустая лента: карточка с иконкой, объяснением и заметным действием. */
+.hm-feed-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: var(--sp-10) var(--sp-6);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+}
+.hm-feed-empty-ic {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  margin-bottom: var(--sp-4);
+  border-radius: var(--r-lg);
+  background: var(--brand-soft);
+  color: var(--brand-text);
+}
+.hm-feed-empty-title {
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  color: var(--text-bright);
+}
+.hm-feed-empty-sub {
+  max-width: 420px;
+  margin-top: 6px;
+  font-size: var(--fs-base);
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+.hm-feed-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--sp-3);
+  margin-top: var(--sp-5);
+}
+.hm-feed-empty-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 11px 22px;
+  border-radius: var(--r-md);
+  font-size: var(--fs-md);
+  font-weight: 700;
+}
+
+/* ===================== Правая панель ===================== */
 .hm-rp-title {
   margin: 0 0 var(--sp-3);
-  font-size: var(--fs-xl);
-  font-weight: 800;
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  letter-spacing: -0.01em;
   color: var(--text-bright);
 }
 .hm-rp-title:not(:first-child) {
@@ -421,78 +643,102 @@
   border: 1px solid var(--line);
   border-radius: var(--r-lg);
 }
-.hm-today {
+
+/* Список ближайших событий с чипом даты */
+.hm-events {
+  display: flex;
+  flex-direction: column;
+}
+.hm-ev {
   display: flex;
   align-items: center;
   gap: var(--sp-3);
+  padding: 10px 0;
 }
-.hm-today-ic {
-  width: 42px;
-  height: 42px;
+.hm-ev + .hm-ev {
+  border-top: 1px solid var(--line);
+}
+.hm-ev-chip {
   flex: none;
-  display: grid;
-  place-items: center;
+  width: 42px;
+  padding: 5px 0 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   border-radius: var(--r-md);
-  background: var(--brand-soft);
-  color: var(--brand);
-}
-.hm-today-name {
-  font-weight: 700;
+  background: var(--surface-2);
   color: var(--text-bright);
 }
-.hm-today-sub {
-  font-size: var(--fs-sm);
+.hm-ev.live .hm-ev-chip {
+  background: var(--brand-soft);
+  color: var(--brand-text);
+}
+.hm-ev-chip b {
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  line-height: 1;
+}
+.hm-ev-chip i {
+  font-style: normal;
+  font-size: 10px;
+  text-transform: uppercase;
   color: var(--text-muted);
 }
-.hm-event-head {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-3);
+.hm-ev.live .hm-ev-chip i {
+  color: var(--brand-text);
 }
-.hm-event-tag {
+.hm-ev-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.hm-ev-title {
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--text-bright);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hm-ev-meta {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hm-ev-side {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+}
+.hm-ev-going {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-size: var(--fs-xs);
   color: var(--text-muted);
 }
-.hm-event-meta {
-  margin-top: var(--sp-3);
-  font-size: var(--fs-sm);
-  color: var(--text-muted);
-}
-.hm-event-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: var(--sp-3);
-}
-.hm-event-going {
-  font-size: var(--fs-sm);
-  color: var(--text-muted);
-}
-.hm-event-join {
-  padding: 8px 18px;
+.hm-ev-join {
+  padding: 4px 11px;
   border-radius: var(--r-sm);
-  background: var(--brand);
+  background: color-mix(in srgb, var(--brand) 62%, var(--offline));
   color: #fff;
-  font-size: var(--fs-sm);
+  font-size: var(--fs-xs);
   font-weight: 700;
-  transition: background 0.14s;
+  transition: background var(--t-base) var(--ease);
 }
-.hm-event-join:hover {
-  background: var(--brand-hover);
+.hm-ev-join:hover {
+  background: var(--brand);
 }
-.hm-rp-head {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  margin-bottom: var(--sp-3);
-  font-size: var(--fs-sm);
-  font-weight: 700;
-  color: var(--text-muted);
-}
+
 .hm-rp-item {
   display: flex;
   align-items: center;
-  gap: var(--sp-2);
+  gap: 6px;
   padding: 6px 0;
 }
 .hm-rp-item-info {
@@ -511,31 +757,26 @@
   font-size: var(--fs-xs);
   color: var(--online);
 }
-.hm-rp-item-sub.voice {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--brand);
-}
-.hm-rp-join {
+/* Действие в строке друга — квадратная иконка-кнопка вместо текстовой «Зайти». */
+.hm-rp-icon {
   flex: none;
-  padding: 5px 12px;
-  border: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
   border-radius: var(--r-sm);
-  background: var(--brand);
-  color: #fff;
-  font-size: var(--fs-xs);
-  font-weight: 700;
-  cursor: pointer;
-  transition: filter 0.14s;
+  background: var(--surface-2);
+  color: var(--text-muted);
+  transition: background var(--t-base) var(--ease), color var(--t-base) var(--ease);
 }
-.hm-rp-join:hover {
-  filter: brightness(1.1);
+.hm-rp-icon:hover {
+  background: var(--surface-3);
+  color: var(--text-bright);
 }
 /* Мы уже в этой комнате: на месте кнопки «Зайти»/«Войти» — спокойная отметка. */
 .hm-rp-here {
   flex: none;
-  padding: 5px 12px;
+  padding: 4px 11px;
   border-radius: var(--r-sm);
   background: color-mix(in srgb, var(--success) 16%, transparent);
   color: var(--success);
@@ -550,30 +791,61 @@
 }
 .hm-rp-link {
   margin-top: var(--sp-2);
-  color: var(--brand);
+  color: var(--brand-text);
   font-size: var(--fs-sm);
   font-weight: 600;
 }
 .hm-rp-link:hover {
   text-decoration: underline;
 }
-/* ===== Карточка «Профиль и статус» (замена «Быстрого доступа») ===== */
+
+/* ===== Карточка профиля: обложка, аватар по центру, статус, «Не беспокоить» ===== */
 .hm-me {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-3);
-}
-.hm-me-top {
-  display: flex;
   align-items: center;
   gap: var(--sp-3);
+  /* Обложка идёт от края до края — внутренние отступы задают дети. */
+  padding: 0 var(--sp-4) var(--sp-4);
+  overflow: hidden;
 }
-.hm-me-id {
-  min-width: 0;
+/* Верх карточки — кнопка «открыть профиль» во всю ширину (обложка от края до края). */
+.hm-me-open {
+  align-self: stretch;
+  width: calc(100% + var(--sp-4) * 2);
+  margin: 0 calc(var(--sp-4) * -1);
+  padding-bottom: var(--sp-3);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  border-radius: var(--r-lg) var(--r-lg) 0 0;
+  transition: background var(--t-base) var(--ease);
+}
+.hm-me-open:hover {
+  background: var(--surface-2);
+}
+.hm-me-open:hover .hm-me-name {
+  color: var(--brand);
+}
+.hm-me-cover {
+  width: 100%;
+  height: 64px;
+  border-radius: var(--r-lg) var(--r-lg) 0 0;
+  background: var(--brand-grad);
+  opacity: 0.85;
+}
+.hm-me-avatar {
+  margin-top: -40px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 4px var(--surface);
 }
 .hm-me-name {
+  margin-top: var(--sp-3);
+  font-size: var(--fs-lg);
   font-weight: 700;
+  transition: color var(--t-base) var(--ease);
   color: var(--text-bright);
+  max-width: 100%;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -607,6 +879,7 @@
 }
 /* Редактор кастомного статуса */
 .hm-me-status {
+  align-self: stretch;
   display: flex;
   align-items: center;
   gap: var(--sp-2);
@@ -649,6 +922,7 @@
 }
 /* Тумблер «Не беспокоить» (глобальный .toggle-switch из index.css) */
 .hm-me-dnd {
+  align-self: stretch;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -668,44 +942,42 @@
 }
 
 /* ===== Заметный ховер интерактивных блоков дашборда =====
-   В тёмной теме фон блоков приходит из оверрайда с высокой специфичностью
-   (:root:not([data-theme='light']) .hm-card…), поэтому обычные `.hm-card:hover`
-   не могут поднять фон. Дублируем ховер с «тёмной» специфичностью и добавляем
-   подъём/тень, чтобы блок под курсором явно выделялся. Непрочитанный диалог
-   исключаем — у него свой брендовый градиент и левый кант. */
-.hm-card,
+   В тёмной теме фон блоков приходит из оверрайда с высокой специфичностью, поэтому
+   обычные `.hm-*:hover` не могут поднять фон. Дублируем ховер с «тёмной»
+   специфичностью и добавляем подъём/тень. Непрочитанный диалог исключаем — у него
+   свой брендовый градиент и левый кант. */
+:root:not([data-theme='light']) .hm-convo,
+:root:not([data-theme='light']) .hm-live-card,
+:root:not([data-theme='light']) .hm-live-empty,
+:root:not([data-theme='light']) .hm-post,
+:root:not([data-theme='light']) .hm-rp-card {
+  background: var(--surface);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.022);
+}
 .hm-convo,
-.hm-comm,
-.hm-disc {
+.hm-live-card,
+.hm-post {
   transition:
     background var(--t-base) var(--ease),
     border-color var(--t-base) var(--ease),
     box-shadow var(--t-base) var(--ease),
     transform var(--t-fast) var(--ease);
 }
-:root:not([data-theme='light']) .hm-card:hover,
 :root:not([data-theme='light']) .hm-convo:not(.unread):hover,
-:root:not([data-theme='light']) .hm-comm:hover,
-:root:not([data-theme='light']) .hm-disc:hover {
+:root:not([data-theme='light']) .hm-live-card:hover,
+:root:not([data-theme='light']) .hm-post:hover {
   background: var(--surface-2);
   border-color: var(--brand-ring);
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.04);
   transform: translateY(-1px);
 }
-
-@media (max-width: 1360px) {
-  .page-center.hm-center {
-    padding-right: var(--sp-8);
-    padding-left: var(--sp-8);
-  }
-  .hm-comm-members,
-  .hm-comm-last {
-    width: 126px;
-  }
+.hm-post:hover,
+.hm-live-card:hover {
+  border-color: var(--line-strong);
 }
 
 @media (max-width: 1200px) {
-  .hm-comm-last {
-    display: none;
+  .page-center.hm-center {
+    padding: var(--sp-6) var(--sp-6) var(--sp-8);
   }
 }

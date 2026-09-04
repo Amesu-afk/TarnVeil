@@ -1,0 +1,226 @@
+/* ===== Модалка «Мой профиль». Префикс mp-. =====
+   Обложка идёт от края до края, поэтому у модалки снимаем боковые отступы,
+   а внутренние задают сами блоки. */
+/* Модалка рендерится в body через портал и не наследует палитру .hm-shell. */
+:root:not([data-theme='light']) .mp-modal {
+  --surface-pop: #1b1b1b;
+  --surface-2: #232323;
+  --surface-inset: #141414;
+  --line: #353535;
+  --text-bright: #e0e3ec;
+}
+.ui-modal.mp-modal {
+  padding: 0 0 var(--sp-5);
+  overflow: hidden;
+}
+.mp-modal .ui-modal-title {
+  padding: var(--sp-4) var(--sp-5) var(--sp-3);
+  margin: 0;
+}
+.mp-cover {
+  height: 84px;
+  background: var(--brand-grad);
+  opacity: 0.85;
+}
+.mp-avatar-wrap {
+  position: relative;
+  display: flex;
+  width: 96px;
+  margin: -48px auto 0;
+}
+.mp-avatar-wrap .ui-avatar {
+  box-shadow: 0 0 0 4px var(--surface-pop);
+}
+.mp-avatar-edit {
+  position: relative;
+  display: flex;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+.mp-avatar-edit:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 5px;
+}
+.mp-avatar-edit:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+.mp-avatar-edit-hint {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border-radius: inherit;
+  background: rgba(0, 0, 0, 0.4);
+  color: #fff;
+  opacity: 0;
+  transition: opacity var(--t-base) var(--ease);
+}
+.mp-avatar-edit:hover .mp-avatar-edit-hint,
+.mp-avatar-edit:focus-visible .mp-avatar-edit-hint {
+  opacity: 1;
+}
+.mp-avatar-message {
+  margin: var(--sp-3) var(--sp-5) 0;
+  color: var(--text-muted);
+  text-align: center;
+  font-size: var(--fs-sm);
+}
+.mp-avatar-message.error {
+  color: var(--danger);
+}
+/* Точка присутствия у аватара — своя, а не из Avatar: там она рассчитана на
+   маленькие размеры и на 96px оказалась бы почти незаметной. */
+.mp-dot {
+  pointer-events: none;
+  position: absolute;
+  right: 2px;
+  bottom: 6px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--online);
+  box-shadow: 0 0 0 4px var(--surface-pop);
+}
+.mp-dot.dnd {
+  background: var(--dnd);
+}
+.mp-name {
+  margin-top: var(--sp-3);
+  padding: 0 var(--sp-5);
+  font-size: var(--fs-2xl);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text-bright);
+  text-align: center;
+  word-break: break-word;
+}
+.mp-line {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+  padding: 2px var(--sp-5) 0;
+}
+.mp-login {
+  font-size: var(--fs-md);
+  color: var(--text-muted);
+  /* Логин выделяют, чтобы отдать другу — у body стоит user-select: none. */
+  user-select: text;
+  cursor: text;
+}
+.mp-presence {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.mp-presence > i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--online);
+}
+.mp-presence.dnd {
+  color: var(--dnd);
+}
+.mp-presence.dnd > i {
+  background: var(--dnd);
+}
+
+.mp-status {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: var(--sp-4) var(--sp-5) 0;
+  padding: 8px 8px 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-inset);
+}
+.mp-status:focus-within {
+  border-color: var(--brand-ring);
+}
+.mp-status > svg {
+  flex: none;
+  color: var(--text-muted);
+}
+.mp-status-text {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-base);
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mp-status-text.empty {
+  color: var(--text-muted);
+}
+.mp-status-input {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: none;
+  outline: none;
+  color: var(--text);
+  font-size: var(--fs-base);
+}
+.mp-status-edit {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-sm);
+  color: var(--text-muted);
+  transition: background var(--t-base) var(--ease), color var(--t-base) var(--ease);
+}
+.mp-status-edit:hover {
+  background: var(--surface-2);
+  color: var(--text-bright);
+}
+
+.mp-block {
+  margin: var(--sp-4) var(--sp-5) 0;
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--line);
+}
+.mp-block-label {
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.mp-bio {
+  margin: 6px 0 0;
+  font-size: var(--fs-base);
+  line-height: 1.5;
+  color: var(--text);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.mp-bio.empty {
+  color: var(--text-muted);
+}
+.mp-joined {
+  margin-top: 6px;
+  font-size: var(--fs-base);
+  color: var(--text);
+}
+
+.mp-edit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  width: calc(100% - var(--sp-5) * 2);
+  margin: var(--sp-5) var(--sp-5) 0;
+  padding: 11px 0;
+  border-radius: var(--r-md);
+  font-size: var(--fs-md);
+  font-weight: 700;
+}

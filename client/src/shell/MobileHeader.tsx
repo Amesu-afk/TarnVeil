@@ -11,17 +11,19 @@ export default function MobileHeader({
   actions,
   large,
 }: {
-  title: ReactNode
+  // Заголовка может не быть вовсе (например, на «Главной»): тогда в шапке остаётся
+  // только ряд действий — иконки нужны на каждом экране, а приветствие нет.
+  title?: ReactNode
   subtitle?: ReactNode
   actions?: ReactNode
   large?: boolean
 }) {
-  const titles = (
+  const titles = title ? (
     <div className="m-header-titles">
       <h1>{title}</h1>
       {subtitle && <p>{subtitle}</p>}
     </div>
-  )
+  ) : null
   const acts = (
     <div className="m-header-actions">
       <LanguageSwitcher compact className="language-switcher--mobile" />

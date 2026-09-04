@@ -1,0 +1,590 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>TarnVeil Product Hunt gallery</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: Inter, "Segoe UI Variable Display", "Segoe UI", Arial, sans-serif;
+      background: #07070c;
+      color: #f7f4ff;
+      font-synthesis: none;
+    }
+
+    * { box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+    body { background: #07070c; }
+
+    .slide {
+      position: relative;
+      display: none;
+      width: 1270px;
+      height: 760px;
+      overflow: hidden;
+      isolation: isolate;
+      background: #08080e;
+    }
+
+    .slide.active { display: block; }
+    .slide::before,
+    .slide::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+    .slide::before {
+      z-index: -3;
+      background: var(--background) center / cover no-repeat;
+      transform: scale(1.015);
+    }
+    .slide::after {
+      z-index: -2;
+      background:
+        radial-gradient(circle at 18% 12%, rgba(125, 80, 255, .22), transparent 34%),
+        linear-gradient(90deg, rgba(5, 5, 10, .95) 0%, rgba(5, 5, 10, .55) 52%, rgba(5, 5, 10, .12) 100%);
+    }
+
+    .ribbons { --background: url("./bg-ribbons.png"); }
+    .waves { --background: url("./bg-waves.png"); }
+
+    .grain {
+      position: absolute;
+      inset: 0;
+      z-index: 10;
+      pointer-events: none;
+      opacity: .065;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.42'/%3E%3C/svg%3E");
+      mix-blend-mode: soft-light;
+    }
+
+    .brand {
+      position: absolute;
+      left: 58px;
+      top: 42px;
+      display: flex;
+      align-items: center;
+      gap: 13px;
+      z-index: 5;
+      font-size: 24px;
+      font-weight: 760;
+      letter-spacing: -.5px;
+    }
+    .brand img { width: 46px; height: 46px; filter: drop-shadow(0 8px 20px rgba(126, 78, 255, .42)); }
+    .brand .beta {
+      margin-left: 5px;
+      padding: 7px 10px;
+      border: 1px solid rgba(191, 168, 255, .28);
+      border-radius: 999px;
+      color: #cdbfff;
+      background: rgba(118, 72, 238, .13);
+      font-size: 11px;
+      letter-spacing: 1.6px;
+      text-transform: uppercase;
+    }
+
+    .copy {
+      position: absolute;
+      left: 62px;
+      top: 154px;
+      width: 500px;
+      z-index: 4;
+    }
+    .eyebrow {
+      margin: 0 0 18px;
+      color: #b7a3ff;
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: 2.3px;
+      text-transform: uppercase;
+    }
+    h1 {
+      margin: 0;
+      max-width: 610px;
+      font-size: 62px;
+      line-height: .99;
+      letter-spacing: -3.7px;
+      font-weight: 790;
+      text-wrap: balance;
+    }
+    h1 .accent {
+      color: #9d7cff;
+      text-shadow: 0 0 34px rgba(127, 78, 255, .38);
+    }
+    .lede {
+      margin: 26px 0 0;
+      max-width: 500px;
+      color: #c5c0d3;
+      font-size: 20px;
+      line-height: 1.5;
+      letter-spacing: -.2px;
+    }
+    .pills { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 29px; }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 14px;
+      border: 1px solid rgba(205, 193, 255, .17);
+      border-radius: 999px;
+      color: #eee9ff;
+      background: rgba(22, 20, 31, .65);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,.04);
+      backdrop-filter: blur(14px);
+      font-size: 13px;
+      font-weight: 680;
+    }
+    .pill::before {
+      content: "";
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #8b66ff;
+      box-shadow: 0 0 12px #8b66ff;
+    }
+
+    .screen {
+      position: absolute;
+      overflow: hidden;
+      border: 1px solid rgba(221, 213, 255, .18);
+      border-radius: 20px;
+      background: #111117;
+      box-shadow:
+        0 34px 90px rgba(0, 0, 0, .58),
+        0 0 0 8px rgba(15, 13, 23, .52),
+        0 0 70px rgba(102, 58, 255, .14);
+    }
+    .screen::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: 2;
+      pointer-events: none;
+      box-shadow: inset 0 1px 0 rgba(255,255,255,.08);
+      border-radius: inherit;
+    }
+    .screen img { display: block; width: 100%; height: 100%; object-fit: cover; }
+    .browser-top {
+      position: absolute;
+      inset: 0 0 auto 0;
+      height: 24px;
+      z-index: 3;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding-left: 12px;
+      background: linear-gradient(180deg, rgba(31, 28, 42, .98), rgba(20, 18, 29, .94));
+      border-bottom: 1px solid rgba(255,255,255,.055);
+    }
+    .browser-top i { width: 6px; height: 6px; border-radius: 50%; background: #4c4858; }
+    .browser-top i:first-child { background: #f55f72; }
+    .browser-top i:nth-child(2) { background: #f3b546; }
+    .browser-top i:nth-child(3) { background: #35cb75; }
+
+    .phone {
+      position: absolute;
+      overflow: hidden;
+      border: 7px solid #17151f;
+      border-radius: 31px;
+      background: #0f0f15;
+      box-shadow: 0 36px 75px rgba(0,0,0,.64), 0 0 0 1px rgba(255,255,255,.17), 0 0 50px rgba(115,72,255,.19);
+    }
+    .phone::before {
+      content: "";
+      position: absolute;
+      z-index: 3;
+      left: 50%;
+      top: 8px;
+      width: 44px;
+      height: 11px;
+      border-radius: 999px;
+      background: #08080c;
+      transform: translateX(-50%);
+    }
+    .phone img { display: block; width: 100%; height: 100%; object-fit: cover; }
+
+    .hero .copy { width: 510px; }
+    .hero h1 { font-size: 67px; }
+    .hero .screen {
+      left: 574px;
+      top: 172px;
+      width: 730px;
+      height: 456px;
+      transform: rotate(-1.8deg);
+    }
+    .hero .screen img { object-position: center top; padding-top: 24px; }
+    .hero .phone {
+      left: 1042px;
+      top: 272px;
+      width: 188px;
+      height: 407px;
+      transform: rotate(2.2deg);
+      z-index: 4;
+    }
+
+    .feature::after {
+      background:
+        radial-gradient(circle at 12% 18%, rgba(128, 84, 255, .23), transparent 33%),
+        linear-gradient(90deg, rgba(6, 6, 11, .95) 0%, rgba(6, 6, 11, .76) 43%, rgba(6, 6, 11, .18) 100%);
+    }
+    .feature .copy { top: 176px; width: 430px; }
+    .feature h1 { font-size: 57px; line-height: 1.02; }
+    .feature .lede { max-width: 410px; font-size: 19px; }
+    .feature .screen.primary {
+      left: 516px;
+      top: 141px;
+      width: 720px;
+      height: 493px;
+    }
+    .feature .screen.primary img { padding-top: 24px; object-position: center top; }
+    .feature .phone.overlay {
+      left: 1023px;
+      top: 302px;
+      width: 184px;
+      height: 398px;
+      z-index: 4;
+      transform: rotate(1.4deg);
+    }
+
+    .voice .copy,
+    .audio .copy { width: 408px; }
+    .voice .screen.primary { left: 487px; top: 155px; width: 745px; height: 470px; }
+    .voice .screen.secondary {
+      left: 824px;
+      top: 394px;
+      width: 410px;
+      height: 210px;
+      z-index: 4;
+      border-radius: 15px;
+      transform: rotate(1deg);
+    }
+    .voice .screen.secondary img { object-fit: contain; object-position: center; }
+    .voice .signal {
+      position: absolute;
+      z-index: 6;
+      left: 446px;
+      top: 588px;
+      display: flex;
+      align-items: flex-end;
+      gap: 4px;
+      height: 32px;
+      padding: 7px 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(159,127,255,.28);
+      background: rgba(12, 11, 18, .84);
+      box-shadow: 0 12px 30px rgba(0,0,0,.42);
+    }
+    .voice .signal i { width: 3px; border-radius: 99px; background: #9c7bff; }
+    .voice .signal i:nth-child(1) { height: 7px; }
+    .voice .signal i:nth-child(2) { height: 14px; }
+    .voice .signal i:nth-child(3) { height: 20px; }
+    .voice .signal i:nth-child(4) { height: 11px; }
+    .voice .signal i:nth-child(5) { height: 17px; }
+
+    .audio .screen.primary { left: 544px; top: 206px; width: 676px; height: 344px; }
+    .audio .screen.primary img { object-fit: contain; object-position: center; }
+    .audio .fact-card {
+      position: absolute;
+      left: 72px;
+      bottom: 60px;
+      width: 392px;
+      padding: 18px 20px;
+      border: 1px solid rgba(210, 199, 255, .18);
+      border-radius: 18px;
+      background: rgba(20, 18, 30, .73);
+      backdrop-filter: blur(18px);
+      box-shadow: 0 20px 45px rgba(0,0,0,.3);
+      color: #dcd7e9;
+      font-size: 14px;
+      line-height: 1.55;
+    }
+    .audio .fact-card strong { display: block; margin-bottom: 4px; color: #fff; font-size: 15px; }
+
+    .devices::after {
+      background:
+        radial-gradient(circle at 72% 24%, rgba(141, 91, 255, .18), transparent 28%),
+        linear-gradient(90deg, rgba(6, 6, 11, .94) 0%, rgba(6, 6, 11, .55) 48%, rgba(6, 6, 11, .18) 100%);
+    }
+    .devices .copy { top: 169px; width: 438px; }
+    .devices h1 { font-size: 58px; }
+    .devices .screen {
+      left: 486px;
+      top: 164px;
+      width: 750px;
+      height: 468px;
+      transform: rotate(-1.2deg);
+    }
+    .devices .screen img { padding-top: 24px; object-position: center top; }
+    .devices .phone {
+      left: 906px;
+      top: 124px;
+      width: 226px;
+      height: 490px;
+      z-index: 5;
+      transform: rotate(1.8deg);
+    }
+    .devices .availability {
+      position: absolute;
+      left: 63px;
+      bottom: 63px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: #aaa4b8;
+      font-size: 13px;
+    }
+    .devices .availability b { color: #dcd6ea; }
+
+    .language::after {
+      background:
+        radial-gradient(circle at 20% 18%, rgba(135, 85, 255, .22), transparent 37%),
+        linear-gradient(90deg, rgba(6, 6, 11, .96) 0%, rgba(6, 6, 11, .69) 47%, rgba(6, 6, 11, .2) 100%);
+    }
+    .language .copy { top: 171px; width: 470px; }
+    .language h1 { font-size: 58px; }
+    .language .screen {
+      left: 603px;
+      top: 140px;
+      width: 590px;
+      height: 512px;
+      padding: 18px;
+      background: rgba(14, 13, 20, .82);
+    }
+    .language .screen img { object-fit: contain; object-position: center; border-radius: 12px; }
+    .language .privacy-note {
+      position: absolute;
+      left: 64px;
+      bottom: 61px;
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      padding: 15px 18px;
+      border-radius: 14px;
+      border: 1px solid rgba(205, 193, 255, .18);
+      background: rgba(22, 20, 31, .7);
+      box-shadow: 0 18px 46px rgba(0, 0, 0, .3), inset 0 1px 0 rgba(255,255,255,.06);
+      color: #eee9ff;
+      font-size: 15px;
+      font-weight: 760;
+    }
+    .language .privacy-note span { color: #9d7cff; font-size: 19px; }
+
+    .guest::after {
+      background:
+        radial-gradient(circle at 72% 42%, rgba(139, 92, 246, .28), transparent 32%),
+        linear-gradient(90deg, rgba(6, 6, 11, .97) 0%, rgba(6, 6, 11, .72) 47%, rgba(6, 6, 11, .2) 100%);
+    }
+    .guest .copy { top: 170px; width: 450px; }
+    .guest h1 { font-size: 59px; }
+    .guest .lede { max-width: 440px; }
+    .guest .screen.login-page {
+      left: 486px;
+      top: 141px;
+      width: 738px;
+      height: 415px;
+      transform: rotate(-1deg);
+    }
+    .guest .screen.login-page img { object-fit: cover; object-position: center; }
+    .guest .screen.login-card {
+      left: 897px;
+      top: 211px;
+      z-index: 6;
+      width: 300px;
+      height: 500px;
+      border-radius: 17px;
+      transform: rotate(1.2deg);
+      box-shadow:
+        0 32px 74px rgba(0, 0, 0, .68),
+        0 0 0 7px rgba(14, 12, 22, .7),
+        0 0 58px rgba(117, 70, 255, .24);
+    }
+    .guest .screen.login-card img { object-fit: cover; object-position: center top; }
+    .guest .forgot-fix {
+      position: absolute;
+      z-index: 8;
+      left: 897px;
+      top: 476px;
+      display: grid;
+      place-items: center;
+      width: 300px;
+      height: 31px;
+      color: #9c96ac;
+      background: #111112;
+      font-size: 11px;
+      transform: rotate(1.2deg);
+    }
+    .guest .live-badge {
+      position: absolute;
+      z-index: 8;
+      left: 742px;
+      top: 580px;
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      padding: 11px 14px;
+      border: 1px solid rgba(203, 188, 255, .2);
+      border-radius: 999px;
+      color: #d8cefa;
+      background: rgba(16, 14, 24, .88);
+      box-shadow: 0 15px 35px rgba(0,0,0,.42);
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: .7px;
+      text-transform: uppercase;
+    }
+    .guest .live-badge::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #8d68ff; box-shadow: 0 0 12px #8d68ff; }
+
+    .slide-number {
+      position: absolute;
+      right: 34px;
+      bottom: 28px;
+      z-index: 8;
+      color: rgba(236, 230, 255, .46);
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 1.8px;
+    }
+
+    .thumbnail {
+      display: none;
+      position: relative;
+      width: 240px;
+      height: 240px;
+      overflow: hidden;
+      isolation: isolate;
+      background: #100a24 url("./bg-square.png") center / cover no-repeat;
+    }
+    .thumbnail.active { display: grid; place-items: center; }
+    .thumbnail::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      background: radial-gradient(circle at 50% 48%, transparent 20%, rgba(4,3,9,.2) 62%, rgba(4,3,9,.6) 100%);
+    }
+    .thumbnail .mark {
+      position: relative;
+      display: grid;
+      place-items: center;
+      width: 146px;
+      height: 146px;
+      border: 1px solid rgba(229,220,255,.22);
+      border-radius: 43px;
+      background: linear-gradient(145deg, rgba(28, 21, 54, .88), rgba(15, 11, 30, .74));
+      box-shadow: 0 28px 55px rgba(0,0,0,.48), inset 0 1px 0 rgba(255,255,255,.1), 0 0 42px rgba(132,80,255,.32);
+      backdrop-filter: blur(14px);
+    }
+    .thumbnail .mark img { width: 112px; height: 112px; filter: drop-shadow(0 12px 18px rgba(70,34,159,.45)); }
+  </style>
+</head>
+<body>
+  <section class="slide hero ribbons" data-slide="01-hero">
+    <div class="brand"><img src="../../client/src/assets/logo-ghost.svg" alt="" /><span>TarnVeil</span><span class="beta">Early beta</span></div>
+    <div class="copy">
+      <p class="eyebrow">Messaging · Communities · Calls</p>
+      <h1>Stay connected, <span class="accent">without the noise.</span></h1>
+      <p class="lede">Messages, communities, voice rooms and video calls — together in one calm place. Start as a guest, no sign-up required.</p>
+      <div class="pills"><span class="pill">Guest access</span><span class="pill">Web</span><span class="pill">Windows</span><span class="pill">Android</span><span class="pill">RU / EN</span></div>
+    </div>
+    <div class="screen"><div class="browser-top"><i></i><i></i><i></i></div><img src="./source-en/voice-en.png" alt="" /></div>
+    <div class="phone"><img src="./source-en/mobile-en.png" alt="" /></div>
+    <div class="slide-number">01 / 07</div><div class="grain"></div>
+  </section>
+
+  <section class="slide feature communities waves" data-slide="02-communities">
+    <div class="brand"><img src="../../client/src/assets/logo-ghost.svg" alt="" /><span>TarnVeil</span></div>
+    <div class="copy">
+      <p class="eyebrow">Spaces with structure</p>
+      <h1>Communities that feel <span class="accent">alive.</span></h1>
+      <p class="lede">Keep discussions, people and voice rooms together — without turning every conversation into a noisy feed.</p>
+      <div class="pills"><span class="pill">Discussions</span><span class="pill">Voice rooms</span><span class="pill">Moderation</span></div>
+    </div>
+    <div class="screen primary"><div class="browser-top"><i></i><i></i><i></i></div><img src="./source-en/discussion-en.png" alt="" /></div>
+    <div class="phone overlay"><img src="./source-en/mobile-en.png" alt="" /></div>
+    <div class="slide-number">02 / 07</div><div class="grain"></div>
+  </section>
+
+  <section class="slide feature voice waves" data-slide="03-voice">
+    <div class="brand"><img src="../../client/src/assets/logo-ghost.svg" alt="" /><span>TarnVeil</span></div>
+    <div class="copy">
+      <p class="eyebrow">Voice without friction</p>
+      <h1>Talk naturally. <span class="accent">Hear clearly.</span></h1>
+      <p class="lede">Jump into voice rooms, host meetings and use spatial audio when the conversation needs more presence.</p>
+      <div class="pills"><span class="pill">Voice rooms</span><span class="pill">Meetings</span><span class="pill">Spatial audio</span></div>
+    </div>
+    <div class="screen primary"><div class="browser-top"><i></i><i></i><i></i></div><img src="./source-en/voice-en.png" alt="" /></div>
+    <div class="screen secondary"><img src="./source-en/settings-voice-en-focus.png" alt="" /></div>
+    <div class="signal"><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="slide-number">03 / 07</div><div class="grain"></div>
+  </section>
+
+  <section class="slide feature audio ribbons" data-slide="04-smart-audio">
+    <div class="brand"><img src="../../client/src/assets/logo-ghost.svg" alt="" /><span>TarnVeil</span></div>
+    <div class="copy">
+      <p class="eyebrow">Smart audio, built in</p>
+      <h1>Less background. <span class="accent">More voice.</span></h1>
+      <p class="lede">Built-in noise suppression helps reduce constant noise, distant background speech, keyboard and mouse sounds.</p>
+      <div class="pills"><span class="pill">Four levels</span><span class="pill">Echo control</span><span class="pill">Auto gain</span></div>
+    </div>
+    <div class="fact-card"><strong>Choose the processing you need</strong>From a light standard mode to stronger suppression for difficult rooms.</div>
+    <div class="screen primary"><img src="./source-en/settings-voice-en-focus.png" alt="" /></div>
+    <div class="slide-number">04 / 07</div><div class="grain"></div>
+  </section>
+
+  <section class="slide devices waves" data-slide="05-devices">
+    <div class="brand"><img src="../../client/src/assets/logo-ghost.svg" alt="" /><span>TarnVeil</span></div>
+    <div class="copy">
+      <p class="eyebrow">One place, every screen</p>
+      <h1>Made for desktop. <span class="accent">Ready on mobile.</span></h1>
+      <p class="lede">Move from a quick message to a shared community without changing apps or losing the thread.</p>
+      <div class="pills"><span class="pill">Responsive web</span><span class="pill">Desktop app</span><span class="pill">Android app</span></div>
+    </div>
+    <div class="screen"><div class="browser-top"><i></i><i></i><i></i></div><img src="./source-en/voice-en.png" alt="" /></div>
+    <div class="phone"><img src="./source-en/mobile-en.png" alt="" /></div>
+    <div class="availability"><b>Available now</b><span>in the browser, for Windows and Android</span></div>
+    <div class="slide-number">05 / 07</div><div class="grain"></div>
+  </section>
+
+  <section class="slide guest waves" data-slide="06-guest">
+    <div class="brand"><img src="../../client/src/assets/logo-ghost.svg" alt="" /><span>TarnVeil</span><span class="beta">Instant access</span></div>
+    <div class="copy">
+      <p class="eyebrow">Try before you sign up</p>
+      <h1>One click. <span class="accent">You're in.</span></h1>
+      <p class="lede">Open TarnVeil in the browser and explore as a guest — no email, no registration and no setup.</p>
+      <div class="pills"><span class="pill">No email</span><span class="pill">No password</span><span class="pill">Keep it later</span></div>
+    </div>
+    <div class="screen login-page"><div class="browser-top"><i></i><i></i><i></i></div><img src="./source-en/guest-page-en-live.png" alt="Live English TarnVeil login page" /></div>
+    <div class="screen login-card"><img src="./source-en/guest-card-en-live.png" alt="Live TarnVeil guest-entry card" /></div>
+    <div class="forgot-fix">Forgot password?</div>
+    <div class="live-badge">Real web interface</div>
+    <div class="slide-number">06 / 07</div><div class="grain"></div>
+  </section>
+
+  <section class="slide language ribbons" data-slide="07-language">
+    <div class="brand"><img src="../../client/src/assets/logo-ghost.svg" alt="" /><span>TarnVeil</span><span class="beta">RU / EN</span></div>
+    <div class="copy">
+      <p class="eyebrow">Language without friction</p>
+      <h1>English or Russian. <span class="accent">Stay in the conversation.</span></h1>
+      <p class="lede">Switch the complete interface between English and Russian, then translate incoming messages on your device.</p>
+      <div class="pills"><span class="pill">English UI</span><span class="pill">Russian UI</span><span class="pill">Message translation</span></div>
+    </div>
+    <div class="privacy-note"><span>⌁</span> Translation runs locally on your device</div>
+    <div class="screen"><img src="./source-en/language-en-crop.png" alt="" /></div>
+    <div class="slide-number">07 / 07</div><div class="grain"></div>
+  </section>
+
+  <section class="thumbnail" data-slide="thumbnail">
+    <div class="mark"><img src="../../client/src/assets/logo-ghost.svg" alt="TarnVeil" /></div>
+    <div class="grain"></div>
+  </section>
+
+  <script>
+    const requested = new URLSearchParams(location.search).get('slide') || '01-hero'
+    const selected = document.querySelector(`[data-slide="${requested}"]`) || document.querySelector('[data-slide="01-hero"]')
+    selected.classList.add('active')
+    document.documentElement.dataset.ready = 'true'
+  </script>
+</body>
+</html>

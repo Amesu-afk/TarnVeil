@@ -35,7 +35,9 @@
   z-index: 31;
 }
 :root:not([data-theme='light']) .topnav {
-  background: rgba(16, 16, 16, 0.94);
+  /* Цвет — из токена (--bg-topnav), а не хардкодом: панель должна ехать вместе с
+     остальной шкалой поверхностей. Полупрозрачность оставляем ради blur под панелью. */
+  background: color-mix(in srgb, var(--bg-topnav) 94%, transparent);
   box-shadow: 0 10px 34px rgba(0, 0, 0, 0.4);
   backdrop-filter: blur(18px);
 }
@@ -164,8 +166,6 @@ button:is(
   .primary,
   .gdm-create-actions > button,
   .user-menu-save,
-  .hm-event-join,
-  .hm-rp-join,
   .fr-add-btn,
   .fr-btn-primary,
   .ms-new-btn,
@@ -200,8 +200,6 @@ button:is(
   .primary,
   .gdm-create-actions > button,
   .user-menu-save,
-  .hm-event-join,
-  .hm-rp-join,
   .fr-add-btn,
   .fr-btn-primary,
   .ms-new-btn,
@@ -236,8 +234,6 @@ button:is(
   .primary,
   .gdm-create-actions > button,
   .user-menu-save,
-  .hm-event-join,
-  .hm-rp-join,
   .fr-add-btn,
   .fr-btn-primary,
   .ms-new-btn,
@@ -525,7 +521,7 @@ button:is(
   border-radius: var(--r-pill);
   color: var(--text-muted);
   font-size: 11px;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: 0.035em;
 }
 .language-switcher button:hover {
@@ -556,7 +552,7 @@ button:is(
   background: var(--surface-inset);
   color: var(--brand);
   font-size: 11px;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: 0.035em;
 }
 .language-switcher-compact:hover,
@@ -839,9 +835,16 @@ button:is(
   justify-content: center;
   flex: none;
   color: #fff;
+  /* Буква белая на цветном кружке. На светлых оттенках (жёлтый, салатовый) белого
+     контраста мало — мягкая тень возвращает читаемость, не делая букву тёмной. */
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.32);
   font-weight: 700;
   line-height: 1;
   user-select: none;
+}
+/* Под картинкой тени быть не должно — она бы легла на фото. */
+.ui-avatar:has(img) {
+  text-shadow: none;
 }
 .ui-avatar img {
   width: 100%;
@@ -985,7 +988,7 @@ button:is(
   margin-top: 14px;
   color: var(--text-bright);
   font-size: 22px;
-  font-weight: 800;
+  font-weight: 700;
   /* Выделение возвращаем явно: в index.css у body стоит user-select: none, и без этой
      строки имя из профиля нельзя ни выделить, ни скопировать. */
   user-select: text;
@@ -1152,7 +1155,7 @@ button:is(
    Чистый fade (без transform) — не ломает position:fixed и не обрезается overflow'ом. */
 .page-fade {
   height: 100%;
-  animation: pageFade 0.22s var(--ease);
+  animation: pageFade var(--t-slow) var(--ease);
 }
 @keyframes pageFade {
   from {
@@ -1177,12 +1180,16 @@ button:is(
 .page-3col.no-left.no-right {
   grid-template-columns: minmax(0, 1fr);
 }
+/* Боковые колонки — «панели»: на ступень темнее центра (см. шкалу в index.css).
+   Раньше фон у них не задавался вовсе, и три зоны экрана сливались в одну плоскость. */
 .page-sidebar {
+  background: var(--bg-rail);
   border-right: 1px solid var(--line);
   padding: var(--sp-5);
   overflow-y: auto;
 }
 .page-right {
+  background: var(--bg-rail);
   border-left: 1px solid var(--line);
   padding: var(--sp-5);
   overflow-y: auto;
@@ -1242,29 +1249,38 @@ button:is(
 }
 /* Только узкий ДЕСКТОП (769–1080px): на мобилке (≤768) своя оболочка, не трогаем. */
 @media (min-width: 769px) and (max-width: 1080px) {
+  /* Не в правом верхнем углу, а «язычком» посередине правого края. В углу кнопка
+     садилась на строку заголовка первой секции и перекрывала её правую ссылку
+     («Все голосовые» на Главной); по вертикали там всегда что-то право-выровненное.
+     На середине края она ничего не закрывает, а форма ручки прямо говорит, что
+     справа выезжает панель. */
   .page-right-toggle {
     display: grid;
     place-items: center;
     position: absolute;
-    top: var(--sp-8);
-    right: calc(var(--sp-8) - 1px);
+    top: 50%;
+    right: 0;
+    transform: translateY(-50%);
     /* Навбар со своими меню находится выше контента (z-index: 31). Если оставить
        здесь 50, гамбургер пробивает открытое меню профиля на узком десктопе. */
     z-index: 30;
-    width: 38px;
-    height: 38px;
-    border-radius: var(--r-sm);
+    width: 24px;
+    height: 64px;
+    border-radius: var(--r-md) 0 0 var(--r-md);
     background: var(--surface-2);
-    /*border: 1px solid var(--line-strong);*/
     color: var(--text-bright);
     box-shadow: var(--sh-md);
-    transition: background 0.14s, transform 0.08s;
+    transition: background 0.14s, right 0.18s var(--ease);
+  }
+  /* Панель открыта — язычок переезжает к её левому краю, иначе оказался бы под ней. */
+  .page-3col.right-open .page-right-toggle {
+    right: min(var(--rightpanel-w), 86vw);
   }
   .page-right-toggle:hover {
     background: var(--surface-3);
   }
   .page-right-toggle:active {
-    transform: scale(0.94);
+    background: var(--surface-3);
   }
   /* Раскрытая панель — оверлей справа поверх контента (в сетке она display:none). */
   .page-right.open {
@@ -1355,7 +1371,7 @@ button:is(
 }
 .page-stub h1 {
   font-size: var(--fs-3xl);
-  font-weight: 800;
+  font-weight: 700;
   color: var(--text-bright);
   margin-bottom: var(--sp-2);
 }
@@ -1993,7 +2009,7 @@ button:is(
 }
 .incall-name {
   font-size: var(--fs-xl);
-  font-weight: 800;
+  font-weight: 700;
   color: var(--text-bright);
 }
 .incall-actions {
@@ -2682,6 +2698,28 @@ button:is(
   background: transparent;
   outline: none;
   font-family: inherit;
+}
+/* «О себе» — многострочное поле: ячейка обычная, но растёт по содержимому. */
+.prof-m-cell-stack {
+  align-items: start;
+}
+.prof-m-cell-area {
+  grid-column: 1 / -1;
+  width: 100%;
+  min-width: 0;
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  outline: none;
+  resize: vertical;
+  font-family: inherit;
+  font-size: var(--fs-base);
+  line-height: 1.45;
+  color: var(--text-bright);
+}
+.prof-m-cell-area::placeholder {
+  color: var(--text-muted);
 }
 .prof-m-cell-act {
   grid-column: 2;

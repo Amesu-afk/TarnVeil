@@ -155,6 +155,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
   const translation = useTranslationSettings()
 
   const [nick, setNick] = useState(user.displayName || '')
+  const [bio, setBio] = useState(user.bio || '')
   const [profileBusy, setProfileBusy] = useState(false)
   const [statusDraft, setStatusDraft] = useState(() => statusOf(user.id) || '')
   const [msg, setMsg] = useState('')
@@ -372,8 +373,9 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
   // перезаписывало статус, которого никто не трогал. Прежние saveNick/saveStatus
   // обслуживали кнопки у каждого поля в широкой раскладке и ушли вместе с ней.
   const nickChanged = nick.trim() !== (user.displayName || '')
+  const bioChanged = bio.trim() !== (user.bio || '')
   const statusChanged = statusDraft.trim() !== (statusOf(user.id) || '')
-  const profileDirty = nickChanged || statusChanged
+  const profileDirty = nickChanged || bioChanged || statusChanged
 
   async function saveProfile() {
     if (!profileDirty || profileBusy) return
@@ -382,6 +384,10 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
     try {
       if (nickChanged) {
         const d = await api.changeDisplayName(nick.trim(), token)
+        onUserUpdate(d.user)
+      }
+      if (bioChanged) {
+        const d = await api.changeBio(bio.trim(), token)
         onUserUpdate(d.user)
       }
       if (statusChanged) await setStatus(statusDraft.trim())
@@ -1024,6 +1030,20 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                   >
                     <Icon name={loginCopied ? 'check' : 'copy'} size={18} />
                   </button>
+                </div>
+                <div className="prof-m-cell prof-m-cell-stack">
+                  <label className="prof-m-cell-label" htmlFor="prof-m-bio">
+                    О себе
+                  </label>
+                  <textarea
+                    id="prof-m-bio"
+                    className="prof-m-cell-area"
+                    value={bio}
+                    onChange={(e) => setBio(e.target.value)}
+                    placeholder="Пара строк о себе — их видно в карточке профиля"
+                    maxLength={300}
+                    rows={3}
+                  />
                 </div>
               </section>
 

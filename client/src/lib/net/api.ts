@@ -356,6 +356,9 @@ export const api = {
 
   searchContent: (q: string, token: string) => request(`/search?q=${encodeURIComponent(q)}`, {}, token),
 
+  changeBio: (bio: string, token: string) =>
+    request('/auth/bio', { method: 'POST', body: JSON.stringify({ bio }) }, token),
+
   createServer: (name: string, token: string) =>
     request('/servers', { method: 'POST', body: JSON.stringify({ name }) }, token),
 

@@ -437,7 +437,7 @@
 }
 .ms-side-title {
   font-size: var(--fs-xl);
-  font-weight: 800;
+  font-weight: 700;
   color: var(--text-bright);
 }
 .ms-new-btn {
@@ -629,7 +629,7 @@
   color: var(--text-bright);
 }
 .ms-row.unread .ms-row-name {
-  font-weight: 800;
+  font-weight: 700;
 }
 .ms-row-star {
   flex: none;
@@ -791,7 +791,7 @@
 /* --- Список: центр --- */
 .ms-head h1 {
   font-size: var(--fs-2xl);
-  font-weight: 800;
+  font-weight: 700;
   color: var(--text-bright);
 }
 .ms-search {
@@ -1108,7 +1108,7 @@ button.ms-empty-action:hover {
 .ms-rp-title {
   margin-bottom: var(--sp-4);
   font-size: var(--fs-lg);
-  font-weight: 800;
+  font-weight: 700;
   color: var(--text-bright);
 }
 .ms-rp-card {
@@ -1136,7 +1136,7 @@ button.ms-empty-action:hover {
 .ms-rp-stat b {
   display: block;
   font-size: var(--fs-2xl);
-  font-weight: 800;
+  font-weight: 700;
   color: var(--text-bright);
   line-height: 1.1;
 }

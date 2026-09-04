@@ -30,7 +30,7 @@
 /* --- Приветствие --- */
 .wc-greet h1 {
   font-size: 44px;
-  font-weight: 800;
+  font-weight: 700;
   line-height: 1.08;
   letter-spacing: -0.02em;
   color: var(--text-bright);

@@ -1000,10 +1000,13 @@ export default function AdminPage() {
 
                       {/* Медленное: диск, хранилища и бэкапы — им хватает строчки */}
                       <div className="adm-sys-grid">
+                        {/* Процент занятого считаем как df: от того, что реально можно занять.
+                            Часть блоков (обычно 5 %) зарезервирована под root и не входит ни в
+                            used, ни в free — деление на total занижало бы полосу против df. */}
                         {sys.disk && (
                           <SysGauge
                             label="Диск"
-                            percent={(sys.disk.used / Math.max(1, sys.disk.total)) * 100}
+                            percent={(sys.disk.used / Math.max(1, sys.disk.used + sys.disk.free)) * 100}
                             value={`${formatSize(sys.disk.used)} из ${formatSize(sys.disk.total)}`}
                             sub={`свободно ${formatSize(sys.disk.free)}`}
                           />

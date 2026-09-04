@@ -4,27 +4,38 @@
   box-sizing: border-box;
 }
 
+/* Тёмная тема: поверхности разведены по яркости, а не свалены в один почти чёрный.
+   Шкала: панели → центральный фон → карточка → ховер → граница. Раньше карточка
+   (#1e1e1e) отличалась от фона (#181818) на три единицы, поэтому глубины не читалось,
+   а всё вместе выглядело мрачным. */
 :root {
-  --bg-rail: #101010;
-  --bg-channels: #141414;
-  --bg-main: #181818;
-  --bg-input: #222222;
-  --card: #1e1e1e;
-  --card-hover: #262626;
-  --border: rgba(255, 255, 255, 0.1);
-  --text: #c6ccdc;
-  --text-muted: #8992aa;
+  --bg-rail: #121215; /* верхняя панель и боковые колонки */
+  --bg-channels: #121215;
+  --bg-main: #171719; /* центральный фон */
+  --bg-input: #202025;
+  --card: #1c1c21; /* карточки */
+  --card-hover: #24242a; /* карточки при наведении */
+  /* Граница светлее самих блоков: на тёмных карточках рамка — единственное, что
+     держит форму, поэтому её не опускаем вместе с фоном. */
+  --border: #3c3c46;
+  --text: #d2d6e2;
+  --text-muted: #a9a9b7;
   --text-bright: #eef2ff;
   --accent: #6b4ed6;
   --accent-hover: #5f42c8;
   --accent-soft: rgba(107, 78, 214, 0.12);
-  --active: #2c2c2c;
+  --active: #24242a;
   --danger: #f0436a;
   --online: #2dd46f;
 }
 
 body {
-  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  /* Шрифт системный, без веб-загрузки (приложение должно читаться и офлайн).
+     Segoe UI Variable Text — современная «мягкая» версия Segoe в Windows 11:
+     ровнее ритм и приятнее на длинных строках; дальше обычные системные фолбэки. */
+  font-family: 'Segoe UI Variable Text', system-ui, 'Segoe UI', Roboto, -apple-system, 'Helvetica Neue', Arial,
+    sans-serif;
+  font-optical-sizing: auto;
   background: var(--bg-main);
   color: var(--text);
   /* 100dvh (динамическая высота вьюпорта) — иначе на мобилке 100vh считается по
@@ -36,6 +47,7 @@ body {
   height: 100dvh;
   overflow: hidden;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   user-select: none;
 }
 

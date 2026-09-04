@@ -12,13 +12,14 @@
    ============================================================ */
 :root {
   /* --- Поверхности (доп. слои поверх существующих bg/card) --- */
-  --bg-app: #181818; /* фон страницы под оболочкой */
-  --bg-topnav: #101010; /* верхняя панель навигации */
-  --surface: var(--card); /* карточка (= #1e1e1e) */
-  --surface-2: #262626; /* ховер карточки / поле ввода */
-  --surface-3: #333333; /* выбранное / активное */
-  --surface-inset: #141414; /* «утопленные» поля (поиск) */
-  --surface-pop: #1e1e1e; /* фон модалок и поповеров (меню, дропдауны) */
+  /* Продолжение шкалы из index.css: те же ступени, ни одной «на глаз». */
+  --bg-app: var(--bg-main); /* фон страницы под оболочкой */
+  --bg-topnav: var(--bg-rail); /* верхняя панель навигации */
+  --surface: var(--card); /* карточка */
+  --surface-2: var(--card-hover); /* ховер карточки / поле ввода */
+  --surface-3: #2e2e35; /* выбранное / активное */
+  --surface-inset: #141417; /* «утопленные» поля (поиск) */
+  --surface-pop: #1f1f24; /* фон модалок и поповеров (меню, дропдауны) */
 
   /* --- Линии / разделители --- */
   --line: var(--border);
@@ -35,12 +36,27 @@
   --brand-bg-tint-soft: rgba(107, 78, 214, 0.055);
   --brand-bg-glow-light: rgba(107, 78, 214, 0.08);
   --brand-bg-tint-light: rgba(107, 78, 214, 0.045);
-  --brand-grad: linear-gradient(180deg, #7356de 0%, #6b4ed6 52%, #593cc4 100%);
-  --brand-grad-hover: linear-gradient(180deg, #795ce4 0%, #7154dc 52%, #5f42ca 100%);
-  --brand-control-border: rgba(107, 78, 214, 0.48);
-  --brand-control-shadow: 0 7px 18px rgba(107, 78, 214, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.2), inset 0 -1px 0 rgba(0, 0, 0, 0.16);
-  --brand-control-shadow-hover: 0 9px 22px rgba(107, 78, 214, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.24), inset 0 -1px 0 rgba(0, 0, 0, 0.14);
+  /* Заливка главных кнопок. Подмешан серый (--offline): чистый акцент светился неоном
+     рядом с приглушённым интерфейсом. Считается от --brand, поэтому следует за акцентом,
+     выбранным в темах, — в отличие от прежних захардкоженных hex'ов. */
+  --brand-grad: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--brand) 66%, var(--offline)) 0%,
+    color-mix(in srgb, var(--brand) 58%, var(--offline)) 100%
+  );
+  --brand-grad-hover: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--brand) 82%, var(--offline)) 0%,
+    color-mix(in srgb, var(--brand) 74%, var(--offline)) 100%
+  );
+  --brand-control-border: color-mix(in srgb, var(--brand) 46%, var(--offline));
+  --brand-control-shadow: 0 2px 6px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --brand-control-shadow-hover: 0 4px 10px rgba(0, 0, 0, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.14);
   --brand-contrast: #fff;
+  /* Акцент для ТЕКСТА и ссылок: чистый --brand (#6b4ed6) на тёмном фоне читается
+     тускло — подмешиваем белый. Заливки кнопок берут --brand-grad и не меняются.
+     В светлой теме переопределён обратно на --brand (там подмешивать нельзя). */
+  --brand-text: color-mix(in srgb, var(--brand) 62%, #fff);
 
   /* --- Статусы присутствия --- */
   --idle: #f0b232;
@@ -124,6 +140,9 @@
   --text: #3b3d45;
   --text-muted: #6b6f7a;
   --text-bright: #14151a;
+
+  /* На светлом фоне осветлённый акцент теряет контраст — берём сам акцент. */
+  --brand-text: var(--brand);
 
   /* Тени мягче, чем в тёмной теме (там 0.3–0.5 непрозрачности) */
   --sh-sm: 0 1px 2px rgba(0, 0, 0, 0.08);
