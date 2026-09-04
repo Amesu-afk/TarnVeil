@@ -1837,5 +1837,13 @@
   "useAppData использован вне <AppDataProvider>": "useAppData used outside <AppDataProvider>",
   "useUserProfile использован вне <UserProfileProvider>": "useUserProfile used outside <UserProfileProvider>",
   "useVoiceCtx использован вне <VoiceProvider>": "useVoiceCtx used outside <VoiceProvider>",
-  "Windows · установщик": "Windows · installer"
+  "Windows · установщик": "Windows · installer",
+  "Звонок всей группе: в групповом чате появилась кнопка вызова — приглашение уходит всем участникам сразу, и отказ одного не отменяет звонок для остальных.": "Call the whole group: group chats now have a call button — everyone is invited at once, and one person declining no longer cancels the call for the rest.",
+  "Видео с телефона больше не превращается в узкую полоску: плитка принимает пропорции источника, а вертикальный кадр и сверхширокая трансляция показываются целиком, без обрезки.": "Video from a phone is no longer squeezed into a narrow strip: each tile takes the shape of its source, and vertical or ultra-wide footage is shown in full, without cropping.",
+  "На телефоне звонок выглядит как привычный видеозвонок: собеседник во весь экран, вы — небольшой плашкой в углу; по нажатию на неё можно поменять их местами.": "On a phone a call now looks the way you expect: the other person fills the screen and you sit in a small tile in the corner — tap it to swap places.",
+  "Во время демонстрации экрана поверх неё видно того, кто сейчас говорит.": "While someone shares their screen, a small tile on top shows whoever is speaking.",
+  "Настройки группы больше не разъезжаются: поле названия и кнопки выглядят как положено.": "Group settings no longer fall apart: the name field and the buttons look the way they should.",
+  "В настройках звонка на телефоне переключатели шумоподавления и микрофона встали ровно по ширине.": "In call settings on a phone, the noise suppression and microphone switches now line up across the full width.",
+  "Позвонить группе": "Call the group",
+  "Позвонить группе «{0}»": "Call the group “{0}”"
 }
