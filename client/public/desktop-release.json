@@ -2,12 +2,12 @@
   "version": "3.1.0",
   "publishedAt": "2026-09-04",
   "downloadUrl": "https://tarnveil.ru/download/tarnveil-setup.exe",
-  "sha256": "ab908916b4b243daf6fb94c858eedf99fe13fad993065e88713f55fc9210c34e",
-  "size": 103968095,
+  "sha256": "fb57a4ad9ea2ede85e40642056f86a77b8ea1d36afe3db14306e72720305e39b",
+  "size": 103971189,
   "portable": {
     "downloadUrl": "https://tarnveil.ru/download/tarnveil-portable.exe",
-    "sha256": "c6ab255070bcbf838b3ab37db6b451b8a284a2b5674da08608af0d7718f4064a",
-    "size": 103662389
+    "sha256": "bc1008eb2310d49cbe60cd333abe6eb8b683423d3b0a70b71b0c268142bb36e5",
+    "size": 103665430
   },
   "notes": [
     "Звонок всей группе: в групповом чате появилась кнопка вызова — приглашение уходит всем участникам сразу, и отказ одного не отменяет звонок для остальных.",
@@ -19,7 +19,7 @@
   ],
   "tauri": {
     "downloadUrl": "https://tarnveil.ru/download/tarnveil-tauri-setup.exe",
-    "sha256": "a58907851d01bedd13344ecccad749bef6289ca44f718e2e37f7009a53a2244a",
-    "size": 7104753
+    "sha256": "3776380e868fa1f70f44c1f50b920fdefc23d5f5ca6114ebcdc46339eb1bf429",
+    "size": 7104297
   }
 }

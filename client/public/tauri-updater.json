@@ -1,10 +1,10 @@
 {
   "version": "3.1.0",
-  "notes": "Новая главная: слева сообщества и группы, в центре — кто сейчас в голосовом, диалоги и лента обсуждений, справа профиль, ближайшие события и друзья в сети.\nКарточка «Мой профиль» по клику: аватар меняется прямо в ней, рядом статус, «О себе» и дата регистрации.\nПоявился раздел «О себе» — пара строк о вас, их видно в карточке профиля.\nВ «Сообщениях» добавился фильтр «Группы»: групповые чаты отдельным списком.\nСообщество, групповой чат и заявку в друзья теперь можно создать одной кнопкой прямо с главной.\nОформление стало спокойнее: приглушённые кнопки, светлее аватары, ровнее шрифт и плавные переходы между вкладками.",
-  "pub_date": "2026-09-04T12:00:00Z",
+  "notes": "Звонок всей группе: в групповом чате появилась кнопка вызова — приглашение уходит всем участникам сразу, и отказ одного не отменяет звонок для остальных.\nВидео с телефона больше не превращается в узкую полоску: плитка принимает пропорции источника, а вертикальный кадр и сверхширокая трансляция показываются целиком, без обрезки.\nНа телефоне звонок выглядит как привычный видеозвонок: собеседник во весь экран, вы — небольшой плашкой в углу; по нажатию на неё можно поменять их местами.\nВо время демонстрации экрана поверх неё видно того, кто сейчас говорит.\nНастройки группы больше не разъезжаются: поле названия и кнопки выглядят как положено.\nВ настройках звонка на телефоне переключатели шумоподавления и микрофона встали ровно по ширине.",
+  "pub_date": "2026-09-04T21:00:00Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSbE42b1dKeHljb0JpY2xWOElBem11L1h2OHlWOHl0bDFkNnVRaWxKM2VIZWZMa3AwYW9DKzhVWFdyME9oZ3JjQzJPUG4vTldzSEp1UDJQYkVzWUo1eVpFaDMxTldJYUFNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzg4NTA5NDQ5CWZpbGU6VGFyblZlaWwgVGF1cmkgQmV0YV8zLjAuMF94NjQtc2V0dXAuZXhlCnhNZHg4MHNVcTNWSCtQY3hVNnV5cTJ4UjJ4YnhFNEl6OGZPREk0S3krQStON2E3WmNWMTczOFBvZzhSVG56cTlqenFRbmpVby9lbDRpcXVKWEwzbUNBPT0K",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSbE42b1dKeHljb0Z6WUhxTGVuM2xVMHVUUGZKcGtEaU1YbmJQVnNwNUlDN1JtYjZEdk5ETTFsSUErK2oxQ3ppTHdMUDZQWWFyL2liVXZXTHp3NTJZLzkyWUhuWWlTNlFnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzg4NTQ2NTc1CWZpbGU6VGFyblZlaWwgVGF1cmkgQmV0YV8zLjEuMF94NjQtc2V0dXAuZXhlCi8wVVE2b1NNTnFFbFcyNXpKMUV3bGpnN1N1MFBBamhHdldoMVdaRDcvRXl0R0pFQW84eUpuWnViZDR4azF6SG12bjRLZXRSL0hKN0M2b1JWR2ltZERnPT0K",
       "url": "https://tarnveil.ru/download/tarnveil-tauri-setup.exe"
     }
   }
