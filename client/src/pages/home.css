@@ -60,7 +60,9 @@
     overflow: visible;
     border-left: 0;
     background: transparent;
-    padding: var(--sp-5) var(--sp-6) 0;
+    padding: var(--sp-5) var(--sp-6);
+    /* Без карточек секции панели слились бы с лентой под ней — отделяем линией. */
+    border-bottom: 1px solid var(--line);
   }
   .page-3col.hm-shell .page-center {
     grid-column: 2;
@@ -226,15 +228,14 @@
 .hm-list {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-2);
+  gap: 2px;
 }
+/* Подпись к пустому списку, а не отдельная сущность: без коробки и по левому краю,
+   в ту же вертикаль, где появятся сами строки. */
 .hm-empty {
-  padding: var(--sp-6);
-  text-align: center;
+  padding: var(--sp-2) 0 var(--sp-3);
+  font-size: var(--fs-sm);
   color: var(--text-muted);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--r-lg);
 }
 
 /* ===================== «Сейчас в эфире» ===================== */
@@ -244,14 +245,16 @@
   grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
   gap: var(--sp-3);
 }
+/* Единственный блок центра, сохранивший заливку: в нём аватары, название канала и
+   кнопка входа — это то, ради чего смотрят на секцию. Рамки нет, форму держит фон. */
 .hm-live-card {
+  --dot-ring: var(--surface-2);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-3) var(--sp-4);
   padding: var(--sp-4);
-  background: var(--surface);
-  border: 1px solid var(--line);
+  background: var(--surface-2);
   border-radius: var(--r-lg);
 }
 .hm-live-people {
@@ -329,12 +332,15 @@
   background: color-mix(in srgb, var(--success) 80%, var(--offline));
 }
 /* Личный звонок чужой — туда не зайти, кнопка ведёт в переписку и не зовёт зелёным. */
+/* Карточка залита --surface-2, поэтому серая кнопка внутри неё идёт ступенью выше,
+   иначе сливается с фоном. Выше --surface-3 в палитре ступени нет, и на наведении
+   кнопка светлеет вместе с карточкой, а не уходит в тёмное. */
 .hm-live-join.ghost {
-  background: var(--surface-2);
+  background: var(--surface-3);
   color: var(--text-bright);
 }
 .hm-live-join.ghost:hover {
-  background: var(--surface-3);
+  background: color-mix(in srgb, var(--surface-3) 82%, #fff);
 }
 .hm-live-here {
   flex: none;
@@ -346,15 +352,14 @@
   font-size: var(--fs-sm);
   font-weight: 700;
 }
+/* Сообщение о том, что НИЧЕГО не происходит: заливка давала самому пустому блоку
+   страницы вес наравне с постами ленты. Плоское, по левому краю секции. */
 .hm-live-empty {
   grid-column: 1 / -1;
   display: flex;
   align-items: center;
   gap: var(--sp-3);
-  padding: var(--sp-4);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--r-lg);
+  padding: var(--sp-2) 0 var(--sp-3);
 }
 .hm-live-empty-ic {
   width: 44px;
@@ -389,31 +394,30 @@
 
 /* ===================== Диалог в «Продолжить общение» ===================== */
 .hm-convo {
-  --dot-ring: var(--surface);
+  /* Кольцо у точки статуса рисуется цветом фона под аватаром — теперь это сама страница. */
+  --dot-ring: var(--bg-main);
   display: flex;
   align-items: center;
   gap: var(--sp-3);
-  min-height: 66px;
-  padding: 10px 12px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--r-lg);
+  min-height: 60px;
+  padding: 8px 10px;
+  border-radius: var(--r-md);
   text-align: left;
 }
 .hm-convo:hover {
-  border-color: var(--line-strong);
   background: var(--surface-2);
   --dot-ring: var(--surface-2);
 }
-/* Подсветка диалога с непрочитанными: брендовый левый кант + лёгкая заливка (как в «Сообщениях») */
+/* Подсветка диалога с непрочитанными: брендовый левый кант + заливка, уходящая в
+   прозрачность. Сплошной градиент до правого края строки читался бы как та самая
+   карточка, от которой мы ушли. */
 .hm-convo.unread {
-  --dot-ring: var(--surface);
-  background: linear-gradient(90deg, var(--brand-soft), var(--surface));
-  border-color: transparent;
-  box-shadow: inset 3px 0 0 var(--brand);
+  --dot-ring: var(--bg-main);
+  background: linear-gradient(90deg, var(--brand-soft), transparent 70%);
+  box-shadow: inset 2px 0 0 var(--brand);
 }
 .hm-convo.unread:hover {
-  background: linear-gradient(90deg, var(--brand-soft), var(--surface-2));
+  background: linear-gradient(90deg, var(--brand-soft), var(--surface-2) 70%);
 }
 .hm-convo-info {
   flex: 1;
@@ -485,19 +489,35 @@
 .hm-feed {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-3);
 }
+/* Посты разделяет тонкая линия, а не коробка вокруг каждого: на длинной ленте рамки
+   повторяли границу, которую и так рисует разделитель, и превращались в лесенку.
+   Строка уезжает на 12px в поля колонки — подложка на наведении и линии получают
+   воздух по краям, а текст остаётся в вертикали заголовков и строк диалогов. */
 .hm-post {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--r-lg);
-  overflow: hidden;
+  margin: 0 -12px;
+  padding: var(--sp-4) 12px;
+  border-radius: var(--r-md);
+}
+.hm-post + .hm-post {
+  border-top: 1px solid var(--line);
+  /* Скругление подложки не должно срезать линию соседа сверху. */
+  border-radius: 0 0 var(--r-md) var(--r-md);
+}
+/* Подложка на наведении перекрывала разделители лишь частично, и от линий оставались
+   обрубки по краям плашки. Гасим обе — свою и у следующего поста — цветом, а не
+   толщиной: строка не должна дёргаться на 1px под курсором. */
+.hm-post:hover {
+  border-top-color: transparent;
+  border-radius: var(--r-md);
+}
+.hm-post:hover + .hm-post {
+  border-top-color: transparent;
 }
 .hm-post-head {
   display: flex;
   align-items: center;
   gap: var(--sp-3);
-  padding: var(--sp-3) var(--sp-4) 0;
 }
 .hm-post-who {
   min-width: 0;
@@ -519,7 +539,7 @@
 .hm-post-body {
   display: block;
   width: 100%;
-  padding: var(--sp-3) var(--sp-4);
+  padding: var(--sp-3) 0 0;
   text-align: left;
 }
 .hm-post-title {
@@ -555,12 +575,13 @@
   font-size: var(--fs-xs);
   font-weight: 600;
 }
+/* Без своей линии: две горизонтали в паре сантиметров (подвал и разделитель между
+   постами) читаются как ошибка вёрстки. */
 .hm-post-foot {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px var(--sp-4);
-  border-top: 1px solid var(--line);
+  padding: var(--sp-3) 0 0;
 }
 .hm-post-stat {
   display: inline-flex;
@@ -581,22 +602,23 @@
   text-decoration: underline;
 }
 
-/* Пустая лента: карточка с иконкой, объяснением и заметным действием. */
+/* Пустая лента: иконка, объяснение и заметное действие — без коробки.
+   Композиция остаётся по центру, в отличие от пустого голосового: там это одна строка
+   в секции, под которой есть другой контент, а здесь — всё содержимое экрана человека,
+   который ещё никуда не вступил, и уводить единственное действие в левый край нельзя. */
 .hm-feed-empty {
   display: flex;
   flex-direction: column;
   align-items: center;
   text-align: center;
-  padding: var(--sp-10) var(--sp-6);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--r-lg);
+  padding: var(--sp-8) var(--sp-6) var(--sp-6);
 }
+/* Иконка держит композицию, которую раньше держала рамка, — потому и крупнее. */
 .hm-feed-empty-ic {
   display: grid;
   place-items: center;
-  width: 56px;
-  height: 56px;
+  width: 64px;
+  height: 64px;
   margin-bottom: var(--sp-4);
   border-radius: var(--r-lg);
   background: var(--brand-soft);
@@ -665,10 +687,19 @@
 .hm-rp-title:not(:first-child) {
   margin-top: var(--sp-5);
 }
+/* Секции панели разделяют заголовки и воздух: коробка внутри колонки, у которой уже
+   есть свой левый кант, была рамкой в рамке. Карточка профиля (.hm-me) — исключение:
+   у неё обложка от края до края, без коробки её не к чему прижать. */
 .hm-rp-card {
+  --dot-ring: var(--bg-rail);
+  margin-bottom: var(--sp-5);
+}
+/* Паддинг здесь НЕ задаём: ниже .hm-me пускает обложку от края до края своим
+   собственным `padding: 0 sp-4 sp-4`, а составной селектор перебил бы его по
+   специфичности независимо от порядка правил. */
+.hm-rp-card.hm-me {
   --dot-ring: var(--surface);
   margin-bottom: var(--sp-3);
-  padding: var(--sp-4);
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--r-lg);
@@ -971,16 +1002,16 @@
   color: var(--text-muted);
 }
 
-/* ===== Заметный ховер интерактивных блоков дашборда =====
-   В тёмной теме фон блоков приходит из оверрайда с высокой специфичностью, поэтому
-   обычные `.hm-*:hover` не могут поднять фон. Дублируем ховер с «тёмной»
-   специфичностью и добавляем подъём/тень. Непрочитанный диалог исключаем — у него
-   свой брендовый градиент и левый кант. */
-:root:not([data-theme='light']) .hm-convo,
-:root:not([data-theme='light']) .hm-live-card,
-:root:not([data-theme='light']) .hm-live-empty,
-:root:not([data-theme='light']) .hm-post,
-:root:not([data-theme='light']) .hm-rp-card {
+/* ===== Ховер интерактивных блоков дашборда =====
+   В тёмной теме фон приходит отсюда — из оверрайда с высокой специфичностью, который
+   обычные `.hm-*:hover` перебить не могут. Заливку получают только те объекты, у
+   которых она осмысленна: живая голосовая комната и карточка профиля. У плоских строк
+   обратная связь — одна подложка, без подъёма и тени: подъём это язык карточек. */
+:root:not([data-theme='light']) .hm-live-card {
+  background: var(--surface-2);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.022);
+}
+:root:not([data-theme='light']) .hm-rp-card.hm-me {
   background: var(--surface);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.022);
 }
@@ -989,21 +1020,17 @@
 .hm-post {
   transition:
     background var(--t-base) var(--ease),
-    border-color var(--t-base) var(--ease),
-    box-shadow var(--t-base) var(--ease),
-    transform var(--t-fast) var(--ease);
+    border-color var(--t-base) var(--ease);
 }
 :root:not([data-theme='light']) .hm-convo:not(.unread):hover,
-:root:not([data-theme='light']) .hm-live-card:hover,
 :root:not([data-theme='light']) .hm-post:hover {
   background: var(--surface-2);
-  border-color: var(--brand-ring);
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.04);
-  transform: translateY(-1px);
 }
-.hm-post:hover,
-.hm-live-card:hover {
-  border-color: var(--line-strong);
+:root:not([data-theme='light']) .hm-convo.unread:hover {
+  background: linear-gradient(90deg, var(--brand-soft), var(--surface-2) 70%);
+}
+:root:not([data-theme='light']) .hm-live-card:hover {
+  background: var(--surface-3);
 }
 
 @media (max-width: 1200px) {
