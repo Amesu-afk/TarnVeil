@@ -110,18 +110,20 @@
   display: flex;
   align-items: center;
   gap: 2px;
+  /* Крайняя кнопка встаёт по краю колонки: её область нажатия шире значка. */
+  margin-right: -6px;
 }
 .hm-side-act {
   display: grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
-  border-radius: var(--r-sm);
+  width: 32px;
+  height: 32px;
+  /* Без подложки на наведении — рядом с заголовком нужен знак действия, а не плашка;
+     обратная связь идёт цветом. */
   color: var(--text-muted);
-  transition: background var(--t-base) var(--ease), color var(--t-base) var(--ease);
+  transition: color var(--t-base) var(--ease);
 }
 .hm-side-act:hover {
-  background: var(--surface-2);
   color: var(--text-bright);
 }
 .hm-side-list {
@@ -635,6 +637,29 @@
   font-size: var(--fs-lg);
   font-weight: 700;
   letter-spacing: -0.01em;
+  color: var(--text-bright);
+}
+/* Заголовок с действием справа (например, «+» у «Друзей в сети»). Кнопка крупнее,
+   чем у заголовков левой колонки: рядом со строкой 17px она терялась. */
+.hm-rp-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+.hm-rp-title-row .hm-side-act {
+  width: 40px;
+  height: 40px;
+  /* Отрицательный отступ справа, чтобы кнопка стояла по краю панели, а не отъезжала
+     внутрь вместе со своей увеличенной областью нажатия. */
+  margin-right: -6px;
+  /* Без подложки: рядом с заголовком нужен знак действия, а не ещё одна плашка.
+     Обратная связь на наведении — цветом. */
+  background: none;
+  color: var(--text-muted);
+}
+.hm-rp-title-row .hm-side-act:hover {
+  background: none;
   color: var(--text-bright);
 }
 .hm-rp-title:not(:first-child) {
