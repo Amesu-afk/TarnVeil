@@ -532,16 +532,36 @@
   font: inherit;
   font-size: var(--fs-sm);
 }
+/* Колонка списка шире стандартной (280px): три фильтра со счётчиками в неё не
+   помещаются — «Непрочитанные» длинное слово, и «Группы» уезжали на вторую строку.
+   312 = 20 (левый отступ) + 283 (замеренная ширина ряда с двузначным счётчиком) + 8
+   + рамка. Правый отступ ужат, чтобы колонка не была шире, чем ей нужно.
+   Расширяем только эту страницу и диалог: на остальных сайдбар держит короткие
+   пункты, и лишняя ширина отняла бы место у контента. */
+.page-3col.ms-list-shell,
+.page-3col.ms-dlg-shell {
+  --sidebar-w: 312px;
+}
+.ms-list-shell .page-sidebar,
+.ms-dlg-shell .page-sidebar {
+  padding-right: var(--sp-2);
+}
 .ms-chips {
   display: flex;
-  gap: var(--sp-2);
+  flex-wrap: wrap;
+  gap: 6px;
   margin-bottom: var(--sp-3);
+}
+.ms-chip {
+  white-space: nowrap;
 }
 .ms-chip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 12px;
+  /* Поля ужаты: ряд из трёх фильтров упирался в край колонки, и двузначный
+     счётчик непрочитанных снова уводил «Группы» на вторую строку. */
+  gap: 5px;
+  padding: 5px 10px;
   border-radius: 999px;
   border: 1px solid var(--line);
   background: var(--surface);

@@ -20,10 +20,10 @@ import CreateGroupDmModal from './CreateGroupDmModal'
 // список жил отдельной страницей. Действия со строкой (профиль, звонок, закрепить,
 // убрать) переехали сюда в контекстное меню: на узкой колонке им не место рядами.
 
-export type MessagesTab = 'all' | 'unread'
+export type MessagesTab = 'all' | 'unread' | 'groups'
 
 export function isMessagesTab(value: unknown): value is MessagesTab {
-  return value === 'all' || value === 'unread'
+  return value === 'all' || value === 'unread' || value === 'groups'
 }
 
 // Сколько строк показываем сразу. Остальное — по кнопке: список открыт всегда, и
@@ -44,7 +44,12 @@ export default function MessagesSidebar() {
     friends, online, nameOf, favorites, toggleFavorite,
   } = useAppData()
 
-  const [tab, setTab] = useState<MessagesTab>('all')
+  // Стартовая вкладка может прийти в адресе (?tab=groups) — так «Мои группы» на
+  // «Главной» открывают сразу групповые чаты, а не общий список.
+  const [tab, setTab] = useState<MessagesTab>(() => {
+    const requested = new URLSearchParams(location.search).get('tab')
+    return isMessagesTab(requested) ? requested : 'all'
+  })
   const [q, setQ] = useState('')
   const [expanded, setExpanded] = useState(false)
   const [menuFor, setMenuFor] = useState<string | null>(null)
@@ -80,6 +85,7 @@ export default function MessagesSidebar() {
       if (hiddenAt && new Date(convo.lastAt).getTime() <= new Date(hiddenAt).getTime()) continue
       if (query && !nameOf(convo.user).toLocaleLowerCase('ru-RU').includes(query)) continue
       if (tab === 'unread' && !unreadDms[convo.user.id]) continue
+      if (tab === 'groups') continue
       out.push({ kind: 'dm', id: convo.user.id, at: convo.lastAt, convo })
     }
     for (const group of groupDms) {
@@ -229,12 +235,27 @@ export default function MessagesSidebar() {
             Непрочитанные
             {unreadTotal > 0 && <span className="ms-chip-count">{unreadTotal}</span>}
           </button>
+          <button
+            role="tab"
+            aria-selected={tab === 'groups'}
+            className={cx('ms-chip', tab === 'groups' && 'active')}
+            onClick={() => setTab('groups')}
+          >
+            Группы
+            {groupDms.length > 0 && <span className="ms-chip-count">{groupDms.length}</span>}
+          </button>
         </div>
 
         <div className="ms-rows">
           {visible.length === 0 ? (
             <div className="ms-rows-empty">
-              {query ? 'Ничего не нашлось' : tab === 'unread' ? 'Непрочитанных нет' : 'Диалогов пока нет'}
+              {query
+                ? 'Ничего не нашлось'
+                : tab === 'unread'
+                  ? 'Непрочитанных нет'
+                  : tab === 'groups'
+                    ? 'Групповых чатов пока нет'
+                    : 'Диалогов пока нет'}
             </div>
           ) : (
             visible.map(renderRow)

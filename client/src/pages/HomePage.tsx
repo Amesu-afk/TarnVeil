@@ -5,6 +5,7 @@ import Avatar from '../components/ui/Avatar'
 import MyProfileModal from '../shell/MyProfileModal'
 import SettingsModal from '../shell/SettingsModal'
 import CreateCommunityModal from '../shell/CreateCommunityModal'
+import CreateGroupDmModal from './CreateGroupDmModal'
 import { Icon } from '../components/ui/Icon'
 import { cx } from '../lib/ui'
 import { api } from '../lib/net/api'
@@ -122,7 +123,9 @@ function DesktopHome() {
   // Большая карточка профиля и настройки — по клику на верх карточки в правой панели.
   const [profileOpen, setProfileOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  // Создание сообщества/группы прямо из заголовков левой колонки.
   const [createCommunityOpen, setCreateCommunityOpen] = useState(false)
+  const [createGroupOpen, setCreateGroupOpen] = useState(false)
 
   const [events, setEvents] = useState<UpcomingEvent[]>([])
   useEffect(() => {
@@ -262,9 +265,16 @@ function DesktopHome() {
     <div className="hm-side">
       <div className="hm-side-head">
         <h2>Сообщества</h2>
-        <button className="hm-side-add" title="Все сообщества" onClick={() => nav('/communities')}>
-          <Icon name="plus" size={16} />
-        </button>
+        {/* Плюс создаёт сразу, стрелка ведёт к полному списку — раньше плюс делал
+            второе, и создание пряталось за лишним переходом. */}
+        <span className="hm-side-acts">
+          <button className="hm-side-act" title="Создать сообщество" onClick={() => setCreateCommunityOpen(true)}>
+            <Icon name="plus" size={16} />
+          </button>
+          <button className="hm-side-act" title="Все сообщества" onClick={() => nav('/communities')}>
+            <Icon name="chevron-right" size={16} />
+          </button>
+        </span>
       </div>
       <div className="hm-side-list">
         {servers.length === 0 && <div className="hm-side-empty">Вы пока ни в одном сообществе</div>}
@@ -288,9 +298,15 @@ function DesktopHome() {
 
       <div className="hm-side-head">
         <h2>Мои группы</h2>
-        <button className="hm-side-add" title="Все сообщения" onClick={() => nav('/messages')}>
-          <Icon name="chevron-right" size={16} />
-        </button>
+        <span className="hm-side-acts">
+          <button className="hm-side-act" title="Создать группу" onClick={() => setCreateGroupOpen(true)}>
+            <Icon name="plus" size={16} />
+          </button>
+          {/* Открываем «Сообщения» сразу на вкладке «Группы» — раздел тут про них. */}
+          <button className="hm-side-act" title="Все группы" onClick={() => nav('/messages?tab=groups')}>
+            <Icon name="chevron-right" size={16} />
+          </button>
+        </span>
       </div>
       <div className="hm-side-list">
         {groupDms.length === 0 && <div className="hm-side-empty">Групповых чатов пока нет</div>}
@@ -451,6 +467,7 @@ function DesktopHome() {
       )}
       {settingsOpen && <SettingsModal initialTab="profile" onClose={() => setSettingsOpen(false)} />}
       {createCommunityOpen && <CreateCommunityModal onClose={() => setCreateCommunityOpen(false)} />}
+      {createGroupOpen && <CreateGroupDmModal onClose={() => setCreateGroupOpen(false)} />}
       <div className="hm-sec-head first">
         <h2>Сейчас в голосовом</h2>
         <button className="hm-sec-link" onClick={() => nav('/communities')}>

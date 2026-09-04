@@ -106,7 +106,12 @@
   letter-spacing: -0.01em;
   color: var(--text-bright);
 }
-.hm-side-add {
+.hm-side-acts {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.hm-side-act {
   display: grid;
   place-items: center;
   width: 26px;
@@ -115,7 +120,7 @@
   color: var(--text-muted);
   transition: background var(--t-base) var(--ease), color var(--t-base) var(--ease);
 }
-.hm-side-add:hover {
+.hm-side-act:hover {
   background: var(--surface-2);
   color: var(--text-bright);
 }
