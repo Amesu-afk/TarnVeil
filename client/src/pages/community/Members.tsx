@@ -352,7 +352,7 @@ export default function Members() {
                 <div className="ms-empty">Нет друзей для добавления</div>
               ) : (
                 data.friends.filter(f => !community.members.some(m => m.id === f.id)).map(f => (
-                  <div key={f.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 12px', background: 'var(--bg-3)', borderRadius: 4 }}>
+                  <div key={f.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 12px', background: 'var(--surface-2)', borderRadius: 4 }}>
                     <input id={`community-member-${f.id}`} type="checkbox" checked={selectedFriends.includes(f.id)} onChange={(e) => {
                       if (e.target.checked) {
                         setSelectedFriends(prev => [...prev, f.id])

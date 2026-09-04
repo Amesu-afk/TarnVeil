@@ -159,6 +159,76 @@
   transform: translateY(0) scale(0.98);
 }
 
+/* ===== Кнопки .fr-btn* — общие для всего приложения =====
+   Жили в friends.css, который грузится лениво и только на странице «Друзья». А классы
+   эти стоят в настройках группы, в модалке приглашения, в настройках профиля и у
+   участников сообщества — там кнопки оставались без стилей и выглядели простым
+   текстом, пока человек случайно не заходил в «Друзья» в той же сессии.
+   Держим их здесь: shell.css подключён глобально из main.tsx. */
+.fr-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  transition: background 0.14s;
+}
+
+.fr-btn:hover {
+  background: var(--surface-3);
+}
+
+.fr-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px;
+  border-radius: var(--r-sm);
+  background: var(--brand);
+  color: #fff;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  transition: background 0.14s;
+}
+
+.fr-btn-primary:hover {
+  background: var(--brand-hover);
+}
+
+.fr-btn-ghost {
+  padding: 8px 14px;
+  border-radius: var(--r-sm);
+  background: transparent;
+  border: 1px solid var(--line-strong);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  transition:
+    background-color 0.14s ease,
+    border-color 0.14s ease,
+    box-shadow 0.14s ease,
+    color 0.14s ease,
+    transform 0.08s ease;
+}
+
+.fr-btn-ghost:hover,
+.fr-btn-ghost:focus-visible {
+  border-color: var(--brand-ring);
+  background: var(--brand-bg-glow);
+  color: var(--text-bright);
+  box-shadow: 0 0 0 2px var(--brand-bg-tint);
+  outline: none;
+  transform: translateY(-1px);
+}
+
+.fr-btn-ghost:active {
+  transform: scale(0.97);
+}
+
 /* Единый «пузырь» для основных действий. Бейджи, статусы и опасные кнопки
    намеренно не входят в список: они сохраняют собственную семантику. */
 button:is(
@@ -1066,7 +1136,7 @@ button:is(
   padding: 9px 15px;
   border: 1px solid var(--border);
   border-radius: 12px;
-  background: var(--bg-3);
+  background: var(--surface-2);
   color: var(--text-bright);
   font: inherit;
   font-weight: 700;
