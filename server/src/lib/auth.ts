@@ -35,14 +35,41 @@ export interface TokenPayload {
   username: string
   sessionVersion?: number
   // Идентификатор сессии (устройства). Появился позже sessionVersion, поэтому опционален:
-  // токены, выпущенные до него, дорабатывают свои 7 дней без привязки к строке Session.
+  // токены, выпущенные до него, дорабатывают свой срок без привязки к строке Session.
   sid?: string
-  exp?: number // unix-секунды; заполняет jwt.verify — в signToken его передавать нельзя (конфликт с expiresIn)
+  exp?: number // unix-секунды; заполняет jwt.verify
+  iat?: number // unix-секунды, момент выпуска; тоже от jwt.verify — по нему решаем, пора ли продлевать
 }
 
-// Выдаём токен на 7 дней — клиент будет слать его с каждым запросом
+// Срок жизни токена — это срок БЕЗДЕЙСТВИЯ, а не сессии: пока человек заходит в приложение,
+// токен продлевается (renewedToken ниже). Раньше токен жил 7 дней без продления, и каждого
+// выкидывало на вход раз в неделю, а гость — у него пароля нет вовсе — терял аккаунт навсегда.
+export const TOKEN_TTL_DAYS = 30
+// Продлеваем не чаще раза в сутки: свежий токен на каждом запросе — лишняя запись в хранилище
+// клиента без всякой пользы.
+const TOKEN_RENEW_AFTER_MS = 24 * 60 * 60 * 1000
+
+// Выдаём токен — клиент будет слать его с каждым запросом. Поля перечислены явно: payload
+// может прийти из jwt.verify, а его exp/iat конфликтуют с expiresIn.
 export function signToken(payload: TokenPayload): string {
-  return jwt.sign(payload, JWT_SECRET, { expiresIn: '7d' })
+  const { userId, username, sessionVersion, sid } = payload
+  return jwt.sign({ userId, username, sessionVersion, sid }, JWT_SECRET, { expiresIn: `${TOKEN_TTL_DAYS}d` })
+}
+
+// Продлённый токен для пользователя, уже прошедшего requireActiveUser, — или null, если
+// продлевать не нужно. Продлеваем только токены с сессией-устройством: без sid токен
+// нельзя было бы отозвать с другого устройства, и продлевать такой вечно нельзя. И не
+// продлеваем временный пароль: он подтверждает личность лишь до смены пароля.
+export function renewedToken(
+  authHeader: string | undefined,
+  user: { userId: string; username: string; sessionVersion: number; sessionId: string | null; mustChangePassword: boolean },
+  now = Date.now()
+): string | null {
+  if (!user.sessionId || user.mustChangePassword) return null
+  const payload = getUserFromHeader(authHeader)
+  if (!payload?.iat || now - payload.iat * 1000 < TOKEN_RENEW_AFTER_MS) return null
+  // Логин берём из БД, а не из старого токена: гость меняет его при закреплении аккаунта.
+  return signToken({ userId: user.userId, username: user.username, sessionVersion: user.sessionVersion, sid: user.sessionId })
 }
 
 // Проверяем токен; если он невалиден/просрочен — возвращаем null

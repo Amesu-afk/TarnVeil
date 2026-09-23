@@ -1,5 +1,6 @@
 import { Capacitor } from '@capacitor/core'
 import { IS_DESKTOP } from '../platform/platform'
+import { adoptRenewedToken, currentToken } from './sessionToken'
 
 export { IS_DESKTOP, IS_ELECTRON, IS_TAURI } from '../platform/platform'
 
@@ -199,7 +200,8 @@ async function request(path: string, options: RequestInit = {}, token: string | 
   }
   // Content-Type ставим только когда есть тело — иначе Fastify ругается на пустой body у DELETE
   if (options.body) headers['Content-Type'] = 'application/json'
-  if (token) headers.Authorization = `Bearer ${token}`
+  // currentToken: после продления сессии уходит новый токен, хотя вызывающий держит старый
+  if (token) headers.Authorization = `Bearer ${currentToken(token)}`
 
   // Таймаут, чтобы запрос не висел вечно на перегруженном сервере
   let res: Response
@@ -271,10 +273,19 @@ export const api = {
       token
     ),
 
-  me: (token: string) => request('/auth/me', {}, token),
+  // Оба ответа могут принести renewedToken — продление сессии (см. sessionToken.ts)
+  me: (token: string) =>
+    request('/auth/me', {}, token).then((data) => {
+      adoptRenewedToken(token, data?.renewedToken)
+      return data
+    }),
 
   // Свежий медиа-токен для /uploads/ (см. setMediaToken) — обновляется в фоне
-  mediaToken: (token: string) => request('/auth/media-token', {}, token),
+  mediaToken: (token: string) =>
+    request('/auth/media-token', {}, token).then((data) => {
+      adoptRenewedToken(token, data?.renewedToken)
+      return data
+    }),
 
   changePassword: (
     currentPassword: string,
@@ -337,7 +348,7 @@ export const api = {
     try {
       res = await fetchWithBaseFallback('/upload', (signal) => ({
         method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
+        headers: { Authorization: `Bearer ${currentToken(token)}` },
         body: form,
         signal,
       }))

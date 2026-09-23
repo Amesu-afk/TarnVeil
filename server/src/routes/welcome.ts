@@ -5,6 +5,7 @@ import { requireActiveUser } from '../lib/requireActiveUser'
 import { isUserBanned } from '../lib/perms'
 import { userCardSelect } from '../lib/userSelect'
 import { channelCardSelect } from '../lib/serverSelect'
+import { joinUserToServer } from '../lib/realtime'
 
 // Экран первого входа: официальное сообщество платформы и приветственный чат в нём.
 //
@@ -113,6 +114,7 @@ export async function welcomeRoutes(app: FastifyInstance) {
       // Человек и так уже участник, отвечаем успехом.
       if (!(err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002')) throw err
     }
+    joinUserToServer(user.userId, official.id)
 
     const server = await prisma.server.findUnique({
       where: { id: official.id },

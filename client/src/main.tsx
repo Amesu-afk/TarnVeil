@@ -5,6 +5,7 @@ import { DesktopUpdateProvider } from './components/DesktopUpdatePrompt'
 import { initTheme } from './lib/theme'
 import { installTauriExternalLinks } from './lib/platform/externalLinks'
 import { registerWebApp } from './lib/platform/pwa'
+import { installStaleBuildRecovery } from './lib/platform/staleBuild'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import NotificationWindow from './shell/NotificationWindow'
 import { LanguageProvider } from './i18n/LanguageProvider'
@@ -22,6 +23,9 @@ installTauriExternalLinks()
 // В обычном браузере TarnVeil можно установить как PWA без загрузки EXE/APK.
 // Нативные оболочки не регистрируют service worker: у них собственные обновления.
 registerWebApp()
+// Вкладка, открытая до выката, просит уже удалённые файлы страниц — перезагружаемся
+// на новую сборку, а не показываем ошибку.
+installStaleBuildRecovery()
 
 // Отдельное окно-плашка десктопной сборки живёт по адресу #/notify. Приложение там НЕ
 // поднимаем: ему не нужны ни сессия, ни сокет, ни данные — оно показывает присланное и

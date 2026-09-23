@@ -94,6 +94,15 @@ export function disconnectSessionSockets(sessionId: string) {
   }
 }
 
+// Ввести уже открытые сокеты пользователя в комнату сообщества — зеркало ejectUserFromServer
+// ниже. Сокет входит в `server:<id>` по своим членствам только при подключении, поэтому без
+// этого вступивший (или создавший сообщество) до переподключения не получал ничего из
+// emitToServer: ни активности обсуждений, ни смены структуры, ни мьютов. Звать ПОСЛЕ записи
+// членства в БД — тогда сокет, подключающийся прямо сейчас, подхватит его сам.
+export function joinUserToServer(userId: string, serverId: string) {
+  io?.in(`user:${userId}`).socketsJoin(`server:${serverId}`)
+}
+
 // Выгнать пользователя из комнат сокета сервера и его каналов (при кике, бане или выходе).
 export function ejectUserFromServer(userId: string, serverId: string, channelIds: string[]) {
   const rooms = [`server:${serverId}`, ...channelIds.map((id) => `channel:${id}`)]

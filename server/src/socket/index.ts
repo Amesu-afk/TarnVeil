@@ -71,14 +71,27 @@ async function authenticateSocket(socket: Socket): Promise<void> {
   socket.data.displayName = db?.displayName || user.username
   socket.data.avatarUrl = db?.avatarUrl ?? null
   socket.data.statusText = db?.statusText ?? null
-  // JWT живёт 7 дней (auth.ts), а сокет иначе жил бы вечно и с протухшим токеном.
-  // По истечении рвём соединение — клиент перепроверит сессию через /auth/me (lib/socket.ts)
-  // и уйдёт на экран входа. Дальше ~24.8 дней setTimeout не умеет — такой таймер не ставим.
-  const ttlMs = user.exp ? user.exp * 1000 - Date.now() : 0
-  if (ttlMs > 0 && ttlMs <= 0x7fffffff) {
-    const expiryTimer = setTimeout(() => socket.disconnect(true), ttlMs)
-    socket.on('disconnect', () => clearTimeout(expiryTimer))
+  // У токена есть срок (auth.ts), а сокет иначе жил бы вечно и с протухшим токеном.
+  // По истечении рвём соединение — клиент перепроверит сессию через /auth/me (lib/socket.ts):
+  // если токен тем временем продлили, он переподключится с новым, иначе уйдёт на вход.
+  if (user.exp) disconnectAtExpiry(socket, user.exp * 1000)
+}
+
+// setTimeout не умеет ждать дольше ~24.8 дней (2^31 мс), а токен живёт дольше — длинный
+// срок проходим цепочкой таймеров, каждый не длиннее предела.
+const MAX_TIMEOUT_MS = 0x7fffffff
+function disconnectAtExpiry(socket: Socket, expiresAtMs: number): void {
+  let timer: NodeJS.Timeout | undefined
+  const wait = () => {
+    const left = expiresAtMs - Date.now()
+    if (left <= 0) {
+      socket.disconnect(true)
+      return
+    }
+    timer = setTimeout(wait, Math.min(left, MAX_TIMEOUT_MS))
   }
+  wait()
+  socket.on('disconnect', () => clearTimeout(timer))
 }
 
 // Сборка сокет-слоя: аутентификация, общая обвязка соединения и раздача событий

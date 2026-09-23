@@ -2,13 +2,16 @@ import type { FastifyRequest } from 'fastify'
 import { prisma } from './prisma'
 import { emitToUser } from './realtime'
 import { sendPushToUser } from './push'
+import { TOKEN_TTL_DAYS } from './auth'
 
 // Сессия = один вход с одного устройства. Её id уходит в JWT (claim sid), поэтому
 // «Выйти на этом устройстве» = удалить строку: конкретный токен сразу перестаёт
 // проходить requireActiveUser, а остальные устройства продолжают работать.
 
-// Токен живёт 7 дней; сессии старше этого срока уже ничего не подтверждают.
-const SESSION_TTL_MS = 8 * 24 * 60 * 60 * 1000
+// Токен живёт TOKEN_TTL_DAYS с последнего продления, а продлевается он только при
+// заходе в приложение, который заодно трогает lastSeenAt. Сессия, молчащая дольше срока
+// токена (плюс сутки запаса на троттлинг lastSeenAt), уже ничего не подтверждает.
+const SESSION_TTL_MS = (TOKEN_TTL_DAYS + 1) * 24 * 60 * 60 * 1000
 // Пишем lastSeenAt не чаще раза в 5 минут: иначе каждый запрос приложения был бы UPDATE.
 const TOUCH_INTERVAL_MS = 5 * 60 * 1000
 

@@ -1,4 +1,5 @@
 import React, { Component, type ReactNode } from 'react'
+import { isChunkLoadError, isReloadingForNewBuild, reloadForNewBuild } from '../lib/platform/staleBuild'
 
 interface Props {
   children: ReactNode
@@ -7,23 +8,51 @@ interface Props {
 interface State {
   hasError: boolean
   error: Error | null
+  // Не загрузился файл страницы — почти всегда вкладка пережила выкат (lib/platform/staleBuild.ts).
+  // 'reloading' — уходим на новую сборку; 'failed' — перезагрузка уже была и не помогла.
+  staleBuild: 'reloading' | 'failed' | null
 }
 
 export class ErrorBoundary extends Component<Props, State> {
   constructor(props: Props) {
     super(props)
-    this.state = { hasError: false, error: null }
+    this.state = { hasError: false, error: null, staleBuild: null }
   }
 
   static getDerivedStateFromError(error: Error): State {
-    return { hasError: true, error }
+    return { hasError: true, error, staleBuild: isChunkLoadError(error) ? 'reloading' : null }
   }
 
   componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
+    if (isChunkLoadError(error)) {
+      // Обычно перезагрузку уже запустил обработчик vite:preloadError — тогда просто ждём.
+      if (!isReloadingForNewBuild() && !reloadForNewBuild()) this.setState({ staleBuild: 'failed' })
+      return
+    }
     console.error('React ErrorBoundary caught an error:', error, errorInfo)
   }
 
   render() {
+    if (this.state.hasError && this.state.staleBuild) {
+      const failed = this.state.staleBuild === 'failed'
+      return (
+        <div style={{ padding: 40, background: '#181818', color: '#f2f2f2', fontFamily: 'sans-serif', minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center' }}>
+          <h2 style={{ marginBottom: 12 }}>{failed ? 'Не удалось загрузить часть приложения' : 'Загружаем новую версию…'}</h2>
+          {failed && (
+            <>
+              <div style={{ color: '#aaa', fontSize: 14 }}>Проверьте подключение к интернету и перезагрузите страницу.</div>
+              <button
+                onClick={() => window.location.reload()}
+                style={{ padding: '10px 24px', background: '#5865f2', color: '#fff', border: 'none', borderRadius: 6, cursor: 'pointer', marginTop: 20, fontWeight: 600, fontSize: 14 }}
+              >
+                Перезагрузить
+              </button>
+            </>
+          )}
+        </div>
+      )
+    }
+
     if (this.state.hasError) {
       return (
         <div style={{ padding: 40, background: '#181818', color: '#f2f2f2', fontFamily: 'sans-serif', minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
@@ -35,7 +64,7 @@ export class ErrorBoundary extends Component<Props, State> {
             </pre>
           </div>
           <button
-            onClick={() => this.setState({ hasError: false, error: null })}
+            onClick={() => this.setState({ hasError: false, error: null, staleBuild: null })}
             style={{ padding: '10px 24px', background: '#5865f2', color: '#fff', border: 'none', borderRadius: 6, cursor: 'pointer', marginTop: 20, fontWeight: 600, fontSize: 14 }}
           >
             Попробовать снова

@@ -140,7 +140,22 @@ fi
 
 cd "$APP/client"
 ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --no-audit --no-fund
-npm run build
+# Собираем РЯДОМ, а не поверх dist. Сборка в dist сначала его стирает: пока шла сборка,
+# сайт раздавал полупустую папку, а вкладки, открытые до выката, навсегда теряли файлы
+# своих ленивых страниц (index.html у них старый и ссылается на старые хэши) и падали
+# при первом переходе. Поэтому прежние assets/ переносим в новую сборку (-n: новые файлы
+# не перетираем, -p: сохраняем дату) и держим 14 дней — дольше вкладка без перезагрузки
+# вряд ли живёт, а клиент на такой случай сам перезагрузится (lib/platform/staleBuild.ts).
+rm -rf dist-next
+npx vite build --outDir dist-next --emptyOutDir
+if [ -d dist/assets ]; then
+  cp -rpn dist/assets/. dist-next/assets/
+  find dist-next/assets -type f -mtime +14 -delete
+fi
+rm -rf dist-prev
+[ -d dist ] && mv dist dist-prev
+mv dist-next dist
+rm -rf dist-prev
 
 pm2 restart voxgrid --update-env
 

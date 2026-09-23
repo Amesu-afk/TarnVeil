@@ -16,5 +16,9 @@
   "Похоже на акустическую заводку — звук приглушён. Наденьте наушники или отключите микрофон на одном из устройств.": "Audio feedback was detected, so the sound was reduced. Use headphones or mute the microphone on one of your devices.",
   "Прежний ключ возвращён и закрыт этим временным паролём — пользователь откроет всю историю с любого устройства, ничего не помня.": "The previous key was restored and protected with this temporary password. The user can access the full history from any device without entering the old password.",
   "Прежний ключ поднят — старые сообщения читаются. До перезагрузки приложения.": "The previous key was restored, so old messages are readable until the app restarts.",
-  "Шумоподавление стало одним выбором — Выкл, Обычное, Умное или Сильное. Раньше галочки можно было включить сразу вдвоём, и голос звучал глуше, чем нужно: теперь нейросеть заменяет обычное шумоподавление, а не работает поверх него.": "Noise suppression is now a single choice — Off, Normal, Smart or Strong. The two checkboxes used to be enabled at the same time, which made voices sound duller than they should: the neural network now replaces ordinary noise suppression instead of running on top of it."
+  "Шумоподавление стало одним выбором — Выкл, Обычное, Умное или Сильное. Раньше галочки можно было включить сразу вдвоём, и голос звучал глуше, чем нужно: теперь нейросеть заменяет обычное шумоподавление, а не работает поверх него.": "Noise suppression is now a single choice — Off, Normal, Smart or Strong. The two checkboxes used to be enabled at the same time, which made voices sound duller than they should: the neural network now replaces ordinary noise suppression instead of running on top of it.",
+  "Загружаем новую версию…": "Loading the new version…",
+  "Не удалось загрузить часть приложения": "Part of the app failed to load",
+  "Перезагрузить": "Reload",
+  "Проверьте подключение к интернету и перезагрузите страницу.": "Check your internet connection and reload the page."
 }

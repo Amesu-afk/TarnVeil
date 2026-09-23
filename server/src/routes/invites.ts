@@ -6,6 +6,7 @@ import { isAdmin } from '../lib/auth'
 import { isUserBanned } from '../lib/perms'
 import { requireActiveUser } from '../lib/requireActiveUser'
 import { channelCardSelect } from '../lib/serverSelect'
+import { joinUserToServer } from '../lib/realtime'
 
 // Сигнал "инвайт исчерпан именно в этот момент" — отличить от прочих ошибок внутри транзакции.
 class InviteExhaustedError extends Error {}
@@ -135,6 +136,8 @@ export async function inviteRoutes(app: FastifyInstance) {
         throw err
       }
     }
+    // И уже участнику тоже: повтор безвреден, а сокет, пропустивший вход, так догонит комнату.
+    joinUserToServer(user.userId, invite.serverId)
 
     const server = await prisma.server.findUnique({
       where: { id: invite.serverId },

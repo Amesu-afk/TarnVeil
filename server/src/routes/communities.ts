@@ -3,7 +3,7 @@ import type { Prisma } from '@prisma/client'
 import { prisma } from '../lib/prisma'
 import { isAdmin } from '../lib/auth'
 import { canManageServer } from '../lib/perms'
-import { emitToServer, ejectUserFromServer } from '../lib/realtime'
+import { emitToServer, ejectUserFromServer, joinUserToServer } from '../lib/realtime'
 import { deleteMediaRoom } from '../lib/mediaAdmin'
 import { requireActiveUser } from '../lib/requireActiveUser'
 import { acceptUploadUrl } from '../lib/attachment'
@@ -153,6 +153,7 @@ export async function communityRoutes(app: FastifyInstance) {
         channels: { select: channelCardSelect }
       }
     })
+    joinUserToServer(user.userId, server.id)
     return reply.code(201).send({ server })
   })
 

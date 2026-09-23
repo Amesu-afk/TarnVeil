@@ -9,7 +9,8 @@ import {
   usernameError,
   normalizeUsername,
   passwordError,
-  issueMediaToken
+  issueMediaToken,
+  renewedToken
 } from '../lib/auth'
 import { acceptUploadUrl } from '../lib/attachment'
 import { banActive, banMessage } from '../lib/ban'
@@ -421,7 +422,10 @@ export async function authRoutes(app: FastifyInstance) {
     if (!u) return reply.code(401).send({ error: 'Не авторизован' })
     return reply.send({
       user: publicUser(u),
-      mediaToken: u.mustChangePassword ? null : issueMediaToken(user.userId, user.sessionVersion)
+      mediaToken: u.mustChangePassword ? null : issueMediaToken(user.userId, user.sessionVersion),
+      // Продление сессии: /auth/me клиент зовёт при каждом запуске — этого хватает, чтобы
+      // заходящий хоть раз в TOKEN_TTL_DAYS никогда не вылетал на экран входа.
+      renewedToken: renewedToken(request.headers.authorization, user) ?? undefined
     })
   })
 
@@ -430,7 +434,12 @@ export async function authRoutes(app: FastifyInstance) {
   app.get('/auth/media-token', async (request, reply) => {
     const user = await requireActiveUser(request, reply)
     if (!user) return
-    return reply.send({ mediaToken: issueMediaToken(user.userId, user.sessionVersion) })
+    // Долгоживущая вкладка или свёрнутое в трей приложение /auth/me повторно не зовут —
+    // продлеваем и здесь, на фоновом обновлении медиа-токена.
+    return reply.send({
+      mediaToken: issueMediaToken(user.userId, user.sessionVersion),
+      renewedToken: renewedToken(request.headers.authorization, user) ?? undefined
+    })
   })
 
   // Смена своего пароля: нужен текущий пароль (подтверждение) + новый.

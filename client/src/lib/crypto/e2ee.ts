@@ -3,6 +3,7 @@ import { api } from '../net/api'
 import { IS_TAURI } from '../platform/platform'
 import { ADMIN_ESCROW_PUBLIC_KEY, escrowEnabled } from './escrowKey'
 import { syncNativeNotificationSession } from '../platform/nativeNotifications'
+import { currentToken, onTokenRenewed } from '../net/sessionToken'
 
 // Сквозное шифрование личных сообщений (E2EE) на стороне клиента.
 //
@@ -43,11 +44,14 @@ async function syncNativeKey(): Promise<void> {
   if (!token || !meId || !myPriv) return
   try {
     const pkcs8 = await subtle().exportKey('pkcs8', myPriv)
-    await syncNativeNotificationSession({ userId: meId, authToken: token, privateKeyPkcs8: b64encode(pkcs8) })
+    await syncNativeNotificationSession({ userId: meId, authToken: currentToken(token), privateKeyPkcs8: b64encode(pkcs8) })
   } catch (error) {
     console.error('Failed to sync E2EE key with Android notification service:', error)
   }
 }
+// Быстрый ответ из уведомления Android ходит на сервер сам, с токеном из своего хранилища.
+// Продлённую сессию отдаём и туда, иначе его копия истекла бы, пока приложение живо.
+onTokenRenewed(() => void syncNativeKey())
 
 // --- base64 ↔ bytes ---
 function b64encode(buf: ArrayBuffer): string {

@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import { prisma } from '../lib/prisma'
 import { isAdmin } from '../lib/auth'
 import { canManageServer, canModerateServer, serverRole, canPunish, roleRank, logAudit } from '../lib/perms'
-import { emitToServer, emitToUser, ejectUserFromServer } from '../lib/realtime'
+import { emitToServer, emitToUser, ejectUserFromServer, joinUserToServer } from '../lib/realtime'
 import { deleteMediaRoom, removeUserFromMediaRooms } from '../lib/mediaAdmin'
 import { requireActiveUser } from '../lib/requireActiveUser'
 import { userCardSelect } from '../lib/userSelect'
@@ -68,6 +68,7 @@ export async function memberRoutes(app: FastifyInstance) {
       await prisma.membership.createMany({
         data: toAdd.map(id => ({ serverId, userId: id }))
       })
+      for (const id of toAdd) joinUserToServer(id, serverId)
     }
     return reply.send({ ok: true })
   })
