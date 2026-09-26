@@ -7,7 +7,7 @@
 set -euo pipefail
 
 SSH_KEY=~/.ssh/rudiscord_deploy
-HOST=root@138.16.186.206
+HOST=root@195.209.208.54
 REMOTE_DIR=/opt/voxgrid/backups
 DEST=/d/TarnVeil_backups
 KEEP_DAYS=30

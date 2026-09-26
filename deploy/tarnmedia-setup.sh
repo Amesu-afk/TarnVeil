@@ -5,7 +5,7 @@ set -euo pipefail
 APP=/opt/voxgrid
 SERVER_ENV="$APP/server/.env"
 MEDIA_ENV=/etc/tarnmedia.env
-PUBLIC_IP=${TARNMEDIA_PUBLIC_IP_OVERRIDE:-138.16.186.206}
+PUBLIC_IP=${TARNMEDIA_PUBLIC_IP_OVERRIDE:-195.209.208.54}
 DOMAIN=${TARNMEDIA_DOMAIN_OVERRIDE:-tarnveil.ru}
 
 fail() { echo "!! TarnMedia setup: $*" >&2; exit 1; }

@@ -11,7 +11,7 @@
 set -euo pipefail
 
 SSH_KEY=~/.ssh/rudiscord_deploy
-HOST=root@138.16.186.206
+HOST=root@195.209.208.54
 APP=/opt/voxgrid
 SITE=https://tarnveil.ru
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
