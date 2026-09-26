@@ -21,13 +21,8 @@
             </intent-filter>
         </activity>
 
-        <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.fileprovider"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
-        </provider>
+        <!-- FileProvider отдаёт скачанный APK системному установщику и нужен только
+             самообновлению — объявлен в манифесте флейвора direct вместе с ним. -->
 
         <!-- Replace Capacitor's generic FCM service so E2EE DMs can be decrypted
              locally and receive secure reply/read actions. Other push categories
@@ -50,7 +45,8 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- REQUEST_INSTALL_PACKAGES живёт в манифесте флейвора direct: самообновление
+         есть только у APK с сайта, каталожная сборка его не запрашивает. -->
 
     <!-- Голос (TarnMedia/WebRTC в WebView): микрофон и аудионастройки -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />

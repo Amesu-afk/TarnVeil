@@ -1,7 +1,18 @@
+param(
+  # direct — APK для раздачи с tarnveil.ru: умеет обновить себя сам.
+  # store  — сборка для каталогов приложений (Uptodown и т.п.): без права
+  #          REQUEST_INSTALL_PACKAGES и без установщика APK внутри. Каталоги
+  #          обновляют приложение сами, а установщик пакетов внутри APK их
+  #          антивирусные проверки считают признаком дроппера.
+  [ValidateSet('direct', 'store')]
+  [string]$Flavor = 'direct'
+)
+
 $ErrorActionPreference = 'Stop'
 
 $root = Split-Path -Parent $PSScriptRoot
-$apk = Join-Path $root 'android\app\build\outputs\apk\release\app-release.apk'
+$flavorTask = $Flavor.Substring(0, 1).ToUpper() + $Flavor.Substring(1)
+$apk = Join-Path $root "android\app\build\outputs\apk\$Flavor\release\app-$Flavor-release.apk"
 $gradle = Join-Path $root 'android\gradlew.bat'
 $androidStudioJbr = Join-Path $env:ProgramFiles 'Android\Android Studio\jbr'
 
@@ -36,7 +47,7 @@ if (Test-Path -LiteralPath $worklets) {
 
 Push-Location (Join-Path $root 'android')
 try {
-  & .\gradlew.bat assembleRelease
+  & .\gradlew.bat "assemble${flavorTask}Release"
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 } finally {
   Pop-Location
@@ -61,8 +72,16 @@ if (-not (Test-Path -LiteralPath $apksigner -PathType Leaf)) { throw "apksigner 
 & $apksigner verify --verbose $apk
 if ($LASTEXITCODE -ne 0) { throw 'APK signature verification failed' }
 
-node (Join-Path $PSScriptRoot 'gen-android-hash.cjs') $apk
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+if ($Flavor -eq 'direct') {
+  # android-release.json — манифест САМООБНОВЛЕНИЯ: он описывает APK с сайта.
+  # Хэш каталожной сборки туда попасть не должен — она себя не обновляет, и её
+  # содержимое отличается от раздаваемого файла.
+  node (Join-Path $PSScriptRoot 'gen-android-hash.cjs') $apk
+  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-Write-Host "Signed APK is ready: $apk"
-Write-Host 'Publish it as /download/tarnveil.apk together with the updated public/android-release.json.'
+  Write-Host "Signed APK is ready: $apk"
+  Write-Host 'Publish it as /download/tarnveil.apk together with the updated public/android-release.json.'
+} else {
+  Write-Host "Signed store APK is ready: $apk"
+  Write-Host 'Upload it to the app catalogue. Do NOT publish it as /download/tarnveil.apk and do not touch public/android-release.json.'
+}

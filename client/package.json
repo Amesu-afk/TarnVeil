@@ -27,7 +27,8 @@
     "dist:tauri": "tauri build && node scripts/gen-tauri-update.cjs && node scripts/gen-desktop-hashes.cjs",
     "release:tauri": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/release-tauri.ps1",
     "release:desktop": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/release-desktop.ps1",
-    "release:android": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/release-android.ps1",
+    "release:android": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/release-android.ps1 -Flavor direct",
+    "release:android:store": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/release-android.ps1 -Flavor store",
     "android:manifest": "node scripts/gen-android-hash.cjs",
     "cap:sync": "vite build && cap sync android",
     "cap:open": "vite build && cap sync android && cap open android"

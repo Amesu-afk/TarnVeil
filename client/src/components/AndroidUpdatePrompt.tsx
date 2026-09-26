@@ -98,7 +98,10 @@ export function useAndroidUpdate(): AndroidUpdateContextValue {
 }
 
 export function AndroidUpdateProvider({ children }: { children: ReactNode }) {
-  const supported = Capacitor.getPlatform() === 'android'
+  // Самообновление есть только в APK с tarnveil.ru (флейвор `direct`). В сборке
+  // для каталогов приложений нативный плагин не зарегистрирован — обновление там
+  // доставляет сам каталог, и предлагать скачать APK мимо него нельзя.
+  const supported = Capacitor.getPlatform() === 'android' && Capacitor.isPluginAvailable('AppUpdate')
   const [update, setUpdate] = useState<AvailableUpdate | null>(null)
   const [checking, setChecking] = useState(false)
   const [installing, setInstalling] = useState(false)

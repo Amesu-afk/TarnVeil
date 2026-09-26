@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Только для APK с tarnveil.ru: приложение обновляет себя само
+         (AppUpdatePlugin качает подписанный APK и открывает системный
+         установщик). В каталожном флейворе `store` этого права нет —
+         там обновление доставляет сам каталог. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <application>
+        <!-- Через него скачанный APK передаётся системному установщику.
+             Больше им никто не пользуется, поэтому в `store` его нет. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
+        </provider>
+    </application>
+</manifest>

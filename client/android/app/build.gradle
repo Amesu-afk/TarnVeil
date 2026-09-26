@@ -32,6 +32,25 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // Два канала распространения из одного кода. Отличие ровно одно: `direct`
+    // умеет сам скачать и поставить новый APK (право REQUEST_INSTALL_PACKAGES +
+    // AppUpdatePlugin), `store` — нет.
+    //
+    // Каталогам приложений самообновление в обход них не подходит: у них свой
+    // апдейтер, а установщик APK внутри приложения антивирусные движки считают
+    // признаком дроппера. Именно на этом Uptodown отклонил сборку 2026-09.
+    //
+    // applicationId у флейворов ОДИН И ТОТ ЖЕ и подпись одна — иначе каталожная
+    // версия не встала бы поверх уже установленной у людей.
+    flavorDimensions "distribution"
+    productFlavors {
+        direct {
+            dimension "distribution"
+        }
+        store {
+            dimension "distribution"
+        }
+    }
     signingConfigs {
         release {
             if (keystorePropertiesFile.exists()) {
@@ -82,7 +101,7 @@ apply from: 'capacitor.build.gradle'
 
 // A release APK without the production key cannot update the installed app and
 // must never be published by accident. Debug builds remain usable on a fresh
-// contributor machine; only assembleRelease/bundleRelease require the secret.
+// contributor machine; only assemble*Release/bundle*Release require the secret.
 def verifyReleaseSigning = tasks.register('verifyReleaseSigning') {
     doLast {
         if (!keystorePropertiesFile.exists()) {
@@ -97,7 +116,7 @@ def verifyReleaseSigning = tasks.register('verifyReleaseSigning') {
         }
     }
 }
-tasks.matching { it.name == 'assembleRelease' || it.name == 'bundleRelease' }.configureEach {
+tasks.matching { it.name ==~ /assemble(Direct|Store)Release|bundle(Direct|Store)Release/ }.configureEach {
     dependsOn(verifyReleaseSigning)
 }
 

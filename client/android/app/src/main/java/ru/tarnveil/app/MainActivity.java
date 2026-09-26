@@ -7,7 +7,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(NotificationBridgePlugin.class);
-        registerPlugin(AppUpdatePlugin.class);
+        UpdateSupport.register(this); // AppUpdate — только во флейворе direct
         registerPlugin(CallAudioPlugin.class);
         super.onCreate(savedInstanceState);
     }
