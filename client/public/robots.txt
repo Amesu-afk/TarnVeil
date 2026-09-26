@@ -5,4 +5,8 @@ Disallow: /auth/
 Disallow: /uploads/
 Disallow: /socket.io/
 
+# Метки кампаний (?ref=producthunt, ?source=web-messenger) не меняют страницу — Яндекс
+# склеивает такие адреса с исходным. Google директиву игнорирует, ему хватает canonical.
+Clean-param: ref&source /
+
 Sitemap: https://tarnveil.ru/sitemap.xml
