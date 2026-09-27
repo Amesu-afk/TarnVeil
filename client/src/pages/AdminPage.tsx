@@ -860,7 +860,15 @@ export default function AdminPage() {
           </div>
         </div>
 
-        <div className="adm-tabs">
+        {/* На телефоне лента листается вбок: нажатую вкладку, обрезанную краем, докручиваем в вид */}
+        <div
+          className="adm-tabs"
+          onClick={(e) =>
+            (e.target as HTMLElement)
+              .closest('.adm-tab')
+              ?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' })
+          }
+        >
           <button className={cx('adm-tab', tab === 'overview' && 'active')} onClick={() => setTab('overview')}>
             Дашборд
           </button>
