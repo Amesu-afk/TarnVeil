@@ -20,5 +20,10 @@
   "Загружаем новую версию…": "Loading the new version…",
   "Не удалось загрузить часть приложения": "Part of the app failed to load",
   "Перезагрузить": "Reload",
-  "Проверьте подключение к интернету и перезагрузите страницу.": "Check your internet connection and reload the page."
+  "Проверьте подключение к интернету и перезагрузите страницу.": "Check your internet connection and reload the page.",
+  "Укажите имя пользователя и пароль": "Enter your username and password",
+  "Укажите имя пользователя": "Enter your username",
+  "Укажите пароль": "Enter your password",
+  "Впервые здесь?": "New here?",
+  "Создать аккаунт": "Create an account"
 }

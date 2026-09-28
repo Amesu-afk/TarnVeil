@@ -12,7 +12,7 @@ import {
   recoveryCodeFileContents,
   rewrapForNewPassword,
 } from '../lib/crypto/e2ee'
-import { recoverFormError, registerFormError } from './loginForm'
+import { loginFormError, recoverFormError, registerFormError } from './loginForm'
 import { markRecoveryCodeSaved, markRecoveryCodeShown } from '../lib/crypto/recoveryCodeSaved'
 import { Capacitor } from '@capacitor/core'
 import { reachMarketingGoal } from '../lib/metrics'
@@ -80,6 +80,10 @@ export default function Login({ onAuth }: Props) {
   const [displayName, setDisplayName] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
+  // Текст ошибки, к которой приложена подсказка «Впервые здесь?». Храним сам текст, а не
+  // флажок: ошибку сбрасывают в десятке мест, и подсказка должна уходить вместе с ней.
+  const [signupHintFor, setSignupHintFor] = useState<string | null>(null)
+  const showSignupHint = mode === 'login' && error !== '' && error === signupHintFor
   const [busy, setBusy] = useState(false)
   // Свежий код восстановления (после регистрации или первого входа аккаунта, у которого
   // кода ещё не было) + вход, отложенный до момента, когда человек подтвердит, что сохранил.
@@ -187,12 +191,16 @@ export default function Login({ onAuth }: Props) {
     // Те же правила, что на сервере (lib/auth.ts): проверяем ЗДЕСЬ, потому что каждая
     // неудачная попытка тратит лимит регистраций по IP — промахнувшись пару раз в форме,
     // человек упирался в «слишком много попыток» вместо подсказки, что не так.
-    if (mode === 'register') {
-      const localError = registerFormError(username, password)
-      if (localError) {
-        setError(localError)
-        return
-      }
+    const localError = mode === 'register'
+      ? registerFormError(username, password)
+      : loginFormError(username, password)
+    if (localError) {
+      setError(localError)
+      // С пустыми полями «Войти» жмёт в основном новичок: пришёл по рекламе или ссылке,
+      // аккаунта нет, а форма встречает словами «С возвращением!». Ему нужна подсказка
+      // про регистрацию, а не просьба вписать пароль, которого у него нет.
+      setSignupHintFor(mode === 'login' ? localError : null)
+      return
     }
     setBusy(true)
     try {
@@ -544,6 +552,24 @@ export default function Login({ onAuth }: Props) {
         )}
 
         {error && <div className="error">{error}</div>}
+        {/* Ссылка «Нет аккаунта? Создать» стоит в самом низу — на телефоне, повёрнутом
+            боком, её не видно вовсе. Поэтому дублируем путь к регистрации прямо у ошибки. */}
+        {showSignupHint && (
+          <p className="auth-signup-hint">
+            Впервые здесь?{' '}
+            <button
+              type="button"
+              className="link"
+              onClick={() => {
+                reachMarketingGoal('registration_started')
+                setMode('register')
+                setError('')
+              }}
+            >
+              Создать аккаунт
+            </button>
+          </p>
+        )}
 
         <button type="submit" className="primary" disabled={busy}>
           {busy

@@ -471,6 +471,20 @@ button.link:hover {
   text-decoration: underline;
 }
 
+/* «Впервые здесь? Создать аккаунт» под ошибкой пустого входа: прижат к ошибке, а
+   ссылка — цветом бренда, чтобы новичок увидел выход, а не ещё одну серую строку. */
+.auth-signup-hint {
+  margin: -6px 0 16px;
+  color: var(--text-muted, #9a9aab);
+  font-size: 14px;
+}
+
+.auth-signup-hint button.link {
+  margin-top: 0;
+  color: var(--brand, #7c5cff);
+  font-weight: 600;
+}
+
 /* Поясняющий текст на экране возврата доступа: что именно вводить и чем это кончится.
    Мелкий и приглушённый — он объясняет, а не спорит за внимание с полями формы. */
 .auth-hint {

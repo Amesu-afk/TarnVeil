@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { recoverFormError, registerFormError } from './loginForm'
+import { loginFormError, recoverFormError, registerFormError } from './loginForm'
 
 // Форма проверяет то же, что сервер (server/src/lib/auth.ts): иначе каждая опечатка
 // тратит лимит регистраций по IP и человек упирается в «слишком много попыток».
@@ -33,6 +33,23 @@ describe('проверка формы регистрации на месте', (
     // Кириллица — 2 байта на символ: 37 букв это 74 байта, дальше bcrypt молча обрежет.
     expect(registerFormError('alex', 'п'.repeat(37))).toMatch(/слишком длинный/)
     expect(registerFormError('alex', 'п'.repeat(36))).toBeNull()
+  })
+})
+
+// Пустой вход раньше уходил на сервер и возвращался безликим «Укажи имя и пароль» —
+// новичок с рекламы так и не узнавал, что ему нужна регистрация, а не вход.
+describe('проверка формы входа на месте', () => {
+  it('пропускает заполненную форму и НЕ судит пароль по правилам регистрации', () => {
+    expect(loginFormError('alex', 'секрет123')).toBeNull()
+    // Короткий пароль и странное имя решает сервер: старые аккаунты заводились по другим правилам.
+    expect(loginFormError('al', '123')).toBeNull()
+  })
+
+  it('называет, какое именно поле пустое', () => {
+    expect(loginFormError('', '')).toBe('Укажите имя пользователя и пароль')
+    expect(loginFormError('   ', '')).toBe('Укажите имя пользователя и пароль')
+    expect(loginFormError('', 'секрет123')).toBe('Укажите имя пользователя')
+    expect(loginFormError('alex', '')).toBe('Укажите пароль')
   })
 })
 
