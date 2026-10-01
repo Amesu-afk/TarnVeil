@@ -9,6 +9,8 @@ const controls = vi.hoisted(() => ({
   getUserMedia: vi.fn(),
   uploadFile: vi.fn(),
   sendDm: vi.fn(),
+  createCircleCapture: vi.fn(),
+  switchCamera: vi.fn(),
 }))
 const me = { id: 'u1', username: 'me', avatarUrl: null, isAdmin: false }
 const peer = { id: 'u2', username: 'anna', avatarUrl: null }
@@ -58,10 +60,15 @@ vi.mock('../lib/crypto/e2ee', () => ({
 }))
 vi.mock('../lib/platform/keyboardScroll', () => ({ pinChatToBottomDuringLayout: vi.fn() }))
 vi.mock('../components/RecordWave', () => ({ default: () => null }))
+vi.mock('../lib/circleCapture', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../lib/circleCapture')>()),
+  createCircleCapture: controls.createCircleCapture,
+}))
 vi.mock('../components/DmAttachmentView', () => ({ default: () => null }))
 vi.mock('./MessagesSidebar', () => ({ default: () => null }))
 
 import DmPage from './DmPage'
+import { CircleCameraSwitchError } from '../lib/circleCapture'
 
 class FakeMediaRecorder {
   static instances: FakeMediaRecorder[] = []
@@ -87,7 +94,7 @@ function createStream() {
   const stop = vi.fn()
   return { stop, stream: { getTracks: () => [{ stop }] } as unknown as MediaStream }
 }
-function pointer(target: Window | Element, type: string, values: Record<string, number> = {}) {
+function pointer(target: Window | Element, type: string, values: Record<string, number | boolean> = {}) {
   const event = new Event(type, { bubbles: true, cancelable: true })
   Object.assign(event, { pointerId: 1, button: 0, isPrimary: true, clientX: 300, clientY: 700 }, values)
   fireEvent(target, event)
@@ -114,6 +121,12 @@ beforeEach(() => {
   controls.userId = 'u2'
   FakeMediaRecorder.instances = []
   controls.getUserMedia.mockReset().mockResolvedValue(createStream().stream)
+  controls.switchCamera.mockReset().mockResolvedValue('environment')
+  controls.createCircleCapture.mockReset().mockImplementation(async (stream: MediaStream) => ({
+    stream, canSwitchCamera: true, facingMode: 'user',
+    switchCamera: controls.switchCamera,
+    dispose: () => stream.getTracks().forEach(track => track.stop()),
+  }))
   controls.uploadFile.mockReset().mockImplementation(async (file: File) => ({
     url: '/uploads/recording.webm', name: file.name, type: file.type, size: file.size,
   }))
@@ -144,6 +157,94 @@ afterEach(() => {
 })
 
 describe('mobile DM recordings', () => {
+  it.each(['voice', 'video'])('locks %s after swiping upward, suppresses the release click, then sends manually', async (mode) => {
+    await draw()
+    if (mode === 'video') fireEvent.click(recordButton())
+    const button = recordButton()
+    pointer(button, 'pointerdown')
+    await advance(300)
+    pointer(window, 'pointermove', { clientY: 610 })
+    pointer(window, 'pointerup', { clientY: 610 })
+    fireEvent.click(button, { detail: 1 })
+    await advance()
+    expect(FakeMediaRecorder.instances[0].state).toBe('recording')
+    expect(controls.uploadFile).not.toHaveBeenCalled()
+    expect(button.title).toBe(mode === 'video' ? 'Отправить видеосообщение' : 'Отправить голосовое')
+    pointer(button, 'pointerdown')
+    pointer(window, 'pointerup')
+    fireEvent.click(button, { detail: 1 })
+    await advance()
+    expect(controls.uploadFile).toHaveBeenCalledTimes(1)
+    expect(controls.sendDm).toHaveBeenCalledTimes(1)
+    expect(recordButton().title).toMatch(mode === 'video' ? /^Видео:/ : /^Голосовое:/)
+  })
+
+  it('cancels a locked video at the trash without sending', async () => {
+    await draw()
+    fireEvent.click(recordButton())
+    pointer(recordButton(), 'pointerdown')
+    await advance(300)
+    pointer(window, 'pointermove', { clientY: 610 })
+    pointer(window, 'pointerup', { clientY: 610 })
+    fireEvent.click(screen.getByRole('button', { name: 'Отменить запись' }))
+    await advance()
+    expect(controls.sendDm).not.toHaveBeenCalled()
+    expect(controls.uploadFile).not.toHaveBeenCalled()
+    expect(recordButton().title).toMatch(/^Видео:/)
+  })
+
+  it('switches cameras during video recording without resetting the recorder or timer', async () => {
+    await draw()
+    fireEvent.click(recordButton())
+    pointer(recordButton(), 'pointerdown')
+    await advance(2300)
+    const camera = screen.getByRole('button', { name: 'Переключить на заднюю камеру' })
+    pointer(camera, 'pointerdown', { pointerId: 2, isPrimary: false })
+    pointer(window, 'pointerup', { pointerId: 2 })
+    fireEvent.click(camera)
+    await advance()
+    expect(controls.switchCamera).toHaveBeenCalledTimes(1)
+    expect(FakeMediaRecorder.instances).toHaveLength(1)
+    expect(FakeMediaRecorder.instances[0].state).toBe('recording')
+    expect(document.querySelector('.ms-circle-rec-time')?.textContent).toBe('0:02')
+    expect(document.querySelector('.ms-circle-rec-preview')?.classList.contains('is-rear')).toBe(true)
+    expect(screen.getByRole('button', { name: 'Переключить на переднюю камеру' })).toBeTruthy()
+    controls.switchCamera.mockResolvedValueOnce('user')
+    fireEvent.click(camera)
+    await advance()
+    expect(document.querySelector('.ms-circle-rec-preview')?.classList.contains('is-rear')).toBe(false)
+    expect(controls.uploadFile).not.toHaveBeenCalled()
+    pointer(window, 'pointerup')
+    await advance()
+    expect(controls.uploadFile).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([true, false])('handles a camera switch failure (restored: %s)', async (recovered) => {
+    controls.switchCamera.mockRejectedValueOnce(new CircleCameraSwitchError(recovered))
+    await draw()
+    fireEvent.click(recordButton())
+    pointer(recordButton(), 'pointerdown')
+    await advance(300)
+    fireEvent.click(screen.getByRole('button', { name: 'Переключить на заднюю камеру' }))
+    await advance()
+    expect(controls.uploadFile).not.toHaveBeenCalled()
+    expect(FakeMediaRecorder.instances[0].state).toBe(recovered ? 'recording' : 'inactive')
+    expect(screen.getByText(recovered ? 'Не удалось переключить камеру — запись продолжается с прежней камерой' : 'Не удалось переключить камеру. Запись отменена — попробуйте ещё раз.')).toBeTruthy()
+  })
+
+  it('ends a locked video at the duration limit once', async () => {
+    await draw()
+    fireEvent.click(recordButton())
+    pointer(recordButton(), 'pointerdown')
+    await advance(300)
+    pointer(window, 'pointermove', { clientY: 610 })
+    pointer(window, 'pointerup', { clientY: 610 })
+    await advance(60_000)
+    expect(controls.uploadFile).toHaveBeenCalledTimes(1)
+    expect(controls.sendDm).toHaveBeenCalledTimes(1)
+    expect(recordButton().title).toMatch(/^Видео:/)
+  })
+
   it('toggles microphone and camera on taps without opening either device', async () => {
     await draw()
     const button = recordButton()

@@ -24,6 +24,7 @@ function Composer({ callbacks, enabled = true, scopeKey = 'chat-1' }: {
   const gesture = useHoldToRecord({
     ...callbacks,
     enabled,
+    recording,
     scopeKey,
     cancelTargetRef,
     onStart: async (signal) => {
@@ -36,11 +37,12 @@ function Composer({ callbacks, enabled = true, scopeKey = 'chat-1' }: {
   })
   return (
     <form aria-label="composer">
-      <button type="button" ref={cancelTargetRef} data-record-cancel-target>trash</button>
+      <button type="button" ref={cancelTargetRef} data-record-cancel-target onClick={() => { callbacks.onCancel(); setRecording(false) }}>trash</button>
       {recording ? <span>recording</span> : (
         <button type="button" onPointerDown={gesture.onPointerDown} onClick={gesture.onClick}>record</button>
       )}
-      <output data-offset={gesture.dragOffset} data-ready={gesture.cancelReady}>{gesture.holding ? 'holding' : 'idle'}</output>
+      {gesture.locked && <button type="button" onClick={() => { callbacks.onSend(); setRecording(false) }}>send locked</button>}
+      <output data-offset={gesture.dragOffset} data-ready={gesture.cancelReady} data-locked={gesture.locked} data-lock-progress={gesture.lockProgress}>{gesture.holding ? 'holding' : 'idle'}</output>
     </form>
   )
 }
@@ -72,6 +74,56 @@ afterEach(() => {
 })
 
 describe('tap to switch, hold to record', () => {
+  it('locks on an upward swipe and keeps recording after release until manual send', async () => {
+    const { callbacks, button } = draw()
+    pointer(button, 'pointerdown')
+    await advance(300)
+    pointer(window, 'pointermove', { clientY: 15 })
+    expect(document.querySelector('output')?.getAttribute('data-locked')).toBe('true')
+    pointer(window, 'pointerup', { clientY: 15 })
+    pointer(window, 'pointerup', { clientY: 15 })
+    expect(callbacks.onSend).not.toHaveBeenCalled()
+    expect(callbacks.onCancel).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'send locked' }))
+    expect(callbacks.onSend).toHaveBeenCalledTimes(1)
+    expect(document.querySelector('output')?.getAttribute('data-locked')).toBe('false')
+  })
+
+  it('locks from the final pointer position even without a move event', async () => {
+    const { callbacks, button } = draw()
+    pointer(button, 'pointerdown')
+    await advance(300)
+    pointer(window, 'pointerup', { clientY: 10 })
+    expect(callbacks.onSend).not.toHaveBeenCalled()
+    expect(document.querySelector('output')?.getAttribute('data-locked')).toBe('true')
+  })
+
+  it('does not lock on small vertical drift or above the trash', async () => {
+    const { callbacks, button } = draw()
+    pointer(button, 'pointerdown')
+    await advance(300)
+    pointer(window, 'pointermove', { clientY: 45 })
+    expect(document.querySelector('output')?.getAttribute('data-locked')).toBe('false')
+    pointer(window, 'pointermove', { clientX: 40, clientY: -20 })
+    pointer(window, 'pointerup', { clientX: 40, clientY: -20 })
+    expect(callbacks.onCancel).toHaveBeenCalledTimes(1)
+    expect(callbacks.onSend).not.toHaveBeenCalled()
+    expect(document.querySelector('output')?.getAttribute('data-locked')).toBe('false')
+  })
+
+  it.each(['blur', 'unmount', 'trash'])('cancels a locked recording on %s', async (reason) => {
+    const { callbacks, button, view } = draw()
+    pointer(button, 'pointerdown')
+    await advance(300)
+    pointer(window, 'pointermove', { clientY: 10 })
+    pointer(window, 'pointerup', { clientY: 10 })
+    if (reason === 'unmount') view.unmount()
+    else if (reason === 'blur') fireEvent(window, new Event('blur'))
+    else fireEvent.click(screen.getByRole('button', { name: 'trash' }))
+    expect(callbacks.onCancel).toHaveBeenCalledTimes(1)
+    expect(callbacks.onSend).not.toHaveBeenCalled()
+  })
+
   it('switches once on a short tap without requesting recording', async () => {
     const { callbacks, button } = draw()
     pointer(button, 'pointerdown')

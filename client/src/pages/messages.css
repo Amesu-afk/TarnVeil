@@ -3091,6 +3091,43 @@ button.ms-e2e:hover {
   text-align: center;
   user-select: none;
 }
+.ms-record-lock {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 12px);
+  width: 44px;
+  height: 68px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  pointer-events: none;
+}
+.ms-record-lock svg:last-child { transform: rotate(180deg); }
+.ms-record-camera-switch {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 14px);
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--text-bright);
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+.ms-record-camera-switch:hover { background: var(--surface-3); }
+.ms-record-camera-switch:active { transform: scale(0.94); }
+.ms-record-camera-switch:disabled { opacity: 0.5; }
+.ms-circle-rec-preview.is-rear video { transform: none; }
 /* Значок кнопки записи/отправки. При смене (микрофон ↔ видео по правому клику, или на
    «отправить») span перемонтируется по React-ключу и проигрывает плавную смену. */
 .ms-send-ic {

@@ -32,6 +32,7 @@ import { copyText, cx } from '../lib/ui'
 import { api, fileUrl } from '../lib/net/api'
 import { decryptList, getStatus, encryptFile, safetyCode } from '../lib/crypto/e2ee'
 import { VIDEO_CIRCLE_NAME, isVideoCircle } from '../lib/videoCircle'
+import { CircleCameraSwitchError, createCircleCapture, type CircleCapture, type CircleCameraFacing } from '../lib/circleCapture'
 import E2eeVerifyModal, { readSeenCode, readVerifiedCode, rememberSeenCode } from '../components/E2eeVerifyModal'
 import { downscaleImage } from '../lib/image'
 import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENT_MB } from '../lib/uploadLimits'
@@ -226,6 +227,10 @@ export default function DmPage() {
   const recCancelRef = useRef(false)
   const recStartingRef = useRef(false)
   const recCaptureRevisionRef = useRef(0)
+  const circleCaptureRef = useRef<CircleCapture | null>(null)
+  const circleSwitchingRef = useRef(false)
+  const [circleCameraFacing, setCircleCameraFacing] = useState<CircleCameraFacing>('user')
+  const [circleCameraSwitching, setCircleCameraSwitching] = useState(false)
 
   // Видеосообщения-«кружки»: та же схема (MediaRecorder → video-вложение), но с камерой.
   // Переиспользуем recorder-рефы (одновременно идёт только одна запись); режим — в recModeRef.
@@ -1476,7 +1481,11 @@ export default function DmPage() {
     return ''
   }
   function stopRecTracks() {
-    recStreamRef.current?.getTracks().forEach((t) => t.stop())
+    if (circleCaptureRef.current) circleCaptureRef.current.dispose()
+    else recStreamRef.current?.getTracks().forEach((t) => t.stop())
+    circleCaptureRef.current = null
+    circleSwitchingRef.current = false
+    setCircleCameraSwitching(false)
     recStreamRef.current = null
     mediaRecorderRef.current = null
     clearInterval(recTimerRef.current)
@@ -1586,6 +1595,7 @@ export default function DmPage() {
     recModeRef.current = 'circle'
     setUploadError('')
     let stream: MediaStream | null = null
+    let capture: CircleCapture | null = null
     try {
       stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: 'user', width: { ideal: 480 }, height: { ideal: 480 }, frameRate: { ideal: 30 } },
@@ -1595,9 +1605,16 @@ export default function DmPage() {
         stream.getTracks().forEach((track) => track.stop())
         return false
       }
-      recStreamRef.current = stream
+      capture = await createCircleCapture(stream, signal, isMobile)
+      if (signal?.aborted || revision !== recCaptureRevisionRef.current) {
+        capture.dispose()
+        return false
+      }
+      circleCaptureRef.current = capture
+      recStreamRef.current = capture.stream
+      setCircleCameraFacing(capture.facingMode)
       const mime = circleMime()
-      const mr = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined)
+      const mr = new MediaRecorder(capture.stream, mime ? { mimeType: mime } : undefined)
       recChunksRef.current = []
       recCancelRef.current = false
       mr.ondataavailable = (e) => {
@@ -1617,7 +1634,8 @@ export default function DmPage() {
       }, 1000)
       return true
     } catch (err) {
-      stream?.getTracks().forEach((track) => track.stop())
+      if (capture) capture.dispose()
+      else stream?.getTracks().forEach((track) => track.stop())
       if (signal?.aborted || revision !== recCaptureRevisionRef.current) return false
       stopRecTracks()
       const name = err instanceof DOMException ? err.name : ''
@@ -1633,6 +1651,30 @@ export default function DmPage() {
       return false
     } finally {
       if (revision === recCaptureRevisionRef.current) recStartingRef.current = false
+    }
+  }
+  async function switchCircleCamera() {
+    const capture = circleCaptureRef.current
+    if (!capture?.canSwitchCamera || circleSwitchingRef.current) return
+    circleSwitchingRef.current = true
+    setCircleCameraSwitching(true)
+    setUploadError('')
+    try {
+      const facingMode = await capture.switchCamera()
+      if (circleCaptureRef.current === capture) setCircleCameraFacing(facingMode)
+    } catch (cause) {
+      if (circleCaptureRef.current !== capture) return
+      if (cause instanceof CircleCameraSwitchError && !cause.recovered) {
+        cancelRecording()
+        setUploadError('Не удалось переключить камеру. Запись отменена — попробуйте ещё раз.')
+      } else {
+        setUploadError('Не удалось переключить камеру — запись продолжается с прежней камерой')
+      }
+    } finally {
+      if (circleCaptureRef.current === capture) {
+        circleSwitchingRef.current = false
+        setCircleCameraSwitching(false)
+      }
     }
   }
   async function onCircleStop() {
@@ -1675,6 +1717,7 @@ export default function DmPage() {
   const mobileRecording = isMobile && (recording || circleRecording)
   const recordGesture = useHoldToRecord({
     enabled: isMobile,
+    recording: recording || circleRecording,
     scopeKey: userId,
     cancelTargetRef: recordCancelRef,
     onStart: (signal) => recordMode === 'mic' ? startRecording(signal) : startCircleRecording(signal),
@@ -1694,7 +1737,11 @@ export default function DmPage() {
         recorder.ondataavailable = null
         if (recorder.state !== 'inactive') recorder.stop()
       }
-      recStreamRef.current?.getTracks().forEach((t) => t.stop())
+      if (circleCaptureRef.current) circleCaptureRef.current.dispose()
+      else recStreamRef.current?.getTracks().forEach((t) => t.stop())
+      circleCaptureRef.current = null
+      circleSwitchingRef.current = false
+      setCircleCameraSwitching(false)
       recStreamRef.current = null
       clearInterval(recTimerRef.current)
       setRecording(false)
@@ -2486,7 +2533,7 @@ export default function DmPage() {
               aria-label={circleRecording ? 'Запись видеосообщения' : undefined}
             >
               {circleRecording && (
-                <div className="ms-circle-rec-preview">
+                <div className={cx('ms-circle-rec-preview', circleCameraFacing === 'environment' && 'is-rear')}>
                   <video ref={circlePreviewRef} autoPlay muted playsInline />
                   <span className="ms-circle-rec-time">
                     <span className="ms-rec-dot" />
@@ -2495,7 +2542,7 @@ export default function DmPage() {
                 </div>
               )}
               <div className={cx('ms-record-hint', recordGesture.cancelReady && 'is-cancel-ready')}>
-                {recordGesture.cancelReady ? 'Отпустите для отмены' : 'Отпустите, чтобы отправить'}
+                {recordGesture.locked ? 'Запись закреплена — нажмите отправить' : recordGesture.cancelReady ? 'Отпустите для отмены' : 'Отпустите, чтобы отправить'}
               </div>
             </div>
           )}
@@ -2531,6 +2578,24 @@ export default function DmPage() {
             </div>
           ) : (
             <div className={cx('ms-comp-row', mobileRecording && 'is-recording', mobileRecording && recordGesture.cancelReady && 'is-cancel-ready')}>
+              {mobileRecording && !recordGesture.locked && (
+                <div className="ms-record-lock" aria-label="Свайп вверх — запись без удержания" style={{ opacity: 0.6 + recordGesture.lockProgress * 0.4, transform: `translateY(${-recordGesture.lockProgress * 8}px)` }}>
+                  <Icon name="lock" size={18} />
+                  <Icon name="chevron" size={16} />
+                </div>
+              )}
+              {isMobile && circleRecording && circleCaptureRef.current?.canSwitchCamera && (
+                <button
+                  type="button"
+                  className="ms-record-camera-switch"
+                  title={circleCameraFacing === 'user' ? 'Переключить на заднюю камеру' : 'Переключить на переднюю камеру'}
+                  disabled={circleCameraSwitching}
+                  onMouseDown={keepFocusOnMouseDown}
+                  onClick={() => { void switchCircleCamera() }}
+                >
+                  <Icon name="camera-switch" size={21} />
+                </button>
+              )}
               <button
                 ref={recordCancelRef}
                 type="button"
@@ -2610,18 +2675,18 @@ export default function DmPage() {
                 </span>
               </div>
               {(() => {
-                const isSend = !mobileRecording && (!!editingMessage || canSubmitMessage)
+                const isSend = mobileRecording ? recordGesture.locked : !!editingMessage || canSubmitMessage
                 const sendIcon = isSend ? 'send' : mobileRecording && recordGesture.cancelReady ? 'trash' : recordMode === 'mic' ? 'mic' : 'video'
                 return (
                   <div className="ms-send-wrap" style={mobileRecording ? { transform: `translateX(${recordGesture.dragOffset}px)` } : undefined}>
                     <button
                       ref={sendBtnRef}
                       type={canSubmitMessage && !mobileRecording ? 'submit' : 'button'}
-                      className={cx('ms-send', isMobile && !isSend && 'ms-record-touch', mobileRecording && 'is-recording')}
+                      className={cx('ms-send', isMobile && (!isSend || mobileRecording) && 'ms-record-touch', mobileRecording && 'is-recording')}
                       disabled={uploading || voiceSending || circleSending || editingBusy || (!!editingMessage && !canSubmitMessage)}
                       title={
                         mobileRecording
-                          ? recordGesture.cancelReady ? 'Отпустите для отмены' : 'Отпустите, чтобы отправить · Доведите до корзины для отмены'
+                          ? recordGesture.locked ? circleRecording ? 'Отправить видеосообщение' : 'Отправить голосовое' : recordGesture.cancelReady ? 'Отпустите для отмены' : 'Отпустите, чтобы отправить · Доведите до корзины для отмены'
                           : editingMessage
                           ? 'Сохранить изменения'
                           : canSubmitMessage
@@ -2641,7 +2706,8 @@ export default function DmPage() {
                         if (isMobile) {
                           // Гасим click после отпускания, даже если кнопка уже стала
                           // отправкой текста: черновик не должен уйти вместе с записью.
-                          recordGesture.onClick(e, !isSend)
+                          if (!recordGesture.onClick(e, !isSend)) return
+                          if (mobileRecording && recordGesture.locked) sendRecording()
                           return
                         }
                         if (isSend) return // отправку берёт на себя type=submit

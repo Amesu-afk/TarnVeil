@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import pkg from '../../package.json'
 import { CHANGELOG } from './changelog'
+import androidRelease from '../../public/android-release.json'
+import desktopRelease from '../../public/desktop-release.json'
+import tauriRelease from '../../tauri-release.json'
 
 // История версий заполняется руками при релизе, поэтому её и стережём тестом:
 // молча разъехавшаяся версия или пустой релиз видны пользователю во вкладке
@@ -33,5 +36,14 @@ describe('CHANGELOG', () => {
   it('описывает версию, которая сейчас собирается', () => {
     // Забыли дописать релиз в историю — тест падает до деплоя, а не после.
     expect(CHANGELOG.map((r) => r.version)).toContain(pkg.version)
+  })
+
+  it('показывает те же изменения, что и предложения обновиться на Android и Windows', () => {
+    expect(CHANGELOG[0].version).toBe(pkg.version)
+    expect(androidRelease.versionName).toBe(pkg.version)
+    expect(desktopRelease.version).toBe(pkg.version)
+    expect(androidRelease.notes).toEqual(CHANGELOG[0].notes)
+    expect(desktopRelease.notes).toEqual(CHANGELOG[0].notes)
+    expect(tauriRelease.notes).toEqual(CHANGELOG[0].notes)
   })
 })

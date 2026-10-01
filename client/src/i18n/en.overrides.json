@@ -47,5 +47,16 @@
   "Отпустите для отмены": "Release to cancel",
   "К корзине для отмены": "Drag to trash to cancel",
   "Запись видеосообщения": "Recording a video message",
-  "Запись голосового": "Recording a voice message"
+  "Запись голосового": "Recording a voice message",
+  "Перед демонстрацией экрана можно выбрать 720p, 1080p или 2К, частоту 30 или 60 кадров в секунду и передачу звука.": "Before sharing your screen, choose 720p, 1080p, or 1440p, 30 or 60 frames per second, and whether to share audio.",
+  "На телефоне короткое нажатие на кнопку записи переключает голосовое и видеосообщение, а удержание начинает запись.": "On your phone, tap the recording button to switch between voice and video messages, or hold it to start recording.",
+  "Свайп вверх закрепляет запись: палец можно отпустить, затем отправить сообщение или отменить его кнопкой корзины.": "Swipe up to lock recording: you can release your finger, then send the message or cancel it with the trash button.",
+  "Во время записи видеосообщения можно переключать переднюю и заднюю камеры кнопкой над корзиной — запись и таймер продолжаются.": "While recording a video message, switch between the front and rear cameras with the button above the trash — recording and the timer continue.",
+  "Запись больше не сдвигает строку ввода: голосовая дорожка остаётся внутри неё, а круглый видеопросмотр располагается выше. Для отмены доведите кнопку до корзины; небольшое смещение пальца вверх или вниз не мешает.": "Recording keeps the input row in place: the voice waveform stays inside it, and the circular video preview sits above it. To cancel, drag the button to the trash; small upward or downward finger movements do not interfere.",
+  "Запись закреплена — нажмите отправить": "Recording locked — tap to send",
+  "Свайп вверх — запись без удержания": "Swipe up to record hands-free",
+  "Переключить на заднюю камеру": "Switch to the rear camera",
+  "Переключить на переднюю камеру": "Switch to the front camera",
+  "Не удалось переключить камеру. Запись отменена — попробуйте ещё раз.": "Could not switch cameras. Recording canceled — please try again.",
+  "Не удалось переключить камеру — запись продолжается с прежней камерой": "Could not switch cameras — recording continues with the previous camera"
 }

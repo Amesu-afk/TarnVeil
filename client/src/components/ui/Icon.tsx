@@ -213,6 +213,12 @@ const ICONS: Record<string, ReactNode> = {
       <path d="M8 11V8a4 4 0 0 1 8 0v3" />
     </>
   ),
+  'camera-switch': (
+    <>
+      <path d="M4 7h4l1.5-2h5L16 7h4v12H4z" />
+      <path d="M8 12a4 4 0 0 1 7-1l1 1M16 12V9M16 12h-3M16 15a4 4 0 0 1-7 1l-1-1M8 15v3M8 15h3" />
+    </>
+  ),
   paperclip: <path d="M21 11.3 12 20.3a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.6 1.6 0 0 1-2.3-2.3l8-8" />,
   headphones: (
     <>
