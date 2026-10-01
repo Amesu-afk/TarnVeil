@@ -58,5 +58,8 @@
   "Переключить на заднюю камеру": "Switch to the rear camera",
   "Переключить на переднюю камеру": "Switch to the front camera",
   "Не удалось переключить камеру. Запись отменена — попробуйте ещё раз.": "Could not switch cameras. Recording canceled — please try again.",
-  "Не удалось переключить камеру — запись продолжается с прежней камерой": "Could not switch cameras — recording continues with the previous camera"
+  "Не удалось переключить камеру — запись продолжается с прежней камерой": "Could not switch cameras — recording continues with the previous camera",
+  "Отправленные видеокружки показывают первый кадр вместо заглушки на Android.": "Sent video circles show their first frame instead of a placeholder on Android.",
+  "При воспроизведении видеокружок плавно увеличивается в чате, а после окончания возвращается к обычному размеру.": "During playback, video circles smoothly expand within the chat and return to their usual size when playback ends.",
+  "Анимация удаления отправленного видеокружка стала легче: кадр и размер фиксируются, а строка чата сворачивается после исчезновения частиц.": "Deleting a sent video circle uses a lighter animation: its frame and size are frozen, and the chat row collapses after the particles disappear."
 }

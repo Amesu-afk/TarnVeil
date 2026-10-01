@@ -1,10 +1,10 @@
 {
-  "version": "3.2.0",
-  "notes": "Перед демонстрацией экрана можно выбрать 720p, 1080p или 2К, частоту 30 или 60 кадров в секунду и передачу звука.\nНа телефоне короткое нажатие на кнопку записи переключает голосовое и видеосообщение, а удержание начинает запись.\nСвайп вверх закрепляет запись: палец можно отпустить, затем отправить сообщение или отменить его кнопкой корзины.\nВо время записи видеосообщения можно переключать переднюю и заднюю камеры кнопкой над корзиной — запись и таймер продолжаются.\nЗапись больше не сдвигает строку ввода: голосовая дорожка остаётся внутри неё, а круглый видеопросмотр располагается выше. Для отмены доведите кнопку до корзины; небольшое смещение пальца вверх или вниз не мешает.",
-  "pub_date": "2026-10-01T10:24:02Z",
+  "version": "3.2.1",
+  "notes": "Отправленные видеокружки показывают первый кадр вместо заглушки на Android.\nПри воспроизведении видеокружок плавно увеличивается в чате, а после окончания возвращается к обычному размеру.\nАнимация удаления отправленного видеокружка стала легче: кадр и размер фиксируются, а строка чата сворачивается после исчезновения частиц.",
+  "pub_date": "2026-10-01T14:26:00Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSbE42b1dKeHljb0h6c0R4S1RMZFRmaTFhcjhPZkg0cWNEbEhTTGtCOHp0NjlUb3JJdk5FQ1htTWV1N3RXd3U5Yk51UzJ2RUlsYWlIUkkxcVpBdlNZNmdEQkwxUEs0T2c0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzkwODUxMDM3CWZpbGU6VGFyblZlaWwgVGF1cmkgQmV0YV8zLjIuMF94NjQtc2V0dXAuZXhlCnFHc09jKzJxdWNZY0VyV0hzaU9rS2hLTU5RNWo4RHBhQUlqWU5kUzFRT3NhaVZXL3ZFUEdpa2xaRk43M2lTQ1l6T0NsR2pFRkFIUDczT0g4L29TU0NnPT0K",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSbE42b1dKeHljb0d1TUVaSnNFbEV3N1E5Z0RWSWVTNDNxZi9Jc2hpZXd4UmdXM1RoSXdyWmIzb3BRVkpCVnlVR3pmWk9EOFlTczgwWVVwM01zLzBhd3gvT3NRMGxLcmc0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzkwODY3MjAyCWZpbGU6VGFyblZlaWwgVGF1cmkgQmV0YV8zLjIuMV94NjQtc2V0dXAuZXhlClNHUTgwcGE3VGk0YUVxN1ZDKzJuM3o3OCsxWmUrdzJXNC9IaUJwL2RmNFdrblhZVTQyK3hrRjg1UklxYkFWL2FpNHAyMUt0akVYTkRZNEFpcEVRT0NBPT0K",
       "url": "https://tarnveil.ru/download/tarnveil-tauri-setup.exe"
     }
   }

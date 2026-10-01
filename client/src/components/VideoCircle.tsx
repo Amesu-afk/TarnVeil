@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { Icon } from './ui/Icon'
 import { cx } from '../lib/ui'
+import { videoPoster } from '../lib/videoFrame'
 
 // Круглое видеосообщение («кружок»): квадратное видео, обрезанное в круг, с кнопкой
 // play/pause по центру и кольцом прогресса по краю. Звук есть (в отличие от превью).
 // Проигрывание начинается по клику (жест пользователя) — политика автоплей не мешает.
 // По кольцу (у края) можно перематывать: клик/протяжка задают позицию по углу.
 
-const SIZE = 200 // диаметр в px (совпадает с CSS .ms-video-circle)
 const R = 90 // радиус кольца прогресса (viewBox 200×200; втянут от края, чтобы кольцо и
 // головка с ореолом помещались и не срезались обрезкой видео по кругу)
 const CIRCUMFERENCE = 2 * Math.PI * R
@@ -19,6 +19,12 @@ function fmt(s: number): string {
 }
 
 export default function VideoCircle({ src }: { src: string }) {
+  // A fresh player per attachment also handles cached media events arriving
+  // before passive effects. Resetting state in an effect could erase its poster.
+  return <VideoCirclePlayer key={src} src={src} />
+}
+
+function VideoCirclePlayer({ src }: { src: string }) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const boxRef = useRef<HTMLDivElement>(null)
   const fillRef = useRef<SVGCircleElement>(null)
@@ -26,7 +32,11 @@ export default function VideoCircle({ src }: { src: string }) {
   const scrubbingRef = useRef(false)
   const didScrubRef = useRef(false)
   const anchorRef = useRef({ wall: 0, media: 0 }) // опора для интерполяции позиции
+  const playedRef = useRef(false)
+  const posterDoneRef = useRef(false)
+  const [poster, setPoster] = useState<{ src: string; image: string } | null>(null)
   const [playing, setPlaying] = useState(false)
+  const [expanded, setExpanded] = useState(false)
   const [scrubbing, setScrubbing] = useState(false)
   const [cur, setCur] = useState(0)
   const [dur, setDur] = useState(0)
@@ -34,9 +44,60 @@ export default function VideoCircle({ src }: { src: string }) {
   function toggle() {
     const v = videoRef.current
     if (!v) return
-    if (v.paused) void v.play()
+    if (v.paused) void v.play().catch(() => {})
     else v.pause()
   }
+
+  function preparePoster(video: HTMLVideoElement) {
+    if (video !== videoRef.current || posterDoneRef.current || playedRef.current || didScrubRef.current || !video.paused || video.currentTime > 0.05) return
+    const image = videoPoster(video)
+    if (!image) return
+    posterDoneRef.current = true
+    setPoster({ src, image })
+  }
+
+  useEffect(() => {
+    const video = videoRef.current
+    return () => video?.pause()
+  }, [])
+
+  useEffect(() => {
+    function otherCircleStarted(event: Event) {
+      if ((event as CustomEvent<HTMLVideoElement>).detail === videoRef.current) return
+      if (videoRef.current && !videoRef.current.paused) videoRef.current.pause()
+      setExpanded(false)
+    }
+    window.addEventListener('tarnveil:circle-play', otherCircleStarted)
+    return () => window.removeEventListener('tarnveil:circle-play', otherCircleStarted)
+  }, [])
+
+  useEffect(() => {
+    const box = boxRef.current
+    const list = box?.closest<HTMLElement>('.ms-msgs')
+    if (!expanded || !box || !list) return
+    const reveal = () => {
+      const rect = box.getBoundingClientRect()
+      const viewport = list.getBoundingClientRect()
+      if (rect.height > viewport.height || rect.top < viewport.top) list.scrollTop += rect.top - viewport.top
+      else if (rect.bottom > viewport.bottom) list.scrollTop += rect.bottom - viewport.bottom
+    }
+    // Follow the size transition so the last message stays above the composer.
+    // A reading gesture stops the follow immediately; it only runs during growth.
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(reveal)
+    let timer = 0
+    const stop = () => {
+      observer?.disconnect()
+      window.clearTimeout(timer)
+      list.removeEventListener('wheel', stop)
+      list.removeEventListener('touchmove', stop)
+    }
+    observer?.observe(box)
+    reveal()
+    list.addEventListener('wheel', stop, { passive: true })
+    list.addEventListener('touchmove', stop, { passive: true })
+    timer = window.setTimeout(stop, 400)
+    return stop
+  }, [expanded])
 
   // Плавное кольцо. Два источника рывков убраны: (1) currentTime у видео обновляется скачками
   // (частота кадров ролика, ~30/с) — позицию ПРЕДСКАЗЫВАЕМ по настенным часам от опорной точки,
@@ -148,10 +209,10 @@ export default function VideoCircle({ src }: { src: string }) {
         'ms-video-circle',
         scrubbing && 'scrubbing',
         playing && 'playing',
+        expanded && 'expanded',
         // Не запущено или досмотрено (cur сбрасывается в 0 по окончании) — кольца и головки нет
         !playing && !scrubbing && cur <= 0 && 'idle',
       )}
-      style={{ width: SIZE, height: SIZE }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
@@ -160,8 +221,10 @@ export default function VideoCircle({ src }: { src: string }) {
       <video
         ref={videoRef}
         src={src}
+        crossOrigin="anonymous"
+        poster={poster?.src === src ? poster.image : undefined}
         playsInline
-        preload="metadata"
+        preload="auto"
         onClick={() => {
           if (didScrubRef.current) {
             didScrubRef.current = false
@@ -169,7 +232,12 @@ export default function VideoCircle({ src }: { src: string }) {
           }
           toggle()
         }}
-        onPlay={() => setPlaying(true)}
+        onPlay={(e) => {
+          playedRef.current = true
+          setPlaying(true)
+          setExpanded(true)
+          window.dispatchEvent(new CustomEvent('tarnveil:circle-play', { detail: e.currentTarget }))
+        }}
         onPause={(e) => {
           setPlaying(false)
           setCur(e.currentTarget.currentTime) // на паузе показываем точную позицию
@@ -177,17 +245,34 @@ export default function VideoCircle({ src }: { src: string }) {
         onTimeUpdate={(e) => {
           // Во время игры кольцо ведёт rAF напрямую в DOM; здесь обновляем состояние только
           // когда не играем (перемотка на паузе тоже шлёт timeupdate).
-          if (!playing && !scrubbingRef.current) setCur(e.currentTarget.currentTime)
+          if (!playing && !scrubbingRef.current && (playedRef.current || didScrubRef.current)) setCur(e.currentTarget.currentTime)
         }}
         onLoadedMetadata={(e) => {
           const d = e.currentTarget.duration
           if (isFinite(d) && d > 0) setDur((prev) => prev || d)
+          preparePoster(e.currentTarget)
+          // A tiny seek asks WebView to decode the first frame even if it only
+          // loaded metadata. It neither starts playback nor shows a progress ring.
+          if (!posterDoneRef.current && !playedRef.current && e.currentTarget.paused && e.currentTarget.currentTime === 0) {
+            try { e.currentTarget.currentTime = 0.001 } catch { /* data may not be seekable yet */ }
+          }
         }}
-        onEnded={() => {
+        onLoadedData={(e) => preparePoster(e.currentTarget)}
+        onSeeked={(e) => preparePoster(e.currentTarget)}
+        onDurationChange={(e) => {
+          const d = e.currentTarget.duration
+          if (isFinite(d) && d > 0) setDur(d)
+        }}
+        onEnded={(e) => {
           setPlaying(false)
+          setExpanded(false)
           setCur(0)
+          e.currentTarget.currentTime = 0
         }}
       />
+      {poster?.src === src && !playing && cur <= 0 && (
+        <img className="ms-video-circle-poster" src={poster.image} alt="" aria-hidden="true" />
+      )}
       <svg className="ms-video-circle-ring" viewBox="0 0 200 200" aria-hidden="true">
         <circle className="track" cx="100" cy="100" r={R} />
         <circle

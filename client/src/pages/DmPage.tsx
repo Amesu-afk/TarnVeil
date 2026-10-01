@@ -32,6 +32,7 @@ import { copyText, cx } from '../lib/ui'
 import { api, fileUrl } from '../lib/net/api'
 import { decryptList, getStatus, encryptFile, safetyCode } from '../lib/crypto/e2ee'
 import { VIDEO_CIRCLE_NAME, isVideoCircle } from '../lib/videoCircle'
+import { animateCircleDeletion, type DeletionAnimation } from '../lib/circleDeletion'
 import { CircleCameraSwitchError, createCircleCapture, type CircleCapture, type CircleCameraFacing } from '../lib/circleCapture'
 import E2eeVerifyModal, { readSeenCode, readVerifiedCode, rememberSeenCode } from '../components/E2eeVerifyModal'
 import { downscaleImage } from '../lib/image'
@@ -147,7 +148,7 @@ export default function DmPage() {
   // успевает заменить сообщение на deletedAt-версию, а React убирает строку раньше анимации.
   const [deletingMessageIds, setDeletingMessageIds] = useState<Set<string>>(new Set())
   const deletionTimersRef = useRef<Map<string, number>>(new Map())
-  const deletionAnimationsRef = useRef<Map<string, Animation[]>>(new Map())
+  const deletionAnimationsRef = useRef<Map<string, DeletionAnimation[]>>(new Map())
   // Если сокет успел прислать deletedAt-версию, на время анимации оставляем исходное
   // содержимое пузыря, а не пустую серверную заглушку.
   const deletionSnapshotsRef = useRef<Map<string, DMMessage>>(new Map())
@@ -941,13 +942,15 @@ export default function DmPage() {
 
   function playMessageDeletionAnimation(id: string, row: HTMLElement | null) {
     if (!row || typeof row.animate !== 'function') return
-    const animations: Animation[] = []
+    const animations: DeletionAnimation[] = []
     // Распад — чистая декорация: при просьбе убрать анимации сообщение просто гаснет и
     // сворачивается, без сотен разлетающихся частиц. Держим это ЗДЕСЬ, а не у вызывающего:
     // ветка удаления одна, и забыть про неё в новом месте было бы легко.
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
     // Место под сообщением схлопываем к концу (когда осколки уже разлетелись).
     const rowH = row.getBoundingClientRect().height
+    const bubble = row.querySelector<HTMLElement>('.ms-bubble')
+    const circle = Boolean(bubble?.querySelector('.ms-video-circle'))
     const collapse: Keyframe[] = reduce
       ? [
           // Без осколков ждать нечего: гасим сразу и сворачиваем место.
@@ -957,17 +960,22 @@ export default function DmPage() {
         ]
       : [
           { maxHeight: `${rowH}px` },
-          { maxHeight: `${rowH}px`, offset: 0.72 },
+          { maxHeight: `${rowH}px`, offset: circle ? 0.8 : 0.72, easing: circle ? 'cubic-bezier(0.4, 0, 0.2, 1)' : 'linear' },
           { maxHeight: '0px', marginTop: '-3px' },
         ]
     animations.push(
       row.animate(collapse, {
         duration: DELETE_ANIMATION_MS,
-        easing: 'cubic-bezier(0.4, 0, 0.2, 1)',
+        easing: circle && !reduce ? 'linear' : 'cubic-bezier(0.4, 0, 0.2, 1)',
         fill: 'forwards',
       })
     )
-    const bubble = row.querySelector<HTMLElement>('.ms-bubble')
+    if (!reduce && bubble && circle) {
+      const effect = animateCircleDeletion(bubble, DELETE_ANIMATION_MS)
+      if (effect) animations.push(effect)
+      deletionAnimationsRef.current.set(id, animations)
+      return
+    }
     if (!reduce && bubble && bubble.offsetWidth > 0) {
       const parent = bubble.parentElement as HTMLElement
       if (getComputedStyle(parent).position === 'static') parent.style.position = 'relative'
