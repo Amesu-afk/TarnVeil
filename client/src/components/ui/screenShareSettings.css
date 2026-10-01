@@ -1,0 +1,117 @@
+.ui-modal-overlay.screen-share-settings-overlay {
+  z-index: 220;
+}
+
+.screen-share-settings-modal .ui-modal-title {
+  margin: 0 24px 24px 0;
+  font-size: var(--fs-xl);
+}
+
+.screen-share-settings-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+}
+
+.screen-share-settings-field {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+
+.screen-share-settings-field select {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 10px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  color: var(--text-bright);
+  font: inherit;
+}
+
+.screen-share-settings-audio {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 22px;
+  min-height: 32px;
+  font-size: var(--fs-base);
+  cursor: pointer;
+}
+
+.screen-share-settings-audio input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--brand);
+}
+
+.screen-share-settings-hint,
+.screen-share-settings-error {
+  margin: 10px 0 0;
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.screen-share-settings-error {
+  color: var(--danger);
+}
+
+.screen-share-settings-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 24px;
+}
+
+.screen-share-settings-actions button {
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: var(--r-sm);
+  font-size: var(--fs-base);
+  font-weight: 600;
+}
+
+.screen-share-settings-cancel {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.screen-share-settings-start {
+  background: var(--brand-grad);
+  color: var(--brand-contrast);
+  border: 1px solid var(--brand-control-border);
+}
+
+.screen-share-settings-cancel:hover {
+  background: var(--surface-3);
+}
+
+.screen-share-settings-start:hover:not(:disabled) {
+  background: var(--brand-grad-hover);
+}
+
+.screen-share-settings-modal :is(button, select, input):focus-visible {
+  outline: 2px solid var(--brand-text);
+  outline-offset: 3px;
+}
+
+.screen-share-settings-modal :disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+@media (max-width: 420px) {
+  .screen-share-settings-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .screen-share-settings-actions {
+    flex-wrap: wrap;
+  }
+}

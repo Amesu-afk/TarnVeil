@@ -30,6 +30,13 @@ import {
   type AudioProcessingOptions,
   type TransmitMode,
 } from '../audio/audioTuning'
+import {
+  DEFAULT_SCREEN_SHARE_SETTINGS,
+  normalizeScreenShareSettings,
+  screenShareMaxBitrate,
+  screenShareVideoConstraints,
+  type ScreenShareSettings,
+} from '../screenShare'
 
 export type TarnMediaVideoSource = 'camera' | 'screen'
 // Звук демонстрации едет отдельной дорожкой, а не подмешивается в микрофон:
@@ -367,6 +374,8 @@ export class TarnMediaTransport {
   private cameraTrack: MediaStreamTrack | null = null
   private screenTrack: MediaStreamTrack | null = null
   private screenAudioTrack: MediaStreamTrack | null = null
+  private screenSettings: ScreenShareSettings = { ...DEFAULT_SCREEN_SHARE_SETTINGS }
+  private screenCaptureRevision = 0
   private microphoneTransceiver: RTCRtpTransceiver | null = null
   private cameraTransceiver: RTCRtpTransceiver | null = null
   private screenTransceiver: RTCRtpTransceiver | null = null
@@ -522,6 +531,7 @@ export class TarnMediaTransport {
   close() {
     if (this.closedByClient) return
     this.closedByClient = true
+    this.screenCaptureRevision += 1
     this.invalidatePendingMicrophoneRestart()
     this.microphoneRestartInFlight = false
     this.clearTimers()
@@ -783,7 +793,8 @@ export class TarnMediaTransport {
     this.sendMediaState()
   }
 
-  async setScreenEnabled(enabled: boolean): Promise<void> {
+  async setScreenEnabled(enabled: boolean, settings: ScreenShareSettings = DEFAULT_SCREEN_SHARE_SETTINGS): Promise<void> {
+    const revision = ++this.screenCaptureRevision
     if (!enabled) {
       await this.screenTransceiver?.sender.replaceTrack(null)
       await this.screenAudioTransceiver?.sender.replaceTrack(null)
@@ -796,16 +807,32 @@ export class TarnMediaTransport {
       return
     }
 
-    const stream = await this.captureDisplay()
+    if (this.closedByClient) return
+    const normalized = normalizeScreenShareSettings(settings)
+    const stream = await this.captureDisplay(normalized, revision)
+    // A picker can outlive its settings dialog or the call itself. Never attach
+    // the result of a canceled/older request, and release all captured sources.
+    if (this.closedByClient || revision !== this.screenCaptureRevision) {
+      for (const captured of [...stream.getVideoTracks(), ...stream.getAudioTracks()]) captured.stop()
+      return
+    }
     const track = stream.getVideoTracks()[0]
-    if (!track) throw new Error('Демонстрация экрана не выдала видеодорожку')
+    if (!track) {
+      for (const captured of stream.getAudioTracks()) captured.stop()
+      throw new Error('Демонстрация экрана не выдала видеодорожку')
+    }
     // Звук приходит, только если человек отметил его в системном окне выбора
     // (а на весь экран — только там, где это умеет платформа). Его отсутствие
     // не ошибка: показ идёт молча, как и до появления слота.
-    const audioTrack = stream.getAudioTracks()[0] ?? null
+    const capturedAudio = stream.getAudioTracks()[0] ?? null
+    const audioTrack = normalized.audio ? capturedAudio : null
+    if (!normalized.audio) capturedAudio?.stop()
+    if ('contentHint' in track) track.contentHint = normalized.frameRate === 60 ? 'motion' : 'detail'
     const previous = this.screenTrack
     this.screenTrack = track
-    track.onended = () => { void this.setScreenEnabled(false) }
+    track.onended = () => {
+      if (this.screenTrack === track) void this.setScreenEnabled(false)
+    }
     try {
       await this.screenTransceiver?.sender.replaceTrack(track)
     } catch (error) {
@@ -814,7 +841,13 @@ export class TarnMediaTransport {
       audioTrack?.stop()
       throw error
     }
+    if (this.closedByClient || revision !== this.screenCaptureRevision) {
+      track.stop()
+      audioTrack?.stop()
+      return
+    }
     previous?.stop()
+    this.screenSettings = normalized
 
     const previousAudio = this.screenAudioTrack
     this.screenAudioTrack = audioTrack
@@ -836,6 +869,10 @@ export class TarnMediaTransport {
     }
     if (previousAudio !== audioTrack) previousAudio?.stop()
 
+    if (this.closedByClient || revision !== this.screenCaptureRevision) return
+    await this.applyScreenEncoding()
+    if (this.closedByClient || revision !== this.screenCaptureRevision) return
+
     this.localVideoTracks.get('screen')?.dispose()
     this.localVideoTracks.set('screen', new BrowserMediaTrack(track))
     this.emitVideos()
@@ -845,8 +882,9 @@ export class TarnMediaTransport {
   // Просим звук вместе с картинкой, но не ценой самой демонстрации: часть браузеров
   // (Firefox) на `audio` в getDisplayMedia отвечает отказом всему запросу целиком,
   // и без второй попытки показать экран стало бы нельзя вообще.
-  private async captureDisplay(): Promise<MediaStream> {
-    const video = { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30, max: 30 } }
+  private async captureDisplay(settings: ScreenShareSettings, revision: number): Promise<MediaStream> {
+    const video = screenShareVideoConstraints(settings)
+    if (!settings.audio) return navigator.mediaDevices.getDisplayMedia({ video, audio: false })
     try {
       return await navigator.mediaDevices.getDisplayMedia({
         video,
@@ -855,6 +893,7 @@ export class TarnMediaTransport {
         audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
       })
     } catch (error) {
+      if (this.closedByClient || revision !== this.screenCaptureRevision) throw new DOMException('Screen capture canceled', 'AbortError')
       // Отказ пользователя («Отмена» в окне выбора) повторять бессмысленно.
       if (error instanceof DOMException && (error.name === 'NotAllowedError' || error.name === 'AbortError')) throw error
       return await navigator.mediaDevices.getDisplayMedia({ video, audio: false })
@@ -1397,6 +1436,23 @@ export class TarnMediaTransport {
     // Потолок исходящего потока задаётся отдельно от SDP: fmtp описывает пожелание,
     // а реальный битрейт отправителя ограничивает только setParameters.
     await this.applyVoiceBitrate()
+    await this.applyScreenEncoding()
+  }
+
+  private async applyScreenEncoding(): Promise<void> {
+    const sender = this.screenTransceiver?.sender
+    if (!sender || !this.screenTrack) return
+    try {
+      const params = sender.getParameters()
+      if (!params.encodings?.length) params.encodings = [{}]
+      for (const encoding of params.encodings) {
+        encoding.maxBitrate = screenShareMaxBitrate(this.screenSettings)
+        encoding.maxFramerate = this.screenSettings.frameRate
+      }
+      await sender.setParameters(params)
+    } catch {
+      // Capture constraints still apply if this browser cannot tune the sender.
+    }
   }
 
   // Потолок для микрофонной дорожки. Вызывается после каждого answer: Pion может

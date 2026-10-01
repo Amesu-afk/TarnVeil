@@ -15,6 +15,7 @@ import {
   type MicrophoneIssue,
 } from '../lib/audio/microphoneIssue'
 import { isMobileAudioPath } from '../lib/platform/mobileAudio'
+import type { ScreenShareSettings } from '../lib/screenShare'
 
 export type { NoiseSuppressionMode }
 export type { MicrophoneIssue }
@@ -552,6 +553,15 @@ function useTarnMediaVoice(
     }
   }
 
+  async function setScreenEnabled(enabled: boolean, settings?: ScreenShareSettings) {
+    const transport = transportRef.current
+    if (!transport) {
+      if (!enabled) return
+      throw new Error('Сначала подключитесь к голосовой комнате')
+    }
+    await transport.setScreenEnabled(enabled, settings)
+  }
+
   async function toggleScreen() {
     const transport = transportRef.current
     if (!transport) return
@@ -574,6 +584,7 @@ function useTarnMediaVoice(
     toggleCamera,
     screenOn,
     toggleScreen,
+    setScreenEnabled,
     deafened,
     toggleDeafen,
     videos,

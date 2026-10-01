@@ -18,6 +18,8 @@ import { appIsInFocus, hideDesktopToast, showDesktopToast } from '../lib/platfor
 import { isMobileAudioPath } from '../lib/platform/mobileAudio'
 import { useAppCtx } from './AppContext'
 import { useAppData, type PersonUser } from './AppData'
+import ScreenShareSettingsModal from '../components/ui/ScreenShareSettingsModal'
+import { readScreenShareSettings, SCREEN_SHARE_STORAGE_KEY } from '../lib/screenShare'
 
 // Глобальное голосовое состояние новой оболочки: голосовые каналы (V1) + звонки друзьям (V2).
 // Держит хук useVoice (TarnMedia) и сокет-сигналинг звонков. Живёт в AppShell — голос/звонок
@@ -255,6 +257,8 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const [callSeconds, setCallSeconds] = useState(0)
   const [callExpanded, setCallExpanded] = useState(true)
   const [callChatOpen, setCallChatOpen] = useState(false)
+  const [screenShareSettings, setScreenShareSettings] = useState(readScreenShareSettings)
+  const [screenShareRequest, setScreenShareRequest] = useState<{ roomId: string } | null>(null)
 
   // Любая комната с живым микрофоном должна войти в Android voice-режим ДО
   // захвата AudioRecord. Иначе WebRTC получает дорожку без аппаратного AEC.
@@ -302,6 +306,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const setCamId = persist('camId', setCamIdState)
 
   const endCallLocal = useCallback(() => {
+    setScreenShareRequest(null)
     setVoiceChannelId(null)
     setCallPeer(null)
     setCallGroupId(null)
@@ -315,6 +320,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const leave = useCallback(() => {
+    setScreenShareRequest(null)
     socket?.emit('voice_leave')
     socket?.emit('spatial_leave')
     setVoiceChannelId(null)
@@ -699,7 +705,13 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     cameraOn: v.cameraOn,
     toggleCamera: () => { void v.toggleCamera() },
     screenOn: v.screenOn,
-    toggleScreen: () => { void v.toggleScreen() },
+    toggleScreen: () => {
+      if (v.screenOn) {
+        void v.toggleScreen()
+      } else if (voiceChannelId && v.isConnected) {
+        setScreenShareRequest({ roomId: voiceChannelId })
+      }
+    },
     videos: v.videos,
     ping: v.ping,
     quality: v.quality,
@@ -738,6 +750,25 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   return (
     <Ctx.Provider value={value}>
       {children}
+      {screenShareRequest && screenShareRequest.roomId === voiceChannelId && v.isConnected && !v.screenOn && (
+        <ScreenShareSettingsModal
+          initialSettings={screenShareSettings}
+          onClose={(cancelPending) => {
+            setScreenShareRequest(null)
+            if (cancelPending) void v.setScreenEnabled(false).catch(() => {})
+          }}
+          onStart={async (settings) => {
+            setScreenShareSettings(settings)
+            try {
+              localStorage.setItem(SCREEN_SHARE_STORAGE_KEY, JSON.stringify(settings))
+            } catch {
+              // Keep the selection for this session when storage is unavailable.
+            }
+            await v.setScreenEnabled(true, settings)
+            setScreenShareRequest((current) => current === screenShareRequest ? null : current)
+          }}
+        />
+      )}
       <div
         ref={setAudioContainer}
         style={{ position: 'absolute', width: 0, height: 0, overflow: 'hidden' }}

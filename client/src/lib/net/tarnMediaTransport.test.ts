@@ -293,7 +293,11 @@ describe('звук демонстрации экрана', () => {
 
   function fakeSender() {
     const replaceTrack = vi.fn(async () => {})
-    return { sender: { replaceTrack } } as unknown as RTCRtpTransceiver
+    return { sender: {
+      replaceTrack,
+      getParameters: vi.fn(() => ({ encodings: [{}] })),
+      setParameters: vi.fn(async () => {}),
+    } } as unknown as RTCRtpTransceiver
   }
 
   function mockDisplayMedia(impl: (constraints: MediaStreamConstraints) => Promise<MediaStream>) {
@@ -378,6 +382,118 @@ describe('звук демонстрации экрана', () => {
     })
 
     await expect(transport.setScreenEnabled(true)).rejects.toThrow()
+    expect(getDisplayMedia).toHaveBeenCalledTimes(1)
+    vi.unstubAllGlobals()
+  })
+
+  it('захватывает 1440p/60 с выбранным звуком и применяет бюджет отправителя', async () => {
+    const { stream } = fakeDisplayStream(false)
+    const getDisplayMedia = mockDisplayMedia(async () => stream)
+    const transport = new TarnMediaTransport(session, createOptions())
+    const screenSlot = fakeSender()
+    Object.assign(transport as unknown as Record<string, unknown>, {
+      screenTransceiver: screenSlot,
+      sendMediaState: () => {},
+      emitVideos: () => {},
+    })
+    await transport.setScreenEnabled(true, { resolution: 1440, frameRate: 60, audio: false })
+    expect(getDisplayMedia).toHaveBeenCalledExactlyOnceWith({
+      video: {
+        width: { ideal: 2560, max: 2560 },
+        height: { ideal: 1440, max: 1440 },
+        frameRate: { ideal: 60, max: 60 },
+      },
+      audio: false,
+    })
+    expect(screenSlot.sender.setParameters).toHaveBeenCalledWith({ encodings: [{ maxBitrate: 16_000_000, maxFramerate: 60 }] })
+    vi.unstubAllGlobals()
+  })
+
+  it('сохраняет выбранный профиль при повторном запросе без звука', async () => {
+    const { stream } = fakeDisplayStream(false)
+    const getDisplayMedia = mockDisplayMedia(async (constraints) => {
+      if (constraints.audio) throw new DOMException('unsupported', 'NotSupportedError')
+      return stream
+    })
+    const transport = new TarnMediaTransport(session, createOptions())
+    Object.assign(transport as unknown as Record<string, unknown>, {
+      screenTransceiver: fakeSender(),
+      sendMediaState: () => {},
+      emitVideos: () => {},
+    })
+    await transport.setScreenEnabled(true, { resolution: 720, frameRate: 60, audio: true })
+    expect(getDisplayMedia.mock.calls[1][0]).toMatchObject({
+      video: { width: { ideal: 1280, max: 1280 }, height: { ideal: 720, max: 720 }, frameRate: { ideal: 60, max: 60 } },
+      audio: false,
+    })
+    vi.unstubAllGlobals()
+  })
+
+  it('не публикует результат выбора экрана, если запуск уже отменён', async () => {
+    const { stream, video, audio } = fakeDisplayStream(true)
+    let finish!: (stream: MediaStream) => void
+    mockDisplayMedia(() => new Promise<MediaStream>((resolve) => { finish = resolve }))
+    const transport = new TarnMediaTransport(session, createOptions())
+    const screenSlot = fakeSender()
+    Object.assign(transport as unknown as Record<string, unknown>, {
+      screenTransceiver: screenSlot,
+      sendMediaState: () => {},
+      emitVideos: () => {},
+    })
+    const starting = transport.setScreenEnabled(true)
+    await transport.setScreenEnabled(false)
+    finish(stream)
+    await starting
+    expect(screenSlot.sender.replaceTrack).not.toHaveBeenCalledWith(video)
+    expect(video.stop).toHaveBeenCalledTimes(1)
+    expect(audio.stop).toHaveBeenCalledTimes(1)
+    vi.unstubAllGlobals()
+  })
+
+  it('ограничивает профиль по умолчанию до 1080p/30', async () => {
+    const { stream } = fakeDisplayStream(false)
+    const getDisplayMedia = mockDisplayMedia(async () => stream)
+    const transport = new TarnMediaTransport(session, createOptions())
+    Object.assign(transport as unknown as Record<string, unknown>, {
+      screenTransceiver: fakeSender(),
+      sendMediaState: () => {},
+      emitVideos: () => {},
+    })
+    await transport.setScreenEnabled(true)
+    expect(getDisplayMedia.mock.calls[0][0].video).toEqual({
+      width: { ideal: 1920, max: 1920 },
+      height: { ideal: 1080, max: 1080 },
+      frameRate: { ideal: 30, max: 30 },
+    })
+    vi.unstubAllGlobals()
+  })
+
+  it('освобождает экран и звук, если выбор завершился уже после выхода из звонка', async () => {
+    const { stream, video, audio } = fakeDisplayStream(true)
+    let finish!: (stream: MediaStream) => void
+    mockDisplayMedia(() => new Promise<MediaStream>((resolve) => { finish = resolve }))
+    const transport = new TarnMediaTransport(session, createOptions())
+    const screenSlot = fakeSender()
+    Object.assign(transport as unknown as Record<string, unknown>, { screenTransceiver: screenSlot })
+    const starting = transport.setScreenEnabled(true)
+    transport.close()
+    finish(stream)
+    await starting
+    expect(screenSlot.sender.replaceTrack).not.toHaveBeenCalled()
+    expect(video.stop).toHaveBeenCalledTimes(1)
+    expect(audio.stop).toHaveBeenCalledTimes(1)
+    vi.unstubAllGlobals()
+  })
+
+  it('после отмены не открывает повторный выбор без звука при позднем отказе браузера', async () => {
+    let fail!: (error: Error) => void
+    const getDisplayMedia = mockDisplayMedia(() => new Promise<MediaStream>((_resolve, reject) => { fail = reject }))
+    const transport = new TarnMediaTransport(session, createOptions())
+    Object.assign(transport as unknown as Record<string, unknown>, { sendMediaState: () => {}, emitVideos: () => {} })
+    const starting = transport.setScreenEnabled(true)
+    await transport.setScreenEnabled(false)
+    fail(new DOMException('unsupported', 'NotSupportedError'))
+    await expect(starting).rejects.toMatchObject({ name: 'AbortError' })
     expect(getDisplayMedia).toHaveBeenCalledTimes(1)
     vi.unstubAllGlobals()
   })

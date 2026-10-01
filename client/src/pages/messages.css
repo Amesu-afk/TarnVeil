@@ -2787,6 +2787,8 @@ button.ms-e2e:hover {
   color: var(--text-bright);
 }
 .ms-comp-row {
+  position: relative;
+  isolation: isolate;
   display: flex;
   align-items: flex-end;
   gap: var(--sp-2);
@@ -2886,7 +2888,8 @@ button.ms-e2e:hover {
   background: var(--surface-2);
   border: 1px solid var(--line);
   border-radius: var(--r-pill);
-  transition: border-color 0.14s;
+  position: relative;
+  transition: border-color 0.14s, background 0.2s;
 }
 .ms-comp-field:focus-within {
   border-color: var(--brand);
@@ -2937,43 +2940,156 @@ button.ms-e2e:hover {
   opacity: 0.5;
   cursor: default;
 }
-/* Обёртка кнопки записи + выезжающая сверху кнопка выбора режима (мобилка, удержание) */
+/* Обёртка кнопки записи/отправки. */
 .ms-send-wrap {
   position: relative;
   display: inline-flex;
   flex: none;
 }
-.ms-mode-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 40;
+.ms-record-touch {
+  touch-action: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
 }
-.ms-mode-switch {
+.ms-record-touch.is-recording {
+  outline: 2px solid var(--danger);
+  outline-offset: 3px;
+  transform: none;
+}
+/* The input becomes one track without resizing the row or moving its ends. */
+.ms-comp-row::before {
+  content: '';
   position: absolute;
-  left: 50%;
-  bottom: calc(100% + 12px);
-  width: 46px;
-  height: 46px;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  background: var(--surface-2);
+  left: 50px;
+  right: 52px;
+  bottom: 0;
+  height: 44px;
+  box-sizing: border-box;
   border: 1px solid var(--line);
-  color: var(--text-bright);
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.32);
-  z-index: 41;
-  transform-origin: bottom center;
-  animation: msModeSwitchIn 0.2s cubic-bezier(0.34, 1.4, 0.5, 1) both;
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  opacity: 0;
+  z-index: -1;
+  pointer-events: none;
+  transition: left 0.2s ease, right 0.2s ease, opacity 0.2s, border-color 0.2s, background 0.2s;
 }
-@keyframes msModeSwitchIn {
-  from {
-    opacity: 0;
-    transform: translate(-50%, 14px) scale(0.6);
+.ms-comp-row.is-recording::before {
+  left: 0;
+  right: 0;
+  opacity: 1;
+}
+.ms-comp-row.is-recording .ms-comp-field {
+  background: transparent;
+  border-color: transparent;
+}
+.ms-comp-row .ms-comp-field > textarea,
+.ms-comp-row .ms-comp-field > .ms-comp-emoji {
+  transition: opacity 0.14s;
+}
+.ms-comp-row.is-recording .ms-comp-field > textarea,
+.ms-comp-row.is-recording .ms-comp-field > .ms-comp-emoji {
+  opacity: 0;
+  pointer-events: none;
+}
+/* Voice stays inside the input track; only the video preview sits above it. */
+.ms-comp-field > .ms-record-voice {
+  position: absolute;
+  inset: 0;
+  height: auto;
+  padding: 0 12px;
+  border: none;
+  background: transparent;
+  font-size: 12px;
+  pointer-events: none;
+  user-select: none;
+  transition: opacity 0.14s;
+}
+.ms-record-track-hint {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  color: var(--text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  user-select: none;
+  transition: opacity 0.14s, color 0.14s;
+}
+.ms-record-track-arrow {
+  font-size: 22px;
+  line-height: 1;
+}
+.ms-comp-row .ms-send-wrap {
+  z-index: 1;
+  transition: transform 0.18s ease;
+}
+.ms-comp-row.is-recording .ms-send-wrap {
+  transition: none;
+}
+.ms-comp-row.is-cancel-ready::before {
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 8%, var(--surface-2));
+}
+.ms-comp-row.is-cancel-ready .ms-record-touch {
+  background: var(--danger);
+}
+.ms-comp-row.is-cancel-ready > .ms-rec-cancel {
+  color: var(--danger);
+}
+.ms-comp-row.is-cancel-ready > .ms-rec-cancel svg {
+  opacity: 0;
+}
+.ms-comp-row.is-cancel-ready .ms-record-track-hint,
+.ms-record-hint.is-cancel-ready {
+  color: var(--danger);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ms-comp-row::before,
+  .ms-comp-row .ms-comp-field,
+  .ms-comp-row .ms-comp-field > textarea,
+  .ms-comp-row .ms-comp-field > .ms-comp-emoji,
+  .ms-comp-row .ms-record-voice,
+  .ms-comp-row .ms-record-track-hint,
+  .ms-comp-row .ms-send-wrap {
+    transition: none;
   }
-  to {
-    opacity: 1;
-    transform: translate(-50%, 0) scale(1);
+}
+/* Превью лежит над строкой ввода и не меняет высоту композера или ленты. */
+.ms-mobile-recording {
+  position: absolute;
+  left: var(--sp-3);
+  right: var(--sp-3);
+  bottom: calc(100% + var(--sp-5));
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-3);
+  pointer-events: none;
+}
+.ms-mobile-recording .ms-circle-rec-preview {
+  width: clamp(112px, 42vw, 176px);
+  height: clamp(112px, 42vw, 176px);
+}
+.ms-mobile-recording.is-voice {
+  bottom: calc(100% + var(--sp-2));
+}
+@media (max-height: 520px) {
+  .ms-mobile-recording .ms-circle-rec-preview {
+    width: 112px;
+    height: 112px;
   }
+}
+.ms-record-hint {
+  color: var(--text-muted);
+  font-size: 12px;
+  text-align: center;
+  user-select: none;
 }
 /* Значок кнопки записи/отправки. При смене (микрофон ↔ видео по правому клику, или на
    «отправить») span перемонтируется по React-ключу и проигрывает плавную смену. */
