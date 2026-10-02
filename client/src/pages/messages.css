@@ -3073,17 +3073,14 @@ button.ms-e2e:hover {
   pointer-events: none;
 }
 .ms-mobile-recording .ms-circle-rec-preview {
-  width: clamp(112px, 42vw, 176px);
-  height: clamp(112px, 42vw, 176px);
+  /* Большой круг оставляет место по бокам для управления и сверху для чата,
+     в том числе когда клавиатура сокращает доступную высоту экрана. */
+  --ms-record-preview-size: min(280px, calc(100vw - 112px), max(112px, calc(100dvh - 260px)));
+  width: var(--ms-record-preview-size);
+  height: var(--ms-record-preview-size);
 }
 .ms-mobile-recording.is-voice {
   bottom: calc(100% + var(--sp-2));
-}
-@media (max-height: 520px) {
-  .ms-mobile-recording .ms-circle-rec-preview {
-    width: 112px;
-    height: 112px;
-  }
 }
 .ms-record-hint {
   color: var(--text-muted);

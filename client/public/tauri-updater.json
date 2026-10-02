@@ -1,10 +1,10 @@
 {
-  "version": "3.2.2",
-  "notes": "Исправлено превью видеосообщений на Android: запись начинается с кадра камеры, а пустой стартовый кадр больше не остаётся в кружке.\nОткрытая клавиатура на телефоне сохраняется при записи голосовых и видеосообщений, отправке, отмене и переключении камеры.",
-  "pub_date": "2026-10-02T06:30:12Z",
+  "version": "3.2.3",
+  "notes": "Увеличено превью камеры при записи видеосообщений на телефоне; размер адаптируется к доступному месту при открытой клавиатуре.",
+  "pub_date": "2026-10-02T07:52:15Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSbE42b1dKeHljb0dSVU9XdERaOGpGSUh3dUJzQnJ0UG9HZ1IzN2JVMmVJdnZXdVB2aUdHNHUrd0Z6V1NOZE02OXVzY1QrV1hZTVRnRU91dVJ6eTE5YkNQdUk2YjFBMlFJPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzkwOTIzMjcyCWZpbGU6VGFyblZlaWwgVGF1cmkgQmV0YV8zLjIuMl94NjQtc2V0dXAuZXhlCkJsWTU5cDF4bnZ1UkdybkVNNFR2WUloM2NiVGhJeWUrS0tyeXpPVXhjanB3SW83cG8ycGUzWW9yWTAxSGV5ZTk5T2lXOEhoeFdQMEFCLzJvUnpObERBPT0K",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSbE42b1dKeHljb0hQRUhtbkY0T3JBTC95UUhmdE9xR2l6QTY3ODBMcktpdU1NQWxwc0pzT1A4b1AzU3RqYi9QUjRNVE43eGp3UUVjVFVDNGtNZkxUeG56ckROemFGSHc0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzkwOTI3ODUzCWZpbGU6VGFyblZlaWwgVGF1cmkgQmV0YV8zLjIuM194NjQtc2V0dXAuZXhlCkdlWE5nWTBsSjhab0pNSVJzT1ZhelhrMFJnamR1aDJ2cGhRZUE2OS9YVCtkUWwzNnpsMlgyYm5VNEJxM1dqRTNpNHhyQnNRT2JIeUVNWkFzMWlqNERRPT0K",
       "url": "https://tarnveil.ru/download/tarnveil-tauri-setup.exe"
     }
   }
