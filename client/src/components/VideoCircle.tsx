@@ -12,6 +12,7 @@ const R = 90 // радиус кольца прогресса (viewBox 200×200; 
 // головка с ореолом помещались и не срезались обрезкой видео по кругу)
 const CIRCUMFERENCE = 2 * Math.PI * R
 const EDGE_FRAC = 0.6 // ближе к центру — play/pause, дальше — перемотка
+const POSTER_PROBES = [0.12, 0.3, 0.5]
 
 function fmt(s: number): string {
   if (!isFinite(s) || s < 0) s = 0
@@ -34,6 +35,10 @@ function VideoCirclePlayer({ src }: { src: string }) {
   const anchorRef = useRef({ wall: 0, media: 0 }) // опора для интерполяции позиции
   const playedRef = useRef(false)
   const posterDoneRef = useRef(false)
+  const posterRetryRef = useRef(0)
+  const posterPositionRef = useRef(false)
+  const posterFrameRef = useRef<{ video: HTMLVideoElement; id: number } | null>(null)
+  const posterTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const [poster, setPoster] = useState<{ src: string; image: string } | null>(null)
   const [playing, setPlaying] = useState(false)
   const [expanded, setExpanded] = useState(false)
@@ -44,21 +49,53 @@ function VideoCirclePlayer({ src }: { src: string }) {
   function toggle() {
     const v = videoRef.current
     if (!v) return
-    if (v.paused) void v.play().catch(() => {})
+    if (v.paused) {
+      // Preview probes must not skip the beginning when the user presses play.
+      if (posterPositionRef.current) { posterPositionRef.current = false; v.currentTime = 0 }
+      void v.play().catch(() => {})
+    }
     else v.pause()
   }
 
-  function preparePoster(video: HTMLVideoElement) {
-    if (video !== videoRef.current || posterDoneRef.current || playedRef.current || didScrubRef.current || !video.paused || video.currentTime > 0.05) return
-    const image = videoPoster(video)
-    if (!image) return
+  function cancelPosterWait() {
+    const pending = posterFrameRef.current
+    if (pending) pending.video.cancelVideoFrameCallback?.(pending.id)
+    posterFrameRef.current = null
+    clearTimeout(posterTimerRef.current)
+  }
+
+  function capturePoster(video: HTMLVideoElement) {
+    if (video !== videoRef.current || posterDoneRef.current || playedRef.current || didScrubRef.current || !video.paused || video.seeking || video.currentTime > 0.51) return
+    const image = videoPoster(video, posterRetryRef.current < POSTER_PROBES.length)
+    if (!image) {
+      // Older recordings can contain an empty canvas frame at their start.
+      // Decoder/camera startup time varies. Bound the probes to half a second;
+      // a genuinely dark clip still keeps its frame after the last attempt.
+      if (posterRetryRef.current < POSTER_PROBES.length && video.readyState >= 2 && video.videoWidth && video.videoHeight) {
+        const time = POSTER_PROBES[posterRetryRef.current++]
+        posterPositionRef.current = true
+        try { video.currentTime = isFinite(video.duration) && video.duration > 0 ? Math.min(time, video.duration * 0.8) : time } catch { /* not seekable */ }
+      }
+      return
+    }
     posterDoneRef.current = true
     setPoster({ src, image })
   }
 
+  function preparePoster(video: HTMLVideoElement) {
+    if (video !== videoRef.current || posterDoneRef.current || playedRef.current || didScrubRef.current || posterFrameRef.current) return
+    if (typeof video.requestVideoFrameCallback !== 'function') { capturePoster(video); return }
+    // loadeddata/seeked may precede Android's decoded surface. Read pixels
+    // when the frame reaches the compositor, before marking the poster ready.
+    const complete = () => { cancelPosterWait(); capturePoster(video) }
+    posterFrameRef.current = { video, id: video.requestVideoFrameCallback(complete) }
+    // Offscreen or older WebViews may not deliver a compositor callback.
+    posterTimerRef.current = setTimeout(complete, 200)
+  }
+
   useEffect(() => {
     const video = videoRef.current
-    return () => video?.pause()
+    return () => { cancelPosterWait(); video?.pause() }
   }, [])
 
   useEffect(() => {
@@ -168,6 +205,8 @@ function VideoCirclePlayer({ src }: { src: string }) {
     const { rFrac } = geom(e.clientX, e.clientY)
     if (rFrac < EDGE_FRAC) return // центр — оставляем play/pause по клику видео
     e.preventDefault()
+    posterPositionRef.current = false
+    cancelPosterWait()
     scrubbingRef.current = true
     didScrubRef.current = true
     setScrubbing(true)
@@ -233,6 +272,7 @@ function VideoCirclePlayer({ src }: { src: string }) {
           toggle()
         }}
         onPlay={(e) => {
+          cancelPosterWait()
           playedRef.current = true
           setPlaying(true)
           setExpanded(true)
@@ -253,7 +293,8 @@ function VideoCirclePlayer({ src }: { src: string }) {
           preparePoster(e.currentTarget)
           // A tiny seek asks WebView to decode the first frame even if it only
           // loaded metadata. It neither starts playback nor shows a progress ring.
-          if (!posterDoneRef.current && !playedRef.current && e.currentTarget.paused && e.currentTarget.currentTime === 0) {
+          if (!posterDoneRef.current && !posterRetryRef.current && !playedRef.current && e.currentTarget.paused && e.currentTarget.currentTime === 0) {
+            posterPositionRef.current = true
             try { e.currentTarget.currentTime = 0.001 } catch { /* data may not be seekable yet */ }
           }
         }}

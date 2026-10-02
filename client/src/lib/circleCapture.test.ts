@@ -15,6 +15,8 @@ function media(...tracks: MediaStreamTrack[]) {
 }
 const originalCapture = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'captureStream')
 const originalDevices = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices')
+const originalVideoFrame = Object.getOwnPropertyDescriptor(HTMLVideoElement.prototype, 'requestVideoFrameCallback')
+const originalCancelVideoFrame = Object.getOwnPropertyDescriptor(HTMLVideoElement.prototype, 'cancelVideoFrameCallback')
 let canvasTrack: ReturnType<typeof track>
 let output: MediaStream
 type GetUserMedia = (constraints: MediaStreamConstraints) => Promise<MediaStream>
@@ -40,15 +42,79 @@ beforeEach(() => {
   vi.stubGlobal('cancelAnimationFrame', vi.fn())
 })
 afterEach(() => {
+  vi.useRealTimers()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
   if (originalCapture) Object.defineProperty(HTMLCanvasElement.prototype, 'captureStream', originalCapture)
   else Reflect.deleteProperty(HTMLCanvasElement.prototype, 'captureStream')
   if (originalDevices) Object.defineProperty(navigator, 'mediaDevices', originalDevices)
   else Reflect.deleteProperty(navigator, 'mediaDevices')
+  if (originalVideoFrame) Object.defineProperty(HTMLVideoElement.prototype, 'requestVideoFrameCallback', originalVideoFrame)
+  else Reflect.deleteProperty(HTMLVideoElement.prototype, 'requestVideoFrameCallback')
+  if (originalCancelVideoFrame) Object.defineProperty(HTMLVideoElement.prototype, 'cancelVideoFrameCallback', originalCancelVideoFrame)
+  else Reflect.deleteProperty(HTMLVideoElement.prototype, 'cancelVideoFrameCallback')
 })
 
 describe('continuous video messages across camera switches', () => {
+  it('creates the recorder stream only after the camera has produced and painted a decoded frame', async () => {
+    let decoded!: () => void
+    Object.defineProperty(HTMLVideoElement.prototype, 'requestVideoFrameCallback', { configurable: true, value: vi.fn((callback: () => void) => { decoded = callback; return 17 }) })
+    const cancel = vi.fn()
+    Object.defineProperty(HTMLVideoElement.prototype, 'cancelVideoFrameCallback', { configurable: true, value: cancel })
+    const pending = createCircleCapture(media(track('video'), track('audio')))
+    await Promise.resolve()
+    expect(HTMLCanvasElement.prototype.captureStream).not.toHaveBeenCalled()
+    expect(drawImage).not.toHaveBeenCalled()
+    decoded()
+    const capture = await pending
+    expect(drawImage.mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(HTMLCanvasElement.prototype.captureStream).mock.invocationCallOrder[0])
+    expect(cancel).toHaveBeenCalledWith(17)
+    capture.dispose()
+  })
+
+  it('releases the camera and frame callback when canceled before the first decoded frame', async () => {
+    const front = track('video'), microphone = track('audio')
+    Object.defineProperty(HTMLVideoElement.prototype, 'requestVideoFrameCallback', { configurable: true, value: vi.fn(() => 17) })
+    const cancel = vi.fn()
+    Object.defineProperty(HTMLVideoElement.prototype, 'cancelVideoFrameCallback', { configurable: true, value: cancel })
+    const controller = new AbortController()
+    const pending = createCircleCapture(media(front, microphone), controller.signal)
+    const rejected = expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+    controller.abort()
+    await rejected
+    expect(cancel).toHaveBeenCalledWith(17)
+    expect(HTMLCanvasElement.prototype.captureStream).not.toHaveBeenCalled()
+    for (const value of [front, microphone]) expect(value.stop).toHaveBeenCalledTimes(1)
+  })
+
+  it('waits for decoded data on WebViews without video-frame callbacks', async () => {
+    const ready = vi.mocked(Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'readyState')!.get!)
+    ready.mockReturnValue(1)
+    const pending = createCircleCapture(media(track('video'), track('audio')))
+    await Promise.resolve()
+    expect(HTMLCanvasElement.prototype.captureStream).not.toHaveBeenCalled()
+    ready.mockReturnValue(2)
+    frames[0](40)
+    const capture = await pending
+    expect(drawImage.mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(HTMLCanvasElement.prototype.captureStream).mock.invocationCallOrder[0])
+    capture.dispose()
+  })
+
+  it('fails and releases the camera if the decoder never produces its first frame', async () => {
+    vi.useFakeTimers()
+    const front = track('video'), microphone = track('audio')
+    Object.defineProperty(HTMLVideoElement.prototype, 'requestVideoFrameCallback', { configurable: true, value: vi.fn(() => 17) })
+    const cancel = vi.fn()
+    Object.defineProperty(HTMLVideoElement.prototype, 'cancelVideoFrameCallback', { configurable: true, value: cancel })
+    const pending = createCircleCapture(media(front, microphone))
+    const rejected = expect(pending).rejects.toMatchObject({ name: 'NotReadableError' })
+    await vi.advanceTimersByTimeAsync(8000)
+    await rejected
+    expect(cancel).toHaveBeenCalledWith(17)
+    expect(HTMLCanvasElement.prototype.captureStream).not.toHaveBeenCalled()
+    for (const value of [front, microphone]) expect(value.stop).toHaveBeenCalledTimes(1)
+  })
+
   it('keeps the canvas video and original microphone, crops centrally, and releases every track once', async () => {
     const front = track('video'), microphone = track('audio')
     const capture = await createCircleCapture(media(front, microphone))
@@ -134,7 +200,8 @@ describe('continuous video messages across camera switches', () => {
     const rejected = expect(capture).rejects.toMatchObject({ name: 'AbortError' })
     controller.abort()
     await rejected
-    for (const value of [front, microphone, canvasTrack]) expect(value.stop).toHaveBeenCalledTimes(1)
+    for (const value of [front, microphone]) expect(value.stop).toHaveBeenCalledTimes(1)
+    expect(HTMLCanvasElement.prototype.captureStream).not.toHaveBeenCalled()
   })
 
   it('retains ordinary recording on devices without canvas capture', async () => {

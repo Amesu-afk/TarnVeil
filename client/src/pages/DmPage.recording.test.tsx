@@ -98,6 +98,7 @@ function pointer(target: Window | Element, type: string, values: Record<string, 
   const event = new Event(type, { bubbles: true, cancelable: true })
   Object.assign(event, { pointerId: 1, button: 0, isPrimary: true, clientX: 300, clientY: 700 }, values)
   fireEvent(target, event)
+  return event
 }
 async function advance(ms = 0) {
   await act(async () => { await vi.advanceTimersByTimeAsync(ms) })
@@ -157,6 +158,64 @@ afterEach(() => {
 })
 
 describe('mobile DM recordings', () => {
+  it.each(['voice', 'video'])('preserves composer focus through %s hold, lock and manual sending', async (mode) => {
+    await draw()
+    if (mode === 'video') fireEvent.click(recordButton())
+    const textarea = screen.getByPlaceholderText('Сообщение…') as HTMLTextAreaElement
+    textarea.focus()
+    const button = recordButton()
+    const down = pointer(button, 'pointerdown')
+    // Emulate the browser's default focus transfer, which jsdom does not do.
+    if (!down.defaultPrevented) button.focus()
+    expect(down.defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(textarea)
+    await advance(300)
+    expect(document.activeElement).toBe(textarea)
+    expect(textarea.disabled).toBe(false)
+    pointer(window, 'pointermove', { clientY: 610 })
+    pointer(window, 'pointerup', { clientY: 610 })
+    if (mode === 'video') {
+      const camera = screen.getByRole('button', { name: 'Переключить на заднюю камеру' })
+      expect(pointer(camera, 'pointerdown').defaultPrevented).toBe(true)
+      fireEvent.click(camera)
+      await advance()
+    }
+    expect(pointer(button, 'pointerdown').defaultPrevented).toBe(true)
+    fireEvent.click(button, { detail: 1 })
+    await advance()
+    expect(document.activeElement).toBe(textarea)
+    expect(controls.uploadFile).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['voice', 'video'])('preserves the open keyboard when %s is canceled with the trash button', async (mode) => {
+    await draw()
+    if (mode === 'video') fireEvent.click(recordButton())
+    const textarea = screen.getByPlaceholderText('Сообщение…') as HTMLTextAreaElement
+    textarea.focus()
+    pointer(recordButton(), 'pointerdown')
+    await advance(300)
+    pointer(window, 'pointermove', { clientY: 610 })
+    pointer(window, 'pointerup', { clientY: 610 })
+    const trash = screen.getByRole('button', { name: 'Отменить запись' })
+    expect(pointer(trash, 'pointerdown').defaultPrevented).toBe(true)
+    fireEvent.click(trash)
+    await advance()
+    expect(document.activeElement).toBe(textarea)
+    expect(controls.uploadFile).not.toHaveBeenCalled()
+  })
+
+  it('does not focus the composer or open a closed keyboard when recording starts', async () => {
+    await draw()
+    const textarea = screen.getByPlaceholderText('Сообщение…')
+    const down = pointer(recordButton(), 'pointerdown')
+    expect(down.defaultPrevented).toBe(false)
+    await advance(300)
+    expect(document.activeElement).not.toBe(textarea)
+    pointer(window, 'pointerup')
+    await advance()
+    expect(document.activeElement).not.toBe(textarea)
+  })
+
   it.each(['voice', 'video'])('locks %s after swiping upward, suppresses the release click, then sends manually', async (mode) => {
     await draw()
     if (mode === 'video') fireEvent.click(recordButton())

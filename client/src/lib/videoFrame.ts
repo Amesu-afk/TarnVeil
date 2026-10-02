@@ -18,6 +18,18 @@ export function videoFrame(source: HTMLVideoElement | HTMLImageElement, size = 3
   }
 }
 
-export function videoPoster(video: HTMLVideoElement): string | null {
-  try { return videoFrame(video)?.toDataURL('image/jpeg', 0.82) ?? null } catch { return null }
+export function videoPoster(video: HTMLVideoElement, skipBlank = false): string | null {
+  try {
+    const frame = videoFrame(video)
+    if (!frame) return null
+    if (skipBlank) {
+      const pixels = frame.getContext('2d')!.getImageData(0, 0, frame.width, frame.height).data
+      let blank = true
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i] > 12 || pixels[i + 1] > 12 || pixels[i + 2] > 12) { blank = false; break }
+      }
+      if (blank) return null
+    }
+    return frame.toDataURL('image/jpeg', 0.82)
+  } catch { return null }
 }

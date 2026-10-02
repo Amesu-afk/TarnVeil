@@ -41,4 +41,15 @@ describe('video frame snapshots', () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockImplementation(() => { throw new DOMException('tainted', 'SecurityError') })
     expect(videoPoster(video(200, 200))).toBeNull()
   })
+
+  it('can reject an empty black startup frame but retain a genuinely dark clip on the bounded retry', () => {
+    const pixels = new Uint8ClampedArray(320 * 320 * 4)
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage: vi.fn(), getImageData: () => ({ data: pixels }) } as unknown as CanvasRenderingContext2D)
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/jpeg;base64,frame')
+    const source = video(480, 480)
+    expect(videoPoster(source, true)).toBeNull()
+    expect(videoPoster(source, false)).toContain('frame')
+    pixels[0] = 40
+    expect(videoPoster(source, true)).toContain('frame')
+  })
 })

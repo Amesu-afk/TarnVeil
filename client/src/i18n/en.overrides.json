@@ -61,5 +61,7 @@
   "Не удалось переключить камеру — запись продолжается с прежней камерой": "Could not switch cameras — recording continues with the previous camera",
   "Отправленные видеокружки показывают первый кадр вместо заглушки на Android.": "Sent video circles show their first frame instead of a placeholder on Android.",
   "При воспроизведении видеокружок плавно увеличивается в чате, а после окончания возвращается к обычному размеру.": "During playback, video circles smoothly expand within the chat and return to their usual size when playback ends.",
-  "Анимация удаления отправленного видеокружка стала легче: кадр и размер фиксируются, а строка чата сворачивается после исчезновения частиц.": "Deleting a sent video circle uses a lighter animation: its frame and size are frozen, and the chat row collapses after the particles disappear."
+  "Анимация удаления отправленного видеокружка стала легче: кадр и размер фиксируются, а строка чата сворачивается после исчезновения частиц.": "Deleting a sent video circle uses a lighter animation: its frame and size are frozen, and the chat row collapses after the particles disappear.",
+  "Исправлено превью видеосообщений на Android: запись начинается с кадра камеры, а пустой стартовый кадр больше не остаётся в кружке.": "Fixed video message previews on Android: recording starts with a camera frame, and an empty startup frame no longer remains in the circle.",
+  "Открытая клавиатура на телефоне сохраняется при записи голосовых и видеосообщений, отправке, отмене и переключении камеры.": "An open phone keyboard stays visible while recording voice and video messages, sending, canceling, and switching cameras."
 }

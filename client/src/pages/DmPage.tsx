@@ -11,7 +11,7 @@ import {
   type ReactNode,
 } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { keepFocusOnMouseDown, refocusComposer } from '../lib/composerFocus'
+import { keepComposerFocusOnPointerDown, keepFocusOnMouseDown, refocusComposer } from '../lib/composerFocus'
 import PageShell from '../components/ui/PageShell'
 import Avatar from '../components/ui/Avatar'
 import ExpandableAvatar from '../components/ui/ExpandableAvatar'
@@ -2599,6 +2599,7 @@ export default function DmPage() {
                   title={circleCameraFacing === 'user' ? 'Переключить на заднюю камеру' : 'Переключить на переднюю камеру'}
                   disabled={circleCameraSwitching}
                   onMouseDown={keepFocusOnMouseDown}
+                  onPointerDown={(e) => keepComposerFocusOnPointerDown(e, textareaRef.current)}
                   onClick={() => { void switchCircleCamera() }}
                 >
                   <Icon name="camera-switch" size={21} />
@@ -2610,6 +2611,7 @@ export default function DmPage() {
                 className={cx('ms-comp-ic', mobileRecording && 'ms-rec-cancel')}
                 title={mobileRecording ? 'Отменить запись' : 'Прикрепить файл'}
                 disabled={!!editingMessage}
+                onPointerDown={mobileRecording ? (e) => keepComposerFocusOnPointerDown(e, textareaRef.current) : undefined}
                 onClick={mobileRecording ? cancelRecording : () => fileInputRef.current?.click()}
               >
                 <Icon name={mobileRecording ? 'trash' : 'paperclip'} size={20} />
@@ -2727,7 +2729,10 @@ export default function DmPage() {
                         e.preventDefault()
                         if (!isMobile) setRecordMode((m) => (m === 'mic' ? 'video' : 'mic'))
                       }}
-                      onPointerDown={isMobile ? (e) => recordGesture.onPointerDown(e, !isSend) : undefined}
+                      onPointerDown={isMobile ? (e) => {
+                        keepComposerFocusOnPointerDown(e, textareaRef.current)
+                        recordGesture.onPointerDown(e, !isSend)
+                      } : undefined}
                     >
                       <span key={sendIcon} className="ms-send-ic">
                         <Icon name={sendIcon} size={20} />

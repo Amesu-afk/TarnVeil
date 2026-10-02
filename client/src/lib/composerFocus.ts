@@ -26,6 +26,12 @@ export function keepFocusOnMouseDown(event: { preventDefault: () => void }): voi
   event.preventDefault()
 }
 
+// Touch focus can change at pointerdown, before its compatibility mousedown.
+// Preserve an open keyboard without opening one when the composer is unfocused.
+export function keepComposerFocusOnPointerDown(event: { preventDefault: () => void }, textarea: HTMLTextAreaElement | null): void {
+  if (textarea && document.activeElement === textarea) event.preventDefault()
+}
+
 export function refocusComposer(textarea: HTMLTextAreaElement | null): void {
   if (!textarea) return
   // Уже в фокусе — ничего не делаем: лишний focus() на некоторых WebView дёргает

@@ -55,8 +55,8 @@ export async function createCircleCapture(initialStream: MediaStream, signal?: A
   let switching = false
   let frame = 0
   let previousFrame = 0
-  const stream = canvas.captureStream(30)
-  initialStream.getAudioTracks().forEach(track => stream.addTrack(track))
+  let stream: MediaStream | undefined
+  let cancelFirstFrame: (() => void) | undefined
   const stopped = new Set<MediaStreamTrack>()
   function stopTracks(value: MediaStream) {
     for (const track of value.getTracks()) {
@@ -68,19 +68,45 @@ export async function createCircleCapture(initialStream: MediaStream, signal?: A
   function dispose() {
     if (closed) return
     closed = true
+    cancelFirstFrame?.()
     cancelAnimationFrame(frame)
     source.pause()
     source.srcObject = null
-    for (const value of [initialStream, cameraStream, stream]) stopTracks(value)
+    for (const value of [initialStream, cameraStream, stream]) if (value) stopTracks(value)
+  }
+  function paint(): boolean {
+    if (source.readyState < 2 || !source.videoWidth || !source.videoHeight) return false
+    const side = Math.min(source.videoWidth, source.videoHeight)
+    context!.drawImage(source, (source.videoWidth - side) / 2, (source.videoHeight - side) / 2, side, side, 0, 0, 480, 480)
+    return true
   }
   function draw(now: number) {
     if (closed) return
-    if (now - previousFrame >= 1000 / 30 && source.readyState >= 2 && source.videoWidth && source.videoHeight) {
-      const side = Math.min(source.videoWidth, source.videoHeight)
-      context!.drawImage(source, (source.videoWidth - side) / 2, (source.videoHeight - side) / 2, side, side, 0, 0, 480, 480)
-      previousFrame = now
-    }
+    if (now - previousFrame >= 1000 / 30 && paint()) previousFrame = now
     frame = requestAnimationFrame(draw)
+  }
+  function waitForFirstFrame(): Promise<void> {
+    return new Promise((resolve, reject) => {
+      let callback: number | undefined
+      let poll = 0
+      const cleanup = () => {
+        if (callback !== undefined) source.cancelVideoFrameCallback?.(callback)
+        cancelAnimationFrame(poll)
+        clearTimeout(timeout)
+        cancelFirstFrame = undefined
+      }
+      const finish = (cause?: Error) => { cleanup(); if (cause) reject(cause); else resolve() }
+      const timeout = setTimeout(() => finish(new DOMException('Camera produced no frame', 'NotReadableError')), 8000)
+      cancelFirstFrame = () => finish(new DOMException('Recording canceled', 'AbortError'))
+      const decoded = () => {
+        try {
+          if (paint()) finish()
+          else poll = requestAnimationFrame(decoded)
+        } catch (cause) { finish(cause instanceof Error ? cause : new Error('Camera frame is unavailable')) }
+      }
+      if (typeof source.requestVideoFrameCallback === 'function') callback = source.requestVideoFrameCallback(decoded)
+      else decoded()
+    })
   }
   async function attach(value: MediaStream) {
     if (closed) {
@@ -99,10 +125,12 @@ export async function createCircleCapture(initialStream: MediaStream, signal?: A
       abortStart = () => reject(new DOMException('Recording canceled', 'AbortError'))
       signal?.addEventListener('abort', abortStart, { once: true })
     })
-    await Promise.race([attach(initialStream), aborted])
+    await Promise.race([Promise.all([attach(initialStream), waitForFirstFrame()]), aborted])
     if (signal?.aborted) throw new DOMException('Recording canceled', 'AbortError')
-    context.fillStyle = '#000'
-    context.fillRect(0, 0, 480, 480)
+    // Capture only after painting the first camera frame. Otherwise Android
+    // encodes the empty canvas as a real black frame at the start of the file.
+    stream = canvas.captureStream(30)
+    initialStream.getAudioTracks().forEach(track => stream!.addTrack(track))
     frame = requestAnimationFrame(draw)
   } catch (cause) {
     dispose()
