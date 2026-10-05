@@ -9,6 +9,7 @@ Goal: help developers run the denoiser and obtain useful feedback, not manufactu
 - Current v54 demo with explicit mixed-recording and native-rendering labels.
 - EN/RU README corrections, practical contribution instructions and issue forms.
 - Published npm package 0.4.0 and revised Show HN / Habr drafts with fixture-specific results.
+- Published GitHub Release v0.4.0 with the same verified archive: https://github.com/Amesu-afk/tarnveil-denoise/releases/tag/v0.4.0.
 
 ## Next steps for the maintainer
 
