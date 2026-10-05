@@ -1,0 +1,42 @@
+{
+  "model": "smartnet-v54-psa.onnx",
+  "model_sha256": "37009b8639e3e1eb65d065b4b93e4053bf59485e8baed4e5afe50b4b8cdff5ce",
+  "pipeline": "v54 model alone, package DSP, onnxruntime-node 1.29.0; no transient suppressor",
+  "fixture": "Separately recorded speech and clicks, mixed at -14.2 dB relative to speech peak; not a live call",
+  "sample_rate": 48000,
+  "samples": 576000,
+  "seconds": 12,
+  "alignment_removed_samples": 544,
+  "onset_windows": 54,
+  "seed": 20260821,
+  "speech_credit": "M-AILABS Speech Dataset, ru_RU, hajdurova / strashnaya_minuta",
+  "inputs": {
+    "speech_sha256": "a8dfde5a0394542ea2e17e8480b5cc202bf64ee1ec3523fa75c6930c1b52002e",
+    "mixed_sha256": "6ddc63582c8385d11f5ba09f461244efa00b24947b3757bb4fcca8d7c1ad46db"
+  },
+  "measurements": {
+    "pause_median": 48.3,
+    "pause_worst10": 19.2,
+    "speech_median": 10.4,
+    "speech_worst10": 0
+  },
+  "voice_cost": {
+    "gain_db": -0.03,
+    "error_db": -19.9
+  },
+  "files": {
+    "keyboard-v54-before.wav": {
+      "bytes": 1152044,
+      "sha256": "5eb4c1a43dfe15c4f75b01ceb03d418039ee721e58a1c6ea699622e389bc5d6a"
+    },
+    "keyboard-v54-after.wav": {
+      "bytes": 1152044,
+      "sha256": "022efbb8038c5b8540b9ef6aa3dc6a65d3e08a3b78adf384cfd30d871d018686"
+    },
+    "keyboard-v54-reference.wav": {
+      "bytes": 1152044,
+      "sha256": "7d1ef5d9c2d5135c7210f1539e4b533b563657a19a82fcab75abde1fbd749691"
+    }
+  },
+  "reproduce": "npm run bench:assets && npm run bench && npm run demo:render"
+}

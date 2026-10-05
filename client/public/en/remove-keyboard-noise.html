@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="description" content="Hear a neural denoiser strip mechanical keyboard and mouse clicks out of a microphone track. Before and after on the same twelve seconds, running in the browser." />
+    <meta name="description" content="Listen to smartnet-v54-psa on mixed speech and keyboard recordings. Aligned before/after/reference audio, reproducible measurements and limitations." />
     <meta name="robots" content="index, follow, max-image-preview:large" />
     <meta name="theme-color" content="#181818" />
     <link rel="canonical" href="https://tarnveil.ru/en/remove-keyboard-noise.html" />
@@ -19,7 +19,7 @@
     <meta property="og:locale" content="en_US" />
     <meta property="og:site_name" content="TarnVeil" />
     <meta property="og:title" content="Remove keyboard noise from your mic — in-browser demo" />
-    <meta property="og:description" content="The same recording before and after: mechanical keyboard clicks go away, the voice stays where it was." />
+    <meta property="og:description" content="Listen to smartnet-v54-psa on mixed speech and keyboard recordings. Aligned before/after/reference audio, reproducible measurements and limitations." />
     <meta property="og:url" content="https://tarnveil.ru/en/remove-keyboard-noise.html" />
     <meta property="og:image" content="https://tarnveil.ru/og-cover.png" />
     <meta property="og:image:width" content="1200" />
@@ -27,85 +27,75 @@
     <meta property="og:image:alt" content="Keyboard click suppression in TarnVeil" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Remove keyboard noise from your mic — in-browser demo" />
-    <meta name="twitter:description" content="A neural denoiser that removes keyboard clicks without touching the voice. Listen to before and after." />
+    <meta name="twitter:description" content="Listen to smartnet-v54-psa on mixed speech and keyboard recordings. Aligned before/after/reference audio, reproducible measurements and limitations." />
     <meta name="twitter:image" content="https://tarnveil.ru/og-cover.png" />
     <script type="application/ld+json">
-      {
-        "@context": "https://schema.org",
-        "@graph": [
-          {
-            "@type": "WebPage",
-            "@id": "https://tarnveil.ru/en/remove-keyboard-noise.html#page",
-            "url": "https://tarnveil.ru/en/remove-keyboard-noise.html",
-            "name": "Remove keyboard noise from your mic — in-browser demo",
-            "description": "A demonstration of TarnVeil's neural click suppression on a recording made with a mechanical keyboard.",
-            "inLanguage": "en",
-            "isPartOf": { "@id": "https://tarnveil.ru/#website" },
-            "about": { "@id": "https://tarnveil.ru/#application" }
-          },
-          {
-            "@type": "BreadcrumbList",
-            "itemListElement": [
-              { "@type": "ListItem", "position": 1, "name": "TarnVeil", "item": "https://tarnveil.ru/" },
-              { "@type": "ListItem", "position": 2, "name": "Keyboard noise", "item": "https://tarnveil.ru/en/remove-keyboard-noise.html" }
-            ]
-          },
-          {
-            "@type": "FAQPage",
-            "@id": "https://tarnveil.ru/en/remove-keyboard-noise.html#faq",
-            "mainEntity": [
-              {
-                "@type": "Question",
-                "name": "Why does ordinary noise suppression leave keyboard clicks in?",
-                "acceptedAnswer": {
-                  "@type": "Answer",
-                  "text": "Classic suppressors assume the noise is stationary: they estimate its spectrum over a few hundred milliseconds and subtract it. A key press lasts a few milliseconds and covers almost the whole band, so the estimate never catches up, and whatever it does catch arrives after the click has already been heard."
-                }
-              },
-              {
-                "@type": "Question",
-                "name": "Does the audio leave my device?",
-                "acceptedAnswer": {
-                  "@type": "Answer",
-                  "text": "No. The model runs in the browser in a dedicated worker thread. Microphone audio is processed locally before it is sent to anyone in the call."
-                }
-              },
-              {
-                "@type": "Question",
-                "name": "How much CPU does it cost?",
-                "acceptedAnswer": {
-                  "@type": "Answer",
-                  "text": "About 3.9 ms per frame against a 10 ms hop on a desktop machine, 4.5 ms at the 95th percentile. That is measured on the same WebAssembly build the browser runs, not extrapolated from native timings. Phones have not been measured."
-                }
-              },
-              {
-                "@type": "Question",
-                "name": "What happens to the voice when nothing is being typed?",
-                "acceptedAnswer": {
-                  "@type": "Answer",
-                  "text": "On the demo recording the average speech level in click-free frames moves by 0.1 dB, which is inaudible. The model is trained to leave speech alone rather than to duck everything."
-                }
-              },
-              {
-                "@type": "Question",
-                "name": "Is the model open source?",
-                "acceptedAnswer": {
-                  "@type": "Answer",
-                  "text": "The denoiser is published at github.com/Amesu-afk/tarnveil-denoise together with released weights. The SFU that carries the audio is open as well, at github.com/Amesu-afk/tarnmedia under Apache-2.0."
-                }
-              },
-              {
-                "@type": "Question",
-                "name": "Is TarnVeil available in English?",
-                "acceptedAnswer": {
-                  "@type": "Answer",
-                  "text": "Yes. The interface ships in English and Russian, and incoming messages can be translated on the reader's device. The app opens in the browser, with optional Windows and Android builds."
-                }
-              }
-            ]
-          }
-        ]
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebPage",
+      "@id": "https://tarnveil.ru/en/remove-keyboard-noise.html#page",
+      "url": "https://tarnveil.ru/en/remove-keyboard-noise.html",
+      "name": "Remove keyboard noise from your mic — in-browser demo",
+      "description": "Listen to smartnet-v54-psa on mixed speech and keyboard recordings. Aligned before/after/reference audio, reproducible measurements and limitations.",
+      "inLanguage": "en",
+      "isPartOf": {
+        "@id": "https://tarnveil.ru/#website"
+      },
+      "about": {
+        "@id": "https://tarnveil.ru/#application"
       }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "TarnVeil",
+          "item": "https://tarnveil.ru/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Keyboard noise",
+          "item": "https://tarnveil.ru/en/remove-keyboard-noise.html"
+        }
+      ]
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://tarnveil.ru/en/remove-keyboard-noise.html#faq",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "Does this page process my microphone?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No. This page plays three prerecorded WAV files. The open-source recorder example can process a chosen recording or your microphone locally."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "What does the live denoiser do with audio?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "The model runs locally in a browser Worker. The package does not upload audio; the host application controls whether the processed stream is sent to a call."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Is the code open?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "The denoiser inference code and model weights are Apache-2.0. ONNX Runtime is MIT. Training code is not published. TarnVeil's messenger source remains closed."
+          }
+        }
+      ]
+    }
+  ]
+}
     </script>
     <title>Remove Keyboard Noise From Your Mic — Browser Demo | TarnVeil</title>
     <script defer src="/metrika.js"></script>
@@ -124,155 +114,45 @@
         </nav>
       </header>
       <main>
-        <nav class="breadcrumbs" aria-label="Breadcrumb"><a href="/">Home</a><span>›</span><span>Keyboard noise</span></nav>
-
         <section class="hero">
-          <p class="eyebrow">Audio demo</p>
-          <h1>Remove keyboard noise from your microphone</h1>
-          <p class="lead">A mechanical keyboard is louder to everyone else than it is to you — the microphone sits on the desk you are hammering. Below is one recording, before and after TarnVeil's neural click suppression. Switch tracks while it plays: the difference lands on the same syllable.</p>
-          <div class="actions">
-            <a class="button" href="#demo">Listen to before and after</a>
-            <a class="button secondary" href="#how">How it works</a>
-          </div>
+          <p class="eyebrow">smartnet-v54-psa · audio demo</p>
+          <h1>Keyboard clicks: before and after denoising</h1>
+          <p class="lead">This demo mixes a studio speech recording with separately recorded keyboard clicks. It was rendered offline with smartnet-v54-psa, the model in the open tarnveil-denoise package. Switch tracks during playback to compare the same syllable.</p>
+          <div class="actions"><a class="button" href="#demo">Listen</a><a class="button secondary" href="#how">How it works</a></div>
         </section>
-
         <section class="section" id="demo" aria-labelledby="demo-title">
-          <h2 id="demo-title">Same twelve seconds, three tracks</h2>
-          <p class="section-intro">Twelve seconds of someone talking and typing at once — 54 key presses, some landing on words, some in the gaps between them. All three tracks play in sync; the buttons only change which one reaches your ears.</p>
-
-          <div class="ab" data-ab
-               data-text-loading="Loading the recording…"
-               data-text-failed="Could not load the recording. Check your connection and try again."
-               data-text-play="Play" data-text-pause="Pause">
+          <h2 id="demo-title">12 seconds, 54 marked onset windows</h2>
+          <div class="ab" data-ab data-text-loading="Loading recording…" data-text-failed="Could not load recording" data-text-play="Play" data-text-pause="Pause">
             <div class="ab-tracks" role="group" aria-label="Track selection">
-              <button type="button" class="ab-track" aria-pressed="true">
-                <b>Unprocessed</b>
-                <span>What the other side hears</span>
-              </button>
-              <button type="button" class="ab-track" aria-pressed="false">
-                <b>Through TarnVeil</b>
-                <span>Same take, denoiser on</span>
-              </button>
-              <button type="button" class="ab-track" aria-pressed="false">
-                <b>Reference</b>
-                <span>Same speech, no keyboard at all</span>
-              </button>
+              <button type="button" class="ab-track" aria-pressed="true"><b>Unprocessed</b><span>Speech and keyboard mixture</span></button>
+              <button type="button" class="ab-track" aria-pressed="false"><b>Model v54</b><span>Same mixture, model only</span></button>
+              <button type="button" class="ab-track" aria-pressed="false"><b>Clean reference</b><span>Speech before any processing</span></button>
             </div>
-
             <div class="ab-controls">
               <button type="button" class="ab-play" aria-label="Play">
                 <svg data-icon="play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg>
                 <svg data-icon="pause" viewBox="0 0 24 24" aria-hidden="true" style="display:none"><path d="M6 5h4v14H6zm8 0h4v14h-4z" /></svg>
-              </button>
-              <span class="ab-timeline"><span class="ab-progress"></span></span>
-              <span class="ab-time">0:00 / 0:12</span>
-            </div>
-            <p class="ab-status" hidden></p>
-
-            <audio preload="none" aria-label="Unprocessed recording">
-              <source src="/demo/keyboard-click-before.opus" type="audio/ogg; codecs=opus" />
-              <source src="/demo/keyboard-click-before.mp3" type="audio/mpeg" />
-            </audio>
-            <audio preload="none" aria-label="Recording processed by TarnVeil">
-              <source src="/demo/keyboard-click-after.opus" type="audio/ogg; codecs=opus" />
-              <source src="/demo/keyboard-click-after.mp3" type="audio/mpeg" />
-            </audio>
-            <audio preload="none" aria-label="Reference recording without keyboard">
-              <source src="/demo/keyboard-click-ideal.opus" type="audio/ogg; codecs=opus" />
-              <source src="/demo/keyboard-click-ideal.mp3" type="audio/mpeg" />
-            </audio>
-
-            <p class="ab-hint">The speech is a studio reading from the open <a href="https://github.com/i-celeste-aurora/m-ailabs-dataset" rel="noopener">M-AILABS</a> corpus (Russian, read by hajdurova); the keyboard was recorded separately on an ordinary desk microphone. The two were mixed, which is why a third track exists: it shows what a perfect result would sound like. How loud the keyboard should be was not decided by ear — in a separate take where speech and typing were recorded together, the clicks came out 14 dB below the peak of the voice, and that is the offset used here. The processing was done by the whole production chain of Smart mode — the transient suppressor first, the neural model after it — in the same code and the same order the browser runs. It was given no trusted key events: a demo is a recording, and nobody presses keys while listening to one.</p>
+              </button><span class="ab-timeline"><span class="ab-progress"></span></span><span class="ab-time">0:00 / 0:12</span>
+            </div><p class="ab-status" hidden></p>
+            <audio preload="none" aria-label="Unprocessed"><source src="/demo/keyboard-v54-before.wav" type="audio/wav" /></audio>
+            <audio preload="none" aria-label="Model v54"><source src="/demo/keyboard-v54-after.wav" type="audio/wav" /></audio>
+            <audio preload="none" aria-label="Clean reference"><source src="/demo/keyboard-v54-reference.wav" type="audio/wav" /></audio>
+            <p class="ab-hint">Speech: M-AILABS ru_RU, hajdurova / strashnaya_minuta. Keyboard: a separate desk-microphone recording, mixed at −14.2 dB relative to the speech peak. Processing uses the package DSP and ONNX Runtime Node 1.29.0, without a transient suppressor or trusted key events. This is an offline rendering, not live browser inference or a recorded call. All tracks have the same gain; 544 samples of model delay were removed for comparison.</p>
           </div>
+          <p><a href="/demo/keyboard-v54-metadata.json">Audio files, hashes and scores</a> · <a href="https://github.com/Amesu-afk/tarnveil-denoise/tree/main/bench">Benchmark method and source</a></p>
         </section>
-
         <section class="section" aria-labelledby="numbers-title">
-          <h2 id="numbers-title">What the measurements say</h2>
-          <p class="section-intro">These numbers come from the recording playing above and describe only that recording. A different keyboard, room or microphone will give different ones.</p>
-          <div class="metrics-scroll">
-            <table class="metrics">
-              <caption>dBFS, median. For clicks, the peak of what is left of each of the 54 key presses; for speech, the peak of a 20 ms frame. Lower is quieter.</caption>
-              <thead>
-                <tr><th scope="col">Measured</th><th scope="col">Unprocessed</th><th scope="col">Through TarnVeil</th><th scope="col">Change</th></tr>
-              </thead>
-              <tbody>
-                <tr><th scope="row">Clicks in the gaps between words</th><td>−20.2</td><td>−73.4</td><td class="gain">53.7 dB quieter</td></tr>
-                <tr><th scope="row">Clicks landing on top of speech</th><td>−20.9</td><td>−31.5</td><td class="gain">9.7 dB quieter</td></tr>
-                <tr><th scope="row">Speech where the keyboard is silent</th><td>−16.3</td><td>−16.9</td><td>unchanged</td></tr>
-              </tbody>
-            </table>
-          </div>
-          <p class="metrics-note">The click rows measure what is left of the click, not how loud the frame is: the same speech, run through the same model, is subtracted from the processed track, so only the keyboard reaches the number. Measured any other way, a frame on top of speech reports the voice — which is louder than the click — and every denoiser scores zero. It is scored per key press rather than per frame, because a press has a longer tail than attack and averaging over frames describes the decay instead of the click. The spread is wide and it runs the wrong way too: the worst tenth of presses in the gaps loses 21.7 dB rather than 54, and on top of speech those presses come out barely quieter than the original — 0.3 dB. A click on top of a word is the harder case by nature — its energy sits at 2–8 kHz, exactly where s, t and sh live, and cutting that band under a voice means eating consonants.</p>
+          <h2 id="numbers-title">Measurements on this fixture</h2><p class="section-intro">These numbers describe this mixture only. Another room, microphone, speaker or keyboard can give different results.</p>
+          <div class="metrics-scroll"><table class="metrics"><caption>Peak-residual suppression in dB, over marked onset windows. Higher is more suppression.</caption><thead><tr><th scope="col">Case</th><th scope="col">Median</th><th scope="col">10th percentile</th></tr></thead>
+            <tbody><tr><th scope="row">Keyboard in pauses</th><td>48.3</td><td>19.2</td></tr><tr><th scope="row">Keyboard over speech</th><td>10.4</td><td>0.0</td></tr></tbody>
+          </table></div><p class="metrics-note">Residual: model(speech + clicks) − model(speech), compared to the original click peak. The 10th percentile shows that some clicks over speech are barely suppressed. Nonlinear changes in speech can enter this residual. A separate clean-speech pass changed the overall level by −0.03 dB, with waveform error −19.9 dB relative to the original; similar volume does not mean unchanged voice.</p>
         </section>
-
         <section class="section" id="how" aria-labelledby="how-title">
-          <h2 id="how-title">How it works</h2>
-          <p class="section-intro">A click is not noise in the usual sense. It does not last, it has no steady spectrum, and there is nothing to subtract.</p>
-          <div class="card-grid">
-            <article class="card">
-              <h3>Why the usual approach fails</h3>
-              <p>Classic suppressors estimate the noise spectrum over a few hundred milliseconds and subtract it. A key press lasts a few milliseconds and spans nearly the whole band, so the estimate never catches up — and by the time it reacts, the click has been heard.</p>
-            </article>
-            <article class="card">
-              <h3>Ten-millisecond frames</h3>
-              <p>Audio is transformed into a 1024-point spectrum every 10 ms. The model sees the current frame, the previous one and its own recurrent state, so it can react inside the frame where the click begins.</p>
-            </article>
-            <article class="card">
-              <h3>A mask, not a cut</h3>
-              <p>The network predicts how much of each frequency band to keep. Speech and clicks nearly always overlap, so cutting a slice outright would take a syllable with it.</p>
-            </article>
-            <article class="card">
-              <h3>What it costs</h3>
-              <p>About 3.9 ms per frame against a 10 ms budget, 4.5 ms at the 95th percentile — measured on the WebAssembly build that actually runs in the browser.</p>
-            </article>
-          </div>
+          <h2 id="how-title">How it works</h2><div class="card-grid"><article class="card"><h3>48 kHz mono audio</h3><p>The model consumes 480-sample blocks every 10 ms. In the live package, an AudioWorklet handles framing and a separate Worker runs inference.</p></article><article class="card"><h3>Two spectral grids</h3><p>The v54 model uses a 1024-point FFT with 10 ms hops and a finer 512-point grid with 5 ms hops. A short mask lookahead is included.</p></article><article class="card"><h3>Measured delay</h3><p>Model/DSP delay is 544 samples = 11.33 ms. The live AudioWorklet also starts with a 20 ms buffer; hardware, browser queues and the call add further delay.</p></article><article class="card"><h3>CPU and startup</h3><p>The weights are 32.6 MiB. Loading takes time; inference must keep up with 10 ms input hops. Current cross-device browser CPU performance is not established.</p></article></div>
         </section>
-
-        <section class="section" aria-labelledby="honest-title">
-          <div class="note">
-            <h2 id="honest-title">What it does not do</h2>
-            <p>A keyboard heard across the room is suppressed about 1.5 dB less than the same keyboard next to the microphone, and why that costs what it does is not yet understood. Plosives — p and b — are occasionally reshaped even on clean speech with no noise present. Phone performance has not been measured. TarnVeil is in early beta, so test the audio on the devices that will be in the call before anything important.</p>
-          </div>
-        </section>
-
-        <section class="section" aria-labelledby="faq-title">
-          <h2 id="faq-title">Questions</h2>
-          <div class="faq">
-            <details>
-              <summary>Why does ordinary noise suppression leave keyboard clicks in?</summary>
-              <p>Classic suppressors assume the noise is stationary: they estimate its spectrum over a few hundred milliseconds and subtract it. A key press lasts a few milliseconds and covers almost the whole band, so the estimate never catches up, and whatever it does catch arrives after the click has already been heard.</p>
-            </details>
-            <details>
-              <summary>Does the audio leave my device?</summary>
-              <p>No. The model runs in the browser in a dedicated worker thread. Microphone audio is processed locally before it is sent to anyone in the call.</p>
-            </details>
-            <details>
-              <summary>How much CPU does it cost?</summary>
-              <p>About 3.9 ms per frame against a 10 ms hop on a desktop machine, 4.5 ms at the 95th percentile. That is measured on the same WebAssembly build the browser runs, not extrapolated from native timings. Phones have not been measured.</p>
-            </details>
-            <details>
-              <summary>What happens to the voice when nothing is being typed?</summary>
-              <p>On the demo recording the average speech level in click-free frames moves by 0.1 dB, which is inaudible. The model is trained to leave speech alone rather than to duck everything.</p>
-            </details>
-            <details>
-              <summary>Is the model open source?</summary>
-              <p>The denoiser is published at <a href="https://github.com/Amesu-afk/tarnveil-denoise">github.com/Amesu-afk/tarnveil-denoise</a> together with released weights. The SFU that carries the audio is open as well, at <a href="https://github.com/Amesu-afk/tarnmedia">github.com/Amesu-afk/tarnmedia</a> under Apache-2.0.</p>
-            </details>
-            <details>
-              <summary>Is TarnVeil available in English?</summary>
-              <p>Yes. The interface ships in English and Russian, and incoming messages can be translated on the reader's device. The app opens in the browser, with optional Windows and Android builds.</p>
-            </details>
-          </div>
-        </section>
-
-        <section class="section" aria-labelledby="try-title">
-          <h2 id="try-title">Try it on your own microphone</h2>
-          <p class="section-intro">The demo above is a recording. To hear the denoiser on your own voice, open TarnVeil, join as a guest and turn noise suppression on in the audio settings.</p>
-          <div class="actions">
-            <a class="button" href="/?source=en-keyboard-noise">Open TarnVeil</a>
-            <a class="button secondary" href="https://github.com/Amesu-afk/tarnveil-denoise">Denoiser on GitHub</a>
-          </div>
-        </section>
+        <section class="section"><div class="note"><h2>Limits</h2><p>Clicks overlapping speech remain the difficult case. Speech can change, and this fixture is not a guarantee for your microphone. The package requires 48 kHz, does not separate speakers or cancel echo, and has no mobile performance certification. Browser echo cancellation is a separate capture setting.</p></div></section>
+        <section class="section" aria-labelledby="faq-title"><h2 id="faq-title">Questions</h2><div class="faq"><details><summary>Does this page process my microphone?</summary><p>No. This page plays three prerecorded WAV files. The open-source recorder example can process a chosen recording or your microphone locally.</p></details><details><summary>What does the live denoiser do with audio?</summary><p>The model runs locally in a browser Worker. The package does not upload audio; the host application controls whether the processed stream is sent to a call.</p></details><details><summary>Is the code open?</summary><p>The denoiser inference code and model weights are Apache-2.0. ONNX Runtime is MIT. Training code is not published. TarnVeil's messenger source remains closed.</p></details></div></section>
+        <section class="section"><h2>Try your own recording</h2><p class="section-intro">The GitHub repository includes a local microphone/file recorder. Install the compiled package with <code>npm install tarnveil-denoise</code>. No TarnVeil account is needed for that example.</p><div class="actions"><a class="button" href="https://github.com/Amesu-afk/tarnveil-denoise/tree/main/examples/vite-recorder">Run the recorder example</a><a class="button secondary" href="https://www.npmjs.com/package/tarnveil-denoise">npm package</a><a class="button secondary" href="/?source=en-keyboard-v54">Open TarnVeil</a></div></section>
       </main>
       <footer class="site-footer"><div class="footer-links"><a href="/">Web app</a><a href="/keyboard-noise-demo.html" hreflang="ru" lang="ru">Русская версия</a><a href="/en/privacy.html">Privacy</a></div><span>© 2026 TarnVeil</span></footer>
     </div>
