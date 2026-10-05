@@ -70,7 +70,7 @@ BAD=$(git log --diff-filter=A --name-only --pretty=format: "$BRANCH" \
   || true)
 [ -n "$BAD" ] && fail "в экспортируемой истории есть файлы, похожие на секреты:"$'\n'"$BAD"
 
-for required in LICENSE README.md README.ru.md SECURITY.md CONTRIBUTING.md; do
+for required in LICENSE README.md docs/README.ru.md SECURITY.md CONTRIBUTING.md; do
   git cat-file -e "$BRANCH:$required" 2>/dev/null || fail "в экспорте нет $required"
 done
 git cat-file -e "$BRANCH:.github/workflows/ci.yml" 2>/dev/null \
