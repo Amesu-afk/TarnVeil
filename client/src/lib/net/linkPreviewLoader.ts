@@ -8,10 +8,11 @@ export type LinkPreviewMeta = {
   video?: string
   videoType?: string
   site?: string
+  unavailable?: 'restricted' | 'no_image'
 }
 
 type Job = { controller: AbortController; consumers: number; settled: boolean; promise: Promise<LinkPreviewMeta> }
-type Session = { cache: Map<string, { expiresAt: number; data: LinkPreviewMeta }>; pending: Map<string, Job> }
+type Session = { cache: Map<string, { expiresAt: number; staleUntil: number; data: LinkPreviewMeta }>; pending: Map<string, Job> }
 const sessions = new Map<string, Session>()
 const MAX_CACHE_ENTRIES = 256
 const abortError = () => new DOMException('Preview request cancelled', 'AbortError')
@@ -67,7 +68,6 @@ export function loadLinkPreview(url: string, token: string, signal?: AbortSignal
   const session = sessionFor(token)
   const cached = session.cache.get(url)
   if (cached && cached.expiresAt > Date.now()) return Promise.resolve(cached.data)
-  session.cache.delete(url)
   let job = session.pending.get(url)
   if (!job) {
     const created: Job = { controller: new AbortController(), consumers: 0, settled: false, promise: null! }
@@ -75,9 +75,14 @@ export function loadLinkPreview(url: string, token: string, signal?: AbortSignal
     created.promise = Promise.resolve().then(() => fetchWithRetry(url, token, created.controller.signal)).then(data => {
       created.settled = true
       removePending()
-      if (session.cache.size >= MAX_CACHE_ENTRIES) session.cache.delete(session.cache.keys().next().value as string)
-      const ttl = data.image || data.video || data.description ? 300_000 : data.title ? 60_000 : 10_000
-      session.cache.set(url, { data, expiresAt: Date.now() + ttl })
+      const previous = session.cache.get(url)
+      if (!data.image && !data.video && previous?.data && (previous.data.image || previous.data.video) && Date.now() < previous.staleUntil) {
+        previous.expiresAt = Date.now() + 60_000
+        return previous.data
+      }
+      if (!session.cache.has(url) && session.cache.size >= MAX_CACHE_ENTRIES) session.cache.delete(session.cache.keys().next().value as string)
+      const ttl = data.unavailable ? 60_000 : data.image || data.video || data.description ? 300_000 : data.title ? 60_000 : 10_000
+      session.cache.set(url, { data, expiresAt: Date.now() + ttl, staleUntil: Date.now() + (data.image || data.video ? 24 * 60 * 60 * 1000 : ttl) })
       return data
     }, error => { created.settled = true; removePending(); throw error })
     session.pending.set(url, created)

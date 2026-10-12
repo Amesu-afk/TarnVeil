@@ -13,6 +13,14 @@ beforeEach(() => { resetLinkPreviewCacheForTests(); getPreview.mockReset() })
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
 describe('link previews in messages', () => {
+  it('explains a confirmed provider restriction and keeps its original link available', async () => {
+    const url = 'https://www.dns-shop.ru/product/id/name/'
+    getPreview.mockResolvedValue({ title: 'DNS', unavailable: 'restricted' })
+    render(<LinkPreview url={url} token="token" />)
+    expect((await screen.findByRole('link', { name: 'DNS' })).getAttribute('href')).toBe(url)
+    expect(screen.getByText('Сайт ограничил предпросмотр. Откройте ссылку, чтобы посмотреть страницу.')).toBeTruthy()
+    expect(screen.queryByRole('img')).toBeNull()
+  })
   it('shows an extensionless image below its original link without requiring a title', async () => {
     const url = 'https://encrypted-tbn0.gstatic.com/images?q=tbn:example&s=10'
     getPreview.mockResolvedValue({ image: url })

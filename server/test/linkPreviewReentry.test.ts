@@ -57,4 +57,18 @@ describe('link previews during chat reentry', () => {
     expect((await app.inject({ url: '/og-preview?url=' + encodeURIComponent(url) })).statusCode).toBe(401)
     expect(fetchPreview).toHaveBeenCalledOnce()
   })
+
+  it('does not discard a successful media card when its refresh is temporarily blocked', async () => {
+    const url = `https://example.com/${randomUUID()}`
+    const first = await request(url)
+    const time = Date.now()
+    vi.spyOn(Date, 'now').mockReturnValue(time + 11 * 60_000)
+    try {
+      fetchPreview.mockResolvedValueOnce({ title: 'Unavailable', unavailable: 'restricted' })
+      expect((await request(url)).json()).toEqual(first.json())
+      vi.mocked(Date.now).mockReturnValue(time + 13 * 60_000)
+      fetchPreview.mockRejectedValueOnce(new Error('Provider temporarily unavailable'))
+      expect((await request(url)).json()).toEqual(first.json())
+    } finally { vi.restoreAllMocks() }
+  })
 })

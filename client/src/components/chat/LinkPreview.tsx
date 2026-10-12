@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import { loadLinkPreview, type LinkPreviewMeta } from '../../lib/net/linkPreviewLoader'
 import ChatImage from '../ui/ChatImage'
 import { Icon } from '../ui/Icon'
+import { useLanguage } from '../../i18n/LanguageProvider'
 
 type PreviewMeta = LinkPreviewMeta
 
@@ -44,6 +45,7 @@ function PreviewVideo({ meta, onError }: { meta: PreviewMeta; onError: () => voi
 }
 
 export default function LinkPreview({ url, token }: { url: string; token?: string | null }) {
+  const { language } = useLanguage()
   const [meta, setMeta] = useState<PreviewMeta | null>(null)
   const [failedImage, setFailedImage] = useState(false)
   const [failedVideo, setFailedVideo] = useState(false)
@@ -79,6 +81,13 @@ export default function LinkPreview({ url, token }: { url: string; token?: strin
           {meta.site && <span className="lp-site">{meta.site}</span>}
           {meta.title && <a className="lp-title" href={url} target="_blank" rel="noreferrer noopener">{meta.title}</a>}
           {meta.description && <span className="lp-desc">{meta.description}</span>}
+          {meta.unavailable && !image && !video && (
+            <span className="lp-desc">
+              {meta.unavailable === 'restricted'
+                ? language === 'en' ? 'This site limits previews. Open the link to view the page.' : 'Сайт ограничил предпросмотр. Откройте ссылку, чтобы посмотреть страницу.'
+                : language === 'en' ? 'This site did not provide a preview image.' : 'Сайт не предоставил изображение для предпросмотра.'}
+            </span>
+          )}
         </span>
       )}
       {video ? (

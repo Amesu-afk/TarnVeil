@@ -56,6 +56,48 @@ describe('link-preview SSRF address filter', () => {
 })
 
 describe('fetchLinkPreview', () => {
+  it('extracts a lead trailer and its poster from real page content without OG', async () => {
+    responses.push({ body: '<title>Home - Betacraft</title><nav><img src="/logo.png"></nav><main><video src="/assets/img/trailer.mp4" poster="/assets/img/trailer.webp" controls>Trailer</video></main>' })
+    expect(await fetchLinkPreview('https://betacraft.uk/')).toMatchObject({ title: 'Home - Betacraft', image: 'https://betacraft.uk/assets/img/trailer.webp', video: 'https://betacraft.uk/assets/img/trailer.mp4' })
+  })
+
+  it('uses large content images while skipping navigation, avatars and icons', async () => {
+    responses.push({ body: '<title>Article</title><nav><img width="400" height="300" src="/logo.png"></nav><article><img width="300" height="200" class="avatar" src="/avatar.jpg"><img width="40" height="40" src="/icon.png"><img width="300" height="202" src="/animals.png"></article>' })
+    expect(await fetchLinkPreview('https://example.com/')).toMatchObject({ image: 'https://example.com/animals.png' })
+  })
+
+  it('keeps private content media out of the fallback', async () => {
+    responses.push({ body: '<title>Article</title><main><video src="http://127.0.0.1/video.mp4" poster="http://127.0.0.1/poster.png"></video></main>' })
+    lookupMock.mockImplementation(async hostname => [{ address: hostname === '127.0.0.1' ? '127.0.0.1' : '8.8.8.8', family: 4 }])
+    expect(await fetchLinkPreview('https://example.com/')).toMatchObject({ title: 'Article', image: undefined, video: undefined })
+    expect(requestMock).toHaveBeenCalledOnce()
+  })
+
+  it('uses official Reddit oEmbed metadata without executing its embed HTML', async () => {
+    responses.push({ contentType: 'application/json', body: JSON.stringify({ title: 'I restored the 2013 Minecraft website!', thumbnail_url: 'https://preview.redd.it/minecraft.jpg', html: '<script>unsafe()</script>' }) })
+    const url = 'https://www.reddit.com/r/SilverAgeMinecraft/comments/18w0pfm/i_restored_the_2013_minecraft_website_different/?utm_source=share'
+    expect(await fetchLinkPreview(url)).toMatchObject({ title: 'I restored the 2013 Minecraft website!', site: 'Reddit · r/SilverAgeMinecraft', image: 'https://preview.redd.it/minecraft.jpg' })
+    expect(requestMock.mock.calls[0][0].path).toBe('/oembed?url=https%3A%2F%2Fwww.reddit.com%2Fr%2FSilverAgeMinecraft%2Fcomments%2F18w0pfm%2Fi_restored_the_2013_minecraft_website_different%2F')
+    expect(requestMock).toHaveBeenCalledOnce()
+  })
+
+  it('falls back safely when Reddit oEmbed is invalid or points its thumbnail at a private host', async () => {
+    responses.push({ contentType: 'application/json', body: 'invalid json' }, { body: '<title>Actual post</title><meta property="og:image" content="/post.jpg">' })
+    expect(await fetchLinkPreview('https://www.reddit.com/r/test/comments/abc/post/')).toMatchObject({ title: 'Actual post', image: 'https://www.reddit.com/post.jpg' })
+    responses.push({ contentType: 'application/json', body: JSON.stringify({ title: 'Post', thumbnail_url: 'http://127.0.0.1/internal.png' }) })
+    lookupMock.mockImplementation(async hostname => [{ address: hostname === '127.0.0.1' ? '127.0.0.1' : '8.8.8.8', family: 4 }])
+    expect(await fetchLinkPreview('https://www.reddit.com/r/test/comments/def/post/')).toMatchObject({ title: 'Post', image: undefined })
+  })
+
+  it('shows the real provider restriction without inventing merchant content', async () => {
+    responses.push({ status: 401 })
+    expect(await fetchLinkPreview('https://www.dns-shop.ru/product/id/name/')).toEqual({ title: 'DNS', unavailable: 'restricted' })
+    responses.push({ status: 403 })
+    expect(await fetchLinkPreview('https://www.ozon.ru/product/item-1/')).toEqual({ title: 'Ozon', unavailable: 'restricted' })
+    responses.push({ status: 401 })
+    await expect(fetchLinkPreview('https://www.dns-shop.ru.example.com/product/id/name/')).rejects.toThrow('HTTP 401')
+  })
+
   it('shares the cache for the same Google query while preserving language and search mode', () => {
     const canonical = linkPreviewCacheKey('https://www.google.com/search?q=Pat+%26+Mat')
     expect(linkPreviewCacheKey('https://www.google.com/search?q=Pat+%26+Mat&oq=Pat+%26+Mat&gs_lcrp=chrome')).toBe(canonical)
@@ -84,6 +126,7 @@ describe('fetchLinkPreview', () => {
     const preview = await fetchLinkPreview('https://www.google.com/search?q=dune+spice+harvester&udm=2')
     expect(preview.title).toBe('dune spice harvester — Google Images')
     expect(preview.image).toBeUndefined()
+    expect(preview.unavailable).toBe('no_image')
     expect(requestMock).toHaveBeenCalledTimes(2)
   })
 

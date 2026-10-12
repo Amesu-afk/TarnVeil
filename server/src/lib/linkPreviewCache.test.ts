@@ -1,0 +1,61 @@
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { dirname, join, resolve } from 'node:path'
+import { tmpdir } from 'node:os'
+import { afterEach, describe, expect, it } from 'vitest'
+import { LinkPreviewCache } from './linkPreviewCache'
+
+const folders: string[] = []
+afterEach(async () => {
+  for (const folder of folders.splice(0)) {
+    if (resolve(dirname(folder)) !== resolve(tmpdir()) || !folder.includes('tarnveil-preview-cache-')) throw new Error('Unexpected test cache path')
+    await rm(folder, { recursive: true, force: true })
+  }
+})
+
+describe('last successful link preview cache', () => {
+  it('preserves a media card after partial responses and expires it after one day', async () => {
+    let now = 1_000_000
+    const cache = new LinkPreviewCache(undefined, () => now)
+    const rich = { title: 'Dune', image: 'https://cdn.example.com/dune.jpg' }
+    await cache.put('dune', rich)
+    now += 10 * 60_000 + 1
+    expect(cache.fresh('dune')).toBeUndefined()
+    expect(await cache.put('dune', { title: 'Google Search', unavailable: 'no_image' })).toEqual(rich)
+    expect(cache.fresh('dune')).toEqual(rich)
+    now += 24 * 60 * 60_000
+    expect(cache.stale('dune')).toBeUndefined()
+    expect(await cache.put('dune', { title: 'Google Search' })).toEqual({ title: 'Google Search' })
+  })
+
+  it('restores genuine media metadata after a server restart and never persists empty/restricted cards', async () => {
+    const folder = await mkdtemp(join(tmpdir(), 'tarnveil-preview-cache-')); folders.push(folder)
+    const file = join(folder, 'cards.json')
+    let now = 1_000_000
+    const first = new LinkPreviewCache(file, () => now)
+    await first.ready()
+    await first.put('blocked', { title: 'DNS', unavailable: 'restricted' })
+    await first.put('rich', { title: 'Dune', image: 'https://cdn.example.com/dune.jpg', description: undefined })
+    expect(JSON.parse(await readFile(file, 'utf8'))).toHaveLength(1)
+    now += 11 * 60_000
+    const restarted = new LinkPreviewCache(file, () => now)
+    await restarted.ready()
+    expect(restarted.fresh('rich')).toBeUndefined()
+    expect(restarted.stale('rich')?.image).toBe('https://cdn.example.com/dune.jpg')
+    expect(restarted.stale('blocked')).toBeUndefined()
+  })
+
+  it('ignores corrupt files and oversized or expired saved fields', async () => {
+    const folder = await mkdtemp(join(tmpdir(), 'tarnveil-preview-cache-')); folders.push(folder)
+    const file = join(folder, 'cards.json')
+    await writeFile(file, 'invalid json')
+    await expect(new LinkPreviewCache(file).ready()).resolves.toBeUndefined()
+    await writeFile(file, JSON.stringify([
+      ['large', { freshUntil: 2000, staleUntil: 2000, data: { image: 'x'.repeat(2049) } }],
+      ['expired', { freshUntil: 500, staleUntil: 500, data: { image: 'https://example.com/a.jpg' } }]
+    ]))
+    const cache = new LinkPreviewCache(file, () => 1000)
+    await cache.ready()
+    expect(cache.fresh('large')).toBeUndefined()
+    expect(cache.stale('expired')).toBeUndefined()
+  })
+})

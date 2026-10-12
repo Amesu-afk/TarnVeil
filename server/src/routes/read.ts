@@ -4,12 +4,11 @@ import { prisma } from '../lib/prisma'
 import { emitToUser } from '../lib/realtime'
 import { fetchLinkPreview, linkPreviewCacheKey, type LinkPreviewData } from '../lib/linkPreview'
 import { requireActiveUser } from '../lib/requireActiveUser'
+import { join } from 'node:path'
+import { LinkPreviewCache } from '../lib/linkPreviewCache'
 
 const EPOCH = new Date(0)
-const PREVIEW_CACHE_TTL = 10 * 60 * 1000
-const PREVIEW_TEXT_ONLY_CACHE_TTL = 60 * 1000
-const PREVIEW_CACHE_MAX = 500
-const previewCache = new Map<string, { expiresAt: number; data: LinkPreviewData }>()
+const previewCache = new LinkPreviewCache(process.env.NODE_ENV === 'test' ? undefined : join(process.cwd(), 'preview-cache', 'cards.json'))
 const previewPending = new Map<string, Promise<LinkPreviewData>>()
 
 class PreviewFetchRateLimitError extends Error {
@@ -153,8 +152,9 @@ export async function readRoutes(app: FastifyInstance) {
 
     let cacheKey: string
     try { cacheKey = linkPreviewCacheKey(url) } catch { return reply.send({}) }
-    const cached = previewCache.get(cacheKey)
-    if (cached && cached.expiresAt > Date.now()) return reply.send(cached.data)
+    await previewCache.ready()
+    const cached = previewCache.fresh(cacheKey)
+    if (cached) return reply.send(cached)
 
     try {
       let pending = previewPending.get(cacheKey)
@@ -162,16 +162,14 @@ export async function readRoutes(app: FastifyInstance) {
         pending = (async () => {
           const limit = await checkPreviewFetchLimit(request)
           if (!limit.isAllowed && limit.isExceeded) throw new PreviewFetchRateLimitError(Math.max(1, Math.ceil(limit.ttl / 1000)))
-          return fetchLinkPreview(url)
+          return previewCache.put(cacheKey, await fetchLinkPreview(url))
         })()
         previewPending.set(cacheKey, pending)
       }
       const data = await pending
-      if (previewCache.size >= PREVIEW_CACHE_MAX) previewCache.delete(previewCache.keys().next().value as string)
-      const ttl = data.image || data.video || data.description ? PREVIEW_CACHE_TTL : PREVIEW_TEXT_ONLY_CACHE_TTL
-      previewCache.set(cacheKey, { expiresAt: Date.now() + ttl, data })
       return reply.send(data)
     } catch (error) {
+      if (previewCache.stale(cacheKey)) return reply.send(await previewCache.put(cacheKey, {}))
       if (error instanceof PreviewFetchRateLimitError) {
         return reply.header('retry-after', error.retryAfterSec).code(429).send({
           code: 'rate_limited',
