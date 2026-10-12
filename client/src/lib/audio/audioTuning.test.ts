@@ -187,6 +187,11 @@ describe('выбор шумодава', () => {
 })
 
 describe('mediaConstraints', () => {
+  it.each(['off', 'browser', 'smartnet', 'deep'] as const)('сохраняет эхоподавление в режиме %s, включая fallback', noiseSuppression => {
+    for (const neuralActive of [false, true]) {
+      expect(mediaConstraints(undefined, { ...off, noiseSuppression, echoCancellation: true }, false, neuralActive).echoCancellation).toBe(true)
+    }
+  })
   it('передаёт пользовательские настройки обработки как есть', () => {
     const constraints = mediaConstraints(undefined, {
       echoCancellation: true,

@@ -33,6 +33,7 @@ import { useTranslationSettings } from '../i18n/translation'
 import { TRANSLATION_LANGUAGES, languageName } from '../lib/translate/languages'
 import { useVoiceCtx } from '../app/VoiceProvider'
 import { isMobileAudioPath } from '../lib/platform/mobileAudio'
+import { readVoicePacketDuration, saveVoicePacketDuration } from '../lib/net/voicePacketDuration'
 import {
   browserNoiseSuppression,
   clickSuppressionProfile,
@@ -48,6 +49,7 @@ import { createOwnVoiceGate, spectralBrightness, type OwnVoiceGate } from '../li
 import { createClickSuppressorNode, installInputNoiseHints } from '../lib/audio/clickSuppressor'
 import {
   createSmartNetNode,
+  smartNetOptionsForAudioProcessing,
   type SmartNetNode,
 } from '../lib/audio/smartnet'
 import { createVoiceLeveler, type VoiceLeveler } from '../lib/audio/voiceLeveler'
@@ -103,7 +105,7 @@ const STATUS_PRESETS = [
   { value: '😴 Отдыхаю', label: 'Отдыхаю', icon: 'sun' },
 ]
 
-type SettingsTab = 'profile' | 'voice' | 'notifications' | 'language' | 'privacy' | 'updates' | 'about' | 'account'
+export type SettingsTab = 'profile' | 'voice' | 'notifications' | 'language' | 'privacy' | 'updates' | 'about' | 'account'
 
 // Навигация — только текст (без иконок): у активного пункта акцентная полоса слева.
 // sub — подзаголовок в шапке активного раздела.
@@ -148,7 +150,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
   // Должно совпадать с TarnMedia: браузеры на телефонах и планшетах используют
   // прямую дорожку микрофона, хотя Capacitor там сообщает platform = web.
   const androidAudioPath = isMobileAudioPath()
-  const voiceCallActive = !!voice.voiceChannelId || voice.callStatus !== null
+  const voiceCallActive = !!voice.voiceChannelId || voice.callStatus !== null || voice.incomingCall !== null
 
   const [tab, setTab] = useState<SettingsTab>(initialTab ?? 'profile')
   const { language } = useLanguage()
@@ -179,6 +181,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
   const meterRef = useRef<HTMLDivElement>(null)
   const gainNodeRef = useRef<GainNode | null>(null)
   const sinkNodeRef = useRef<GainNode | null>(null)
+  const micTestReleaseRef = useRef<Promise<void>>(Promise.resolve())
   const voiceRef = useRef(voice)
   useEffect(() => {
     voiceRef.current = voice
@@ -273,14 +276,19 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
   // открытии настроек — теперь только когда реально смотришь настройки звука.
   useEffect(() => {
     if (tab !== 'voice') return
-    // A second Android capture can compete with the active call's AudioRecord
-    // and break routing/AEC. Keep the existing device list while in a call.
-    if (androidAudioPath && voiceCallActive) return
+    // Reuse permission from the call instead of opening a second microphone.
+    // Different capture processing can interfere with the call's echo canceller.
+    if (voiceCallActive) return
     let alive = true
-    void (async () => {
+    const previousRelease = micTestReleaseRef.current
+    const probe = (async () => {
       try {
+        await previousRelease
+        if (!alive) return
         await navigator.mediaDevices
-          ?.getUserMedia({ audio: true })
+          ?.getUserMedia({ audio: {
+            echoCancellation: false, noiseSuppression: false, autoGainControl: false,
+          } })
           .then((s) => s.getTracks().forEach((t) => t.stop()))
           .catch(() => {})
         const devs = await navigator.mediaDevices.enumerateDevices()
@@ -291,6 +299,8 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
         /* устройства недоступны — оставим пусто */
       }
     })()
+    // The permission probe also owns the device until its late stream is stopped.
+    micTestReleaseRef.current = probe
     return () => {
       alive = false
     }
@@ -438,6 +448,8 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
   }
 
   const ap = voice.audioProcessing
+  const [lowLatencyVoice, setLowLatencyVoice] = useState(() => readVoicePacketDuration() === 10)
+  const [voiceLatencyError, setVoiceLatencyError] = useState(false)
   // Только тумблеры: шумоподавление — не флаг, а режим, у него свой селектор.
   function toggleProc(key: MicToggleKey) {
     voice.setAudioProcessing({ ...ap, [key]: !ap[key] })
@@ -465,8 +477,8 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
   // Живой тест микрофона: свой поток + анализатор, отражает выбранное устройство,
   // обработку и усиление. Уровень пишем прямо в ширину полоски (без ре-рендеров).
   useEffect(() => {
-    if (tab !== 'voice' || !micTestOn || (androidAudioPath && voiceCallActive)) {
-      if (androidAudioPath && voiceCallActive) setMicTestOn(false)
+    if (tab !== 'voice' || !micTestOn || voiceCallActive) {
+      if (voiceCallActive) setMicTestOn(false)
       setMicTestNoiseSuppressor(null)
       setMicTestClickSuppressor(null)
       return
@@ -483,24 +495,58 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
     let voiceLeveler: VoiceLeveler | null = null
     let comfortNoise: ComfortNoise | null = null
     let disposeInputNoiseHints: (() => void) | null = null
+    let sourceForCleanup: MediaStreamAudioSourceNode | null = null
+    let gainForCleanup: GainNode | null = null
+    let sinkForCleanup: GainNode | null = null
+    let contextClosed: Promise<void> | null = null
+    const previousRelease = micTestReleaseRef.current
+    const releaseResources = () => {
+      cancelAnimationFrame(raf)
+      // Silence monitoring immediately, including modes without a worklet.
+      if (sinkForCleanup) { sinkForCleanup.gain.value = 0; sinkForCleanup.disconnect() }
+      sourceForCleanup?.disconnect()
+      if (gainNodeRef.current === gainForCleanup) gainNodeRef.current = null
+      if (sinkNodeRef.current === sinkForCleanup) sinkNodeRef.current = null
+      denoiser?.disconnect()
+      smartnet?.dispose()
+      clickSuppressor?.disconnect()
+      disposeInputNoiseHints?.()
+      voiceLeveler?.disconnect()
+      comfortNoise?.stop()
+      ownVoiceGate?.disconnect()
+      stream?.getTracks().forEach((t) => t.stop())
+      denoiser = smartnet = clickSuppressor = null
+      disposeInputNoiseHints = voiceLeveler = comfortNoise = ownVoiceGate = null
+      sourceForCleanup = gainForCleanup = sinkForCleanup = stream = null
+      if (ctx && !contextClosed) contextClosed = ctx.close().catch(() => {})
+      return contextClosed ?? Promise.resolve()
+    }
     setMicTestNoiseSuppressor(null)
     setMicTestClickSuppressor(null)
-    void (async () => {
+    const started = (async () => {
       try {
+        // Closing an AudioContext is asynchronous. A mode change must finish
+        // releasing the previous graph and any pending capture before reopening
+        // the device with different browser NS/AGC constraints.
+        await previousRelease
+        if (!alive) return
         ctx = new AudioContext({ sampleRate: 48000 })
+        await ctx.resume()
+        if (!alive) return
         if (!androidAudioPath && isNeuralMode(ap.noiseSuppression)) {
           if (ap.noiseSuppression === 'deep') {
             denoiser = await createDeepFilterNode(ctx)
           } else {
-            smartnet = await createSmartNetNode(ctx)
+            smartnet = await createSmartNetNode(ctx, smartNetOptionsForAudioProcessing({
+              noiseSuppression: ap.noiseSuppression,
+            }))
             denoiser = smartnet?.node ?? null
             // Причину сбоя больше не показываем отдельной строкой: текст под режимом
             // и так честно говорит «не удалось включить — работает обычное».
-            smartnet?.onFailure(() => setMicTestNoiseSuppressor(false))
+            smartnet?.onFailure(() => { if (alive) setMicTestNoiseSuppressor(false) })
           }
           if (!alive) {
-            denoiser?.disconnect()
-            smartnet?.dispose()
+            void releaseResources()
             return
           }
           setMicTestNoiseSuppressor(!!denoiser)
@@ -516,9 +562,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
             clickSuppressionProfile(ap.noiseSuppression),
           )
           if (!alive) {
-            denoiser?.disconnect()
-            smartnet?.dispose()
-            clickSuppressor?.disconnect()
+            void releaseResources()
             return
           }
           setMicTestClickSuppressor(!!clickSuppressor)
@@ -546,9 +590,11 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
           },
           video: false,
         })
-        if (!alive) { stream.getTracks().forEach((t) => t.stop()); return }
+        if (!alive) { void releaseResources(); return }
         const src = ctx.createMediaStreamSource(stream)
+        sourceForCleanup = src
         const gain = ctx.createGain()
+        gainForCleanup = gain
         gain.gain.value = voiceRef.current.voiceTuning.micGain / 100
         gainNodeRef.current = gain
         voiceLeveler = denoiser && ap.autoGainControl
@@ -614,6 +660,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
         // Прослушивание своего голоса — часть проверки: без слышимого результата
         // остаётся одна полоска уровня, по которой о звуке судить нельзя.
         const sink = ctx.createGain()
+        sinkForCleanup = sink
         sink.gain.value = 1
         sinkNodeRef.current = sink
         if (ownVoiceGate) {
@@ -628,6 +675,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
         const bins = new Uint8Array(analyser.frequencyBinCount)
         const binHz = ctx.sampleRate / analyser.fftSize
         const tick = () => {
+          if (!alive) return
           analyser.getByteTimeDomainData(buf)
           let sum = 0
           for (const s of buf) { const n = (s - 128) / 128; sum += n * n }
@@ -645,23 +693,18 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
         }
         tick()
       } catch {
+        void releaseResources()
+        if (alive) setMicTestOn(false)
         /* нет доступа к микрофону — тест недоступен */
       }
     })()
     return () => {
       alive = false
-      cancelAnimationFrame(raf)
-      gainNodeRef.current = null
-      sinkNodeRef.current = null
-      denoiser?.disconnect()
-      smartnet?.dispose()
-      clickSuppressor?.disconnect()
-      disposeInputNoiseHints?.()
-      voiceLeveler?.disconnect()
-      comfortNoise?.stop()
-      ownVoiceGate?.disconnect()
-      stream?.getTracks().forEach((t) => t.stop())
-      ctx?.close().catch(() => {})
+      const closed = releaseResources()
+      // A pending getUserMedia/model initialization can resolve after cleanup.
+      // Drain it and release its late resources before the next selection starts.
+      micTestReleaseRef.current = Promise.all([started, closed])
+        .then(() => releaseResources())
       if (meterElement) meterElement.style.width = '0%'
       }
     // ap.echoCancellation в зависимостях нет намеренно: на захвате проверки эходав
@@ -1162,6 +1205,28 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                 )}
               </div>
 
+              {!androidAudioPath && (
+                <div className="settings-toggles">
+                  <label className="toggle-row">
+                    <span className="toggle-text">
+                      <span className="toggle-title">Сниженная задержка передачи</span>
+                      <span className="toggle-sub">Для стабильного соединения. При обрывах звука выключите. Применится при следующем подключении.</span>
+                    </span>
+                    <input
+                      type="checkbox"
+                      className="toggle-switch"
+                      checked={lowLatencyVoice}
+                      onChange={() => {
+                        const saved = saveVoicePacketDuration(lowLatencyVoice ? 20 : 10)
+                        setVoiceLatencyError(!saved)
+                        if (saved) setLowLatencyVoice(!lowLatencyVoice)
+                      }}
+                    />
+                  </label>
+                  {voiceLatencyError && <div className="settings-hint" role="alert">Не удалось сохранить настройку задержки.</div>}
+                </div>
+              )}
+
               <label className="settings-label">Режим микрофона</label>
               <div className="settings-seg">
                 {micModeOptions(androidAudioPath).map((mode) => (
@@ -1246,7 +1311,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                   type="button"
                   className="ghost-btn"
                   onClick={() => setMicTestOn((v) => !v)}
-                  disabled={androidAudioPath && voiceCallActive}
+                  disabled={voiceCallActive}
                 >
                   {micTestOn ? 'Остановить' : 'Проверить'}
                 </button>
@@ -1265,7 +1330,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                   ? ' На время проверки эхоподавление выключено: иначе оно принимает ваш же монитор за эхо и режет голос обрывками. В звонке оно работает как настроено.'
                   : ''}
                 {' '}Тонкая настройка работает на новом голосовом движке (TarnMedia).
-                {androidAudioPath && voiceCallActive ? ' Во время активного звонка тест отключён, чтобы не захватывать микрофон второй раз.' : ''}
+                {voiceCallActive ? ' Во время активного звонка тест отключён, чтобы не захватывать микрофон второй раз.' : ''}
               </div>
               {IS_DESKTOP && !androidAudioPath && (
                 <MicAbTest

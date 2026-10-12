@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import PageShell from '../components/ui/PageShell'
 import Avatar from '../components/ui/Avatar'
 import MyProfileModal from '../shell/MyProfileModal'
-import SettingsModal from '../shell/SettingsModal'
+import { useSettingsModal } from '../shell/SettingsModalProvider'
 import CreateCommunityModal from '../shell/CreateCommunityModal'
 import CreateGroupDmModal from './CreateGroupDmModal'
 import AddFriendModal from '../shell/AddFriendModal'
@@ -123,7 +123,7 @@ function DesktopHome() {
 
   // Большая карточка профиля и настройки — по клику на верх карточки в правой панели.
   const [profileOpen, setProfileOpen] = useState(false)
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const { openSettings, settingsModal } = useSettingsModal()
   // Создание сообщества/группы прямо из заголовков левой колонки.
   const [createCommunityOpen, setCreateCommunityOpen] = useState(false)
   const [createGroupOpen, setCreateGroupOpen] = useState(false)
@@ -468,11 +468,11 @@ function DesktopHome() {
           onClose={() => setProfileOpen(false)}
           onEdit={() => {
             setProfileOpen(false)
-            setSettingsOpen(true)
+            openSettings('profile')
           }}
         />
       )}
-      {settingsOpen && <SettingsModal initialTab="profile" onClose={() => setSettingsOpen(false)} />}
+      {settingsModal}
       {createCommunityOpen && <CreateCommunityModal onClose={() => setCreateCommunityOpen(false)} />}
       {createGroupOpen && <CreateGroupDmModal onClose={() => setCreateGroupOpen(false)} />}
       {addFriendOpen && <AddFriendModal onClose={() => setAddFriendOpen(false)} />}

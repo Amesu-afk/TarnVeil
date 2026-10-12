@@ -1,7 +1,7 @@
 import type { Server, Socket } from 'socket.io'
 import { prisma } from '../lib/prisma'
 import { canContact } from '../lib/friendship'
-import { isBlocked } from '../lib/blocks'
+import { isBlocked, blockedAmong } from '../lib/blocks'
 import { sendPushToUser, hasPushTarget } from '../lib/push'
 import { recordMissedCall } from '../lib/missedCall'
 import { grantCallAccess, revokeCallAccess, revokeCallRoom } from '../lib/callGrants'
@@ -195,6 +195,7 @@ export function registerCallHandlers({ io, socket, user, displayName, on }: Sock
     if (!members.some((m) => m.userId === user.userId)) return
     const others = members.map((m) => m.userId).filter((id) => id !== user.userId)
     if (others.length === 0) return
+    const blocked = await blockedAmong(user.userId, others)
 
     const room = groupRoom(groupId)
 
@@ -208,6 +209,10 @@ export function registerCallHandlers({ io, socket, user, displayName, on }: Sock
     }
 
     let call = activeCalls.get(room)
+    if (call && Array.from(call.participants).some(id => blocked.has(id))) {
+      socket.emit('call_unavailable', { groupId, reason: 'blocked' })
+      return
+    }
     if (!call) {
       call = {
         room,
@@ -220,9 +225,19 @@ export function registerCallHandlers({ io, socket, user, displayName, on }: Sock
     }
 
     socket.join(`call:${room}`)
+    if (call.invites.has(user.userId)) clearCallInvite(call, user.userId)
     call.participants.add(user.userId)
     claimCallSocket(io, socket, call, user.userId)
     grantCallAccess(room, user.userId)
+
+    // Повторный звонок группе присоединяет к продолжающемуся разговору.
+    // Отсутствие новых приглашений не означает, что эту комнату надо закрыть.
+    if (call.participants.size > 1) {
+      socket.emit('call_ringing', { room, groupId })
+      io.to(`call:${room}`).emit('call_accepted', { from: user.userId, room })
+      socket.to(`user:${user.userId}`).emit('call_answered_elsewhere', { room })
+      return
+    }
 
     const from: CallFrom = {
       id: user.userId,
@@ -235,7 +250,7 @@ export function registerCallHandlers({ io, socket, user, displayName, on }: Sock
     for (const toUserId of others) {
       // Уже в этой же комнате или уже позван — второй раз не звоним.
       if (call.participants.has(toUserId) || call.invites.has(toUserId)) continue
-      if (await isBlocked(user.userId, toUserId)) continue
+      if (blocked.has(toUserId)) continue
       // Занят другим разговором — пропускаем его, но звонок остальным не отменяем.
       const busyElsewhere = Array.from(activeCalls.values()).some(
         (c) => c.room !== room && (c.participants.has(toUserId) || c.invites.has(toUserId))
@@ -265,7 +280,7 @@ export function registerCallHandlers({ io, socket, user, displayName, on }: Sock
       invited++
     }
 
-    if (invited === 0) {
+    if (invited === 0 && call.invites.size === 0) {
       // Позвать оказалось некого — комнату не оставляем висеть.
       closeCall(io, call, user.userId, false)
       socket.emit('call_unavailable', { groupId, reason: 'offline' })

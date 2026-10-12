@@ -13,7 +13,7 @@ import { copyText, cx } from '../lib/ui'
 import CreateMenu from './CreateMenu'
 import CreateFlows, { type CreateFlow } from './CreateFlows'
 import ThemePicker from './ThemePicker'
-import SettingsModal from './SettingsModal'
+import { useSettingsModal } from './SettingsModalProvider'
 import GuestLogoutConfirm from '../components/GuestLogoutConfirm'
 import { NotificationsList, useNotifCount } from './Notifications'
 import { useQuickSearch } from '../hooks/useQuickSearch'
@@ -48,7 +48,7 @@ export default function TopNav() {
   const userWrap = useRef<HTMLDivElement>(null)
   const [notifOpen, setNotifOpen] = useState(false)
   const notifWrap = useRef<HTMLDivElement>(null)
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const { openSettings, settingsModal } = useSettingsModal()
   const [guestLogoutOpen, setGuestLogoutOpen] = useState(false)
   const notifCount = useNotifCount()
   const [search, setSearch] = useState('')
@@ -195,7 +195,7 @@ export default function TopNav() {
               to={n.to}
               end={'end' in n ? n.end : undefined}
               className={({ isActive }) => cx('nav-item', isActive && 'active')}
-              aria-label={count > 0 ? `${n.label}: непрочитанных ${count}` : undefined}
+              aria-label={count > 0 ? `${n.label}: непрочитанных ${count}` : n.label}
             >
               <span className="nav-item-ic">
                 <Icon name={n.icon} />
@@ -208,7 +208,7 @@ export default function TopNav() {
       </nav>
 
       <div className="topnav-create" ref={createWrap}>
-        <button className={cx('btn-create', createOpen && 'open')} onClick={() => setCreateOpen((v) => !v)}>
+        <button className={cx('btn-create', createOpen && 'open')} onClick={() => setCreateOpen((v) => !v)} aria-label="Создать" aria-expanded={createOpen}>
           <Icon name="plus" size={18} />
           <span>Создать</span>
         </button>
@@ -377,7 +377,7 @@ export default function TopNav() {
           )}
         </div>
         <div className="topnav-user" ref={userWrap}>
-          <button className="user-chip" onClick={openUserMenu} title={name}>
+          <button className="user-chip" onClick={openUserMenu} title={name} aria-label="Открыть меню профиля" aria-expanded={userOpen}>
             <Avatar name={name} url={user.avatarUrl} size={32} online />
             <span className="user-chip-name">{name}</span>
             <Icon name="chevron" size={16} className="user-chip-arrow" />
@@ -440,7 +440,7 @@ export default function TopNav() {
                 className="user-menu-settings"
                 onClick={() => {
                   setUserOpen(false)
-                  setSettingsOpen(true)
+                  openSettings()
                 }}
               >
                 <Icon name="gear" size={16} /> Настройки
@@ -473,7 +473,7 @@ export default function TopNav() {
         </div>
       </div>
     </header>
-    {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}
+    {settingsModal}
     {guestLogoutOpen && <GuestLogoutConfirm onConfirm={onLogout} onClose={() => setGuestLogoutOpen(false)} />}
     <CreateFlows flow={createFlow} onClose={() => setCreateFlow(null)} />
     </>

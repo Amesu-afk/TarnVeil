@@ -7,6 +7,7 @@ import Modal from '../components/ui/Modal'
 import { Icon } from '../components/ui/Icon'
 import { cx } from '../lib/ui'
 import { sortFriendsPinnedFirst } from '../lib/friendSort'
+import { confirmRemoveFriend } from '../lib/relationshipPrompts'
 import { useAppData, type FriendRequest, type PersonUser, useLastSeenLabel } from '../app/AppData'
 import { useVoiceCtx } from '../app/VoiceProvider'
 import { useIsMobile } from '../hooks/useIsMobile'
@@ -74,7 +75,7 @@ function DesktopFriends() {
     if (r.ok) setAddName('')
   }
   async function handleRemove(f: PersonUser) {
-    if (!window.confirm(`Удалить ${nameOf(f)} из друзей?`)) return
+    if (!confirmRemoveFriend(nameOf(f))) return
     await data.removeFriend(f.id)
     setProfile(null)
   }

@@ -61,6 +61,7 @@
 
 .topnav-nav {
   display: flex;
+  flex: none;
   align-items: center;
   gap: var(--sp-1);
 }
@@ -1345,6 +1346,7 @@ button:is(
   /* Панель открыта — язычок переезжает к её левому краю, иначе оказался бы под ней. */
   .page-3col.right-open .page-right-toggle {
     right: min(var(--rightpanel-w), 86vw);
+    z-index: 46;
   }
   .page-right-toggle:hover {
     background: var(--surface-3);
@@ -2012,17 +2014,17 @@ button:is(
 }
 
 /* Модалка входящего звонка */
-.incall-overlay {
+.ui-modal-overlay.incall-overlay {
   position: fixed;
   inset: 0;
-  z-index: 120;
+  z-index: 260;
   display: grid;
   place-items: center;
   background: rgba(0, 0, 0, 0.6);
   animation: cmIn 0.14s ease;
 }
-.incall {
-  width: 320px;
+.ui-modal.incall {
+  width: min(320px, 100%);
   padding: var(--sp-6);
   text-align: center;
   background: var(--surface-pop);
@@ -2360,10 +2362,8 @@ button:is(
   max-height: 90vh;
   overflow-y: hidden;
 }
-/* Настройки рендерятся порталом в document.body. Держим их выше полноэкранного
-   интерфейса звонка и входящего вызова, иначе окно остаётся открытым, но
-   оказывается под .incall-overlay (z-index: 120). Не поднимаем все модалки:
-   это нужно только для настроек, которые доступны во время звонка. */
+/* Настройки доступны поверх активного звонка. Новое приглашение в звонок
+   располагается выше настроек и их вложенных диалогов. */
 .ui-modal-overlay.settings-overlay {
   z-index: 220;
 }
@@ -3283,10 +3283,10 @@ button:is(
   font-weight: 700;
 }
 
-/* ===== Адаптив топбара (769–1180px): между мобильным брейкпоинтом и десктопом =====
+/* ===== Адаптив топбара: компактный профиль, пока полная панель не помещается =====
    На планшетах панель не влезала по ширине (горизонтальный overflow → профиль/
    уведомления уезжали). Прогрессивно ужимаем поиск, прячем подписи и kbd. */
-@media (max-width: 1180px) {
+@media (max-width: 1500px) {
   .topnav {
     gap: var(--sp-3);
     padding: 0 var(--sp-4);
@@ -3336,6 +3336,10 @@ button:is(
 .msg-link:hover {
   text-decoration: underline;
 }
+.ms-row.own .msg-link,
+.gdm-row.own .msg-link {
+  color: rgba(255, 255, 255, 0.85);
+}
 .mention {
   background: rgba(124, 92, 255, 0.25);
   color: #c4b5fd;
@@ -3366,41 +3370,118 @@ button:is(
   background: rgba(241, 196, 15, 0.3);
   color: #fff;
 }
+.ms-bubble:has(.lp-card),
+.gdm-bubble:has(.lp-card) {
+  width: 432px;
+  max-width: 100%;
+}
 .lp-card {
+  --lp-accent: var(--brand-text);
+  --lp-text: var(--text-bright);
+  --lp-muted: var(--text-muted);
   display: flex;
   flex-direction: column;
-  background: var(--surface-2);
-  border: 1px solid var(--line);
-  border-left: 4px solid var(--brand);
-  border-radius: var(--r-sm);
-  margin-top: var(--sp-2);
+  box-sizing: border-box;
+  gap: 6px;
+  padding: 6px 8px;
+  background: color-mix(in srgb, var(--lp-accent) 7%, transparent);
+  border-left: 3px solid var(--lp-accent);
+  border-radius: 3px;
+  margin-top: 6px;
   overflow: hidden;
-  width: 100%;
-  max-width: 480px;
+  width: min(400px, 100%);
+  max-width: 100%;
+  min-width: 0;
   text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.ms-row.own .lp-card,
+.gdm-row.own .lp-card {
+  --lp-accent: rgba(255, 255, 255, 0.75);
+  --lp-text: #fff;
+  --lp-muted: rgba(255, 255, 255, 0.8);
+  background: rgba(0, 0, 0, 0.1);
+}
+.lp-media-only {
+  padding: 4px 6px;
+}
+.lp-media {
+  position: relative;
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 3px;
+}
+.lp-media .lp-image,
+.lp-video {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  max-height: 360px;
+  margin: 0;
+  border-radius: 3px;
+  object-fit: contain;
+  background: rgba(0, 0, 0, 0.12);
 }
 .lp-image {
-  width: 100%;
-  max-height: 220px;
-  object-fit: cover;
-  border-bottom: 1px solid var(--line);
+  cursor: zoom-in;
+}
+.lp-video {
+  min-height: 150px;
+}
+.lp-play {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.5);
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.lp-play:hover {
+  background: rgba(0, 0, 0, 0.7);
+}
+.lp-play:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+}
+.lp-zoom {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.45);
+  border-radius: 50%;
+  pointer-events: none;
 }
 .lp-content {
-  padding: var(--sp-3);
   display: flex;
   flex-direction: column;
-  gap: var(--sp-1);
+  gap: 2px;
 }
 .lp-site {
-  font-size: var(--fs-xs);
-  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  color: var(--lp-accent);
   font-weight: 600;
-  text-transform: uppercase;
 }
 .lp-title {
-  font-size: var(--fs-base);
-  font-weight: 700;
-  color: var(--text-bright);
+  font-size: var(--fs-sm);
+  line-height: 1.35;
+  font-weight: 600;
+  color: var(--lp-text);
   text-decoration: none;
 }
 .lp-title:hover {
@@ -3408,7 +3489,7 @@ button:is(
 }
 .lp-desc {
   font-size: var(--fs-sm);
-  color: var(--text-muted);
+  color: var(--lp-muted);
   line-height: 1.4;
   display: -webkit-box;
   -webkit-line-clamp: 3;

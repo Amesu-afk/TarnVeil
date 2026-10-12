@@ -6,11 +6,15 @@ import { isIP } from 'node:net'
 const MAX_HTML_BYTES = 512 * 1024
 const REQUEST_TIMEOUT_MS = 5000
 const MAX_REDIRECTS = 3
+const IMAGE_TYPES = new Set(['image/avif', 'image/bmp', 'image/gif', 'image/jpeg', 'image/png', 'image/webp'])
+const VIDEO_TYPES = new Set(['video/mp4', 'video/webm', 'video/ogg'])
 
 export type LinkPreviewData = {
   title?: string
   description?: string
   image?: string
+  video?: string
+  videoType?: string
   site?: string
 }
 
@@ -149,9 +153,13 @@ async function resolvePublicAddress(target: URL, deadline: number) {
   return addresses.find((entry) => entry.family === 4) ?? addresses[0]
 }
 
-type FetchResult = { html: string; finalUrl: URL }
+type FetchResult = { finalUrl: URL } & (
+  | { kind: 'html'; html: string }
+  | { kind: 'image' | 'video'; contentType: string }
+)
+type ResponseResult = { html?: string; redirect?: URL; media?: 'image' | 'video'; contentType?: string }
 
-async function fetchHtml(target: URL, deadline: number, redirectsLeft: number): Promise<FetchResult> {
+async function fetchPreview(target: URL, deadline: number, redirectsLeft: number): Promise<FetchResult> {
   const resolved = await resolvePublicAddress(target, deadline)
   const remaining = deadline - Date.now()
   if (remaining <= 0) throw new Error('Preview request timed out')
@@ -164,15 +172,15 @@ async function fetchHtml(target: URL, deadline: number, redirectsLeft: number): 
     servername: isIP(target.hostname.replace(/^\[|\]$/g, '')) ? undefined : target.hostname,
     headers: {
       Host: target.host,
-      Accept: 'text/html,application/xhtml+xml',
+      Accept: 'text/html,application/xhtml+xml,image/*,video/mp4,video/webm',
       'User-Agent': 'Mozilla/5.0 (compatible; TarnVeilLinkBot/1.0)'
     }
   }
   const requester = target.protocol === 'https:' ? httpsRequest : httpRequest
 
-  const result = await new Promise<{ html?: string; redirect?: URL }>((resolve, reject) => {
+  const result = await new Promise<ResponseResult>((resolve, reject) => {
     let settled = false
-    const finish = (value: { html?: string; redirect?: URL }) => {
+    const finish = (value: ResponseResult) => {
       if (settled) return
       settled = true
       clearTimeout(timer)
@@ -203,10 +211,16 @@ async function fetchHtml(target: URL, deadline: number, redirectsLeft: number): 
         return
       }
 
-      const contentType = String(response.headers['content-type'] ?? '').toLowerCase()
-      if (!contentType.startsWith('text/html') && !contentType.startsWith('application/xhtml+xml')) {
+      const contentType = String(response.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase()
+      if (IMAGE_TYPES.has(contentType) || VIDEO_TYPES.has(contentType)) {
+        // Для медиа достаточно заголовков: не скачиваем весь файл на сервер превью.
+        finish({ media: IMAGE_TYPES.has(contentType) ? 'image' : 'video', contentType })
+        response.destroy()
+        return
+      }
+      if (contentType !== 'text/html' && contentType !== 'application/xhtml+xml') {
         response.resume()
-        fail(new Error('Preview response is not HTML'))
+        fail(new Error('Unsupported preview content type'))
         return
       }
       const declaredSize = Number(response.headers['content-length'] ?? 0)
@@ -236,10 +250,11 @@ async function fetchHtml(target: URL, deadline: number, redirectsLeft: number): 
 
   if (result.redirect) {
     if (redirectsLeft <= 0) throw new Error('Too many redirects')
-    return fetchHtml(result.redirect, deadline, redirectsLeft - 1)
+    return fetchPreview(result.redirect, deadline, redirectsLeft - 1)
   }
+  if (result.media && result.contentType) return { kind: result.media, contentType: result.contentType, finalUrl: target }
   if (result.html === undefined) throw new Error('Empty preview response')
-  return { html: result.html, finalUrl: target }
+  return { kind: 'html', html: result.html, finalUrl: target }
 }
 
 function decodeHtml(value: string): string {
@@ -253,42 +268,55 @@ function decodeHtml(value: string): string {
 }
 
 function metaContent(html: string, name: string): string | undefined {
-  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const patterns = [
-    new RegExp(`<meta[^>]*?(?:property|name)=["']${escaped}["'][^>]*?content=["'](.*?)["']`, 'i'),
-    new RegExp(`<meta[^>]*?content=["'](.*?)["'][^>]*?(?:property|name)=["']${escaped}["']`, 'i')
-  ]
-  for (const pattern of patterns) {
-    const match = html.match(pattern)
-    if (match) return decodeHtml(match[1].trim())
+  for (const tag of html.match(/<meta\b[^>]*>/gi) ?? []) {
+    const key = tag.match(/\b(?:property|name)\s*=\s*(["'])(.*?)\1/i)?.[2]
+    if (key?.toLowerCase() !== name) continue
+    const value = tag.match(/\bcontent\s*=\s*(["'])([\s\S]*?)\1/i)?.[2]
+    if (value?.trim()) return decodeHtml(value.trim())
   }
   return undefined
+}
+
+async function publicMediaUrl(value: string | undefined, base: URL, deadline: number): Promise<string | undefined> {
+  if (!value) return undefined
+  try {
+    const target = parseWebUrl(new URL(value, base).toString())
+    if (target.toString().length > 2048) return undefined
+    await resolvePublicAddress(target, deadline)
+    return target.toString()
+  } catch {
+    return undefined
+  }
 }
 
 export async function fetchLinkPreview(input: string): Promise<LinkPreviewData> {
   const initialUrl = parseWebUrl(input)
   const deadline = Date.now() + REQUEST_TIMEOUT_MS
-  const { html, finalUrl } = await fetchHtml(initialUrl, deadline, MAX_REDIRECTS)
-  const title = metaContent(html, 'og:title') ?? decodeHtml(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]?.trim() ?? '')
-  const description = metaContent(html, 'og:description') ?? metaContent(html, 'description')
-  const site = metaContent(html, 'og:site_name')
-  const imageValue = metaContent(html, 'og:image')
-  let image: string | undefined
-
-  if (imageValue) {
-    try {
-      const imageUrl = parseWebUrl(new URL(imageValue, finalUrl).toString())
-      await resolvePublicAddress(imageUrl, deadline)
-      image = imageUrl.toString().slice(0, 2048)
-    } catch {
-      image = undefined
-    }
+  const result = await fetchPreview(initialUrl, deadline, MAX_REDIRECTS)
+  const { finalUrl } = result
+  if (result.kind !== 'html') {
+    return result.kind === 'image'
+      ? { image: finalUrl.toString() }
+      : { video: finalUrl.toString(), videoType: result.contentType }
   }
+
+  const { html } = result
+  const title = metaContent(html, 'og:title') ?? metaContent(html, 'twitter:title') ?? decodeHtml(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]?.trim() ?? '')
+  const description = metaContent(html, 'og:description') ?? metaContent(html, 'twitter:description') ?? metaContent(html, 'description')
+  const site = metaContent(html, 'og:site_name')
+  const image = await publicMediaUrl(metaContent(html, 'og:image:secure_url') ?? metaContent(html, 'og:image') ?? metaContent(html, 'twitter:image') ?? metaContent(html, 'twitter:image:src'), finalUrl, deadline)
+  const videoValue = metaContent(html, 'og:video:secure_url') ?? metaContent(html, 'og:video:url') ?? metaContent(html, 'og:video') ?? metaContent(html, 'twitter:player:stream')
+  const videoType = metaContent(html, 'og:video:type') ?? metaContent(html, 'twitter:player:stream:content_type')
+  // og:video бывает HTML-плеером (например, YouTube). Встраиваем только видеофайлы.
+  const playableVideo = videoType ? VIDEO_TYPES.has(videoType.toLowerCase()) : /\.(?:mp4|webm|ogv)(?:[?#]|$)/i.test(videoValue ?? '')
+  const video = playableVideo ? await publicMediaUrl(videoValue, finalUrl, deadline) : undefined
 
   return {
     title: title ? title.slice(0, 300) : undefined,
     description: description ? description.slice(0, 1000) : undefined,
     image,
+    video,
+    videoType: video ? videoType?.toLowerCase() : undefined,
     site: site ? site.slice(0, 100) : undefined
   }
 }

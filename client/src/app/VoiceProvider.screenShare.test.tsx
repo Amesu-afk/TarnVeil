@@ -14,6 +14,8 @@ const voice = vi.hoisted(() => ({
   setSpatialGains: vi.fn(),
 }))
 
+const mobileAudio = vi.hoisted(() => ({ active: false }))
+
 const socket = vi.hoisted(() => {
   const handlers: Record<string, (...args: unknown[]) => void> = {}
   const result = {
@@ -40,11 +42,15 @@ vi.mock('../hooks/useVoice', () => ({
 }))
 vi.mock('../hooks/useSpatial', () => ({ useSpatial: () => ({}) }))
 vi.mock('../lib/audio/nativeCallAudio', () => ({ setNativeCallAudioActive: vi.fn(async () => {}) }))
+vi.mock('../lib/platform/mobileAudio', () => ({ isMobileAudioPath: () => mobileAudio.active }))
 vi.mock('../lib/sounds', () => ({ startRingtone: vi.fn(), stopRingtone: vi.fn() }))
 
 function Controls() {
   const value = useVoiceCtx()
   return <>
+    <output data-testid="processing">{JSON.stringify(value.audioProcessing)}</output>
+    <button onClick={() => value.setAudioProcessing({ ...value.audioProcessing, noiseSuppression: 'smartnet' })}>Умное</button>
+    <button onClick={() => value.setAudioProcessing({ ...value.audioProcessing, noiseSuppression: 'browser' })}>Обычное</button>
     <button onClick={() => value.joinChannel('room-a', 'Комната')}>Войти в комнату</button>
     <button onClick={value.toggleScreen}>Демонстрация</button>
     <button onClick={value.leave}>Выйти из комнаты</button>
@@ -58,6 +64,7 @@ function enterRoom() {
 }
 
 beforeEach(() => {
+  mobileAudio.active = false
   voice.screenOn = false
   voice.isConnected = true
   voice.setScreenEnabled.mockResolvedValue(undefined)
@@ -128,5 +135,62 @@ describe('запуск демонстрации через общий голос
     expect((screen.getByLabelText('Разрешение') as HTMLSelectElement).value).toBe('1080')
     expect((screen.getByLabelText('Частота кадров') as HTMLSelectElement).value).toBe('30')
     expect((screen.getByRole('checkbox') as HTMLInputElement).checked).toBe(true)
+  })
+})
+
+describe('обычный режим «Умное» после принятия тихой речи', () => {
+  it.each([undefined, 'true', 1])('uses the new default for an absent or malformed preference: %s', stored => {
+    localStorage.setItem('audioProcessing', JSON.stringify({ noiseSuppression: 'smartnet', smartnetPreview: stored }))
+    render(<VoiceProvider><Controls /></VoiceProvider>)
+    expect(JSON.parse(screen.getByTestId('processing').textContent!).noiseSuppression).toBe('smartnet')
+    expect(JSON.parse(screen.getByTestId('processing').textContent!)).not.toHaveProperty('smartnetPreview')
+  })
+
+  it.each([true, false])('ignores the retired beta preference without changing the Smart mode: %s', stored => {
+    localStorage.setItem('audioProcessing', JSON.stringify({ noiseSuppression: 'smartnet', smartnetPreview: stored }))
+    render(<VoiceProvider><Controls /></VoiceProvider>)
+    expect(JSON.parse(screen.getByTestId('processing').textContent!).noiseSuppression).toBe('smartnet')
+    expect(JSON.parse(screen.getByTestId('processing').textContent!)).not.toHaveProperty('smartnetPreview')
+  })
+
+  it.each([null, '{broken', 'null'])('starts a desktop with the accepted profile when settings cannot be read: %s', raw => {
+    if (raw !== null) localStorage.setItem('audioProcessing', raw)
+    render(<VoiceProvider><Controls /></VoiceProvider>)
+    expect(JSON.parse(screen.getByTestId('processing').textContent!)).toMatchObject({
+      noiseSuppression: 'smartnet',
+    })
+  })
+
+  it.each([null, '{broken', 'null', JSON.stringify({ noiseSuppression: 'smartnet', smartnetPreview: true })])('retains the mobile system path even when settings cannot be read: %s', raw => {
+    mobileAudio.active = true
+    if (raw !== null) localStorage.setItem('audioProcessing', raw)
+    render(<VoiceProvider><Controls /></VoiceProvider>)
+    expect(JSON.parse(screen.getByTestId('processing').textContent!)).toMatchObject({
+      noiseSuppression: 'browser', echoCancellation: true, autoGainControl: true,
+    })
+    expect(JSON.parse(screen.getByTestId('processing').textContent!)).not.toHaveProperty('smartnetPreview')
+  })
+
+  it('drops the retired preference when saving and preserves the chosen noise mode across reload', () => {
+    localStorage.setItem('audioProcessing', JSON.stringify({ noiseSuppression: 'smartnet', smartnetPreview: false }))
+    localStorage.setItem('audioProcessing.neuralDefault', '1')
+    const first = render(<VoiceProvider><Controls /></VoiceProvider>)
+    fireEvent.click(screen.getByRole('button', { name: 'Умное' }))
+    expect(JSON.parse(localStorage.getItem('audioProcessing')!)).not.toHaveProperty('smartnetPreview')
+    first.unmount()
+    render(<VoiceProvider><Controls /></VoiceProvider>)
+    expect(JSON.parse(screen.getByTestId('processing').textContent!).noiseSuppression).toBe('smartnet')
+    fireEvent.click(screen.getByRole('button', { name: 'Обычное' }))
+    expect(JSON.parse(localStorage.getItem('audioProcessing')!).noiseSuppression).toBe('browser')
+    cleanup()
+    render(<VoiceProvider><Controls /></VoiceProvider>)
+    expect(JSON.parse(screen.getByTestId('processing').textContent!).noiseSuppression).toBe('browser')
+  })
+
+  it.each(['off', 'browser', 'deep'])('preserves an explicit different mode after beta removal: %s', noiseSuppression => {
+    localStorage.setItem('audioProcessing.neuralDefault', '1')
+    localStorage.setItem('audioProcessing', JSON.stringify({ noiseSuppression, smartnetPreview: true }))
+    render(<VoiceProvider><Controls /></VoiceProvider>)
+    expect(JSON.parse(screen.getByTestId('processing').textContent!).noiseSuppression).toBe(noiseSuppression)
   })
 })

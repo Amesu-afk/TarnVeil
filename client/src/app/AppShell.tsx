@@ -16,6 +16,7 @@ import { UserProfileProvider } from '../components/ui/UserProfile'
 import { VoiceProvider } from './VoiceProvider'
 import { useIsMobile } from '../hooks/useIsMobile'
 import { cx } from '../lib/ui'
+import { SettingsModalProvider } from '../shell/SettingsModalProvider'
 import './mobile.css'
 
 // Оболочка нового интерфейса. На десктопе — верхний навбар (TopNav);
@@ -40,6 +41,7 @@ export default function AppShell() {
       <AppDataProvider>
         <VoiceProvider>
           <UserProfileProvider>
+            <SettingsModalProvider>
             <div className={cx('app-root', isMobile && 'mobile')}>
               {!isMobile && <TopNav />}
               <GuestBanner />
@@ -59,6 +61,7 @@ export default function AppShell() {
               <DesktopToastBridge />
               {isMobile && !immersive && <MobileNav />}
             </div>
+            </SettingsModalProvider>
           </UserProfileProvider>
         </VoiceProvider>
       </AppDataProvider>

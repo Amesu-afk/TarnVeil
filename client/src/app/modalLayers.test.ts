@@ -43,7 +43,13 @@ describe('порядок слоёв у вложенных модалок', () =>
 
   it('настройки выше экрана звонка — то, ради чего их и поднимали', () => {
     expect(layerOf(shell, '.ui-modal-overlay.settings-overlay')).toBeGreaterThan(
-      layerOf(shell, '.incall-overlay'),
+      layerOf(read('../shell/call.css'), '.cs-mobile'),
+    )
+  })
+
+  it('входящий звонок доступен поверх настроек и подгонки аватара', () => {
+    expect(layerOf(shell, '.ui-modal-overlay.incall-overlay')).toBeGreaterThan(
+      layerOf(shell, '.ui-modal-overlay.avatar-crop-overlay'),
     )
   })
 

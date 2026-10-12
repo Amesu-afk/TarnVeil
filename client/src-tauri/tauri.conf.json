@@ -6,7 +6,7 @@
   "build": {
     "beforeDevCommand": "npm run dev:renderer",
     "devUrl": "http://127.0.0.1:5173",
-    "beforeBuildCommand": "npm run build",
+    "beforeBuildCommand": "npm run native:prepare && npm run build",
     "frontendDist": "../dist"
   },
   "app": {
@@ -24,11 +24,18 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost https: wss:; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; font-src 'self' data:;",
-      "devCsp": "default-src 'self' http://127.0.0.1:5173; connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:5173 ws://127.0.0.1:5173 https: wss:; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; font-src 'self' data:;"
+      "csp": "default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self' ipc: http://ipc.localhost http://smartnet.localhost https: wss:; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; font-src 'self' data:;",
+      "devCsp": "default-src 'self' http://127.0.0.1:5173; script-src 'self' http://127.0.0.1:5173 blob: 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self' ipc: http://ipc.localhost http://smartnet.localhost http://127.0.0.1:5173 ws://127.0.0.1:5173 https: wss:; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; font-src 'self' data:;"
     }
   },
   "bundle": {
+    "resources": {
+      "../smartnet-native-assets/onnxruntime.dll": "smartnet-native/onnxruntime.dll",
+      "../smartnet-native-assets/onnxruntime_providers_shared.dll": "smartnet-native/onnxruntime_providers_shared.dll",
+      "../smartnet-native-assets/smartnet-v54-psa.onnx": "smartnet-native/smartnet-v54-psa.onnx",
+      "../smartnet-native-assets/LICENSE": "smartnet-native/LICENSE",
+      "../smartnet-native-assets/ThirdPartyNotices.txt": "smartnet-native/ThirdPartyNotices.txt"
+    },
     "active": true,
     "createUpdaterArtifacts": true,
     "targets": ["nsis"],

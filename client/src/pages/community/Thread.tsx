@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useMemo, type ChangeEvent, type ClipboardEvent, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useMemo, type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate, useOutletContext, useParams } from 'react-router-dom'
 import Avatar from '../../components/ui/Avatar'
@@ -10,6 +10,7 @@ import { cx } from '../../lib/ui'
 import { api, fileUrl } from '../../lib/net/api'
 import { replaceMentionsWithIds } from '../../lib/mentions'
 import { downscaleImage } from '../../lib/image'
+import { pasteImageAttachments } from '../../lib/clipboardImages'
 import { MAX_ATTACHMENT_BYTES, attachmentTooLargeMessage } from '../../lib/uploadLimits'
 import { EMOJIS } from '../../lib/emoji'
 import EmojiImg from '../../components/EmojiImg'
@@ -43,6 +44,7 @@ interface ThreadPost {
   attachmentSize?: number | null
   author: PersonRef
   reactions: ReactionAgg[]
+  parent?: { id: string; content: string; author: PersonRef } | null
 }
 
 interface PendingFile {
@@ -61,7 +63,13 @@ interface ThreadDisc {
   updatedAt: string
   author: PersonRef
   posts: ThreadPost[]
+  totalPosts?: number
+  participantCount?: number
+  participants?: PersonRef[]
+  pageInfo?: { hasPrevious: boolean; hasNext: boolean; firstCursor: string | null; lastCursor: string | null }
 }
+type PageRequest = { limit: number; after?: string; before?: string; start?: string; latest?: boolean }
+const firstPage: PageRequest = { limit: 100 }
 
 export default function Thread() {
   const community = useOutletContext<Community>()
@@ -70,10 +78,26 @@ export default function Thread() {
   const isMobile = useIsMobile()
   const { token, user } = useAppCtx()
   const meId = user.id
-  const { nameOf, markDiscussionRead, setActiveDiscussion } = useAppData()
+  const { nameOf, markDiscussionRead, setActiveDiscussion, socket } = useAppData()
+  const loadVersion = useRef(0)
+  const pageRequest = useRef<PageRequest>(firstPage)
+  const resetScrollRequested = useRef<'start' | 'end' | null>(null)
+  const scrollAfterLoad = useRef<'start' | 'end' | null>(null)
+  const lastPageReached = useRef(false)
+  const activeId = useRef(discussionId)
+  useLayoutEffect(() => { activeId.current = discussionId }, [discussionId])
+  const scrollRef = useRef<HTMLDivElement>(null)
 
   const [disc, setDisc] = useState<ThreadDisc | null>(null)
+  useLayoutEffect(() => {
+    const target = scrollAfterLoad.current
+    if (target && scrollRef.current) scrollRef.current.scrollTop = target === 'end' ? scrollRef.current.scrollHeight : 0
+    scrollAfterLoad.current = null
+  }, [disc])
   const [loading, setLoading] = useState(true)
+  const [paging, setPaging] = useState(false)
+  const [pageError, setPageError] = useState('')
+  const [newMessages, setNewMessages] = useState(false)
   const [text, setText] = useState('')
   const [multiline, setMultiline] = useState(false)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -111,21 +135,67 @@ export default function Thread() {
     return map
   }, [community.channels, community.id])
 
-  async function load() {
-    setLoading(true)
-    try {
-      const d = await api.getDiscussion(discussionId, token)
-      setDisc(d.discussion)
-    } catch {
-      setDisc(null)
-    } finally {
-      setLoading(false)
+  const load = useCallback(async (initial = false, page?: PageRequest, scroll: 'start' | 'end' = 'start') => {
+    const version = ++loadVersion.current
+    if (initial) setLoading(true)
+    if (page) {
+      pageRequest.current = page
+      resetScrollRequested.current = scroll
+      setPaging(true)
+      setPageError('')
+      setNewMessages(false)
     }
-  }
-  useEffect(() => {
-    void load()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    try {
+      const d = await api.getDiscussion(discussionId, token, pageRequest.current)
+      if (version === loadVersion.current) {
+        if (!page && lastPageReached.current && d.discussion.pageInfo?.hasNext) setNewMessages(true)
+        lastPageReached.current = !d.discussion.pageInfo?.hasNext
+        scrollAfterLoad.current = resetScrollRequested.current
+        resetScrollRequested.current = null
+        setDisc({ ...d.discussion })
+        if (d.discussion.pageInfo) pageRequest.current = { limit: 100, ...(d.discussion.pageInfo.firstCursor ? { start: d.discussion.pageInfo.firstCursor } : {}) }
+      }
+    } catch {
+      if (initial && version === loadVersion.current) setDisc(null)
+      if (page && version === loadVersion.current) setPageError('Не удалось загрузить сообщения')
+    } finally {
+      if (version === loadVersion.current) { setLoading(false); setPaging(false) }
+    }
   }, [discussionId, token])
+  const cancelLoads = useCallback(() => { ++loadVersion.current }, [])
+  useEffect(() => {
+    void load(true, firstPage)
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let live = true, refreshing = false, pending = false
+    const refresh = () => {
+      pending = true
+      if (timer || refreshing || !live) return
+      timer = setTimeout(() => {
+        timer = undefined
+        pending = false
+        refreshing = true
+        void load().finally(() => {
+          refreshing = false
+          if (live && pending) refresh()
+        })
+      }, 150)
+    }
+    const onActivity = (event: { discussionId?: string }) => {
+      if (event.discussionId === discussionId) refresh()
+    }
+    const onVisibility = () => { if (document.visibilityState === 'visible') refresh() }
+    socket?.on('discussion_activity', onActivity)
+    socket?.on('connect', refresh)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      live = false
+      cancelLoads()
+      clearTimeout(timer)
+      socket?.off('discussion_activity', onActivity)
+      socket?.off('connect', refresh)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [discussionId, load, socket, cancelLoads])
 
   // Пока тред открыт — гасим его непрочитанное и помечаем активным, чтобы новые
   // сообщения сюда не капали в индикатор колокольчика. На уходе — снимаем флаг.
@@ -184,12 +254,14 @@ export default function Thread() {
     
     try {
       const r = await api.addPost(disc.id, { content: resolvedContent, parentId: replyTo?.id, attachment: pendingFile ?? undefined }, token)
-      setDisc((prev) => (prev ? { ...prev, posts: [...prev.posts, r.post] } : prev))
+      if (activeId.current !== disc.id) return
+      setDisc((prev) => (prev && prev.id === disc.id && !prev.posts.some(p => p.id === r.post.id) ? { ...prev, posts: [...prev.posts, r.post].slice(-100) } : prev))
       setText('')
       setReplyTo(null)
       setPickerTab(null)
       setPendingFile(null)
       setUploadError('')
+      void load(false, { limit: 100, latest: true }, 'end')
     } catch {
       /* игнор */
     }
@@ -205,8 +277,10 @@ export default function Thread() {
     setPickerTab(null)
     try {
       const r = await api.addPost(disc.id, { content: url, parentId: replyTo?.id }, token)
-      setDisc((prev) => (prev ? { ...prev, posts: [...prev.posts, r.post] } : prev))
+      if (activeId.current !== disc.id) return
+      setDisc((prev) => (prev && prev.id === disc.id && !prev.posts.some(p => p.id === r.post.id) ? { ...prev, posts: [...prev.posts, r.post].slice(-100) } : prev))
       setReplyTo(null)
+      void load(false, { limit: 100, latest: true }, 'end')
     } catch {
       /* игнор */
     }
@@ -267,21 +341,6 @@ export default function Thread() {
     const file = e.target.files?.[0]
     e.target.value = ''
     if (file) void uploadAttachment(file)
-  }
-  function handlePaste(e: ClipboardEvent<HTMLTextAreaElement>) {
-    const items = e.clipboardData?.items
-    if (!items) return
-    for (let i = 0; i < items.length; i++) {
-      const it = items[i]
-      if (it.kind === 'file' && it.type.startsWith('image/')) {
-        const file = it.getAsFile()
-        if (file) {
-          e.preventDefault()
-          void uploadAttachment(file)
-        }
-        return
-      }
-    }
   }
 
   async function togglePin() {
@@ -380,15 +439,7 @@ export default function Thread() {
   }
 
   const posts = disc.posts
-  const topLevel = posts.filter((p) => !p.parentId)
-  const repliesByParent = new Map<string, ThreadPost[]>()
-  posts.forEach((p) => {
-    if (p.parentId) {
-      const arr = repliesByParent.get(p.parentId) || []
-      arr.push(p)
-      repliesByParent.set(p.parentId, arr)
-    }
-  })
+  const totalPosts = disc.totalPosts ?? posts.length
 
   const seen = new Set<string>()
   const participants: PersonRef[] = []
@@ -398,6 +449,8 @@ export default function Thread() {
       participants.push(p.author)
     }
   })
+  const participantCount = disc.participantCount ?? participants.length
+  const participantAvatars = disc.participants ?? participants
 
   const myRole = community.members.find((m) => m.id === meId)?.role
   // Закреплять/удалять тему могут владелец, админ или модератор сообщества
@@ -409,9 +462,12 @@ export default function Thread() {
 
   function renderPost(p: ThreadPost, isReply: boolean): ReactNode {
     return (
-      <div className={cx('th-post', isReply && 'reply')} key={p.id}>
+      <div className={cx('th-post', isReply && 'reply')} key={p.id} data-post-id={p.id}>
         <ProfileAvatar user={p.author} size={isReply ? 30 : 38} />
         <div className="th-post-body">
+          {p.parent && <div className="th-parent-preview">
+            <span>Ответ</span> <b>{nameOf(p.parent.author)}</b>: {p.parent.content}
+          </div>}
           <div className="th-post-head">
             <ProfileName user={p.author} className="th-post-author" />
             <span className="th-post-time">{formatAgo(p.createdAt)}</span>
@@ -551,7 +607,7 @@ export default function Thread() {
       {isMobile && mobileActionsHost && panelButton ? createPortal(panelButton, mobileActionsHost) : null}
 
       <main className="th-main">
-        <div className="th-scroll">
+        <div className="th-scroll" ref={scrollRef} aria-busy={paging}>
           {backBtn}
 
           <div className="th-header">
@@ -573,7 +629,7 @@ export default function Thread() {
                 </div>
               )}
               <div className="th-header-stats">
-                {posts.length} {plural(posts.length, 'сообщение', 'сообщения', 'сообщений')} · автор{' '}
+                {totalPosts} {plural(totalPosts, 'сообщение', 'сообщения', 'сообщений')} · автор{' '}
                 {nameOf(disc.author)} · {formatAgo(disc.createdAt)}
               </div>
             </div>
@@ -606,14 +662,18 @@ export default function Thread() {
             </div>
           </div>
 
+          {disc.pageInfo && (disc.pageInfo.hasPrevious || disc.pageInfo.hasNext) && <nav className="th-pagination" aria-label="Страницы обсуждения">
+            <button disabled={paging || !disc.pageInfo.hasPrevious} onClick={() => { void load(false, firstPage) }}>В начало</button>
+            <button aria-label="Предыдущие сообщения" disabled={paging || !disc.pageInfo.hasPrevious} onClick={() => { void load(false, { limit: 100, before: disc.pageInfo!.firstCursor! }) }}>Назад</button>
+            <button aria-label="Следующие сообщения" disabled={paging || !disc.pageInfo.hasNext} onClick={() => { void load(false, { limit: 100, after: disc.pageInfo!.lastCursor! }) }}>Далее</button>
+            <button aria-label="К последним сообщениям" disabled={paging || !disc.pageInfo.hasNext} onClick={() => { void load(false, { limit: 100, latest: true }) }}>
+              {newMessages ? <span role="status" aria-label="Новые сообщения">Новые</span> : 'В конец'}
+            </button>
+          </nav>}
+          {pageError && <div role="alert" className="th-page-error">{pageError} <button disabled={paging} onClick={() => { void load(false, pageRequest.current) }}>Повторить</button></div>}
           <div className="th-posts">
             {posts.length === 0 && <div className="ds-empty">Пока нет сообщений — напишите первое.</div>}
-            {topLevel.map((p) => (
-              <div key={p.id}>
-                {renderPost(p, false)}
-                {(repliesByParent.get(p.id) || []).map((r) => renderPost(r, true))}
-              </div>
-            ))}
+            {posts.map((p) => renderPost(p, !!p.parentId))}
           </div>
         </div>
 
@@ -701,7 +761,7 @@ export default function Thread() {
                     void submit()
                   }
                 }}
-                onPaste={handlePaste}
+                onPaste={(event) => pasteImageAttachments(event, (files) => void uploadAttachment(files[0]), uploading)}
                 placeholder={replyTo ? `Ответить ${nameOf(replyTo.author)}` : 'Ответить в обсуждении'}
               />
               <button
@@ -739,18 +799,18 @@ export default function Thread() {
           </div>
           <div className="th-rp-row">
             <span>Сообщений</span>
-            <b>{posts.length}</b>
+            <b>{totalPosts}</b>
           </div>
           <div className="th-rp-row">
             <span>Участников</span>
-            <b>{participants.length}</b>
+            <b>{participantCount}</b>
           </div>
         </div>
         <div className="th-rp-title th-rp-sub">Активные участники</div>
         <div className="th-rp-card">
           <div className="th-participants">
-            {participants.slice(0, 12).map((m) => <ProfileAvatar key={m.id} user={m} size={32} />)}
-            {participants.length === 0 && <div className="ds-rp-empty">Пока никого</div>}
+            {participantAvatars.slice(0, 12).map((m) => <ProfileAvatar key={m.id} user={m} size={32} />)}
+            {participantCount === 0 && <div className="ds-rp-empty">Пока никого</div>}
           </div>
         </div>
       </aside>
@@ -783,18 +843,18 @@ export default function Thread() {
               </div>
               <div className="th-rp-row">
                 <span>Сообщений</span>
-                <b>{posts.length}</b>
+                <b>{totalPosts}</b>
               </div>
               <div className="th-rp-row">
                 <span>Участников</span>
-                <b>{participants.length}</b>
+                <b>{participantCount}</b>
               </div>
             </div>
             <div className="th-rp-title th-rp-sub">Активные участники</div>
             <div className="th-rp-card">
               <div className="th-participants">
-                {participants.slice(0, 12).map((m) => <ProfileAvatar key={m.id} user={m} size={32} />)}
-                {participants.length === 0 && <div className="ds-rp-empty">Пока никого</div>}
+                {participantAvatars.slice(0, 12).map((m) => <ProfileAvatar key={m.id} user={m} size={32} />)}
+                {participantCount === 0 && <div className="ds-rp-empty">Пока никого</div>}
               </div>
             </div>
           </aside>

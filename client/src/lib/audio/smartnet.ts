@@ -2,6 +2,10 @@ import workletUrl from './smartnetWorklet.ts?worker&url'
 import { appOrigin } from '../net/api'
 import { SMARTNET_RATE } from './smartnetDsp'
 import { waitForWorkletReady, workletBlobUrl } from './workletLoader'
+import { createNativeSmartNetBridge } from './smartnetNativeBridge'
+import type { NativeSmartNetBridge } from './smartnetNativeBridge'
+import type { SmartNetQuietProtectionProfile } from './smartnetQuietProtection'
+import type { AudioProcessingOptions } from './audioTuning'
 
 const NODE_NAME = 'tarnveil-smartnet'
 // Which checkpoint the Smart mode («Умное») runs. stage3 was trained and scored on scenes whose
@@ -93,9 +97,9 @@ const NODE_NAME = 'tarnveil-smartnet'
 // вторая STFT и удвоенный синтез съедят бюджет, не подтвердилось — декодер подкадровой
 // модели кончается на 257 полосах вместо транспонированной свёртки до 513.
 //
-// Задержка: подкадровый синтез отдаёт звук на 240 отсчётов РАНЬШЕ длинного (304 против
-// 544), а заимствование маски у соседнего подкадра забирает эти же 240 обратно. То есть
-// сквозная задержка тракта осталась ровно прежней — 544 отсчёта, 11.3 мс.
+// Сейчас Worker использует v54 без заимствования маски: задержка синтеза — 304
+// отсчёта (6.33 мс). Исторический вариант с lookahead из таблицы выше добавлял
+// ещё 240 отсчётов, возвращая задержку к 544 отсчётам (11.33 мс).
 //
 // v33 лежит рядом в smartnet-assets и доступна через setSmartNetModel для сравнения.
 export const SMARTNET_MODEL = 'smartnet-v54-psa'
@@ -105,6 +109,14 @@ const IDLE_WORKER_TTL_MS = 60_000
 const registered = new WeakSet<BaseAudioContext>()
 
 let idleWorker: Worker | null = null
+const nativeBridges = new WeakMap<Worker, NativeSmartNetBridge>()
+const workerRuntimes = new WeakMap<Worker, SmartNetStats['runtime']>()
+function terminateWorker(worker: Worker): void {
+  nativeBridges.get(worker)?.dispose()
+  nativeBridges.delete(worker)
+  workerRuntimes.delete(worker)
+  worker.terminate()
+}
 let idleWorkerTimer: ReturnType<typeof setTimeout> | null = null
 
 // Live checkpoint switching for listening tests, development only. Three times
@@ -153,18 +165,33 @@ function untrackWorker(worker: Worker): void {
 function dropIdleWorker(): void {
   if (idleWorkerTimer) clearTimeout(idleWorkerTimer)
   idleWorkerTimer = null
-  idleWorker?.terminate()
+  if (idleWorker) terminateWorker(idleWorker)
   idleWorker = null
 }
 
 function parkWorker(worker: Worker): void {
-  worker.onmessage = null
   if (idleWorker) {
-    worker.terminate()
+    terminateWorker(worker)
     return
   }
-  idleWorker = worker
-  idleWorkerTimer = setTimeout(dropIdleWorker, IDLE_WORKER_TTL_MS)
+  // A disconnected node can still have hops and inference results in flight.
+  // Drain the old channel before exposing this Worker to the next microphone:
+  // otherwise an old runtime-failure can reach the new node's listener.
+  const timeout = setTimeout(() => {
+    worker.onmessage = null
+    terminateWorker(worker)
+  }, CHANNEL_TIMEOUT_MS)
+  worker.onmessage = (event: MessageEvent) => {
+    if (event.data?.type !== 'disconnected') return
+    clearTimeout(timeout)
+    worker.onmessage = null
+    if (idleWorker) terminateWorker(worker)
+    else {
+      idleWorker = worker
+      idleWorkerTimer = setTimeout(dropIdleWorker, IDLE_WORKER_TTL_MS)
+    }
+  }
+  worker.postMessage({ type: 'disconnect' })
 }
 
 function takeIdleWorker(): Worker | null {
@@ -187,16 +214,27 @@ function runtimeOrigin(): string {
 // очереди) и стоимость воркера (p50/p95 обработки блока при бюджете 10 мс). Поля
 // приходят порциями из двух потоков и накапливаются, поэтому все опциональны.
 export interface SmartNetStats {
+  runtime?: 'wasm' | 'native-cpu'
   underruns?: number
   queueBlocks?: number
   inferenceP50?: number
   inferenceP95?: number
+  inferenceP99?: number
+  inferenceMax?: number
+  lateBlocks?: number
+  playbackDelaySamples?: number
+  processedSamples?: number
+  underrunSamples?: number
+  bypassSamples?: number
+  sourceOriginFrame?: number
 }
 
 export interface SmartNetNode {
   node: AudioWorkletNode
   onFailure(listener: (reason: SmartNetRuntimeFailureReason) => void): () => void
   onStats(listener: (stats: SmartNetStats) => void): () => void
+  bypass(): boolean
+  playbackDelaySamples(): number
   dispose(): void
 }
 
@@ -212,11 +250,28 @@ function runtimeFailureReason(value: unknown): SmartNetRuntimeFailureReason {
     : 'unknown'
 }
 
-export async function createSmartNetNode(ctx: BaseAudioContext): Promise<SmartNetNode | null> {
+export interface SmartNetOptions {
+  // Product microphone paths use smartNetOptionsForAudioProcessing. Low-level
+  // callers can still omit the profile for diagnostic comparisons with v54.
+  quietProtection?: SmartNetQuietProtectionProfile
+}
+
+export function smartNetOptionsForAudioProcessing(
+  processing: Pick<AudioProcessingOptions, 'noiseSuppression'>,
+): SmartNetOptions {
+  // Quiet-speech protection is part of regular Smart mode, including old settings.
+  return processing.noiseSuppression === 'smartnet'
+    ? { quietProtection: 'protect12-bounded-v1' }
+    : {}
+}
+
+export async function createSmartNetNode(ctx: BaseAudioContext, options: SmartNetOptions = {}): Promise<SmartNetNode | null> {
   if (ctx.sampleRate !== SMARTNET_RATE || typeof AudioWorkletNode === 'undefined' || !ctx.audioWorklet) {
     return null
   }
+  const quietProtection = options.quietProtection === 'protect12-v1' || options.quietProtection === 'protect12-bounded-v1' ? options.quietProtection : undefined
   let worker: Worker | null = null
+  let initialRuntime: SmartNetStats['runtime']
   try {
     if (!registered.has(ctx)) {
       await ctx.audioWorklet.addModule(await workletBlobUrl(workletUrl))
@@ -226,6 +281,9 @@ export async function createSmartNetNode(ctx: BaseAudioContext): Promise<SmartNe
       numberOfInputs: 1,
       numberOfOutputs: 1,
       outputChannelCount: [1],
+      channelCount: 1,
+      channelCountMode: 'explicit',
+      channelInterpretation: 'speakers',
     })
     if (!await waitForWorkletReady(node, 5_000)) {
       node.disconnect()
@@ -233,13 +291,18 @@ export async function createSmartNetNode(ctx: BaseAudioContext): Promise<SmartNe
     }
 
     worker = takeIdleWorker()
+    if (worker) initialRuntime = workerRuntimes.get(worker)
     if (!worker) {
       worker = new Worker(new URL('./smartnetWorker.ts', import.meta.url), { type: 'module' })
+      const native = await createNativeSmartNetBridge()
+      if (native) nativeBridges.set(worker, native)
       const modelReady = new Promise<boolean>((resolve) => {
         const timer = setTimeout(() => resolve(false), READY_TIMEOUT_MS)
         worker!.onmessage = (event: MessageEvent) => {
-          const data = event.data as { type?: string }
+          const data = event.data as { type?: string; runtime?: SmartNetStats['runtime'] }
           if (data?.type === 'ready') {
+            initialRuntime = data.runtime
+            workerRuntimes.set(worker!, data.runtime)
             clearTimeout(timer)
             resolve(true)
           } else if (data?.type === 'error') {
@@ -253,9 +316,11 @@ export async function createSmartNetNode(ctx: BaseAudioContext): Promise<SmartNe
         type: 'init',
         modelUrl: `${origin}/smartnet/${SMARTNET_MODEL}.onnx`,
         ortBase: `${origin}/gtcrn/ort/`,
-      })
+        quietProtection,
+        native: native?.endpoint,
+      }, native?.endpoint.transport === 'port' ? [native.endpoint.port] : [])
       if (!await modelReady) {
-        worker.terminate()
+        terminateWorker(worker)
         node.disconnect()
         return null
       }
@@ -267,15 +332,49 @@ export async function createSmartNetNode(ctx: BaseAudioContext): Promise<SmartNe
     let runtimeFailed = false
     let failureReason: SmartNetRuntimeFailureReason = 'unknown'
     let disposed = false
-    const notifyFailure = (reason: unknown) => {
-      if (runtimeFailed || disposed) return
+    let lastFrameAt = performance.now()
+    let lastWatchAt = lastFrameAt
+    let lastWatchAudioTime = ctx.currentTime
+    let watchTimer: ReturnType<typeof setInterval> | null = null
+    const stopWatch = () => {
+      if (watchTimer !== null) clearInterval(watchTimer)
+      watchTimer = null
+    }
+    let rendererStopped = false
+    const notifyFailure = (reason: unknown, stopped = false) => {
+      const wasStopped = rendererStopped
+      if (stopped) rendererStopped = true
+      if (disposed || (runtimeFailed && (!stopped || wasStopped))) return
       runtimeFailed = true
+      if (stopped) stopWatch()
+      else node.port.postMessage({ type: 'BYPASS', reason: runtimeFailureReason(reason) })
       failureReason = runtimeFailureReason(reason)
       for (const listener of failureListeners) listener(failureReason)
     }
+    const watch = () => {
+      if (watchTimer !== null || runtimeFailed || disposed) return
+      lastFrameAt = performance.now()
+      lastWatchAt = lastFrameAt
+      lastWatchAudioTime = ctx.currentTime
+      watchTimer = setInterval(() => {
+        const now = performance.now()
+        const audioTime = ctx.currentTime
+        // Device/host audio can stop advancing while state remains "running".
+        // A heartbeat cannot render in that interval; neither that nor a
+        // suspended context or throttled main thread proves DSP failure.
+        if (ctx.state !== 'running' || now - lastWatchAt > 1_000 || audioTime <= lastWatchAudioTime) lastFrameAt = now
+        else if (now - lastFrameAt > 1_500) notifyFailure('inference', true)
+        lastWatchAt = now
+        lastWatchAudioTime = audioTime
+      }, 500)
+    }
+    const onProcessorError = () => notifyFailure('inference', true)
+    const onWorkerError = () => notifyFailure('inference')
+    node.addEventListener('processorerror', onProcessorError)
+    activeWorker.addEventListener('error', onWorkerError)
 
     const statsListeners = new Set<(stats: SmartNetStats) => void>()
-    const stats: SmartNetStats = {}
+    const stats: SmartNetStats = initialRuntime ? { runtime: initialRuntime } : {}
     const notifyStats = (patch: SmartNetStats) => {
       Object.assign(stats, patch)
       if (import.meta.env.DEV) {
@@ -303,60 +402,93 @@ export async function createSmartNetNode(ctx: BaseAudioContext): Promise<SmartNe
       if (workletConnected && workerConnected) finishChannel?.(true)
     }
     node.port.onmessage = (event: MessageEvent) => {
-      const data = event.data as { type?: string; reason?: unknown; underruns?: number; queueBlocks?: number }
+      const data = event.data as { type?: string; reason?: unknown; underruns?: number; queueBlocks?: number;
+        lateBlocks?: number; playbackDelaySamples?: number; processedSamples?: number; underrunSamples?: number;
+        bypassSamples?: number; sourceOriginFrame?: number }
       if (data?.type === 'channel-ready') {
         workletConnected = true
         confirmChannel()
-      } else if (data?.type === 'runtime-failure') notifyFailure(data.reason)
-      else if (data?.type === 'stats') notifyStats({ underruns: data.underruns, queueBlocks: data.queueBlocks })
+      } else if (data?.type === 'frame') {
+        lastFrameAt = performance.now()
+      } else if (data?.type === 'runtime-failure') {
+        if (typeof data.playbackDelaySamples === 'number') notifyStats({ playbackDelaySamples: data.playbackDelaySamples })
+        notifyFailure(data.reason)
+      } else if (data?.type === 'stats') notifyStats({ underruns: data.underruns, queueBlocks: data.queueBlocks,
+        lateBlocks: data.lateBlocks, playbackDelaySamples: data.playbackDelaySamples,
+        processedSamples: data.processedSamples, underrunSamples: data.underrunSamples,
+        bypassSamples: data.bypassSamples, sourceOriginFrame: data.sourceOriginFrame })
     }
     activeWorker.onmessage = (event: MessageEvent) => {
-      const data = event.data as { type?: string; reason?: unknown; p50?: number; p95?: number }
+      const data = event.data as { type?: string; reason?: unknown; p50?: number; p95?: number; p99?: number; max?: number }
       if (data?.type === 'channel-ready') {
         workerConnected = true
         confirmChannel()
       } else if (data?.type === 'runtime-failure') notifyFailure(data.reason)
-      else if (data?.type === 'metrics') notifyStats({ inferenceP50: data.p50, inferenceP95: data.p95 })
+      else if (data?.type === 'metrics') notifyStats({ inferenceP50: data.p50, inferenceP95: data.p95, inferenceP99: data.p99, inferenceMax: data.max })
       else if (data?.type === 'model-loaded' && requestedModel) {
+        node.port.postMessage({ type: 'RESET' })
         announceModel(requestedModel, 'ready')
       } else if (data?.type === 'model-error' && requestedModel) {
         announceModel(requestedModel, 'failed')
       }
     }
-    activeWorker.postMessage({ type: 'connect', port: channel.port1 }, [channel.port1])
+    // A reused Worker must not retain the previous call's experimental mode.
+    activeWorker.postMessage({ type: 'connect', port: channel.port1, quietProtection }, [channel.port1])
     node.port.postMessage({ type: 'connect', port: channel.port2 }, [channel.port2])
     if (!await channelReady) {
       node.port.onmessage = null
       activeWorker.onmessage = null
+      node.removeEventListener('processorerror', onProcessorError)
+      activeWorker.removeEventListener('error', onWorkerError)
       untrackWorker(activeWorker)
-      activeWorker.terminate()
+      terminateWorker(activeWorker)
       node.disconnect()
       return null
     }
 
     return {
       node,
+      bypass: () => {
+        if (rendererStopped || disposed) return false
+        node.port.postMessage({ type: 'BYPASS', reason: failureReason ?? 'unknown' })
+        return true
+      },
+      playbackDelaySamples: () => stats.playbackDelaySamples ?? 0,
       onFailure(listener) {
+        if (disposed) return () => {}
         failureListeners.add(listener)
-        if (runtimeFailed) queueMicrotask(() => listener(failureReason))
-        return () => failureListeners.delete(listener)
+        if (runtimeFailed) queueMicrotask(() => {
+          if (!disposed && failureListeners.has(listener)) listener(failureReason)
+        })
+        else watch()
+        return () => {
+          failureListeners.delete(listener)
+          if (failureListeners.size === 0) stopWatch()
+        }
       },
       onStats(listener) {
         statsListeners.add(listener)
+        listener({ ...stats })
         return () => statsListeners.delete(listener)
       },
       dispose() {
+        if (disposed) return
         disposed = true
+        stopWatch()
         failureListeners.clear()
         statsListeners.clear()
+        node.port.postMessage({ type: 'DISCONNECT' })
         node.port.onmessage = null
+        node.removeEventListener('processorerror', onProcessorError)
+        activeWorker.removeEventListener('error', onWorkerError)
         node.disconnect()
         untrackWorker(activeWorker)
-        parkWorker(activeWorker)
+        if (runtimeFailed) terminateWorker(activeWorker)
+        else parkWorker(activeWorker)
       },
     }
   } catch {
-    worker?.terminate()
+    if (worker) terminateWorker(worker)
     return null
   }
 }

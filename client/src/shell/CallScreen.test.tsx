@@ -29,6 +29,7 @@ const mockVoice = {
   callExpanded: true,
   callStatus: 'active',
   quality: 'excellent',
+  isConnected: true,
   participants: [
     { identity: 'user-1', username: 'alice', name: 'Алиса', avatarUrl: null, isLocal: true, micMuted: false },
     { identity: 'user-2', username: 'bob', name: 'Боб', avatarUrl: null, isLocal: false, micMuted: false },
@@ -135,10 +136,28 @@ afterEach(() => {
   mobileLayout = false
   compactCallViewport = false
   platform.mobileAudioPath = false
+  mockVoice.isConnected = true
+  mockVoice.quality = 'excellent'
   vi.clearAllMocks()
 })
 
 describe('CallScreen - кнопка открытия чата в личном звонке', () => {
+  it('не объявляет хорошую связь до подключения медиа', () => {
+    mockVoice.isConnected = false
+    render(<MemoryRouter><CallScreen /></MemoryRouter>)
+    expect(screen.queryByText('Связь хорошая')).toBeNull()
+    expect(screen.getAllByText(/Подключаемся/).length).toBeGreaterThan(0)
+    expect(screen.queryByText(/^Созвон идёт/)).toBeNull()
+  })
+
+  it('показывает потерю связи и переподключение вместо успешного состояния', () => {
+    mockVoice.isConnected = false
+    mockVoice.quality = 'lost'
+    render(<MemoryRouter><CallScreen /></MemoryRouter>)
+    expect(screen.queryByText('Связь хорошая')).toBeNull()
+    expect(screen.getAllByText('Связь потеряна').length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/Переподключаемся/).length).toBeGreaterThan(0)
+  })
   it('отображает бейдж непрочитанных сообщений на кнопке чата', () => {
     render(
       <MemoryRouter>
@@ -146,7 +165,7 @@ describe('CallScreen - кнопка открытия чата в личном з
       </MemoryRouter>
     )
 
-    const chatBtns = screen.getAllByRole('button', { name: /Чат/i })
+    const chatBtns = screen.getAllByRole('button', { name: /^Чат(?:,|$)/i })
     expect(chatBtns.length).toBeGreaterThan(0)
     // бейдж показывается как '3'
     expect(screen.getAllByText('3').length).toBeGreaterThan(0)
@@ -163,7 +182,7 @@ describe('CallScreen - кнопка открытия чата в личном з
     expect(chatOverlay?.classList.contains('open')).toBe(false)
 
     // Кликаем по кнопке вызова чата
-    const chatBtn = screen.getAllByRole('button', { name: /Чат/i })[0]
+    const chatBtn = screen.getAllByRole('button', { name: /^Чат(?:,|$)/i })[0]
     fireEvent.click(chatBtn)
 
     expect(chatOverlay?.classList.contains('open')).toBe(true)
@@ -185,7 +204,7 @@ describe('CallScreen - кнопка открытия чата в личном з
     fireEvent.click(tile)
     expect(container.querySelector('.cs-stage')?.classList.contains('chat-open')).toBe(false)
 
-    fireEvent.click(screen.getAllByRole('button', { name: /Чат/i })[0])
+    fireEvent.click(screen.getAllByRole('button', { name: /^Чат(?:,|$)/i })[0])
     expect(container.querySelector('.cs-stage')?.classList.contains('chat-open')).toBe(true)
     expect(container.querySelector('.cs-tile.focus')).toBeTruthy()
     const focusAvatar = container.querySelector('.cs-tile.focus .ui-avatar') as HTMLElement
@@ -206,7 +225,7 @@ describe('CallScreen - кнопка открытия чата в личном з
     expect(focusAvatar.style.width).toBe('80px')
     expect(focusAvatar.style.height).toBe('80px')
 
-    fireEvent.click(screen.getAllByRole('button', { name: /Чат/i })[0])
+    fireEvent.click(screen.getAllByRole('button', { name: /^Чат(?:,|$)/i })[0])
     focusAvatar = container.querySelector('.cs-tile.focus .ui-avatar') as HTMLElement
     expect(focusAvatar.style.width).toBe('64px')
     expect(focusAvatar.style.height).toBe('64px')

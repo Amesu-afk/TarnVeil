@@ -1,0 +1,100 @@
+import { useEffect, useRef, useState, type MouseEvent } from 'react'
+import { api } from '../../lib/net/api'
+import ChatImage from '../ui/ChatImage'
+import { Icon } from '../ui/Icon'
+
+type PreviewMeta = {
+  title?: string
+  description?: string
+  image?: string
+  video?: string
+  videoType?: string
+  site?: string
+}
+
+function keepInside(event: MouseEvent) {
+  event.stopPropagation()
+}
+
+function PreviewVideo({ meta, onError }: { meta: PreviewMeta; onError: () => void }) {
+  const videoRef = useRef<HTMLVideoElement>(null)
+  const [started, setStarted] = useState(false)
+  const [playing, setPlaying] = useState(false)
+
+  return (
+    <span className="lp-media">
+      <video
+        ref={videoRef}
+        className="lp-video"
+        src={meta.video}
+        poster={meta.image}
+        controls={started}
+        playsInline
+        preload="none"
+        onPlay={() => { setStarted(true); setPlaying(true) }}
+        onPause={() => setPlaying(false)}
+        onEnded={() => setPlaying(false)}
+        onError={onError}
+      />
+      {!playing && (
+        <button
+          type="button"
+          className="lp-play"
+          aria-label="Воспроизвести видео"
+          onClick={() => { void videoRef.current?.play().catch(onError) }}
+        >
+          <Icon name="play" size={28} />
+        </button>
+      )}
+    </span>
+  )
+}
+
+export default function LinkPreview({ url, token }: { url: string; token?: string | null }) {
+  const [meta, setMeta] = useState<PreviewMeta | null>(null)
+  const [failedImage, setFailedImage] = useState(false)
+  const [failedVideo, setFailedVideo] = useState(false)
+
+  useEffect(() => {
+    setMeta(null)
+    setFailedImage(false)
+    setFailedVideo(false)
+    if (!token) return
+    let active = true
+    void api.getLinkPreview(url, token)
+      .then((data: PreviewMeta) => { if (active) setMeta(data) })
+      .catch(() => {})
+    return () => { active = false }
+  }, [url, token])
+
+  const hasText = !!(meta?.title || meta?.description)
+  const image = !failedImage && meta?.image
+  const video = !failedVideo && meta?.video
+  if (!meta || (!hasText && !image && !video)) return null
+
+  return (
+    <span
+      className={`lp-card${hasText ? '' : ' lp-media-only'}`}
+      data-i18n-skip
+      onClick={keepInside}
+      onDoubleClick={keepInside}
+      onMouseUp={keepInside}
+    >
+      {hasText && (
+        <span className="lp-content">
+          {meta.site && <span className="lp-site">{meta.site}</span>}
+          {meta.title && <a className="lp-title" href={url} target="_blank" rel="noreferrer noopener">{meta.title}</a>}
+          {meta.description && <span className="lp-desc">{meta.description}</span>}
+        </span>
+      )}
+      {video ? (
+        <PreviewVideo key={video} meta={meta} onError={() => setFailedVideo(true)} />
+      ) : image ? (
+        <span className="lp-media" onError={() => setFailedImage(true)}>
+          <ChatImage src={image} alt={meta.title || 'Изображение по ссылке'} className="lp-image" referrerPolicy="no-referrer" />
+          <span className="lp-zoom" aria-hidden="true"><Icon name="search" size={18} /></span>
+        </span>
+      ) : null}
+    </span>
+  )
+}

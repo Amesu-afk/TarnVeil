@@ -21,31 +21,7 @@ export default function ScreenShareSettingsModal({ initialSettings, onStart, onC
   const supported = typeof navigator.mediaDevices?.getDisplayMedia === 'function'
 
   useEffect(() => {
-    const previousFocus = document.activeElement as HTMLElement | null
-    const modal = formRef.current?.closest('.ui-modal')
     formRef.current?.querySelector<HTMLSelectElement>('select')?.focus()
-
-    function trapFocus(event: KeyboardEvent) {
-      if (event.key !== 'Tab' || !modal) return
-      const controls = [...modal.querySelectorAll<HTMLElement>('button:not(:disabled), select:not(:disabled), input:not(:disabled)')]
-      const first = controls[0]
-      const last = controls[controls.length - 1]
-      if (!modal.contains(document.activeElement)) {
-        event.preventDefault()
-        first?.focus()
-      } else if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault()
-        last?.focus()
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault()
-        first?.focus()
-      }
-    }
-    document.addEventListener('keydown', trapFocus)
-    return () => {
-      document.removeEventListener('keydown', trapFocus)
-      if (previousFocus?.isConnected) previousFocus.focus()
-    }
   }, [])
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -73,12 +49,13 @@ export default function ScreenShareSettingsModal({ initialSettings, onStart, onC
   return (
     <Modal
       onClose={() => onClose(startingRef.current)}
+      ariaLabel="Настройки демонстрации"
       width={440}
       className="screen-share-settings-modal"
       overlayClassName="screen-share-settings-overlay"
       portal
     >
-      <form ref={formRef} role="dialog" aria-modal="true" aria-busy={starting} aria-labelledby="screen-share-settings-title" onSubmit={submit}>
+      <form ref={formRef} aria-busy={starting} aria-labelledby="screen-share-settings-title" onSubmit={submit}>
         <h2 id="screen-share-settings-title" className="ui-modal-title">Настройки демонстрации</h2>
         <div className="screen-share-settings-fields">
           <label className="screen-share-settings-field">

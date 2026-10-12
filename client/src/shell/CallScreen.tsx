@@ -30,6 +30,7 @@ function qualityInfo(q: string | null): { label: string; cls: string } {
   if (q === 'excellent') return { label: 'Отличное', cls: 'good' }
   if (q === 'good') return { label: 'Хорошее', cls: 'good' }
   if (q === 'poor') return { label: 'Слабое', cls: 'bad' }
+  if (q === 'lost') return { label: 'Связь потеряна', cls: 'bad' }
   return { label: '—', cls: 'ok' }
 }
 
@@ -221,6 +222,7 @@ export default function CallScreen() {
   // становится заметно ниже, поэтому фиксированный большой аватар начинает
   // вылезать за её границы.
   const compactCallViewport = useMediaQuery('(max-height: 640px)')
+  const landscapeCallViewport = useMediaQuery('(max-width: 768px) and (max-height: 480px) and (orientation: landscape)')
   const nav = useNavigate()
   const location = useLocation()
   const routeRef = useRef(location.pathname)
@@ -302,7 +304,11 @@ export default function CallScreen() {
 
   if (!v.callPeer || !v.callExpanded) return null
   const peer = v.callPeer
-  const active = v.callStatus === 'active'
+  const accepted = v.callStatus === 'active'
+  const active = accepted && v.isConnected
+  const callStatusLabel = active ? 'Созвон идёт' : accepted
+    ? (v.quality === 'lost' ? 'Переподключаемся…' : 'Подключаемся…')
+    : 'Звоним…'
   // Групповой звонок: шапка, подпись и возврат ведут в ГРУППУ, а не к позвонившему.
   // Чат внутри звонка при этом недоступен — он пишет в личку, а здесь личка не та.
   const callGroup = v.callGroupId ? data.groupDms.find((g) => g.id === v.callGroupId) ?? null : null
@@ -310,8 +316,11 @@ export default function CallScreen() {
   const headAvatar = callGroup ? callGroup.avatarUrl ?? null : peer.avatarUrl
   const backPath = callGroup ? `/messages/group/${callGroup.id}` : `/messages/${peer.id}`
 
-  const q = qualityInfo(v.quality as string | null)
-  const goodLink = q.cls === 'bad' ? 'Связь слабая' : 'Связь хорошая'
+  const quality = v.isConnected || v.quality === 'lost' ? v.quality : null
+  const q = qualityInfo(quality)
+  const goodLink = q.cls === 'good' ? 'Связь хорошая' : q.cls === 'bad'
+    ? (quality === 'lost' ? 'Связь потеряна' : 'Связь слабая')
+    : 'Оцениваем связь…'
 
   const inCall = new Set(v.participants.map((p) => p.username))
   const addable = data.friends.filter((f) => !inCall.has(f.username))
@@ -374,7 +383,9 @@ export default function CallScreen() {
 
   // Раскладка сетки: колонки/строки и размер аватара подгоняем под число плиток
   const n = tiles.length
-  const cols = Math.min(4, Math.max(1, Math.ceil(Math.sqrt(n))))
+  const cols = landscapeCallViewport && n > 4
+    ? Math.min(5, Math.ceil(n / 2))
+    : Math.min(4, Math.max(1, Math.ceil(Math.sqrt(n))))
   const rows = Math.ceil(n / cols)
   const scaleFactor = chatOpen ? (isMobile ? 0.65 : 0.72) : (isMobile ? 0.85 : 1)
   const baseMax = n <= 2 ? 380 : n <= 4 ? 290 : n <= 6 ? 230 : n <= 9 ? 180 : 140
@@ -385,7 +396,8 @@ export default function CallScreen() {
   // сцену осмысленной, если участник прислал совсем узкую дорожку.
   const narrowestAr = tiles.reduce((min, t) => Math.min(min, aspects[t.key] ?? 1.62), Infinity)
   const tileH = Math.round(tileMax / Math.max(0.45, Math.min(1.62, narrowestAr)))
-  const tileAvatar = Math.round((cols <= 1 ? 116 : cols === 2 ? 100 : cols === 3 ? 76 : 58) * (chatOpen ? 0.72 : 1) * (isMobile ? 0.8 : 1))
+  const tileAvatar = Math.round((cols <= 1 ? 116 : cols === 2 ? 100 : cols === 3 ? 76 : 58) * (chatOpen ? 0.72 : 1) * (isMobile ? 0.8 : 1) * (landscapeCallViewport && n > 4 ? 0.75 : 1))
+  const tileMinHeight = Math.max(50, tileAvatar + 20)
 
   // Фокус: раскрытая на весь экран плитка (клик по участнику). Если её участник вышел —
   // focusedTile станет null и покажется сетка.
@@ -442,6 +454,8 @@ export default function CallScreen() {
     speakerCandidates[0] ??
     strippedTiles[0] ??
     null
+  const speakerOverlay = mainIsScreen && isMobile && !landscapeCallViewport
+  const previewTiles = mainIsScreen && isMobile ? (speakerTile ? [speakerTile] : []) : strippedTiles
 
   // ---- маленькие переиспользуемые куски ----
   const deviceMenuEl = (kind: 'mic' | 'cam') => {
@@ -572,11 +586,11 @@ export default function CallScreen() {
   const stage = (
     <div className={cx('cs-stage', chatOpen && 'chat-open')}>
       <div className="cs-status-row">
-        <span className={cx('cs-pill', q.cls === 'bad' && 'warn')}>
+        <span className={cx('cs-pill', q.cls === 'bad' && 'warn', q.cls === 'ok' && 'pending')}>
           <span className="cs-dot" /> {goodLink}
         </span>
-        <span className="cs-pill ghost">
-          <Icon name="eq" size={16} className="cs-eq" /> {active ? 'Созвон идёт' : 'Звоним…'}
+        <span className={cx('cs-pill ghost', !active && 'pending')}>
+          <Icon name="eq" size={16} className="cs-eq" /> {callStatusLabel}
         </span>
       </div>
 
@@ -585,16 +599,16 @@ export default function CallScreen() {
           {renderTile(
             mainTile,
             'focus',
-            mainIsScreen && isMobile && speakerTile ? (
+            speakerOverlay && speakerTile ? (
               // Клик по плашке не должен заодно срабатывать как клик по самой трансляции.
               <div className="cs-strip cs-strip-inframe" onClick={(event) => event.stopPropagation()}>
                 {renderTile(speakerTile, 'speaker')}
               </div>
             ) : undefined
           )}
-          {!(mainIsScreen && isMobile) && tiles.length > 1 && (
+          {!speakerOverlay && previewTiles.length > 0 && (
             <div className="cs-strip">
-              {strippedTiles.map((t) => renderTile(t, 'strip'))}
+              {previewTiles.map((t) => renderTile(t, 'strip'))}
             </div>
           )}
         </div>
@@ -603,7 +617,7 @@ export default function CallScreen() {
           className="cs-gallery"
           style={{
             gridTemplateColumns: `repeat(${cols}, minmax(0, ${tileMax}px))`,
-            gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))`,
+            gridTemplateRows: `repeat(${rows}, minmax(${tileMinHeight}px, 1fr))`,
             // 100% — доступная высота сцены: строка под портрет просит больше, чем есть
             // на невысоком окне, и без этого ограничителя сетка вылезала бы за экран.
             maxHeight: `min(100%, ${rows * tileH + 46}px)`,
@@ -631,7 +645,7 @@ export default function CallScreen() {
   // Кнопки нижней панели
   const ctlMic = (
     <div className="cs-ctl-wrap">
-      <button className={cx('cs-ctl', v.muted && 'off')} onClick={v.toggleMute} disabled={v.micError}>
+      <button className={cx('cs-ctl', v.muted && 'off')} onClick={v.toggleMute} disabled={v.micError} aria-label={v.muted ? 'Включить микрофон' : 'Выключить микрофон'} aria-pressed={!v.muted}>
         <Icon name={v.muted || v.micError ? 'mic-off' : 'mic'} size={22} />
       </button>
       <button className="cs-ctl-caret" onClick={() => setDeviceMenu(deviceMenu === 'mic' ? null : 'mic')}>
@@ -642,7 +656,7 @@ export default function CallScreen() {
   )
   const ctlCam = (
     <div className="cs-ctl-wrap">
-      <button className={cx('cs-ctl', v.cameraOn && 'accent')} onClick={v.toggleCamera}>
+      <button className={cx('cs-ctl', v.cameraOn && 'accent')} onClick={v.toggleCamera} aria-label={v.cameraOn ? 'Выключить камеру' : 'Включить камеру'} aria-pressed={v.cameraOn}>
         <Icon name={v.cameraOn ? 'video' : 'video-off'} size={22} />
       </button>
       <button className="cs-ctl-caret" onClick={() => setDeviceMenu(deviceMenu === 'cam' ? null : 'cam')}>
@@ -653,7 +667,7 @@ export default function CallScreen() {
   )
   const ctlScreen = (
     <div className="cs-ctl-wrap">
-      <button className={cx('cs-ctl', v.screenOn && 'accent')} onClick={v.toggleScreen}>
+      <button className={cx('cs-ctl', v.screenOn && 'accent')} onClick={v.toggleScreen} aria-label={v.screenOn ? 'Остановить демонстрацию экрана' : 'Начать демонстрацию экрана'} aria-pressed={v.screenOn}>
         <Icon name="screen" size={22} />
       </button>
       <span className="cs-ctl-label">Демонстрация</span>
@@ -661,7 +675,7 @@ export default function CallScreen() {
   )
   const ctlHangup = (
     <div className="cs-ctl-wrap">
-      <button className="cs-ctl danger" onClick={v.hangUp}>
+      <button className="cs-ctl danger" onClick={v.hangUp} aria-label="Завершить звонок">
         <Icon name="phone" size={22} />
       </button>
       <span className="cs-ctl-label">Завершить</span>
@@ -866,7 +880,7 @@ export default function CallScreen() {
                 <span className="cs-badge">{callLabel}</span>
               </div>
               <span className="cs-mhead-time">
-                {active ? 'Созвон идёт' : 'Звоним…'} {active ? `• ${formatDuration(v.callSeconds)}` : ''}
+                {callStatusLabel} {active ? `• ${formatDuration(v.callSeconds)}` : ''}
               </span>
             </div>
           </div>
@@ -1017,7 +1031,7 @@ export default function CallScreen() {
               <span className="cs-badge">{callLabel}</span>
             </div>
             <div className="cs-chead-sub">
-              {active ? 'Созвон идёт' : 'Звоним…'} <span className="cs-dotsep">•</span> {active ? formatDuration(v.callSeconds) : ''}
+              {callStatusLabel} <span className="cs-dotsep">•</span> {active ? formatDuration(v.callSeconds) : ''}
               <Icon name="signal" size={15} className={cx('cs-chead-signal', q.cls)} />
             </div>
           </div>

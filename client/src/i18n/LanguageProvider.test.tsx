@@ -77,6 +77,21 @@ describe('LanguageProvider', () => {
     expect(translateRussian('был(а) 11 авг.')).toBe('last seen August 11')
   })
 
+  // Отказы по частоте приходят с сервера, минуя каталог, собранный по исходникам
+  // клиента. Без разбора шаблона англоязычный читатель увидел бы русскую строку —
+  // причём ровно в тот момент, когда ему нужно понять, что делать дальше.
+  it('translates rate-limit refusals that arrive from the server', () => {
+    expect(translateRussian('Слишком часто. Подождите 3 с и попробуйте снова')).toBe(
+      'Too often. Wait 3s and try again'
+    )
+    expect(translateRussian('Слишком много попыток подряд. Подождите 42 сек и попробуйте снова')).toBe(
+      'Too many attempts in a row. Wait 42 sec and try again'
+    )
+    expect(translateRussian('Слишком много попыток подряд. Подождите 5 мин и попробуйте снова')).toBe(
+      'Too many attempts in a row. Wait 5 min and try again'
+    )
+  })
+
   it('opens in English for a browser with no Russian in its language list', async () => {
     setBrowserLanguages('de-DE', 'en-US')
     render(<Fixture />)

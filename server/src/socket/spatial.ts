@@ -1,6 +1,7 @@
 import { prisma } from '../lib/prisma'
 import { isAdmin } from '../lib/auth'
 import { grantMediaPresence } from '../lib/mediaPresence'
+import { mediaRoomParticipantLimit } from '../lib/tarnmediaAdmin'
 import { endActiveCallsForSocket } from './calls'
 import type { SocketContext } from './context'
 import {
@@ -34,9 +35,8 @@ export function registerSpatialHandlers(context: SocketContext) {
       if (!member) return reject('Нет доступа к этой комнате')
     }
 
-    // Вход в комнату завершает личный звонок: один микрофон — одна комната.
-    endActiveCallsForSocket(context)
-    // Защита: ограничение на 50 участников в пространственной комнате
+    const limit = await mediaRoomParticipantLimit()
+    if (socket.disconnected) return
     if (!spatialRooms.has(room)) spatialRooms.set(room, new Map())
     const sRoom = spatialRooms.get(room)!
     const existing = sRoom.get(socket.id)
@@ -50,10 +50,10 @@ export function registerSpatialHandlers(context: SocketContext) {
     }
 
     const replaceable = Array.from(sRoom.values()).filter((member) => member.userId === user.userId).length
-    if (sRoom.size - replaceable >= 50) {
-      socket.emit('spatial_force_leave', { room, reason: 'room_full' })
+    if (sRoom.size - replaceable >= limit) {
       return reject('Комната заполнена')
     }
+    endActiveCallsForSocket(context)
     const ejected = ejectUserFromVoiceAndSpatial(io, user.userId, socket.id)
     if (removeFromVoice(socket.id)) broadcastVoiceState(io)
     // выйти из предыдущей пространственной комнаты (одна за раз)

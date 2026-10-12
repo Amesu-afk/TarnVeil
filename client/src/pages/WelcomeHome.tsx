@@ -1,11 +1,10 @@
-import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import PageShell from '../components/ui/PageShell'
 import Avatar from '../components/ui/Avatar'
 import Ghost from '../components/ui/Ghost'
 import EmojiImg from '../components/EmojiImg'
 import { Icon } from '../components/ui/Icon'
-import SettingsModal from '../shell/SettingsModal'
+import { useSettingsModal } from '../shell/SettingsModalProvider'
 import { fileUrl } from '../lib/net/api'
 import { cx } from '../lib/ui'
 import { formatTime, plural } from '../lib/format'
@@ -23,7 +22,7 @@ export default function WelcomeHome() {
   const { servers, conversations, nameOf } = useAppData()
   const { community, joining, error, joinCommunity, openWelcomeChat, openVoice, dismissWelcome } = useWelcome()
 
-  const [settingsTab, setSettingsTab] = useState<'profile' | 'account' | null>(null)
+  const { openSettings, settingsModal } = useSettingsModal()
   const { alert: alertCard, recoveryStep } = useWelcomeSetup()
 
   const meName = user.isGuest ? 'гость' : user.displayName || user.username
@@ -34,7 +33,7 @@ export default function WelcomeHome() {
       label: user.isGuest ? 'Выберите имя\nи аватар' : 'Поставьте\nаватар',
       icon: 'user-plus' as const,
       done: !!user.avatarUrl,
-      action: () => setSettingsTab('profile'),
+      action: () => openSettings('profile'),
     },
     // Единственный шаг, который нельзя доделать задним числом: когда пароль уже
     // забыт, заводить код восстановления поздно.
@@ -45,7 +44,7 @@ export default function WelcomeHome() {
             label: 'Сохраните\nкод восстановления',
             icon: 'lock' as const,
             done: recoveryStep.done,
-            action: () => setSettingsTab('account'),
+            action: () => openSettings('account'),
           },
         ]
       : []),
@@ -160,7 +159,7 @@ export default function WelcomeHome() {
           <Ghost size={150} sparkles className="wc-alert-ghost" />
           <div className="wc-alert-body">
             <h2>{alertCard.title}</h2>
-            <button className="wc-alert-btn" onClick={() => setSettingsTab(alertCard.tab)}>
+            <button className="wc-alert-btn" onClick={() => openSettings(alertCard.tab)}>
               <Icon name="lock" size={18} />
               {alertCard.cta}
             </button>
@@ -213,7 +212,7 @@ export default function WelcomeHome() {
         Больше не показывать это приветствие
       </button>
 
-      {settingsTab && <SettingsModal initialTab={settingsTab} onClose={() => setSettingsTab(null)} />}
+      {settingsModal}
     </PageShell>
   )
 }

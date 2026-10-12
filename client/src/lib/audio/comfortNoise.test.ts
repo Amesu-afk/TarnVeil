@@ -8,10 +8,12 @@ describe('комфортный шум только в паузах', () => {
     expect(updateComfortNoiseGate(state, 0.05, 1_200)).toBe(false)
   })
 
-  it('закрывается даже на тихой речи', () => {
+  it.each([0.015, 0.001, 0.0001])('закрывается на речи с уровнем RMS %s', level => {
     const state = createComfortNoiseGateState(0)
     expect(updateComfortNoiseGate(state, 0, 300)).toBe(true)
-    expect(updateComfortNoiseGate(state, 0.015, 301)).toBe(false)
+    expect(updateComfortNoiseGate(state, level, 301)).toBe(false)
+    expect(updateComfortNoiseGate(state, 0, 450)).toBe(false)
+    expect(updateComfortNoiseGate(state, 0, 522)).toBe(true)
   })
 
   it('возвращается только после речевого хвоста', () => {

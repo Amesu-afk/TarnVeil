@@ -1,154 +1,217 @@
 /// <reference lib="webworker" />
-// Realtime edge of SmartNet. It accumulates exact 10 ms model hops and sends
-// them directly to the inference Worker. Model failures open passthrough at
-// once; ordinary Worker scheduling jitter is absorbed by a small buffer.
-import { JitterBuffer } from './gtcrnDsp'
-import { RawRing, SMARTNET_HOP, SMARTNET_SUBFRAME_DELAY } from './smartnetDsp'
+// Realtime SmartNet edge: exact model hops and one timestamped playback clock.
+import { SMARTNET_FRAME, SMARTNET_HOP, SMARTNET_MAX_PENDING_HOPS, SMARTNET_SUBFRAME_DELAY } from './smartnetDsp'
+import { SmartNetPlayout } from './smartnetPlayout'
+import { readSmartNetDiagnosticRequest } from './smartnetDiagnostics'
+import type { SmartNetDiagnosticRequest } from './smartnetDiagnostics'
 
 const NODE_NAME = 'tarnveil-smartnet'
 const STARTUP_TIMEOUT_BLOCKS = 75
-// Стартуем с одного кадра (10 мс) вместо двух: инференс укладывается в бюджет с запасом
-// (замерено p50 3.8 / p95 4.4 мс при 10 мс кадра), поэтому запаса в один кадр хватает.
-// Если машина всё-таки не успевает, буфер сам подрастёт по опустошению (до 4) и откатится
-// назад в паузе, а сам аварийный проход теперь идёт задержанным сырым звуком без скачка —
-// то есть цена ошибочно низкого старта больше не щелчок, а лишь возможный рост очереди.
-const STARTUP_BUFFER_BLOCKS = 1
-const MAX_BUFFER_BLOCKS = 4
-// Кольцу сырого звука хватает максимальной задержки тракта: синтез (304) + предельная
-// очередь (4 блока по 480) плюс запас на квант. 4096 покрывает с полем.
-const RAW_RING_CAPACITY = 4096
-// Раз в ~1 с (квант 128 отсч → ~2.67 мс) шлём наверх счётчики для диагностики.
 const STATS_EVERY_BLOCKS = 375
-
 type RuntimeFailureReason = 'overrun' | 'inference' | 'startup-timeout' | 'unknown'
 
-declare function registerProcessor(name: string, ctor: unknown): void
+declare const registerProcessor: (name: string, processor: unknown) => void
+declare const currentFrame: number
 declare abstract class AudioWorkletProcessor {
   readonly port: MessagePort
-  constructor()
   abstract process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean
+}
+
+interface DiagnosticHop {
+  generation: number
+  sequence: number
+  inputStartFrame: number
+  sentFrame: number
+  sentEpochMs: number | null
+  receivedFrame: number | null
+  receivedEpochMs: number | null
+  sourcePositionAtReceipt: number | null
+  resultStartSample: number | null
+}
+
+interface DiagnosticCapture extends SmartNetDiagnosticRequest {
+  frames: DiagnosticHop[]
+  bySequence: Map<string, DiagnosticHop>
 }
 
 class SmartNetProcessor extends AudioWorkletProcessor {
   private readonly pending = new Float32Array(SMARTNET_HOP)
   private pendingFill = 0
-  private readonly jitter = new JitterBuffer(STARTUP_BUFFER_BLOCKS, MAX_BUFFER_BLOCKS)
-  // Сырой звук про запас для аварийного прохода — отдаём его задержанным на задержку
-  // тракта, а не свежим, чтобы подмена шла без скачка во времени (см. RawRing).
-  private readonly rawRing = new RawRing(RAW_RING_CAPACITY)
+  private readonly hopBuffers: Float32Array[] = []
+  private readonly playout = new SmartNetPlayout(samples => {
+    // A result stays owned by playout until every source sample has passed.
+    // Only returned, attached buffers can become future input hops.
+    if (samples.length === SMARTNET_HOP && this.hopBuffers.length < SMARTNET_MAX_PENDING_HOPS) {
+      this.hopBuffers.push(samples)
+    }
+  })
+  private hopBuffersCreated = 0
+  private hopBuffersReused = 0
+  private mono = new Float32Array(128)
   private audioPort: MessagePort | null = null
-  private receivedProcessedAudio = false
+  private generation = 0
   private receivedBlocks = 0
   private sentBlocks = 0
   private bypass = false
-  // Диагностика: сколько раз буфер опоздал и когда пора слать сводку наверх.
-  private underruns = 0
   private statsCountdown = STATS_EVERY_BLOCKS
+  private frameTicks = 0
+  private sourceOriginFrame: number | null = null
+  private diagnostic: DiagnosticCapture | null = null
 
   constructor() {
     super()
     this.port.onmessage = (event: MessageEvent) => {
-      const data = event.data as { type?: string; port?: MessagePort }
+      const data = event.data as { type?: string; port?: MessagePort; reason?: RuntimeFailureReason;
+        id?: string; maxBlocks?: number }
+      if (import.meta.env.DEV && data?.type === 'diagnostic-start') {
+        const request = readSmartNetDiagnosticRequest(data)
+        if (request && !this.diagnostic) {
+          this.diagnostic = { ...request, frames: [], bySequence: new Map() }
+          this.port.postMessage({ type: 'diagnostic-ready', id: request.id })
+        }
+        return
+      }
+      if (import.meta.env.DEV && data?.type === 'diagnostic-stop') {
+        if (this.diagnostic && this.diagnostic.id === data.id) {
+          this.port.postMessage({ type: 'diagnostic-result', id: data.id, frames: this.diagnostic.frames })
+          this.diagnostic = null
+        }
+        return
+      }
       if (data?.type === 'connect' && data.port) {
         this.audioPort?.close()
         this.audioPort = data.port
-        this.audioPort.onmessage = (message) => this.handleWorkerMessage(message)
+        this.audioPort.onmessage = message => this.handleWorkerMessage(message)
         this.audioPort.start()
         this.port.postMessage({ type: 'channel-ready' })
+      } else if (data?.type === 'DISCONNECT') {
+        if (this.audioPort) {
+          this.audioPort.onmessage = null
+          this.audioPort.close()
+          this.audioPort = null
+        }
       } else if (data?.type === 'RESET') {
         this.reset()
-        this.audioPort?.postMessage({ type: 'reset' })
-      }
+        this.audioPort?.postMessage({ type: 'reset', generation: this.generation })
+      } else if (data?.type === 'BYPASS') this.failOpen(data.reason ?? 'unknown')
     }
     this.port.postMessage({ type: 'ready' })
   }
 
   private handleWorkerMessage(event: MessageEvent): void {
-    const data = event.data as { type?: string; samples?: Float32Array; reason?: RuntimeFailureReason }
-    if (data?.type === 'block' && data.samples && !this.bypass) {
-      this.jitter.push(data.samples)
+    const data = event.data as { type?: string; samples?: Float32Array; reason?: RuntimeFailureReason;
+      sequence?: number; generation?: number; startSample?: number }
+    if (data?.generation !== this.generation) return
+    if (data.type === 'block' && !this.bypass) {
+      const { samples, sequence, startSample } = data
+      if (!(samples instanceof Float32Array) || samples.length !== SMARTNET_HOP || !samples.every(Number.isFinite)
+        || sequence !== this.receivedBlocks || sequence >= this.sentBlocks
+        || (startSample !== sequence * SMARTNET_HOP - SMARTNET_SUBFRAME_DELAY
+          && startSample !== sequence * SMARTNET_HOP - (SMARTNET_FRAME - SMARTNET_HOP))) {
+        this.failOpen('inference')
+        return
+      }
       this.receivedBlocks++
-      this.receivedProcessedAudio = this.receivedBlocks >= STARTUP_BUFFER_BLOCKS
-    } else if (data?.type === 'runtime-failure') {
-      this.failOpen(data.reason ?? 'unknown')
-    }
+      if (import.meta.env.DEV && this.diagnostic) {
+        const trace = this.diagnostic.bySequence.get(`${this.generation}/${sequence}`)
+        if (trace) {
+          trace.receivedFrame = typeof currentFrame === 'number' ? currentFrame : 0
+          trace.receivedEpochMs = typeof Date === 'function' ? Date.now() : null
+          trace.sourcePositionAtReceipt = this.playout.sourcePosition
+          trace.resultStartSample = startSample!
+        }
+      }
+      this.playout.push(startSample!, samples)
+    } else if (data.type === 'runtime-failure') this.failOpen(data.reason ?? 'unknown')
   }
 
   private reset(): void {
-    this.jitter.reset()
-    this.rawRing.reset()
+    this.generation++
+    this.playout.reset()
     this.pendingFill = 0
-    this.receivedProcessedAudio = false
     this.receivedBlocks = 0
     this.sentBlocks = 0
+    this.hopBuffersCreated = 0
+    this.hopBuffersReused = 0
     this.bypass = false
-    this.underruns = 0
     this.statsCountdown = STATS_EVERY_BLOCKS
+    this.sourceOriginFrame = null
   }
 
   private failOpen(reason: RuntimeFailureReason): void {
     if (this.bypass) return
     this.bypass = true
-    this.jitter.reset()
-    this.port.postMessage({ type: 'runtime-failure', reason })
+    this.playout.bypass()
+    this.port.postMessage({ type: 'runtime-failure', reason, playbackDelaySamples: this.playout.delaySamples })
   }
 
   process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
-    const input = inputs[0]?.[0]
+    if (++this.frameTicks >= 100) {
+      this.frameTicks = 0
+      this.port.postMessage({ type: 'frame' })
+    }
     const output = outputs[0]?.[0]
     if (!output) return true
-    if (!input) {
-      output.fill(0)
-      return true
+    // The node can render while its Worker is still loading. Do not start a
+    // zero-delay raw clock then: every model result would arrive behind it.
+    // Source sample zero belongs to the connected stream, not initialization.
+    if (!this.audioPort && !this.bypass) { output.fill(0); return true }
+    const channels = inputs[0] ?? []
+    // Channel setup can complete before the microphone source is connected.
+    // Empty inputs during that interval are not microphone samples: consuming
+    // them changes the model's first-hop state and ties its grid to load time.
+    // Once a source has started, keep its clock through disconnections.
+    if (this.sourceOriginFrame === null && channels.length === 0) { output.fill(0); return true }
+    if (this.mono.length !== output.length) this.mono = new Float32Array(output.length)
+    this.mono.fill(0)
+    // The node downmixes explicitly; also handle multichannel input in direct hosts.
+    for (const channel of channels) {
+      for (let i = 0; i < output.length; i++) this.mono[i] += (channel[i] ?? 0) / channels.length
     }
-    if (!this.audioPort || this.bypass) {
-      output.set(input)
-      return true
-    }
-
-    for (let i = 0; i < input.length; i++) {
-      this.pending[this.pendingFill++] = input[i]
-      if (this.pendingFill === SMARTNET_HOP) {
-        const block = new Float32Array(this.pending)
-        this.audioPort.postMessage({ type: 'block', samples: block }, [block.buffer])
+    // AudioContext sample position of source sample zero, renewed after RESET.
+    if (this.sourceOriginFrame === null) this.sourceOriginFrame = typeof currentFrame === 'number' ? currentFrame : 0
+    this.playout.appendInput(this.mono)
+    if (this.audioPort && !this.bypass) {
+      for (let i = 0; i < this.mono.length; i++) {
+        this.pending[this.pendingFill++] = this.mono[i]
+        if (this.pendingFill !== SMARTNET_HOP) continue
+        if (this.sentBlocks - this.receivedBlocks >= SMARTNET_MAX_PENDING_HOPS) { this.failOpen('overrun'); break }
+        let block = this.hopBuffers.pop()
+        if (block) this.hopBuffersReused++
+        else { block = new Float32Array(SMARTNET_HOP); this.hopBuffersCreated++ }
+        block.set(this.pending)
+        const sequence = this.sentBlocks++
         this.pendingFill = 0
-        this.sentBlocks++
+        if (import.meta.env.DEV && this.diagnostic && this.diagnostic.frames.length < this.diagnostic.maxBlocks) {
+          const trace: DiagnosticHop = { sequence, generation: this.generation,
+            inputStartFrame: this.sourceOriginFrame! + sequence * SMARTNET_HOP,
+            sentFrame: typeof currentFrame === 'number' ? currentFrame : 0,
+            sentEpochMs: typeof Date === 'function' ? Date.now() : null,
+            receivedFrame: null, receivedEpochMs: null, sourcePositionAtReceipt: null, resultStartSample: null }
+          this.diagnostic.frames.push(trace)
+          this.diagnostic.bySequence.set(`${this.generation}/${sequence}`, trace)
+        }
+        this.audioPort.postMessage({ type: 'block', sequence, generation: this.generation, samples: block }, [block.buffer])
       }
     }
-    // Копим сырой звук про запас — история нужна ещё до первого обработанного блока.
-    this.rawRing.push(input)
-    this.reportStats()
-
-    if (!this.receivedProcessedAudio) {
-      output.set(input)
-      if (this.sentBlocks >= STARTUP_TIMEOUT_BLOCKS) this.failOpen('startup-timeout')
-      return true
-    }
-    if (!this.jitter.read(output)) {
-      // A single late Worker delivery is not a model failure. JitterBuffer
-      // increases its target automatically; keep the microphone live while it
-      // refills instead of disabling SmartNet for the rest of the session.
-      this.underruns++
-      // Свежий сырой звук здесь дал бы скачок во времени на всю задержку тракта.
-      // Отдаём сырой, задержанный ровно на неё: синтез (304) + текущая глубина
-      // очереди. Если истории ещё мало — падаем на прежнее поведение.
-      const delaySamples = SMARTNET_SUBFRAME_DELAY + this.jitter.targetBlocks * SMARTNET_HOP
-      if (!this.rawRing.readDelayed(output, delaySamples)) output.set(input)
-    }
+    const started = this.playout.started
+    this.playout.render(output, this.bypass)
+    if (!started && this.playout.started) this.reportStats(true)
+    else this.reportStats()
+    if (!this.playout.started && this.sentBlocks >= STARTUP_TIMEOUT_BLOCKS) this.failOpen('startup-timeout')
     return true
   }
 
-  private reportStats(): void {
-    if (--this.statsCountdown > 0) return
+  private reportStats(force = false): void {
+    if (!force && --this.statsCountdown > 0) return
     this.statsCountdown = STATS_EVERY_BLOCKS
-    this.port.postMessage({
-      type: 'stats',
-      underruns: this.underruns,
-      queueBlocks: this.jitter.targetBlocks,
-    })
+    this.port.postMessage({ type: 'stats', underruns: this.playout.underruns, queueBlocks: this.playout.queuedBlocks,
+      lateBlocks: this.playout.lateBlocks, playbackDelaySamples: this.playout.delaySamples,
+      processedSamples: this.playout.processedSamples, underrunSamples: this.playout.underrunSamples,
+      bypassSamples: this.playout.bypassSamples, sourceOriginFrame: this.sourceOriginFrame,
+      hopBuffersCreated: this.hopBuffersCreated, hopBuffersReused: this.hopBuffersReused })
   }
 }
 
 registerProcessor(NODE_NAME, SmartNetProcessor)
-
 export {}

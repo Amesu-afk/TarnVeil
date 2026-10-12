@@ -4,6 +4,8 @@ import { verifyToken } from '../lib/auth'
 import { setIO, setRealtimeCallHandler, setRealtimeVoiceHandlers } from '../lib/realtime'
 import { banActive } from '../lib/ban'
 import type { RegisterEvent, SocketContext, SocketUser } from './context'
+import { RATE_LIMITED_EVENTS } from './eventPolicy'
+import { takeWriteToken } from './writeRateLimit'
 import {
   enterPresence,
   leavePresence,
@@ -131,7 +133,9 @@ export function setupSocket(io: Server) {
     //    не должны ронять процесс — по умолчанию исключение в обработчике socket.io уходит
     //    в uncaughtException; ловим и синхронные ошибки, и отклонённые промисы;
     // 2) анти-флуд: не больше EV_LIMIT событий в секунду на сокет (кроме disconnect — его
-    //    обработчик чистит presence/voice, терять его нельзя).
+    //    обработчик чистит presence/voice, терять его нельзя). Это грубый потолок против
+    //    бессмысленного шторма; события, которые ПИШУТ, ограничены отдельно и жёстче —
+    //    на пользователя, а не на сокет (writeRateLimit.ts, разбор — в eventPolicy.ts).
     const EV_LIMIT = 50
     let evCount = 0
     let evWindow = Date.now()
@@ -144,6 +148,24 @@ export function setupSocket(io: Server) {
             evCount = 0
           }
           if (++evCount > EV_LIMIT) return // тихо отбрасываем флуд
+        }
+        if (RATE_LIMITED_EVENTS.has(event)) {
+          const allowance = takeWriteToken(user.userId)
+          if (!allowance.allowed) {
+            // Отказ обязан быть СЛЫШНЫМ. Молча отброшенная отправка не исчезает для
+            // человека: клиент ждёт подтверждения 15 секунд и потом говорит «сервер не
+            // подтвердил отправку» — то есть валит на связь то, что сделали мы, да ещё
+            // и заставляет ждать. Отвечаем сразу и по существу.
+            const ack = args[args.length - 1]
+            if (typeof ack === 'function') {
+              const seconds = Math.max(1, Math.ceil(allowance.retryAfterMs / 1000))
+              ;(ack as (result: { ok: false; error: string }) => void)({
+                ok: false,
+                error: `Слишком часто. Подождите ${seconds} с и попробуйте снова`
+              })
+            }
+            return
+          }
         }
         try {
           const r = handler(...args)

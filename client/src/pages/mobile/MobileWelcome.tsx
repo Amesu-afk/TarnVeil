@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import Avatar from '../../components/ui/Avatar'
 import Ghost from '../../components/ui/Ghost'
@@ -6,7 +5,7 @@ import EmojiImg from '../../components/EmojiImg'
 import { Icon } from '../../components/ui/Icon'
 import MobileHeader from '../../shell/MobileHeader'
 import ThemePicker from '../../shell/ThemePicker'
-import SettingsModal from '../../shell/SettingsModal'
+import { useSettingsModal } from '../../shell/SettingsModalProvider'
 import { cx } from '../../lib/ui'
 import { plural } from '../../lib/format'
 import { useAppCtx } from '../../app/AppContext'
@@ -23,7 +22,7 @@ export default function MobileWelcome() {
   const { servers, conversations } = useAppData()
   const { community, joining, error, joinCommunity, openWelcomeChat, dismissWelcome } = useWelcome()
 
-  const [settingsTab, setSettingsTab] = useState<'profile' | 'account' | null>(null)
+  const { openSettings, settingsModal } = useSettingsModal()
   const { alert: alertCard, recoveryStep } = useWelcomeSetup()
 
   const meName = user.isGuest ? 'гость' : user.displayName || user.username
@@ -34,7 +33,7 @@ export default function MobileWelcome() {
       label: user.isGuest ? 'Выберите имя' : 'Аватар',
       icon: 'user-plus' as const,
       done: !!user.avatarUrl,
-      action: () => setSettingsTab('profile'),
+      action: () => openSettings('profile'),
     },
     // См. WelcomeHome: доделать задним числом этот шаг нельзя.
     ...(recoveryStep
@@ -44,7 +43,7 @@ export default function MobileWelcome() {
             label: 'Код\nвосстановления',
             icon: 'lock' as const,
             done: recoveryStep.done,
-            action: () => setSettingsTab('account'),
+            action: () => openSettings('account'),
           },
         ]
       : []),
@@ -70,7 +69,7 @@ export default function MobileWelcome() {
   const headerActions = (
     <>
       <ThemePicker btnClass="m-iconbtn" />
-      <button className="m-avatar-btn" aria-label="Настройки" onClick={() => setSettingsTab('profile')}>
+      <button className="m-avatar-btn" aria-label="Настройки" onClick={() => openSettings('profile')}>
         <Avatar name={meName} url={user.avatarUrl} size={38} online />
       </button>
     </>
@@ -93,7 +92,7 @@ export default function MobileWelcome() {
           <Ghost size={92} sparkles className="mw-alert-ghost" />
           <div className="mw-alert-body">
             <div className="mw-alert-title">{alertCard.shortTitle}</div>
-            <button className="mw-alert-btn" onClick={() => setSettingsTab(alertCard.tab)}>
+            <button className="mw-alert-btn" onClick={() => openSettings(alertCard.tab)}>
               <Icon name="lock" size={16} /> {alertCard.cta}
             </button>
           </div>
@@ -160,7 +159,7 @@ export default function MobileWelcome() {
         Больше не показывать это приветствие
       </button>
 
-      {settingsTab && <SettingsModal initialTab={settingsTab} onClose={() => setSettingsTab(null)} />}
+      {settingsModal}
     </div>
   )
 }

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { Icon } from '../ui/Icon'
+import { pasteImageAttachments } from '../../lib/clipboardImages'
 
 function containsFiles(event: DragEvent<HTMLElement>): boolean {
   return Array.from(event.dataTransfer.types || []).includes('Files')
@@ -10,11 +11,13 @@ export default function ChatFileDropZone({
   className,
   disabled = false,
   onFiles,
+  onPasteFiles = onFiles,
 }: {
   children: ReactNode
   className?: string
   disabled?: boolean
   onFiles: (files: File[]) => void
+  onPasteFiles?: (files: File[]) => void
 }) {
   const [active, setActive] = useState(false)
   const dragDepth = useRef(0)
@@ -65,6 +68,10 @@ export default function ChatFileDropZone({
       onDragOver={onDragOver}
       onDragLeave={onDragLeave}
       onDrop={onDrop}
+      onPaste={(event) => {
+        if (event.target instanceof HTMLInputElement) return
+        pasteImageAttachments(event, onPasteFiles, disabled)
+      }}
     >
       {children}
       {active && (

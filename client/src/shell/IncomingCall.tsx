@@ -1,4 +1,5 @@
 import Avatar from '../components/ui/Avatar'
+import Modal from '../components/ui/Modal'
 import { Icon } from '../components/ui/Icon'
 import { useAppData } from '../app/AppData'
 import { useVoiceCtx } from '../app/VoiceProvider'
@@ -11,8 +12,9 @@ export default function IncomingCall() {
   const from = v.incomingCall.from
 
   return (
-    <div className="incall-overlay">
-      <div className="incall">
+    <Modal ariaLabel="Входящий звонок" onClose={v.declineCall} portal
+      overlayClassName="incall-overlay" className="incall"
+      closeOnBackdrop={false} showCloseButton={false}>
         <span className="incall-avatar-wrap">
           <Avatar name={nameOf(from)} url={from.avatarUrl} size={72} className="incall-avatar" />
         </span>
@@ -26,7 +28,6 @@ export default function IncomingCall() {
             <Icon name="phone" size={18} /> Принять
           </button>
         </div>
-      </div>
-    </div>
+    </Modal>
   )
 }

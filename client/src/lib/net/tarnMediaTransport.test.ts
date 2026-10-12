@@ -7,6 +7,7 @@ import {
   type TarnMediaTransportOptions,
 } from './tarnMediaTransport'
 import type { AudioProcessingOptions } from '../audio/audioTuning'
+import * as smartnet from '../audio/smartnet'
 
 const processing: AudioProcessingOptions = {
   echoCancellation: true,
@@ -53,6 +54,7 @@ function fakeCapture() {
     track,
     rawTrack: track,
     denoiser: null,
+    denoiserMode: 'browser' as AudioProcessingOptions['noiseSuppression'],
     denoiserDispose: null,
     denoiserOnFailure: null,
     denoiserFailureUnsubscribe: null,
@@ -79,7 +81,161 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
+describe('TarnMediaTransport: accepted Smart profile', () => {
+  it.each([undefined, false, true])('uses the accepted profile regardless of the retired preview preference: %s', async smartnetPreview => {
+    const transport = new TarnMediaTransport(session, createOptions())
+    const internal = transport as unknown as {
+      getAudioContext(): AudioContext | null
+      prepareDenoiser(value: AudioProcessingOptions): Promise<unknown>
+    }
+    const ctx = { sampleRate: 48000 } as AudioContext
+    const factory = vi.spyOn(smartnet, 'createSmartNetNode').mockResolvedValue(null)
+    vi.spyOn(internal, 'getAudioContext').mockReturnValue(ctx)
+    try {
+      const saved = { ...processing, noiseSuppression: 'smartnet' as const, smartnetPreview }
+      await internal.prepareDenoiser(saved)
+      expect(factory).toHaveBeenCalledWith(ctx, { quietProtection: 'protect12-bounded-v1' })
+    } finally { vi.restoreAllMocks() }
+  })
+
+  it('retains the direct mobile path even with a saved preview preference', async () => {
+    const transport = new TarnMediaTransport(session, createOptions({ androidAudioPath: true }))
+    const internal = transport as unknown as { prepareDenoiser(value: AudioProcessingOptions): Promise<unknown> }
+    const factory = vi.spyOn(smartnet, 'createSmartNetNode').mockResolvedValue(null)
+    try {
+      const saved = { ...processing, noiseSuppression: 'smartnet' as const, smartnetPreview: true }
+      expect(await internal.prepareDenoiser(saved))
+        .toEqual({ node: null, active: null, dispose: null, onFailure: null })
+      expect(factory).not.toHaveBeenCalled()
+    } finally { vi.restoreAllMocks() }
+  })
+
+  it('retries a failed Smart runtime only when changing noise mode, ignoring retired preview preferences', async () => {
+    const initial = { ...processing, noiseSuppression: 'smartnet' as const, smartnetPreview: true }
+    const transport = new TarnMediaTransport(session, createOptions({ audioProcessing: initial }))
+    const internal = transport as unknown as {
+      smartnetRuntimeDisabled: boolean
+      captureMicrophone(): Promise<unknown>
+      replaceMicrophoneCapture(): Promise<boolean>
+    }
+    const capture = fakeCapture()
+    vi.spyOn(internal, 'captureMicrophone').mockResolvedValue(capture)
+    vi.spyOn(internal, 'replaceMicrophoneCapture').mockResolvedValue(true)
+    try {
+      internal.smartnetRuntimeDisabled = true
+      await transport.restartMicrophone(undefined, initial)
+      expect(internal.smartnetRuntimeDisabled).toBe(true)
+      const retiredPreference = { ...initial, smartnetPreview: false }
+      await transport.restartMicrophone(undefined, retiredPreference)
+      expect(internal.smartnetRuntimeDisabled).toBe(true)
+      await transport.restartMicrophone(undefined, { ...initial, noiseSuppression: 'browser' })
+      await transport.restartMicrophone(undefined, initial)
+      expect(internal.smartnetRuntimeDisabled).toBe(false)
+    } finally { vi.restoreAllMocks() }
+  })
+})
+
+describe('TarnMediaTransport failed microphone capture resources', () => {
+  it.each(['permission', 'missing-track', 'graph'] as const)('releases prepared SmartNet after %s failure', async (failure) => {
+    const transport = new TarnMediaTransport(session, createOptions())
+    const internal = transport as unknown as {
+      prepareDenoiser(): Promise<unknown>
+      prepareClickSuppressor(): Promise<AudioWorkletNode | null>
+      getAudioContext(): AudioContext | null
+      captureMicrophone(request: {
+        audioProcessing: AudioProcessingOptions; micGain: number; transmitMode: 'open'; vadThreshold: number
+      }): Promise<unknown>
+    }
+    const dispose = vi.fn(), disconnect = vi.fn(), stop = vi.fn()
+    vi.spyOn(internal, 'prepareDenoiser').mockResolvedValue({ node: {}, active: true, dispose, onFailure: null })
+    vi.spyOn(internal, 'prepareClickSuppressor').mockResolvedValue({ disconnect } as unknown as AudioWorkletNode)
+    vi.spyOn(internal, 'getAudioContext').mockImplementation(() => { throw new Error('graph failed') })
+    const track = { stop }
+    vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: vi.fn(async () => {
+      if (failure === 'permission') throw new DOMException('permission denied', 'NotAllowedError')
+      return { getAudioTracks: () => failure === 'missing-track' ? [] : [track], getTracks: () => [track] }
+    }) } })
+    try {
+      await expect(internal.captureMicrophone({ audioProcessing: processing, micGain: 100, transmitMode: 'open', vadThreshold: 0 })).rejects.toThrow()
+      expect(dispose).toHaveBeenCalledOnce()
+      expect(disconnect).toHaveBeenCalledOnce()
+      expect(stop).toHaveBeenCalledTimes(failure === 'permission' ? 0 : 1)
+    } finally {
+      vi.unstubAllGlobals()
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('preserves a shared DeepFilter worklet when a replacement microphone is denied', async () => {
+    const transport = new TarnMediaTransport(session, createOptions())
+    const internal = transport as unknown as {
+      prepareDenoiser(): Promise<unknown>
+      prepareClickSuppressor(): Promise<AudioWorkletNode | null>
+      captureMicrophone(request: {
+        audioProcessing: AudioProcessingOptions; micGain: number; transmitMode: 'open'; vadThreshold: number
+      }): Promise<unknown>
+    }
+    const disconnect = vi.fn()
+    vi.spyOn(internal, 'prepareDenoiser').mockResolvedValue({ node: { disconnect }, active: true, dispose: null, onFailure: null })
+    vi.spyOn(internal, 'prepareClickSuppressor').mockResolvedValue(null)
+    vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: vi.fn(async () => { throw new Error('device unavailable') }) } })
+    try {
+      await expect(internal.captureMicrophone({ audioProcessing: { ...processing, noiseSuppression: 'deep' }, micGain: 100, transmitMode: 'open', vadThreshold: 0 })).rejects.toThrow('device unavailable')
+      expect(disconnect).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+      vi.restoreAllMocks()
+    }
+  })
+})
+
 describe('TarnMediaTransport microphone restart', () => {
+  it('does not start signaling after close cancels a pending initial microphone capture', async () => {
+    const transport = new TarnMediaTransport(session, createOptions())
+    const pending = deferred<ReturnType<typeof fakeCapture>>()
+    const captured = fakeCapture(), peer = vi.fn(), socket = vi.fn()
+    const internal = transport as unknown as { captureMicrophone(): Promise<unknown> }
+    vi.spyOn(internal, 'captureMicrophone').mockReturnValue(pending.promise)
+    vi.stubGlobal('RTCPeerConnection', peer)
+    vi.stubGlobal('WebSocket', socket)
+    try {
+      const connection = transport.connect()
+      const rejected = expect(connection).rejects.toThrow('отменено')
+      await Promise.resolve()
+      transport.close()
+      pending.resolve(captured)
+      await rejected
+      expect(peer).not.toHaveBeenCalled()
+      expect(socket).not.toHaveBeenCalled()
+      expect(captured.track.stop).toHaveBeenCalledOnce()
+    } finally { vi.unstubAllGlobals(); vi.restoreAllMocks() }
+  })
+
+  it('releases late denoiser initialization without opening the microphone after close', async () => {
+    const transport = new TarnMediaTransport(session, createOptions())
+    const pending = deferred<unknown>(), dispose = vi.fn(), gum = vi.fn()
+    const internal = transport as unknown as {
+      prepareDenoiser(): Promise<unknown>
+      prepareClickSuppressor(): Promise<null>
+      captureMicrophone(request: { audioProcessing: AudioProcessingOptions; micGain: number; transmitMode: 'open'; vadThreshold: number }): Promise<unknown>
+      getAudioContext(): AudioContext | null
+    }
+    vi.spyOn(internal, 'prepareDenoiser').mockReturnValue(pending.promise)
+    vi.spyOn(internal, 'prepareClickSuppressor').mockResolvedValue(null)
+    vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: gum } })
+    try {
+      const capture = internal.captureMicrophone({ audioProcessing: processing, micGain: 100, transmitMode: 'open', vadThreshold: 0 })
+      const rejected = expect(capture).rejects.toThrow('отменено')
+      await Promise.resolve()
+      transport.close()
+      pending.resolve({ node: {}, active: true, dispose, onFailure: null })
+      await rejected
+      expect(dispose).toHaveBeenCalledOnce()
+      expect(gum).not.toHaveBeenCalled()
+      expect(internal.getAudioContext()).toBeNull()
+    } finally { vi.unstubAllGlobals(); vi.restoreAllMocks() }
+  })
+
   it('keeps the initial PTT gate closed before the first capture', () => {
     const transport = new TarnMediaTransport(session, createOptions({
       transmitMode: 'ptt',
@@ -165,17 +321,162 @@ describe('TarnMediaTransport microphone restart', () => {
 })
 
 describe('TarnMediaTransport: откат «Умного» при сбое в рантайме', () => {
-  it('один раз открывает браузерный fallback и честно обновляет состояние', () => {
+  it('still disables a failed current runtime after an in-place transmit policy update', () => {
+    const transport = new TarnMediaTransport(session, createOptions({ audioProcessing: { ...processing, noiseSuppression: 'smartnet' } }))
+    const capture = { ...fakeCapture(), denoiserMode: 'smartnet' as const,
+      denoiserBypass: () => true,
+      rawTrack: { applyConstraints: vi.fn(async () => {}) } as unknown as MediaStreamTrack }
+    const internal = transport as unknown as { microphoneCapture: unknown; smartnetRuntimeDisabled: boolean; handleDenoiserRuntimeFailure(value: unknown): void }
+    internal.microphoneCapture = capture
+    transport.setTransmitPolicy('open', .08)
+    internal.handleDenoiserRuntimeFailure(capture)
+    expect(internal.smartnetRuntimeDisabled).toBe(true)
+  })
+
+  it.each(['smartnet', 'deep'] as const)('keeps a pending explicit retry when the outgoing %s capture fails', async mode => {
+    const onNoiseSuppressor = vi.fn()
+    const options = { ...processing, noiseSuppression: mode }
+    const transport = new TarnMediaTransport(session, createOptions({ audioProcessing: options, onNoiseSuppressor }))
+    const oldCapture = { ...fakeCapture(), denoiserMode: mode, noiseSuppressor: true }
+    const nextCapture = { ...fakeCapture(), denoiserMode: mode, noiseSuppressor: true }
+    const pending = deferred<typeof nextCapture>()
+    const internal = transport as unknown as {
+      microphoneCapture: unknown
+      captureMicrophone(): Promise<unknown>
+      replaceMicrophoneCapture(): Promise<boolean>
+      handleDenoiserRuntimeFailure(value: unknown): void
+      smartnetRuntimeDisabled: boolean
+      deepRuntimeDisabled: boolean
+    }
+    internal.microphoneCapture = oldCapture
+    const capture = vi.spyOn(internal, 'captureMicrophone').mockReturnValue(pending.promise)
+    const install = vi.spyOn(internal, 'replaceMicrophoneCapture').mockResolvedValue(true)
+    try {
+      const retry = transport.restartMicrophone('new-microphone', options)
+      await vi.waitFor(() => expect(capture).toHaveBeenCalledOnce())
+      internal.handleDenoiserRuntimeFailure(oldCapture)
+      expect(internal.smartnetRuntimeDisabled).toBe(false)
+      expect(internal.deepRuntimeDisabled).toBe(false)
+      pending.resolve(nextCapture)
+      await retry
+      expect(capture).toHaveBeenCalledOnce()
+      expect(install).toHaveBeenCalledWith(nextCapture, expect.any(Number))
+    } finally { vi.restoreAllMocks() }
+  })
+
+  it('does not recapture over a newer request if old fallback constraints reject', async () => {
+    const constraints = deferred<void>()
+    const transport = new TarnMediaTransport(session, createOptions({ audioProcessing: { ...processing, noiseSuppression: 'smartnet' } }))
+    const oldCapture = { ...fakeCapture(), denoiserMode: 'smartnet' as const,
+      denoiserBypass: () => true,
+      rawTrack: { applyConstraints: vi.fn(async () => { await constraints.promise; throw Error('device rejected old fallback') }) } as unknown as MediaStreamTrack }
+    const nextCapture = fakeCapture(), pending = deferred<typeof nextCapture>()
+    const internal = transport as unknown as {
+      microphoneCapture: unknown
+      captureMicrophone(): Promise<unknown>
+      replaceMicrophoneCapture(): Promise<boolean>
+      handleDenoiserRuntimeFailure(value: unknown): void
+    }
+    internal.microphoneCapture = oldCapture
+    const capture = vi.spyOn(internal, 'captureMicrophone').mockReturnValue(pending.promise)
+    const install = vi.spyOn(internal, 'replaceMicrophoneCapture').mockResolvedValue(true)
+    try {
+      internal.handleDenoiserRuntimeFailure(oldCapture)
+      const retry = transport.restartMicrophone(undefined, { ...processing, noiseSuppression: 'deep' })
+      await vi.waitFor(() => expect(capture).toHaveBeenCalledOnce())
+      constraints.resolve()
+      await Promise.resolve(); await Promise.resolve(); await Promise.resolve()
+      pending.resolve(nextCapture)
+      await retry
+      expect(capture).toHaveBeenCalledOnce()
+      expect(install).toHaveBeenCalledWith(nextCapture, expect.any(Number))
+    } finally { vi.restoreAllMocks() }
+  })
+
+  it('retains the same capture and aligned Worklet fallback while restoring browser NS without double AGC', async () => {
+    const onNoiseSuppressor = vi.fn(), applyConstraints = vi.fn(async () => {})
+    const transport = new TarnMediaTransport(session, createOptions({ audioProcessing: { ...processing, noiseSuppression: 'smartnet' }, onNoiseSuppressor }))
+    const capture = { ...fakeCapture(), denoiserMode: 'smartnet' as const, noiseSuppressor: true,
+      rawTrack: { applyConstraints } as unknown as MediaStreamTrack, denoiserBypass: vi.fn(() => true),
+      voiceLeveler: { node: {} as GainNode, update: vi.fn(), disconnect: vi.fn() },
+      sourceNode: { disconnect: vi.fn() } as unknown as MediaStreamAudioSourceNode }
+    const internal = transport as unknown as { microphoneCapture: unknown; restartMicrophone: ReturnType<typeof vi.fn>; handleDenoiserRuntimeFailure(value: unknown): void }
+    internal.microphoneCapture = capture; internal.restartMicrophone = vi.fn(async () => {})
+    internal.handleDenoiserRuntimeFailure(capture); internal.handleDenoiserRuntimeFailure(capture)
+    await Promise.resolve()
+    expect(applyConstraints).toHaveBeenCalledOnce()
+    expect(applyConstraints).toHaveBeenCalledWith(expect.objectContaining({ echoCancellation: true, noiseSuppression: true, autoGainControl: false }))
+    expect(internal.restartMicrophone).not.toHaveBeenCalled()
+    expect(capture.sourceNode.disconnect).not.toHaveBeenCalled()
+    expect(onNoiseSuppressor).toHaveBeenCalledOnce()
+  })
+
+  it('uses the prepared native delay if the renderer stops, and cleans up the reserve and statistics', () => {
+    const transport = new TarnMediaTransport(session, createOptions({ audioProcessing: { ...processing, noiseSuppression: 'smartnet' } }))
+    const unsubscribe = vi.fn(), connect = vi.fn(), disconnect = vi.fn()
+    const capture = { ...fakeCapture(), connected: true, denoiserMode: 'smartnet' as const, noiseSuppressor: true,
+      rawTrack: { applyConstraints: vi.fn(async () => {}), stop: vi.fn() } as unknown as MediaStreamTrack,
+      denoiser: { disconnect } as unknown as AudioWorkletNode, denoiserBypass: () => false,
+      fallbackDelay: { delayTime: { value: 0 }, disconnect: vi.fn() } as unknown as DelayNode,
+      fallbackGain: { context: { currentTime: 5 }, gain: { setValueAtTime: vi.fn(), linearRampToValueAtTime: vi.fn() }, connect, disconnect: vi.fn() } as unknown as GainNode,
+      denoiserOnStats: (listener: (value: { playbackDelaySamples: number }) => void) => { listener({ playbackDelaySamples: 1072 }); return unsubscribe } }
+    const internal = transport as unknown as { setActiveMicrophoneCapture(value: unknown): void; handleDenoiserRuntimeFailure(value: unknown): void; disposeCapturedMicrophone(value: unknown): void }
+    internal.setActiveMicrophoneCapture(capture)
+    expect(capture.fallbackDelay.delayTime.value).toBeCloseTo(1072 / 48000, 8)
+    internal.handleDenoiserRuntimeFailure(capture)
+    expect(capture.fallbackGain.gain.linearRampToValueAtTime).toHaveBeenCalledWith(1, 5.003)
+    expect(disconnect).toHaveBeenCalledOnce()
+    internal.disposeCapturedMicrophone(capture)
+    expect(unsubscribe).toHaveBeenCalledOnce()
+    expect(capture.fallbackDelay.disconnect).toHaveBeenCalledOnce()
+    expect(capture.fallbackGain.disconnect).toHaveBeenCalledOnce()
+  })
+
+  it.each([true, false])('recaptures after rejected device constraints only if the failed capture is still current: %s', async (current) => {
+    const pending = deferred<void>()
+    const applyConstraints = vi.fn(async () => {
+      await pending.promise
+      throw new DOMException('Unsupported microphone setting', 'OverconstrainedError')
+    })
+    const transport = new TarnMediaTransport(session, createOptions({ audioProcessing: { ...processing, noiseSuppression: 'smartnet' } }))
+    const capture = { ...fakeCapture(), denoiserMode: 'smartnet' as const, noiseSuppressor: true,
+      rawTrack: { applyConstraints } as unknown as MediaStreamTrack, denoiserBypass: () => true }
+    const internal = transport as unknown as { microphoneCapture: unknown; restartMicrophone: ReturnType<typeof vi.fn>; handleDenoiserRuntimeFailure(value: unknown): void }
+    internal.microphoneCapture = capture; internal.restartMicrophone = vi.fn(async () => {})
+    internal.handleDenoiserRuntimeFailure(capture)
+    expect(internal.restartMicrophone).not.toHaveBeenCalled()
+    if (!current) internal.microphoneCapture = fakeCapture()
+    pending.resolve()
+    await applyConstraints.mock.results[0].value.catch(() => {})
+    expect(internal.restartMicrophone).toHaveBeenCalledTimes(current ? 1 : 0)
+  })
+
+  it('observes AGC before manual gain and reports the actual output through float data', () => {
+    const transport = new TarnMediaTransport(session, createOptions({ micGain: 50 }))
+    const analyser = (value: number) => ({ fftSize: 512, getFloatTimeDomainData: (a: Float32Array) => a.fill(value) }) as unknown as AnalyserNode
+    const update = vi.fn(), comfort = vi.fn(), out = analyser(.006)
+    const capture = { ...fakeCapture(), preGainAnalyser: analyser(.035), comfortNoise: { update: comfort } }
+    const internal = transport as unknown as { microphoneCapture: unknown; micAnalyser: AnalyserNode; micVoiceLeveler: unknown; collectLocalLevel(): void; lastLocalLevel: number }
+    internal.microphoneCapture = capture; internal.micAnalyser = out; internal.micVoiceLeveler = { update }
+    internal.collectLocalLevel()
+    expect(internal.lastLocalLevel).toBeCloseTo(.006, 8)
+    expect(update.mock.calls[0][3]).toBeCloseTo(.035, 8)
+    expect(update.mock.calls[0][1]).toBe(50)
+    expect(comfort.mock.calls[0][0]).toBeCloseTo(.035, 8)
+  })
+  it.each(['smartnet', 'deep'] as const)('один раз открывает браузерный fallback для %s и честно обновляет состояние', (mode) => {
     const onNoiseSuppressor = vi.fn()
     const transport = new TarnMediaTransport(session, createOptions({
-      audioProcessing: { ...processing, noiseSuppression: 'smartnet' },
+      audioProcessing: { ...processing, noiseSuppression: mode },
       onNoiseSuppressor,
     }))
     const capture = fakeCapture()
     capture.noiseSuppressor = true
+    capture.denoiserMode = mode
     const internal = transport as unknown as {
       microphoneCapture: ReturnType<typeof fakeCapture>
       smartnetRuntimeDisabled: boolean
+      deepRuntimeDisabled: boolean
       restartMicrophone: ReturnType<typeof vi.fn>
       handleDenoiserRuntimeFailure: (value: ReturnType<typeof fakeCapture>) => void
     }
@@ -185,11 +486,52 @@ describe('TarnMediaTransport: откат «Умного» при сбое в р�
     internal.handleDenoiserRuntimeFailure(capture)
     internal.handleDenoiserRuntimeFailure(capture)
 
-    expect(internal.smartnetRuntimeDisabled).toBe(true)
+    expect(mode === 'smartnet' ? internal.smartnetRuntimeDisabled : internal.deepRuntimeDisabled).toBe(true)
     expect(capture.noiseSuppressor).toBe(false)
     expect(onNoiseSuppressor).toHaveBeenCalledOnce()
     expect(onNoiseSuppressor).toHaveBeenCalledWith(false)
     expect(internal.restartMicrophone).toHaveBeenCalledOnce()
+  })
+
+  it('attributes a late failure to the active capture when another mode is already requested', () => {
+    const transport = new TarnMediaTransport(session, createOptions({ audioProcessing: { ...processing, noiseSuppression: 'smartnet' } }))
+    const capture = fakeCapture()
+    capture.denoiserMode = 'deep'
+    const internal = transport as unknown as {
+      microphoneCapture: ReturnType<typeof fakeCapture>
+      smartnetRuntimeDisabled: boolean
+      deepRuntimeDisabled: boolean
+      restartMicrophone: ReturnType<typeof vi.fn>
+      handleDenoiserRuntimeFailure: (value: ReturnType<typeof fakeCapture>) => void
+    }
+    internal.microphoneCapture = capture
+    internal.restartMicrophone = vi.fn(async () => {})
+    internal.handleDenoiserRuntimeFailure(capture)
+    expect(internal.deepRuntimeDisabled).toBe(true)
+    expect(internal.smartnetRuntimeDisabled).toBe(false)
+    expect(internal.restartMicrophone).toHaveBeenCalledWith(undefined, expect.objectContaining({ noiseSuppression: 'smartnet' }))
+  })
+})
+
+describe('TarnMediaTransport packet policy', () => {
+  it('keeps 20 ms on mobile and latches the saved desktop preference for the next connection', () => {
+    const getItem = vi.fn(() => null as string | null)
+    vi.stubGlobal('localStorage', { getItem })
+    const duration = (options: Partial<TarnMediaTransportOptions> = {}) =>
+      (new TarnMediaTransport(session, createOptions(options)) as unknown as { voicePacketDuration: number }).voicePacketDuration
+    try {
+      expect(duration()).toBe(20)
+      getItem.mockReturnValue('10')
+      const current = new TarnMediaTransport(session, createOptions()) as unknown as { voicePacketDuration: number }
+      expect(current.voicePacketDuration).toBe(10)
+      getItem.mockReturnValue('20')
+      expect(current.voicePacketDuration).toBe(10)
+      expect(duration()).toBe(20)
+      expect(duration({ voicePacketDuration: 10 })).toBe(10)
+      expect(duration({ androidAudioPath: true, voicePacketDuration: 10 })).toBe(20)
+      getItem.mockReturnValue('10')
+      expect(duration({ androidAudioPath: true })).toBe(20)
+    } finally { vi.unstubAllGlobals() }
   })
 })
 
@@ -496,5 +838,115 @@ describe('звук демонстрации экрана', () => {
     await expect(starting).rejects.toMatchObject({ name: 'AbortError' })
     expect(getDisplayMedia).toHaveBeenCalledTimes(1)
     vi.unstubAllGlobals()
+  })
+})
+
+describe('TarnMediaTransport output routing', () => {
+  function outputTransport(setSinkId?: ReturnType<typeof vi.fn>) {
+    const param = () => ({ value: 0, cancelScheduledValues: vi.fn(), setTargetAtTime: vi.fn() })
+    const context = {
+      currentTime: 1,
+      ...(setSinkId ? { setSinkId } : {}),
+      createGain: vi.fn(() => ({ gain: param(), connect: vi.fn(), context })),
+      createDynamicsCompressor: vi.fn(() => ({
+        threshold: param(), knee: param(), ratio: param(), attack: param(), release: param(), connect: vi.fn(),
+      })),
+      destination: {},
+    }
+    const volume = { value: 1.8 }
+    const transport = new TarnMediaTransport(session, createOptions({
+      speakerId: 'headphones-one', getParticipantVolume: () => volume.value,
+    }))
+    const entry = {
+      participantId: 'friend', element: { muted: false, volume: 1, setSinkId: vi.fn(async () => {}) },
+      analyser: { connect: vi.fn() }, gain: { gain: param(), context }, boosted: true,
+      boostTarget: 1.8, boostFloor: 0,
+    }
+    const internal = transport as unknown as {
+      audioContext: typeof context;
+      participants: Map<string, { username: string }>;
+      remoteAudioTracks: Map<string, typeof entry>;
+      contextOutputDevice: string | null;
+      clearTimers: () => void;
+      startBoostGate: ReturnType<typeof vi.fn>;
+    }
+    internal.audioContext = context
+    internal.participants.set('friend', { username: 'friend' })
+    internal.remoteAudioTracks.set('one', entry)
+    internal.contextOutputDevice = 'headphones-one'
+    internal.startBoostGate = vi.fn()
+    return { transport, internal, entry, context, volume }
+  }
+
+  it('keeps the amplified branch silent until the new headphones are selected', async () => {
+    const pending = deferred<void>()
+    const sink = vi.fn(() => pending.promise)
+    const { transport, internal, entry } = outputTransport(sink)
+    try {
+      const switching = transport.switchDevices(undefined, 'headphones-two')
+      await vi.waitFor(() => expect(sink).toHaveBeenCalledWith('headphones-two'))
+      expect(entry.gain.gain.value).toBe(0)
+      expect(entry.gain.gain.cancelScheduledValues).toHaveBeenCalled()
+      expect(entry.boosted).toBe(false)
+      expect(entry.element.muted).toBe(false)
+      expect(entry.element.setSinkId).toHaveBeenCalledWith('headphones-two')
+      pending.resolve()
+      await switching
+      expect(entry.boosted).toBe(true)
+      expect(entry.element.muted).toBe(true)
+    } finally { internal.clearTimers() }
+  })
+
+  it('routes both output paths back to the system default', async () => {
+    const sink = vi.fn(async () => {})
+    const { transport, internal, entry } = outputTransport(sink)
+    try {
+      await transport.switchDevices(undefined, '')
+      expect(sink).toHaveBeenCalledWith('')
+      expect(entry.element.setSinkId).toHaveBeenCalledWith('')
+      expect(entry.boosted).toBe(true)
+    } finally { internal.clearTimers() }
+  })
+
+  it('uses native playback when the selected output cannot be routed through Web Audio', async () => {
+    const { transport, internal, entry } = outputTransport()
+    try {
+      await transport.switchDevices(undefined, 'headphones-two')
+      expect(entry.boosted).toBe(false)
+      expect(entry.gain.gain.value).toBe(0)
+      expect(entry.element.muted).toBe(false)
+      expect(entry.element.volume).toBe(1)
+    } finally { internal.clearTimers() }
+  })
+
+  it('preserves native playback when the context rejects an output switch', async () => {
+    const sink = vi.fn(async () => { throw new Error('output unavailable') })
+    const { transport, internal, entry } = outputTransport(sink)
+    try {
+      await transport.switchDevices(undefined, 'headphones-two')
+      expect(sink).toHaveBeenCalledOnce()
+      expect(entry.boosted).toBe(false)
+      expect(entry.gain.gain.value).toBe(0)
+      expect(entry.element.muted).toBe(false)
+    } finally { internal.clearTimers() }
+  })
+
+  it('serializes overlapping output changes without reactivating a stale route', async () => {
+    const first = deferred<void>(), second = deferred<void>()
+    const sink = vi.fn().mockImplementationOnce(() => first.promise).mockImplementationOnce(() => second.promise)
+    const { transport, internal, entry } = outputTransport(sink)
+    try {
+      const one = transport.switchDevices(undefined, 'headphones-two')
+      await vi.waitFor(() => expect(sink).toHaveBeenCalledOnce())
+      const two = transport.switchDevices(undefined, 'headphones-three')
+      expect(sink).toHaveBeenCalledOnce()
+      first.resolve(); await one
+      await vi.waitFor(() => expect(sink).toHaveBeenCalledTimes(2))
+      expect(sink.mock.calls.map(args => args[0])).toEqual(['headphones-two', 'headphones-three'])
+      expect(entry.boosted).toBe(false)
+      second.resolve(); await two
+      expect(internal.contextOutputDevice).toBe('headphones-three')
+      expect(entry.boosted).toBe(true)
+    } finally { internal.clearTimers() }
   })
 })

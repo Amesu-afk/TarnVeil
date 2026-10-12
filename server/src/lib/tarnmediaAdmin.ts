@@ -48,6 +48,31 @@ async function sendControl(command: TarnMediaControlCommand, required = false): 
   }
 }
 
+let roomLimitCache: { key: string; until: number; value: Promise<number> } | undefined
+
+export function mediaRoomParticipantLimit(): Promise<number> {
+  const config = controlConfiguration()
+  const configured = Number(process.env.TARNMEDIA_MAX_PEERS_PER_ROOM ?? 25)
+  const fallback = Number.isInteger(configured) && configured >= 2 && configured <= 100 ? configured : 25
+  const key = `${config?.url ?? ''}:${config?.secret ?? ''}:${fallback}`
+  if (roomLimitCache?.key === key && roomLimitCache.until > Date.now()) return roomLimitCache.value
+  const value = (async () => {
+    if (!config) return fallback
+    try {
+      const response = await fetch(`${config.url}/v1/capabilities`, {
+        headers: { authorization: `Bearer ${config.secret}` },
+        signal: AbortSignal.timeout(1000),
+      })
+      if (!response.ok) return fallback
+      const data = await response.json() as { maxPeersPerRoom?: number }
+      const limit = data.maxPeersPerRoom
+      return typeof limit === 'number' && Number.isInteger(limit) && limit >= 2 && limit <= 100 ? limit : fallback
+    } catch { return fallback }
+  })()
+  roomLimitCache = { key, until: Date.now() + 10000, value }
+  return value
+}
+
 export async function deleteTarnMediaRoom(room: string): Promise<void> {
   await sendControl({ action: 'closeRoom', room, revokedBeforeMs: Date.now() })
 }

@@ -62,12 +62,12 @@ registerHooks({
 function parseArgs(argv) {
   const positional = []
   let model = null
-  // Отключение взгляда маски вперёд нужно ровно для одного: сравнить тракт со
-  // ступенью и без неё на одном файле. Боевой тракт держит её всегда, поэтому
-  // рендер сайта этот флаг не передаёт.
-  let maskLookahead = true
+  // По умолчанию повторяем Worker: он синтезирует выход модели напрямую.
+  // Заимствование маски осталось отдельным экспериментом, добавляющим 5 мс.
+  let maskLookahead = false
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--model') model = argv[++i]
+    else if (argv[i] === '--mask-lookahead') maskLookahead = true
     else if (argv[i] === '--no-mask-lookahead') maskLookahead = false
     else positional.push(argv[i])
   }

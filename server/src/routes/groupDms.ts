@@ -8,6 +8,9 @@ import { groupDmMessageInclude, groupDmMessageOutput } from '../lib/groupDmMessa
 import { userCardSelect } from '../lib/userSelect'
 import { anyBlockBetween, blockedIdsFor } from '../lib/blocks'
 
+class GroupMembershipError extends Error {
+  constructor(readonly status: number, message: string) { super(message) }
+}
 
 async function isGroupMember(groupId: string, userId: string) {
   return prisma.groupDmMember.findUnique({
@@ -240,52 +243,48 @@ export async function groupDmRoutes(app: FastifyInstance) {
     const { groupId } = request.params as { groupId: string }
     const { memberIds } = (request.body ?? {}) as { memberIds: string[] }
     
-    const group = await prisma.groupDm.findUnique({
-      where: { id: groupId },
-      include: { members: true }
-    })
-    if (!group) return reply.code(404).send({ error: 'Группа не найдена' })
-    if (group.ownerId !== user.userId) return reply.code(403).send({ error: 'Только владелец может добавлять участников' })
-    
-    const existing = new Set(group.members.map(m => m.userId))
-    const toAdd = Array.from(new Set(memberIds)).filter(id => typeof id === 'string' && !existing.has(id))
-    if (group.members.length + toAdd.length > 10) return reply.code(400).send({ error: 'Максимум 10 участников в группе' })
+    let result
+    try {
+      result = await prisma.$transaction(async (tx) => {
+        // Сериализуем добавления в одну группу и заново читаем состав под блокировкой.
+        await tx.$queryRaw`SELECT "id" FROM "GroupDm" WHERE "id" = ${groupId} FOR UPDATE`
+        const group = await tx.groupDm.findUnique({ where: { id: groupId }, include: { members: true } })
+        if (!group) throw new GroupMembershipError(404, 'Группа не найдена')
+        if (group.ownerId !== user.userId) throw new GroupMembershipError(403, 'Только владелец может добавлять участников')
+        const existing = new Set(group.members.map(m => m.userId))
+        const toAdd = Array.from(new Set(memberIds)).filter(id => typeof id === 'string' && !existing.has(id))
+        if (group.members.length + toAdd.length > 10) throw new GroupMembershipError(400, 'Максимум 10 участников в группе')
 
-    if (toAdd.length > 0) {
-      // Та же проверка, что и при создании группы (см. POST /group-dms) — добавить можно
-      // только друзей. Заодно отсеивает несуществующие id: у них не найдётся ни одной дружбы.
-      const friendships = await prisma.friendship.count({
-        where: {
-          status: 'accepted',
-          OR: toAdd.flatMap((friendId) => [
-            { requesterId: user.userId, addresseeId: friendId },
-            { requesterId: friendId, addresseeId: user.userId }
-          ])
+        if (toAdd.length > 0) {
+          const friendships = await tx.friendship.count({
+            where: {
+              status: 'accepted',
+              OR: toAdd.flatMap((friendId) => [
+                { requesterId: user.userId, addresseeId: friendId },
+                { requesterId: friendId, addresseeId: user.userId }
+              ])
+            }
+          })
+          if (friendships !== toAdd.length) throw new GroupMembershipError(403, 'В группу можно добавить только друзей')
+          const members = group.members.map((m) => m.userId)
+          if (await anyBlockBetween([...members, ...toAdd], [...members, ...toAdd]))
+            throw new GroupMembershipError(403, 'В группе есть участник, с которым он в блокировке')
+          await tx.groupDmMember.createMany({ data: toAdd.map(id => ({ groupId, userId: id })) })
         }
+        const updatedGroup = await tx.groupDm.update({
+          where: { id: groupId },
+          data: toAdd.length > 0 ? { updatedAt: new Date() } : {},
+          include: {
+            members: { orderBy: { joinedAt: 'asc' }, include: { user: { select: userCardSelect } } }
+          }
+        })
+        return { updatedGroup, changed: toAdd.length > 0 }
       })
-      if (friendships !== toAdd.length) return reply.code(403).send({ error: 'В группу можно добавить только друзей' })
-      // Добавить в группу того, кого кто-то из участников заблокировал (или кто
-      // заблокировал их), значит посадить обоих в комнату, где каждый видит пустоту
-      // вместо собеседника, — блокировка перестала бы что-либо значить.
-      const members = group.members.map((m) => m.userId)
-      if (await anyBlockBetween([...members, ...toAdd], [...members, ...toAdd]))
-        return reply.code(403).send({ error: 'В группе есть участник, с которым он в блокировке' })
-
-      await prisma.groupDmMember.createMany({
-        data: toAdd.map(id => ({ groupId, userId: id }))
-      })
+    } catch (error) {
+      if (error instanceof GroupMembershipError) return reply.code(error.status).send({ error: error.message })
+      throw error
     }
-
-    // Возвращаем и рассылаем готовый снимок состава. Текущий клиент применяет его
-    // без ожидания повторного запроса, а остальные вкладки/устройства получают
-    // то же обновление через персональную socket-комнату.
-    const updatedGroup = await prisma.groupDm.update({
-      where: { id: groupId },
-      data: toAdd.length > 0 ? { updatedAt: new Date() } : {},
-      include: {
-        members: { orderBy: { joinedAt: 'asc' }, include: { user: { select: userCardSelect } } }
-      }
-    })
+    const { updatedGroup, changed } = result
     const realtimeGroup = {
       id: updatedGroup.id,
       name: updatedGroup.name,
@@ -295,7 +294,7 @@ export async function groupDmRoutes(app: FastifyInstance) {
       updatedAt: updatedGroup.updatedAt,
       members: updatedGroup.members.map((member) => member.user)
     }
-    if (toAdd.length > 0) {
+    if (changed) {
       for (const member of updatedGroup.members) {
         emitToUser(member.userId, 'group_dm_update', { groupId, group: realtimeGroup })
       }

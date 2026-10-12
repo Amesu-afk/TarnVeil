@@ -8,7 +8,7 @@ import MobileHeader from '../../shell/MobileHeader'
 import ThemePicker from '../../shell/ThemePicker'
 import { Capacitor } from '@capacitor/core'
 import { NotificationsList, useNotifCount } from '../../shell/Notifications'
-import SettingsModal from '../../shell/SettingsModal'
+import { useSettingsModal } from '../../shell/SettingsModalProvider'
 import { api, fileUrl } from '../../lib/net/api'
 import { cx } from '../../lib/ui'
 import { formatAgo, formatEventWhen, plural, convoTime } from '../../lib/format'
@@ -63,7 +63,7 @@ export default function MobileHome() {
   const nextEvent = events[0]
   const [calOpen, setCalOpen] = useState(false)
   const [notifOpen, setNotifOpen] = useState(false)
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const { openSettings, settingsModal } = useSettingsModal()
   const [profile, setProfile] = useState<PersonUser | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchQ, setSearchQ] = useState('')
@@ -138,7 +138,7 @@ export default function MobileHome() {
         <Icon name="bell" size={20} />
         {notifCount > 0 && <span className="notif-badge">{notifCount > 99 ? '99+' : notifCount}</span>}
       </button>
-      <button className="m-avatar-btn" aria-label="Настройки" onClick={() => setSettingsOpen(true)}>
+      <button className="m-avatar-btn" aria-label="Настройки" onClick={() => openSettings()}>
         <Avatar name={meName} url={user.avatarUrl} size={38} online />
       </button>
     </>
@@ -322,7 +322,7 @@ export default function MobileHome() {
         <span>Все события</span>
       </button>
 
-      {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}
+      {settingsModal}
 
       {profile && (
         <Modal title="Профиль" onClose={() => setProfile(null)}>

@@ -61,9 +61,17 @@ export async function buildApp() {
   // Логи только warn+ (не пишем каждый запрос на диск — на медленном диске это лишняя нагрузка).
   // trustProxy: за обратным прокси (Caddy) реальный IP клиента приходит в X-Forwarded-For.
   // Без него rate-limit видел бы всех как 127.0.0.1 (один общий лимит на всех пользователей).
-  // Ровно 1 доверенный хоп (Caddy): с true клиент мог бы прислать свой X-Forwarded-For и
-  // выдавать себя за произвольные IP, размазывая rate-limit по чужим ключам.
-  const fastify = Fastify({ logger: { level: 'warn' }, trustProxy: 1 })
+  // Доверяем адресам локального Caddy, а не числу хопов или произвольному клиенту.
+  const fastify = Fastify({ logger: { level: 'warn' }, trustProxy: ['127.0.0.1', '::1'] })
+  fastify.setErrorHandler((error, request, reply) => {
+    const status = typeof error === 'object' && error !== null && 'statusCode' in error && typeof error.statusCode === 'number'
+      ? error.statusCode : 500
+    if (status === 429 && typeof error === 'object' && error !== null && 'code' in error && error.code === 'rate_limited') {
+      return reply.code(429).send(error)
+    }
+    if (status >= 500) request.log.error({ err: error }, 'Request failed')
+    return reply.code(status).send({ error: status >= 500 ? 'Внутренняя ошибка сервера' : 'Некорректный запрос' })
+  })
 
   // Security-заголовки (X-Frame-Options против кликджекинга, nosniff, Referrer-Policy и пр.).
   // CORP отключаем намеренно: =same-origin сломал бы загрузку картинок/файлов из

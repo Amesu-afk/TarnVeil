@@ -1,8 +1,10 @@
-import { createElement, useState, useEffect, type ReactNode } from 'react'
-import { api } from './net/api'
+import { createElement, type ReactNode } from 'react'
 import { emojiRegex, isEmojiOnly } from './emoji'
 import EmojiImg from '../components/EmojiImg'
 import ChatImage from '../components/ui/ChatImage'
+import LinkPreview from '../components/chat/LinkPreview'
+
+export { default as LinkPreview } from '../components/chat/LinkPreview'
 
 // Предикат «сообщение целиком из эмодзи» переиспользуют страницы чатов,
 // чтобы рендерить такое сообщение без пузыря — рядом с isGifOnly.
@@ -213,46 +215,6 @@ export function renderPreview(text: string, keyPrefix = 'pv'): ReactNode[] {
     return [sticker ? 'Стикер' : 'GIF']
   }
   return withEmoji(text, keyPrefix)
-}
-
-export function LinkPreview({ url, token }: { url: string; token?: string | null }) {
-  const [meta, setMeta] = useState<{ title?: string; description?: string; image?: string; site?: string } | null>(null)
-  const [loading, setLoading] = useState(true)
-
-  useEffect(() => {
-    if (!token) {
-      setMeta(null)
-      setLoading(false)
-      return
-    }
-    setMeta(null)
-    setLoading(true)
-    let active = true
-    api.getLinkPreview(url, token)
-      .then((d) => {
-        if (active) {
-          setMeta(d)
-          setLoading(false)
-        }
-      })
-      .catch(() => {
-        if (active) setLoading(false)
-      })
-    return () => {
-      active = false
-    }
-  }, [url, token])
-
-  if (loading || !meta || (!meta.title && !meta.description)) return null
-
-  return createElement('span', { className: 'lp-card' },
-    meta.image && createElement('img', { src: meta.image, alt: '', className: 'lp-image', loading: 'lazy', referrerPolicy: 'no-referrer' }),
-    createElement('span', { className: 'lp-content' },
-      meta.site && createElement('span', { className: 'lp-site' }, meta.site),
-      meta.title && createElement('a', { href: url, target: '_blank', rel: 'noreferrer noopener', className: 'lp-title' }, meta.title),
-      meta.description && createElement('span', { className: 'lp-desc' }, meta.description)
-    )
-  )
 }
 
 // Служебные куски текста сообщения: ссылки и упоминания. Вынесено в константу, потому что

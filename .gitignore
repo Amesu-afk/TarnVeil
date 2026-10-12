@@ -7,6 +7,9 @@ dist-electron/
 out/
 build/
 client/src-tauri/target/
+client/smartnet-native/target/
+client/smartnet-native-assets/
+server/smartnet/
 client/src-tauri/gen/schemas/
 *.tsbuildinfo
 
@@ -77,6 +80,7 @@ Thumbs.db
 # Временные папки и IDE
 tmp/
 output/
+.playwright-cli/
 .gradle-release-cache/
 .claude/
 .agents/

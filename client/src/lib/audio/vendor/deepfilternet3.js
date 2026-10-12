@@ -101,6 +101,32 @@ patchWorklet(
     "            const outputAvailable = this.getOutputAvailable();\n            if (!this.outputPrimed && outputAvailable >= frameLength * 2) this.outputPrimed = true;\n            if (this.outputPrimed && outputAvailable >= 128) {"
 );
 
+patchWorklet(
+    "            this.bypass = false;",
+    "            this.bypass = false;\n            this.frameTicks = 0;"
+);
+patchWorklet(
+    "        process(inputList, outputList) {\n            const sourceLimit",
+    "        process(inputList, outputList) {\n            if (++this.frameTicks >= 100) {\n                this.frameTicks = 0;\n                this.port.postMessage({ type: 'frame' });\n            }\n            const sourceLimit"
+);
+patchWorklet(
+    "                const processed = df_process_frame(this.dfModel.handle, this.tempFrame);",
+    `                let processed;
+                try {
+                    processed = df_process_frame(this.dfModel.handle, this.tempFrame);
+                    if (processed.length !== frameLength || !processed.every(Number.isFinite)) {
+                        throw new Error('Invalid DeepFilter output');
+                    }
+                } catch (error) {
+                    this.bypass = true;
+                    this.port.postMessage({ type: 'runtime-failure' });
+                    for (let inputNum = 0; inputNum < sourceLimit; inputNum++) {
+                        for (const channel of outputList[inputNum]) channel.set(input);
+                    }
+                    return true;
+                }`
+);
+
 class DeepFilterNet3Core {
     constructor(config = {}) {
         this.assets = null;

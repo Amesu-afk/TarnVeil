@@ -1,4 +1,4 @@
-import { TarnMediaTransport, type TarnMediaSession } from '../src/lib/tarnMediaTransport'
+import { TarnMediaTransport, type TarnMediaSession } from '../src/lib/net/tarnMediaTransport'
 
 const params = new URLSearchParams(location.search)
 const token = params.get('token') ?? ''
@@ -81,7 +81,7 @@ connectButton.addEventListener('click', async () => {
 
     const session: TarnMediaSession = { backend: 'tarnmedia', token, url, protocolVersion: 1 }
     transport = new TarnMediaTransport(session, {
-      audioProcessing: { echoCancellation: true, noiseSuppression: 'browser', autoGainControl: true },
+      audioProcessing: { echoCancellation: true, noiseSuppression: 'browser', autoGainControl: true, ownVoiceOnly: false, clickSuppression: false },
       webAudioMix: false,
       audioContainer,
       getParticipantVolume: () => 1,

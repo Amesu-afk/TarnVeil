@@ -92,7 +92,7 @@ mod dpapi {
 #[cfg(not(windows))]
 mod dpapi {
     // Проект собирается только под Windows; на других ОС честно отказываем —
-    // e2ee.ts в этом случае откатится на хранение ключа без шифрования (как в вебе).
+    // e2ee.ts в этом случае откажется сохранять ключ без защиты.
     pub fn protect(_plain: &[u8]) -> Result<Vec<u8>, String> {
         Err("DPAPI доступен только на Windows".to_string())
     }

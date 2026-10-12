@@ -1,4 +1,17 @@
+/* global window */
 const { contextBridge, ipcRenderer } = require('electron')
+
+contextBridge.exposeInMainWorld('electronSmartNet', {
+  requestPort: id => ipcRenderer.send('smartnet-native-open', id),
+  close: id => ipcRenderer.send('smartnet-native-close', id)
+})
+ipcRenderer.on('smartnet-native-port', (event, { id }) => {
+  if (event.ports.length !== 1) return
+  window.postMessage({ type: 'tarnveil-smartnet-native-bootstrap', id, available: true }, '*', event.ports)
+})
+ipcRenderer.on('smartnet-native-unavailable', (_event, id) => {
+  window.postMessage({ type: 'tarnveil-smartnet-native-bootstrap', id, available: false }, '*')
+})
 
 contextBridge.exposeInMainWorld('electronSafeStorage', {
   encrypt: (text) => ipcRenderer.invoke('safe-encrypt', text),

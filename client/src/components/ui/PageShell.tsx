@@ -39,6 +39,7 @@ export default function PageShell({
             className="page-right-toggle"
             onClick={() => setRightOpen(!rightOpen)}
             aria-label={rightOpen ? 'Скрыть панель' : 'Показать панель'}
+            aria-expanded={rightOpen}
           >
             <Icon name={rightOpen ? 'close' : 'menu'} size={20} />
           </button>

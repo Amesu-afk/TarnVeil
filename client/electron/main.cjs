@@ -1,12 +1,24 @@
 // Главный процесс Electron — создаёт окно приложения.
 // Это обычный Node-процесс (CommonJS), поэтому файл с расширением .cjs.
-const { app, BrowserWindow, session, shell, ipcMain, safeStorage, desktopCapturer, screen } = require('electron')
+const { app, BrowserWindow, session, shell, ipcMain, safeStorage, desktopCapturer, screen, MessageChannelMain, utilityProcess } = require('electron')
 const crypto = require('crypto')
 const https = require('https')
 const path = require('path')
 const fs = require('fs')
 const { verifyTauriSignature } = require('./minisign.cjs')
 const { safeEncrypt, safeDecrypt } = require('./safeStorage.cjs')
+const { registerSmartNetNative } = require('./smartnetNative.cjs')
+const { fileURLToPath } = require('node:url')
+
+registerSmartNetNative({ app, ipcMain, MessageChannelMain, utilityProcess,
+  assets: app.isPackaged ? path.join(process.resourcesPath, 'smartnet-native') : path.join(__dirname, '..', 'smartnet-native-assets'),
+  trusted: event => {
+    if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame) return false
+    const url=event.senderFrame.url
+    if (!app.isPackaged && url.startsWith('http://127.0.0.1:5173/')) return true
+    try { return url.startsWith('file:') && fileURLToPath(url) === path.join(__dirname, '..', 'dist', 'index.html') } catch { return false }
+  }
+})
 
 const NOISE_DATASET_ROOT = 'E:\\TarnVeil_GTCRN_Training\\smartnet\\real-noise'
 const NOISE_DATASET_CATEGORIES = new Set(['mouse', 'keyboard', 'breath', 'room'])
@@ -261,6 +273,8 @@ function createWindow() {
     backgroundColor: '#313338',
     title: 'TarnVeil',
     webPreferences: {
+      // Keep audio workers scheduled when a call window is hidden or covered.
+      backgroundThrottling: false,
       // Безопасные настройки по умолчанию:
       contextIsolation: true,
       nodeIntegration: false,

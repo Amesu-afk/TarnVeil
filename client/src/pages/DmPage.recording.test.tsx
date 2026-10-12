@@ -157,6 +157,28 @@ afterEach(() => {
   else Reflect.deleteProperty(navigator, 'mediaDevices')
 })
 
+describe('DM screenshot paste', () => {
+  it.each(['items', 'files'])('keeps a screenshot from clipboard %s as a pending attachment and preserves the draft', async (source) => {
+    await draw()
+    const screenshot = new File(['screenshot'], 'image.png', { type: 'image/png' })
+    const textarea = screen.getByPlaceholderText('Сообщение…') as HTMLTextAreaElement
+    fireEvent.change(textarea, { target: { value: 'Подпись к скриншоту' } })
+
+    fireEvent.paste(textarea, {
+      clipboardData: {
+        files: source === 'files' ? [screenshot] : [],
+        items: source === 'items' ? [{ kind: 'file', type: 'image/png', getAsFile: () => screenshot }] : [],
+      },
+    })
+    await advance()
+
+    expect(controls.uploadFile).toHaveBeenCalledExactlyOnceWith(screenshot, 'test-token')
+    expect(screen.getByRole('button', { name: 'Убрать image.png' })).toBeTruthy()
+    expect(textarea.value).toBe('Подпись к скриншоту')
+    expect(controls.sendDm).not.toHaveBeenCalled()
+  })
+})
+
 describe('mobile DM recordings', () => {
   it.each(['voice', 'video'])('preserves composer focus through %s hold, lock and manual sending', async (mode) => {
     await draw()

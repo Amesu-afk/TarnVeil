@@ -705,7 +705,11 @@ export const api = {
     data: { title: string; content?: string; tags?: string[] },
     token: string
   ) => request(`/servers/${serverId}/discussions`, { method: 'POST', body: JSON.stringify(data) }, token),
-  getDiscussion: (id: string, token: string) => request(`/discussions/${id}`, {}, token),
+  getDiscussion: (id: string, token: string, page?: { limit: number; after?: string; before?: string; start?: string; latest?: boolean }) => {
+    const query = new URLSearchParams()
+    if (page) for (const [key, value] of Object.entries(page)) if (value !== undefined) query.set(key, String(value))
+    return request(`/discussions/${id}${query.size ? `?${query}` : ''}`, {}, token)
+  },
   addPost: (
     discussionId: string,
     data: { content: string; parentId?: string; attachment?: { url: string; name: string; type: string; size: number } },

@@ -1,9 +1,11 @@
 import { createClickSuppressorNode, installInputNoiseHints } from '../audio/clickSuppressor'
-import { createSmartNetNode } from '../audio/smartnet'
-import { createDeepFilterNode } from '../audio/deepFilterNet'
+import { createSmartNetNode, smartNetOptionsForAudioProcessing, type SmartNetStats } from '../audio/smartnet'
+import { readAnalyserRms } from '../audio/analyserRms'
+import { createDeepFilterNode, onDeepFilterFailure } from '../audio/deepFilterNet'
 import { createComfortNoise, type ComfortNoise } from '../audio/comfortNoise'
 import { createOwnVoiceGate, spectralBrightness, type OwnVoiceGate } from '../audio/ownVoiceGate'
 import { createVoiceLeveler, type VoiceLeveler } from '../audio/voiceLeveler'
+import { preferMicrophonePacketDuration, readVoicePacketDuration, type VoicePacketDuration } from './voicePacketDuration'
 import {
   asError,
   audioLevelFromStats,
@@ -96,6 +98,9 @@ export interface TarnMediaTransportOptions {
   transmitMode?: TarnMediaTransmitMode
   vadThreshold?: number
   webAudioMix: boolean
+  // Desktop can trade more RTP packets for less encoder buffering. Android
+  // retains its existing packet duration until physical-device validation.
+  voicePacketDuration?: VoicePacketDuration
   // Android (и WebView, и мобильный браузер) требует прямых media-дорожек: любая
   // параллельная ветка Web Audio там доигрывается вторым, задержанным голосом и
   // ломает эходав. Единственный путь вывода на этой платформе — <audio>.
@@ -266,9 +271,15 @@ interface CapturedMicrophone {
   track: MediaStreamTrack
   rawTrack: MediaStreamTrack
   denoiser: AudioWorkletNode | null
+  denoiserMode: AudioProcessingOptions['noiseSuppression']
   denoiserDispose: (() => void) | null
   denoiserOnFailure: ((listener: () => void) => () => void) | null
   denoiserFailureUnsubscribe: (() => void) | null
+  denoiserBypass?: () => boolean
+  denoiserOnStats?: (listener: (stats: SmartNetStats) => void) => () => void
+  denoiserStatsUnsubscribe?: (() => void) | null
+  denoiserFailureHandled?: boolean
+  externalFallbackActive?: boolean
   clickSuppressor: AudioWorkletNode | null
   clickSuppressorActive: boolean | null
   clickSuppressorBeforeDenoiser: boolean
@@ -278,6 +289,9 @@ interface CapturedMicrophone {
   voiceLeveler: VoiceLeveler | null
   limiter: DynamicsCompressorNode | null
   analyser: AnalyserNode | null
+  preGainAnalyser?: AnalyserNode | null
+  fallbackDelay?: DelayNode | null
+  fallbackGain?: GainNode | null
   destination: MediaStreamAudioDestinationNode | null
   noiseSuppressor: boolean | null
   ownVoiceGate: OwnVoiceGate | null
@@ -292,6 +306,8 @@ interface PreparedDenoiser {
   // иначе на каждый перезапуск микрофона в памяти оставался бы лишний рантайм onnx.
   dispose: (() => void) | null
   onFailure: ((listener: () => void) => () => void) | null
+  bypass?: () => boolean
+  onStats?: (listener: (stats: SmartNetStats) => void) => () => void
 }
 
 const CONNECT_TIMEOUT_MS = 15_000
@@ -358,6 +374,7 @@ export class BrowserMediaTrack implements AttachableMediaTrack {
 export class TarnMediaTransport {
   private readonly session: TarnMediaSession
   private readonly options: TarnMediaTransportOptions
+  private readonly voicePacketDuration: VoicePacketDuration
   private pc: RTCPeerConnection | null = null
   private ws: WebSocket | null = null
   private messageChain = Promise.resolve()
@@ -388,6 +405,7 @@ export class TarnMediaTransport {
   // pending. Every request gets a revision and runs through this queue so an
   // older result can never replace (or tear down) the newer capture.
   private microphoneRestartRevision = 0
+  private activeMicrophoneRevision = 0
   private microphoneRestartChain: Promise<void> = Promise.resolve()
   private microphoneRestartInFlight = false
 
@@ -415,6 +433,7 @@ export class TarnMediaTransport {
   // После runtime-сбоя модель больше не пробуем в этом звонке: новый захват поднимется
   // с браузерным шумодавом и не попадёт в цикл «сломался → перезапуск».
   private smartnetRuntimeDisabled = false
+  private deepRuntimeDisabled = false
 
   private localVideoTracks = new Map<TarnMediaVideoSource, BrowserMediaTrack>()
   private remoteVideoTracks = new Map<string, {
@@ -425,6 +444,11 @@ export class TarnMediaTransport {
     track: BrowserMediaTrack
   }>()
   private remoteAudioTracks = new Map<string, RemoteAudio>()
+  private contextOutputDevice: string | null = null
+  private contextOutputFailed: string | null = null
+  private contextOutputRevision = 0
+  private contextOutputRequest: { deviceId: string; promise: Promise<void> } | null = null
+  private contextOutputQueue: Promise<void> = Promise.resolve()
   private audioContext: AudioContext | null = null
   private deafened = false
 
@@ -456,6 +480,7 @@ export class TarnMediaTransport {
   constructor(session: TarnMediaSession, options: TarnMediaTransportOptions) {
     this.session = session
     this.options = options
+    this.voicePacketDuration = options.androidAudioPath ? 20 : options.voicePacketDuration ?? readVoicePacketDuration()
     this.micGain = options.micGain ?? 100
     this.transmitMode = options.androidAudioPath ? 'open' : options.transmitMode ?? 'open'
     this.vadThreshold = Math.max(0, Math.min(1, options.vadThreshold ?? 0.06))
@@ -467,6 +492,7 @@ export class TarnMediaTransport {
   }
 
   async connect(): Promise<void> {
+    if (this.closedByClient) throw new DOMException('Подключение TarnMedia отменено', 'AbortError')
     if (this.pc || this.ws) throw new Error('TarnMedia transport уже запущен')
     if (!this.session.token || !this.session.url) throw new Error('Сервер не выдал параметры подключения TarnMedia')
     if (this.session.protocolVersion !== 1) throw new Error(`Версия протокола TarnMedia ${this.session.protocolVersion} не поддерживается`)
@@ -474,8 +500,12 @@ export class TarnMediaTransport {
     try {
       await this.restartMicrophone(this.options.micId, this.options.audioProcessing)
     } catch (error) {
-      this.options.onMicError(asError(error, 'Не удалось получить доступ к микрофону'))
+      if (!this.closedByClient) this.options.onMicError(asError(error, 'Не удалось получить доступ к микрофону'))
     }
+
+    // Leaving while the denoiser or permission prompt is pending must not
+    // resurrect a closed transport with a new peer, socket and timeout.
+    if (this.closedByClient) throw new DOMException('Подключение TarnMedia отменено', 'AbortError')
 
     const pc = new RTCPeerConnection({ iceServers: this.session.iceServers ?? [] })
     this.pc = pc
@@ -520,7 +550,9 @@ export class TarnMediaTransport {
     ws.onclose = (event) => {
       if (this.closedByClient) return
       const detail = event.reason ? `: ${event.reason}` : ''
-      const error = new Error(`Соединение с TarnMedia закрыто${detail}`)
+      const error = new Error(event.reason === 'room participant limit reached'
+        ? 'Комната заполнена. Попробуйте войти позже.'
+        : `Соединение с TarnMedia закрыто${detail}`)
       this.rejectConnect(error)
       if (this.connected) this.notifyDisconnected(error)
     }
@@ -698,6 +730,9 @@ export class TarnMediaTransport {
     // fallback вызывает restart с тем же режимом и сохраняет блокировку до конца звонка.
     if (audioProcessing.noiseSuppression !== 'smartnet' || previousNoiseMode !== 'smartnet') {
       this.smartnetRuntimeDisabled = false
+    }
+    if (audioProcessing.noiseSuppression !== 'deep' || previousNoiseMode !== 'deep') {
+      this.deepRuntimeDisabled = false
     }
     // A caller may reuse and mutate its settings object. Keep the exact
     // request that was current at this point, not a live reference to it.
@@ -904,9 +939,14 @@ export class TarnMediaTransport {
     const micChanged = micId !== this.options.micId
     const cameraChanged = cameraId !== this.options.cameraId
     this.options.speakerId = speakerId
+    if (this.audioContext) this.ensureContextOutput(this.audioContext)
+    for (const entry of this.remoteAudioTracks.values()) {
+      this.applyOutputDevice(entry.element)
+      this.applyRemoteAudioVolume(entry)
+    }
+    await this.contextOutputRequest?.promise
     if (micChanged) await this.restartMicrophone(micId, this.options.audioProcessing)
     if (cameraChanged && this.cameraTrack) await this.setCameraEnabled(true, cameraId)
-    for (const entry of this.remoteAudioTracks.values()) this.applyOutputDevice(entry.element)
   }
 
   setDeafened(deafened: boolean) {
@@ -938,7 +978,7 @@ export class TarnMediaTransport {
     if (!isNeuralMode(mode) || this.options.androidAudioPath) {
       return { node: null, active: null, dispose: null, onFailure: null }
     }
-    if (mode === 'smartnet' && this.smartnetRuntimeDisabled) {
+    if ((mode === 'smartnet' && this.smartnetRuntimeDisabled) || (mode === 'deep' && this.deepRuntimeDisabled)) {
       return { node: null, active: false, dispose: null, onFailure: null }
     }
     const ctx = this.getAudioContext()
@@ -947,14 +987,16 @@ export class TarnMediaTransport {
     }
     if (mode === 'deep') {
       const node = await createDeepFilterNode(ctx)
-      return { node, active: !!node, dispose: null, onFailure: null }
+      return { node, active: !!node, dispose: null, onFailure: node ? (listener) => onDeepFilterFailure(node, listener) : null }
     }
-    const smartnet = await createSmartNetNode(ctx)
+    const smartnet = await createSmartNetNode(ctx, smartNetOptionsForAudioProcessing(processing))
     return {
       node: smartnet?.node ?? null,
       active: !!smartnet,
       dispose: smartnet?.dispose ?? null,
       onFailure: smartnet?.onFailure ?? null,
+      bypass: smartnet?.bypass,
+      onStats: smartnet?.onStats,
     }
   }
 
@@ -968,10 +1010,12 @@ export class TarnMediaTransport {
   }
 
   private async captureMicrophone(request: MicrophoneCaptureRequest): Promise<CapturedMicrophone> {
+    if (this.closedByClient) throw new DOMException('Подключение TarnMedia отменено', 'AbortError')
     // Порядок важен: сначала система встаёт в разговорный режим, потом создаём
     // дорожку. Иначе Android отдаёт микрофон без аппаратного эходава и динамик
     // возвращается в него эхом.
     await this.options.awaitCallAudioRoute?.().catch(() => {})
+    if (this.closedByClient) throw new DOMException('Подключение TarnMedia отменено', 'AbortError')
     // Нейросетевой шумодав поднимаем ДО захвата: только зная, что он реально завёлся,
     // можно погасить браузерный в constraints. Иначе при неподнявшемся wasm остались бы
     // вообще без шумоподавления. Узел от дорожки не зависит, так что порядок бесплатный.
@@ -979,18 +1023,35 @@ export class TarnMediaTransport {
     const denoiser = preparedDenoiser.node
     // Подавитель щелчков поднимаем там же и по той же причине: узел от дорожки не
     // зависит, а знать заранее, что он завёлся, полезно для честного состояния в UI.
-    const clickSuppressor = await this.prepareClickSuppressor(request.audioProcessing)
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: mediaConstraints(
-        request.micId,
-        request.audioProcessing,
-        this.options.androidAudioPath,
-        !!denoiser,
-      ),
-      video: false
-    })
+    let clickSuppressor: AudioWorkletNode | null = null
+    let stream: MediaStream
+    try {
+      if (this.closedByClient) throw new DOMException('Подключение TarnMedia отменено', 'AbortError')
+      clickSuppressor = await this.prepareClickSuppressor(request.audioProcessing)
+      if (this.closedByClient) throw new DOMException('Подключение TarnMedia отменено', 'AbortError')
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: mediaConstraints(
+          request.micId,
+          request.audioProcessing,
+          this.options.androidAudioPath,
+          !!denoiser,
+        ),
+        video: false
+      })
+      if (this.closedByClient) {
+        stream.getTracks().forEach(track => track.stop())
+        throw new DOMException('Подключение TarnMedia отменено', 'AbortError')
+      }
+    } catch (error) {
+      preparedDenoiser.dispose?.()
+      clickSuppressor?.disconnect()
+      throw error
+    }
     const raw = stream.getAudioTracks()[0]
     if (!raw) {
+      stream.getTracks().forEach((track) => track.stop())
+      preparedDenoiser.dispose?.()
+      clickSuppressor?.disconnect()
       throw new Error('Микрофон не выдал аудиодорожку')
     }
 
@@ -1020,6 +1081,7 @@ export class TarnMediaTransport {
         track: raw,
         rawTrack: raw,
         denoiser: null,
+        denoiserMode: request.audioProcessing.noiseSuppression,
         denoiserDispose: preparedDenoiser.dispose,
         denoiserOnFailure: preparedDenoiser.onFailure,
         denoiserFailureUnsubscribe: null,
@@ -1048,6 +1110,7 @@ export class TarnMediaTransport {
         track: raw,
         rawTrack: raw,
         denoiser: null,
+        denoiserMode: request.audioProcessing.noiseSuppression,
         denoiserDispose: preparedDenoiser.dispose,
         denoiserOnFailure: preparedDenoiser.onFailure,
         denoiserFailureUnsubscribe: null,
@@ -1092,6 +1155,15 @@ export class TarnMediaTransport {
       : null
     const analyser = ctx.createAnalyser()
     analyser.fftSize = 512
+    // Observe denoised speech before the leveler, manual gain and limiter.
+    const preGainAnalyser = denoiser ? ctx.createAnalyser() : null
+    if (preGainAnalyser) preGainAnalyser.fftSize = 512
+    // Keep a native delayed reserve warm for a stopped AudioWorklet processor.
+    // Its gain is zero throughout normal processing, so it adds no signal/latency.
+    const fallbackDelay = denoiser && request.audioProcessing.noiseSuppression === 'smartnet' ? ctx.createDelay(0.1) : null
+    const fallbackGain = fallbackDelay ? ctx.createGain() : null
+    if (fallbackDelay) { fallbackDelay.channelCount = 1; fallbackDelay.channelCountMode = 'explicit' }
+    if (fallbackGain) fallbackGain.gain.value = 0
     const dest = ctx.createMediaStreamDestination()
     // Гейт «только мой голос» — последним звеном, после анализатора: он должен слышать
     // сигнал ДО собственного приглушения, иначе закрылся бы навсегда.
@@ -1105,9 +1177,12 @@ export class TarnMediaTransport {
       track: dest.stream.getAudioTracks()[0],
       rawTrack: raw,
       denoiser,
+      denoiserMode: request.audioProcessing.noiseSuppression,
       denoiserDispose: preparedDenoiser.dispose,
       denoiserOnFailure: preparedDenoiser.onFailure,
       denoiserFailureUnsubscribe: null,
+      denoiserBypass: preparedDenoiser.bypass,
+      denoiserOnStats: preparedDenoiser.onStats,
       clickSuppressor,
       clickSuppressorActive: effectiveClickSuppression(
         request.audioProcessing.noiseSuppression,
@@ -1129,6 +1204,9 @@ export class TarnMediaTransport {
       voiceLeveler,
       limiter,
       analyser,
+      preGainAnalyser,
+      fallbackDelay,
+      fallbackGain,
       destination: dest,
       noiseSuppressor: preparedDenoiser.active,
       ownVoiceGate,
@@ -1139,6 +1217,8 @@ export class TarnMediaTransport {
       // None of these nodes is connected until the capture becomes current.
       // Stopping the raw track releases the device if graph construction fails.
       raw.stop()
+      preparedDenoiser.dispose?.()
+      clickSuppressor?.disconnect()
       throw error
     }
   }
@@ -1155,9 +1235,8 @@ export class TarnMediaTransport {
       return
     }
     if (capture.destination && capture.gainNode) {
-      // DeepFilterNet reuses its heavy WASM node. Clear buffered audio before a
-      // new capture owns it; the Smart path ignores this message because every one
-      // of its captures already gets a fresh node.
+      // Clear buffered audio before this capture begins. SmartNet also resets
+      // its source clock and tags the new generation to reject stale results.
       capture.denoiser?.port.postMessage({ type: 'RESET' })
       capture.clickSuppressor?.port.postMessage({ type: 'RESET' })
       // В strong/deep transient-детектор идёт первым: DeepFilterNet размывает фронт
@@ -1177,6 +1256,13 @@ export class TarnMediaTransport {
       }
       if (capture.clickSuppressor) {
         capture.inputNoiseHintsDispose = installInputNoiseHints(capture.clickSuppressor)
+      }
+      if (capture.preGainAnalyser) head.connect(capture.preGainAnalyser)
+      if (capture.fallbackDelay && capture.fallbackGain) {
+        source.connect(capture.fallbackDelay)
+        capture.fallbackDelay.connect(capture.fallbackGain)
+        capture.fallbackGain.connect(capture.voiceLeveler?.node ?? capture.gainNode)
+        if (capture.preGainAnalyser) capture.fallbackGain.connect(capture.preGainAnalyser)
       }
       if (capture.voiceLeveler) {
         head.connect(capture.voiceLeveler.node)
@@ -1221,6 +1307,10 @@ export class TarnMediaTransport {
     this.micAnalyser = capture.analyser
     this.micDestination = capture.destination
     this.micOwnVoiceGate = capture.ownVoiceGate
+    capture.denoiserStatsUnsubscribe = capture.denoiserOnStats?.(stats => {
+      if (!capture.fallbackDelay || !Number.isFinite(stats.playbackDelaySamples)) return
+      capture.fallbackDelay.delayTime.value = Math.max(0, Math.min(0.1, stats.playbackDelaySamples! / 48_000))
+    }) ?? null
     capture.denoiserFailureUnsubscribe = capture.denoiserOnFailure?.(
       () => this.handleDenoiserRuntimeFailure(capture),
     ) ?? null
@@ -1228,16 +1318,55 @@ export class TarnMediaTransport {
 
   private handleDenoiserRuntimeFailure(capture: CapturedMicrophone): void {
     if (this.microphoneCapture !== capture) return
-    const mode = this.options.audioProcessing.noiseSuppression
+    const failureRevision = this.microphoneRestartRevision
+    const replacementPending = this.microphoneRestartInFlight && this.activeMicrophoneRevision !== failureRevision
+    const mode = capture.denoiserMode
+    const internalBypass = mode === 'smartnet' && !!capture.denoiserBypass?.()
+    if (capture.denoiserFailureHandled && (internalBypass || capture.externalFallbackActive || !capture.fallbackDelay)) return
     if (mode === 'smartnet') {
-      if (this.smartnetRuntimeDisabled) return
-      this.smartnetRuntimeDisabled = true
+      if (!replacementPending) this.smartnetRuntimeDisabled = true
+    } else if (mode === 'deep') {
+      if (this.deepRuntimeDisabled && !replacementPending) return
+      if (!replacementPending) this.deepRuntimeDisabled = true
     } else return
-    capture.noiseSuppressor = false
-    this.options.onNoiseSuppressor?.(false)
-    // Worklet уже открыл passthrough. Перезахват нужен, чтобы вернуть системный
-    // noiseSuppression/AGC, которые были выключены перед работающей нейросетью.
-    void this.restartMicrophone(this.options.micId, this.options.audioProcessing)
+    if (!capture.denoiserFailureHandled) {
+      capture.denoiserFailureHandled = true
+      capture.noiseSuppressor = false
+      this.options.onNoiseSuppressor?.(false)
+    }
+    if (mode === 'smartnet' && (internalBypass || (capture.fallbackDelay && capture.fallbackGain))) {
+      if (!internalBypass && capture.fallbackGain) {
+        capture.externalFallbackActive = true
+        capture.denoiser?.disconnect()
+        const time = capture.fallbackGain.context.currentTime
+        capture.fallbackGain.gain.setValueAtTime(0, time)
+        capture.fallbackGain.gain.linearRampToValueAtTime(1, time + 0.003)
+      }
+      capture.comfortNoise?.stop()
+      capture.comfortNoise = null
+      // Restore browser NS on this capture, retaining the source clock/track.
+      // Keep browser AGC off when the post-denoise leveler already supplies it.
+      const constraints = mediaConstraints(undefined, this.options.audioProcessing, false, false)
+      if (capture.voiceLeveler) constraints.autoGainControl = false
+      void capture.rawTrack.applyConstraints(constraints).catch(() => {
+        if (this.microphoneCapture === capture && this.microphoneRestartRevision === failureRevision && !replacementPending) {
+          void this.restartMicrophone(this.options.micId, this.options.audioProcessing).catch(() => {})
+        }
+      })
+      return
+    }
+    // Bypass the failed node immediately, including a processorerror that has
+    // stopped rendering entirely. Recapture then restores browser NS and AGC.
+    if (capture.sourceNode && capture.gainNode) {
+      capture.sourceNode.disconnect()
+      capture.clickSuppressor?.disconnect()
+      capture.denoiser?.disconnect()
+      capture.sourceNode.connect(capture.voiceLeveler?.node ?? capture.gainNode)
+    }
+    // The outgoing graph can overrun while another neural mode is loading.
+    // Preserve its fallback, but do not invalidate or disable the user's
+    // newer capture request with that old graph's failure.
+    if (!replacementPending) void this.restartMicrophone(this.options.micId, this.options.audioProcessing).catch(() => {})
   }
 
   private clearActiveMicrophoneCapture(): void {
@@ -1261,6 +1390,8 @@ export class TarnMediaTransport {
     // owner that actually connected it is allowed to disconnect it.
     capture.denoiserFailureUnsubscribe?.()
     capture.denoiserFailureUnsubscribe = null
+    capture.denoiserStatsUnsubscribe?.()
+    capture.denoiserStatsUnsubscribe = null
     if (capture.connected) capture.denoiser?.disconnect()
     // «Умное» держит Worker с моделью — его гасим всегда, даже если узел так и не был
     // подключён: рантайм onnx уже поднят и сам не уйдёт.
@@ -1280,6 +1411,9 @@ export class TarnMediaTransport {
     capture.voiceLeveler?.disconnect()
     capture.limiter?.disconnect()
     capture.analyser?.disconnect()
+    capture.preGainAnalyser?.disconnect()
+    capture.fallbackDelay?.disconnect()
+    capture.fallbackGain?.disconnect()
     capture.ownVoiceGate?.disconnect()
     capture.destination?.disconnect()
     capture.connected = false
@@ -1324,6 +1458,7 @@ export class TarnMediaTransport {
     this.clearActiveMicrophoneCapture()
     if (previousCapture) this.disposeCapturedMicrophone(previousCapture)
     else previousTrack?.stop()
+    this.activeMicrophoneRevision = revision
     this.setActiveMicrophoneCapture(capture)
     try {
       this.connectCapturedMicrophone(capture)
@@ -1426,7 +1561,7 @@ export class TarnMediaTransport {
     const pc = this.pc
     if (!pc) throw new Error('PeerConnection TarnMedia не создан')
     if (offer.type !== 'offer' || !offer.sdp) throw new Error('TarnMedia прислал некорректный WebRTC offer')
-    await pc.setRemoteDescription(offer)
+    await pc.setRemoteDescription({ ...offer, sdp: preferMicrophonePacketDuration(offer.sdp, this.voicePacketDuration) })
     this.reconcileAssignedTracks()
     await this.initializePublishSlots()
     const answer = await pc.createAnswer()
@@ -1665,6 +1800,7 @@ export class TarnMediaTransport {
   }
 
   private getAudioContext(): AudioContext | null {
+    if (this.closedByClient) return null
     if (this.audioContext) return this.audioContext
     try {
       // 48 кГц ждёт весь граф микрофона, включая передискретизацию под модель.
@@ -1679,9 +1815,10 @@ export class TarnMediaTransport {
   // (мобильный путь) или браузер не дал узлов — тогда громкость остаётся в пределах
   // ста процентов, а не пропадает.
   private ensureBoostPath(entry: RemoteAudio): boolean {
-    if (entry.gain) return true
     const context = this.options.androidAudioPath ? null : this.getAudioContext()
     if (!context || !entry.analyser) return false
+    if (!this.ensureContextOutput(context)) return false
+    if (entry.gain) return true
     try {
       // Звук идёт прямо в выход контекста, а не возвращается в <audio> потоком из
       // MediaStreamDestination: тот путь на живом звонке молчал. Здесь же играет тот
@@ -1697,19 +1834,42 @@ export class TarnMediaTransport {
       limiter.connect(context.destination)
       entry.gain = gain
       entry.boostLimiter = limiter
-      // Пока усиления не просят, элемент выбирает устройство вывода сам. На время
-      // усиления выбор переезжает на контекст — там, где браузер это умеет.
-      void this.applyContextOutput(context)
       return true
     } catch {
       return false
     }
   }
 
-  private async applyContextOutput(context: AudioContext): Promise<void> {
+  // Keep the amplified branch silent until it reaches the selected output.
+  // Serialize sink changes: a slower earlier request must not undo a newer one.
+  private ensureContextOutput(context: AudioContext): boolean {
+    const deviceId = this.options.speakerId || ''
+    if (!this.contextOutputRequest && this.contextOutputDevice === deviceId) return true
+    if (this.contextOutputRequest?.deviceId === deviceId || this.contextOutputFailed === deviceId) return false
     const target = context as AudioContext & { setSinkId?: (id: string) => Promise<void> }
-    if (!this.options.speakerId || typeof target.setSinkId !== 'function') return
-    await target.setSinkId(this.options.speakerId).catch(() => {})
+    if (typeof target.setSinkId !== 'function') {
+      if (deviceId) return false
+      this.contextOutputDevice = ''
+      return true
+    }
+    const revision = ++this.contextOutputRevision
+    const promise = this.contextOutputQueue.then(async () => {
+      if (this.closedByClient || context !== this.audioContext || revision !== this.contextOutputRevision) return
+      try {
+        await target.setSinkId!(deviceId)
+        this.contextOutputDevice = deviceId
+        this.contextOutputFailed = null
+      } catch {
+        this.contextOutputDevice = null
+        this.contextOutputFailed = deviceId
+      }
+      if (this.closedByClient || context !== this.audioContext || revision !== this.contextOutputRevision) return
+      this.contextOutputRequest = null
+      for (const entry of this.remoteAudioTracks.values()) this.applyRemoteAudioVolume(entry)
+    })
+    this.contextOutputRequest = { deviceId, promise }
+    this.contextOutputQueue = promise
+    return false
   }
 
   // Усиление ведётся по голосу, а не по постоянному уровню: комфортный шум, который
@@ -1756,7 +1916,9 @@ export class TarnMediaTransport {
     // сломать звонок «заодно» этот код не может, потому что в него не заходит.
     const boost = entry.element !== null && wanted > 1 && this.ensureBoostPath(entry)
     entry.boosted = boost
-    const settings = remoteVolumeSettings(wanted, boost, this.deafened)
+    const mix = this.options.webAudioMix && entry.gain !== null && this.audioContext !== null
+      && this.ensureContextOutput(this.audioContext)
+    const settings = remoteVolumeSettings(wanted, boost || mix, this.deafened)
     if (entry.element) {
       // Во время усиления элемент замолкает, иначе звук шёл бы двумя путями сразу.
       entry.element.muted = settings.elementMuted
@@ -1767,15 +1929,18 @@ export class TarnMediaTransport {
       // В паузе усиление снимается до единицы — там нечего усиливать, кроме шума.
       // Ведёт его отдельный таймер; здесь ставим значение только когда усиления нет,
       // чтобы не спорить с ним за один и тот же параметр.
-      if (!boost) entry.gain.gain.value = settings.gain
+      if (!boost) {
+        entry.gain.gain.cancelScheduledValues(entry.gain.context.currentTime)
+        entry.gain.gain.value = settings.gain
+      }
     }
     if (boost) this.startBoostGate()
   }
 
   private applyOutputDevice(element: HTMLAudioElement | null) {
-    if (!element || !this.options.speakerId) return
+    if (!element) return
     const output = element as HTMLMediaElement & { setSinkId?: (deviceId: string) => Promise<void> }
-    output.setSinkId?.(this.options.speakerId).catch(() => {})
+    output.setSinkId?.(this.options.speakerId || '').catch(() => {})
   }
 
   private emitVideos() {
@@ -1991,19 +2156,14 @@ export class TarnMediaTransport {
       this.lastLocalLevel = 0
       return
     }
-    const samples = new Uint8Array(analyser.fftSize)
-    analyser.getByteTimeDomainData(samples)
-    let sum = 0
-    for (const sample of samples) {
-      const normalized = (sample - 128) / 128
-      sum += normalized * normalized
-    }
-    const level = Math.sqrt(sum / samples.length)
+    const level = readAnalyserRms(analyser)
+    const preGainAnalyser = this.microphoneCapture?.preGainAnalyser
+    const preGainRms = preGainAnalyser ? readAnalyserRms(preGainAnalyser) : undefined
     const now = performance.now()
     this.lastLocalLevel = level
     this.options.onLocalLevel?.(level)
-    this.micVoiceLeveler?.update(level, this.micGain, now)
-    this.microphoneCapture?.comfortNoise?.update(level, now)
+    this.micVoiceLeveler?.update(level, this.micGain, now, preGainRms)
+    this.microphoneCapture?.comfortNoise?.update(preGainRms ?? level, now)
     // Гейт «только мой голос» кормим из этого же опроса: спектр берём отдельным чтением
     // и только когда гейт включён — лишние 256 байт каждые 25 мс никому не нужны.
     const ownVoiceGate = this.micOwnVoiceGate
@@ -2037,14 +2197,7 @@ export class TarnMediaTransport {
   }
 
   private analyserLevel(analyser: AnalyserNode): number {
-    const samples = new Uint8Array(analyser.fftSize)
-    analyser.getByteTimeDomainData(samples)
-    let sum = 0
-    for (const sample of samples) {
-      const normalized = (sample - 128) / 128
-      sum += normalized * normalized
-    }
-    return Math.sqrt(sum / samples.length)
+    return readAnalyserRms(analyser)
   }
 
   private async readLocalSpeakingLevel(): Promise<number | null> {

@@ -89,6 +89,56 @@
   flex-direction: column;
   gap: var(--sp-1);
 }
+.th-pagination {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-4);
+  padding: var(--sp-2) 0;
+  background: var(--bg-app);
+}
+.th-pagination [role="status"] {
+  align-self: center;
+  color: var(--brand);
+}
+.th-pagination button {
+  min-width: 0;
+  flex: 1;
+  max-width: 140px;
+  white-space: nowrap;
+  font-size: var(--fs-sm);
+}
+@media (max-height: 500px) {
+  .th-pagination { position: static; }
+}
+.th-pagination button,
+.th-page-error button {
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--text);
+}
+.th-pagination button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.th-page-error {
+  margin-bottom: var(--sp-3);
+  color: var(--danger);
+}
+.th-parent-preview {
+  margin-bottom: var(--sp-1);
+  padding-left: var(--sp-2);
+  border-left: 2px solid var(--line-strong);
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .th-post {
   display: flex;
   gap: var(--sp-3);

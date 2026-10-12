@@ -1,0 +1,99 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { api } from '../../lib/net/api'
+import { renderContent } from '../../lib/format'
+import LinkPreview from './LinkPreview'
+
+vi.mock('../../lib/net/api', () => ({ api: { getLinkPreview: vi.fn() } }))
+const getPreview = vi.mocked(api.getLinkPreview)
+
+beforeEach(() => { getPreview.mockReset() })
+afterEach(() => { cleanup(); vi.restoreAllMocks() })
+
+describe('link previews in messages', () => {
+  it('shows an extensionless image below its original link without requiring a title', async () => {
+    const url = 'https://encrypted-tbn0.gstatic.com/images?q=tbn:example&s=10'
+    getPreview.mockResolvedValue({ image: url })
+    const onBubbleClick = vi.fn()
+    const { container } = render(<div onClick={onBubbleClick}>{renderContent(url, undefined, undefined, undefined, undefined, 'token')}</div>)
+    const image = await screen.findByRole('img', { name: 'Изображение по ссылке' })
+    expect(screen.getByRole('link').getAttribute('href')).toBe(url)
+    expect(image.getAttribute('src')).toBe(url)
+    expect(image.getAttribute('referrerpolicy')).toBe('no-referrer')
+    expect(container.querySelector('.lp-content')).toBeNull()
+    fireEvent.click(image)
+    expect(screen.getByRole('dialog', { name: 'Просмотр изображения' })).toBeTruthy()
+    expect(onBubbleClick).not.toHaveBeenCalled()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('puts the site, title and description above the article image', async () => {
+    getPreview.mockResolvedValue({ site: 'Хабр', title: 'Домашний сервер', description: 'Как опубликовать сервис', image: 'https://cdn.example.com/article.jpg' })
+    const { container } = render(<LinkPreview url="https://habr.com/ru/articles/1038422/" token="token" />)
+    await screen.findByRole('link', { name: 'Домашний сервер' })
+    const card = container.querySelector('.lp-card')!
+    expect(card.firstElementChild?.className).toBe('lp-content')
+    expect(card.lastElementChild?.className).toBe('lp-media')
+    expect(screen.getByText('Хабр')).toBeTruthy()
+    expect(screen.getByText('Как опубликовать сервис')).toBeTruthy()
+  })
+
+  it('plays a Tenor video on demand and falls back to its image if playback fails', async () => {
+    getPreview.mockResolvedValue({ site: 'Tenor', title: 'Кот', image: 'https://media.tenor.com/cat.gif', video: 'https://media.tenor.com/cat.mp4', videoType: 'video/mp4' })
+    const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue()
+    const bubbleDoubleClick = vi.fn()
+    const { container } = render(<div onDoubleClick={bubbleDoubleClick}><LinkPreview url="https://tenor.com/view/cat" token="token" /></div>)
+    const button = await screen.findByRole('button', { name: 'Воспроизвести видео' })
+    const video = container.querySelector('video')!
+    expect(video.getAttribute('preload')).toBe('none')
+    expect(video.hasAttribute('autoplay')).toBe(false)
+    expect(video.hasAttribute('controls')).toBe(false)
+    expect(video.getAttribute('poster')).toBe('https://media.tenor.com/cat.gif')
+    fireEvent.click(button)
+    expect(play).toHaveBeenCalledOnce()
+    fireEvent.play(video)
+    expect(video.hasAttribute('controls')).toBe(true)
+    expect(screen.queryByRole('button', { name: 'Воспроизвести видео' })).toBeNull()
+    fireEvent.error(video)
+    const image = screen.getByRole('img', { name: 'Кот' })
+    expect(image.getAttribute('src')).toBe('https://media.tenor.com/cat.gif')
+    fireEvent.doubleClick(image)
+    expect(bubbleDoubleClick).not.toHaveBeenCalled()
+    fireEvent.error(image)
+    expect(screen.queryByRole('img')).toBeNull()
+    expect(screen.getByRole('link', { name: 'Кот' })).toBeTruthy()
+  })
+
+  it('removes a broken image-only preview while leaving the source link available', async () => {
+    const url = 'https://example.com/image'
+    getPreview.mockResolvedValue({ image: url })
+    const { container } = render(<>{renderContent(url, undefined, undefined, undefined, undefined, 'token')}</>)
+    fireEvent.error(await screen.findByRole('img', { name: 'Изображение по ссылке' }))
+    expect(container.querySelector('.lp-card')).toBeNull()
+    expect(screen.getByRole('link').getAttribute('href')).toBe(url)
+  })
+
+  it('ignores an outdated response after the message URL changes', async () => {
+    let finishOld!: (value: { title: string }) => void
+    getPreview.mockReturnValueOnce(new Promise((resolve) => { finishOld = resolve }))
+    getPreview.mockResolvedValueOnce({ title: 'Новая ссылка' })
+    const { rerender } = render(<LinkPreview url="https://example.com/old" token="token" />)
+    rerender(<LinkPreview url="https://example.com/new" token="token" />)
+    await screen.findByRole('link', { name: 'Новая ссылка' })
+    finishOld({ title: 'Старая ссылка' })
+    await waitFor(() => { expect(screen.queryByText('Старая ссылка')).toBeNull() })
+    expect(screen.getByRole('link').getAttribute('href')).toBe('https://example.com/new')
+  })
+
+  it('leaves a plain link when metadata is unavailable and does not request it without a token', async () => {
+    getPreview.mockRejectedValue(new Error('Network unavailable'))
+    const { container, rerender } = render(<LinkPreview url="https://example.com/" token="token" />)
+    await waitFor(() => { expect(getPreview).toHaveBeenCalledOnce() })
+    expect(container.querySelector('.lp-card')).toBeNull()
+    getPreview.mockClear()
+    rerender(<LinkPreview url="https://example.com/another" />)
+    expect(getPreview).not.toHaveBeenCalled()
+  })
+})

@@ -47,7 +47,7 @@ if (Test-Path -LiteralPath $worklets) {
 
 Push-Location (Join-Path $root 'android')
 try {
-  & .\gradlew.bat "assemble${flavorTask}Release"
+  & .\gradlew.bat "assemble${flavorTask}Release" --no-daemon --console=plain
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 } finally {
   Pop-Location

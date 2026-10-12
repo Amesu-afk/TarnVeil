@@ -10,6 +10,7 @@ import { sanitizeAttachment } from '../lib/attachment'
 import { requireActiveUser } from '../lib/requireActiveUser'
 import { userCardSelect } from '../lib/userSelect'
 import { blockedIdsFor } from '../lib/blocks'
+import { discussionPage, InvalidDiscussionPageQuery } from '../lib/discussionPage'
 
 // Поля вложения поста — общий select, чтобы не дублировать
 const POST_ATTACH = { attachmentUrl: true, attachmentName: true, attachmentType: true, attachmentSize: true }
@@ -115,6 +116,22 @@ export async function discussionsRoutes(app: FastifyInstance) {
     if (!user) return
     const { id } = request.params as { id: string }
 
+    const pageQuery = request.query as { limit?: string; after?: string; before?: string; start?: string; latest?: string }
+    if (Object.keys(pageQuery).length) {
+      const d = await prisma.discussion.findUnique({ where: { id }, select: {
+        id: true, serverId: true, title: true, tags: true, pinned: true, createdAt: true, updatedAt: true, author: { select: userCardSelect },
+      } })
+      if (!d) return reply.code(404).send({ error: 'Не найдено' })
+      if (!(await canAccess(user.userId, d.serverId, isAdmin(user)))) return reply.code(403).send({ error: 'Нет доступа' })
+      try {
+        const page = await discussionPage(id, user.userId, pageQuery)
+        return reply.send({ discussion: { ...d, tags: d.tags.split(',').filter(Boolean), ...page } })
+      } catch (error) {
+        if (error instanceof InvalidDiscussionPageQuery) return reply.code(400).send({ error: error.message })
+        throw error
+      }
+    }
+
     const d = await prisma.discussion.findUnique({
       where: { id },
       select: {
@@ -211,6 +228,13 @@ export async function discussionsRoutes(app: FastifyInstance) {
 
     const muteCheck = await isUserMuted(user.userId, disc.serverId)
     if (muteCheck.muted) return reply.code(403).send({ error: 'Вы замучены в этом сообществе' })
+
+    if (body.parentId !== undefined && body.parentId !== null && body.parentId !== '') {
+      if (typeof body.parentId !== 'string') return reply.code(400).send({ error: 'Некорректный ответ' })
+      const parent = await prisma.post.findFirst({ where: { id: body.parentId, discussionId: id }, select: { authorId: true } })
+      if (!parent) return reply.code(400).send({ error: 'Сообщение для ответа не найдено' })
+      if ((await blockedIdsFor(user.userId)).includes(parent.authorId)) return reply.code(403).send({ error: 'Нет доступа' })
+    }
 
     const post = await prisma.post.create({
       data: {

@@ -75,6 +75,14 @@ const reviewedTemplateEnglish: Record<string, string> = {
   'Доброе утро, {0}': 'Good morning, {0}',
   'Добрый день, {0}': 'Good afternoon, {0}',
   'Добрый вечер, {0}': 'Good evening, {0}',
+  // Отказы по частоте приходят С СЕРВЕРА, а каталог собирается по исходникам клиента —
+  // сюда они не попадают и без этих строк остались бы русскими у англоязычного читателя.
+  // Единицу времени держим ВНЕ подстановки, иначе внутри неё осталось бы «сек».
+  'Слишком часто. Подождите {0} с и попробуйте снова': 'Too often. Wait {0}s and try again',
+  'Слишком много попыток подряд. Подождите {0} сек и попробуйте снова':
+    'Too many attempts in a row. Wait {0} sec and try again',
+  'Слишком много попыток подряд. Подождите {0} мин и попробуйте снова':
+    'Too many attempts in a row. Wait {0} min and try again',
 }
 
 const translations = { ...english, ...reviewedEnglish, ...reviewedTemplateEnglish }

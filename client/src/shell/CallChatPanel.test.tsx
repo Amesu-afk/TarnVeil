@@ -593,6 +593,67 @@ describe('CallChatPanel (чат в звонке)', () => {
     })
   })
 
+  it('сохраняет скриншот из буфера перед отправкой и отправляет его вместе с подписью', async () => {
+    mockGetDmMessages.mockResolvedValue({ messages: [], peerReadAt: null })
+    const file = new File(['screenshot'], 'image.png', { type: 'image/png' })
+    mockUploadFile.mockResolvedValue({ url: '/uploads/image.png', name: file.name, type: file.type, size: file.size })
+    mockSendDm.mockResolvedValue({
+      id: 'msg-screenshot', content: '', createdAt: new Date().toISOString(),
+      senderId: mockUser.id, recipientId: mockPeer.id, delivery: 'sent',
+    })
+    render(<CallChatPanel peer={mockPeer} open={true} />)
+    await screen.findByText('Сообщений пока нет')
+    const textarea = screen.getByPlaceholderText('Написать сообщение…') as HTMLTextAreaElement
+    fireEvent.change(textarea, { target: { value: 'Подпись к скриншоту' } })
+
+    fireEvent.paste(textarea, {
+      clipboardData: { files: [file], items: [{ kind: 'file', type: file.type, getAsFile: () => file }] },
+    })
+
+    expect(screen.getByRole('button', { name: 'Убрать image.png' })).toBeTruthy()
+    expect(textarea.value).toBe('Подпись к скриншоту')
+    expect(mockUploadFile).not.toHaveBeenCalled()
+    expect(mockSendDm).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Отправить' }))
+    await waitFor(() => expect(mockUploadFile).toHaveBeenCalledExactlyOnceWith(file, 'test-token'))
+    await waitFor(() => expect(mockSendDm).toHaveBeenCalledTimes(1))
+    expect(mockSendDm).toHaveBeenCalledWith(mockPeer, 'Подпись к скриншоту', expect.objectContaining({ name: 'image.png' }), undefined, expect.any(String), undefined)
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Убрать image.png' })).toBeNull())
+  })
+
+  it('позволяет убрать вставленный скриншот без загрузки и отправки', async () => {
+    mockGetDmMessages.mockResolvedValue({ messages: [], peerReadAt: null })
+    render(<CallChatPanel peer={mockPeer} open={true} />)
+    await screen.findByText('Сообщений пока нет')
+    const file = new File(['screenshot'], 'image.png', { type: 'image/png' })
+
+    fireEvent.paste(screen.getByPlaceholderText('Написать сообщение…'), { clipboardData: { files: [file], items: [] } })
+    expect(screen.getByRole('button', { name: 'Отправить' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Убрать image.png' }))
+
+    expect(screen.queryByRole('button', { name: 'Отправить' })).toBeNull()
+    expect(mockUploadFile).not.toHaveBeenCalled()
+    expect(mockSendDm).not.toHaveBeenCalled()
+  })
+
+  it('сохраняет скриншот и подпись, если загрузка не удалась', async () => {
+    mockGetDmMessages.mockResolvedValue({ messages: [], peerReadAt: null })
+    mockUploadFile.mockRejectedValueOnce(new Error('upload failed'))
+    render(<CallChatPanel peer={mockPeer} open={true} />)
+    await screen.findByText('Сообщений пока нет')
+    const file = new File(['screenshot'], 'image.png', { type: 'image/png' })
+    const textarea = screen.getByPlaceholderText('Написать сообщение…') as HTMLTextAreaElement
+    fireEvent.change(textarea, { target: { value: 'Подпись' } })
+    fireEvent.paste(textarea, { clipboardData: { files: [file], items: [] } })
+    fireEvent.click(screen.getByRole('button', { name: 'Отправить' }))
+
+    await screen.findByText('Не удалось загрузить файл')
+    expect(screen.getByRole('button', { name: 'Убрать image.png' })).toBeTruthy()
+    expect(textarea.value).toBe('Подпись')
+    expect(mockSendDm).not.toHaveBeenCalled()
+  })
+
   it('позволяет ответить на сообщение и сохраняет связь с оригиналом', async () => {
     const source: DMMessage = {
       id: 'reply-source',

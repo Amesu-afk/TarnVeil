@@ -25,7 +25,7 @@ export interface VoiceLevelerState {
 
 export interface VoiceLeveler {
   node: GainNode
-  update(outputRms: number, manualGainPercent: number, now: number): void
+  update(outputRms: number, manualGainPercent: number, now: number, preGainRms?: number): void
   disconnect(): void
 }
 
@@ -38,6 +38,7 @@ export function updateVoiceLeveler(
   outputRms: number,
   manualGainPercent: number,
   now: number,
+  preGainRms?: number,
 ): number {
   const elapsed = Number.isFinite(state.lastUpdateAt)
     ? Math.max(1, Math.min(250, now - state.lastUpdateAt))
@@ -46,11 +47,13 @@ export function updateVoiceLeveler(
   const scaledStep = (per25ms: number) => 1 - Math.pow(1 - per25ms, elapsed / 25)
   const profile = LEVELER_PROFILES[state.profile]
   const manualScale = Math.max(0.01, manualGainPercent / 100)
-  if (outputRms >= profile.speechObserveRms) {
+  // Prefer an observation before this leveler, manual gain and the limiter.
+  // Older callers can still supply the output level with gain compensation.
+  const inputRms = preGainRms ?? outputRms / Math.max(0.01, state.gain * manualScale)
+  if (inputRms >= profile.speechObserveRms) {
     state.lastSpeechAt = now
-    // Анализатор стоит после leveler и ручного GainNode. Восстанавливаем примерный
-    // входной RMS, чтобы ручная настройка пользователя не компенсировалась обратно.
-    const inputRms = outputRms / Math.max(0.01, state.gain * manualScale)
+    // Ручную громкость не включаем в цель автоусиления: пользовательская
+    // настройка должна сохраняться при любом уровне речи.
     const desired = Math.max(
       profile.minGain,
       Math.min(profile.maxGain, profile.targetRms / Math.max(0.001, inputRms)),
@@ -73,8 +76,8 @@ export function createVoiceLeveler(
 
   return {
     node,
-    update(outputRms, manualGainPercent, now) {
-      const gain = updateVoiceLeveler(state, outputRms, manualGainPercent, now)
+    update(outputRms, manualGainPercent, now, preGainRms) {
+      const gain = updateVoiceLeveler(state, outputRms, manualGainPercent, now, preGainRms)
       try {
         node.gain.setTargetAtTime(gain, ctx.currentTime, 0.03)
       } catch {

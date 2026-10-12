@@ -94,7 +94,69 @@ async function getCore(): Promise<DeepFilterNet3Core | null> {
 // Переподключать один и тот же узел безопасно: с отключённым входом его process()
 // просто ничего не делает.
 const nodes = new WeakMap<BaseAudioContext, AudioWorkletNode>()
+const pendingNodes = new WeakMap<BaseAudioContext, Promise<AudioWorkletNode | null>>()
+interface FailureState {
+  failed: boolean
+  listeners: Set<() => void>
+  lastFrameAt: number
+  lastWatchAt: number
+  timer: ReturnType<typeof setInterval> | null
+  watch: () => void
+}
+const failures = new WeakMap<AudioWorkletNode, FailureState>()
 const WORKLET_READY_TIMEOUT_MS = 5_000
+const RUNTIME_STALL_TIMEOUT_MS = 1_500
+
+export function onDeepFilterFailure(node: AudioWorkletNode, listener: () => void): () => void {
+  const state = failures.get(node)
+  if (!state) return () => {}
+  if (state.failed) {
+    listener()
+    return () => {}
+  }
+  state.listeners.add(listener)
+  state.watch()
+  return () => {
+    state.listeners.delete(listener)
+    if (state.listeners.size === 0 && state.timer !== null) {
+      clearInterval(state.timer)
+      state.timer = null
+    }
+  }
+}
+
+function monitorFailure(ctx: BaseAudioContext, node: AudioWorkletNode): void {
+  const state: FailureState = { failed: false, listeners: new Set(), lastFrameAt: performance.now(), lastWatchAt: performance.now(), timer: null, watch: () => {} }
+  failures.set(node, state)
+  const fail = () => {
+    if (state.failed) return
+    state.failed = true
+    if (state.timer !== null) clearInterval(state.timer)
+    state.timer = null
+    if (nodes.get(ctx) === node) nodes.delete(ctx)
+    for (const listener of state.listeners) listener()
+    state.listeners.clear()
+  }
+  state.watch = () => {
+    if (state.timer !== null || state.failed) return
+    state.lastFrameAt = performance.now()
+    state.lastWatchAt = state.lastFrameAt
+    state.timer = setInterval(() => {
+      const now = performance.now()
+      // Context suspension and main-thread/timer throttling are not DSP failures.
+      // Allow pending heartbeat messages to drain after a delayed timer callback.
+      if (ctx.state !== 'running' || now - state.lastWatchAt > 1_000) state.lastFrameAt = now
+      else if (now - state.lastFrameAt > RUNTIME_STALL_TIMEOUT_MS) fail()
+      state.lastWatchAt = now
+    }, 500)
+  }
+  node.addEventListener('processorerror', fail)
+  node.port.addEventListener('message', (event: MessageEvent) => {
+    if (event.data?.type === 'frame') state.lastFrameAt = performance.now()
+    if (event.data?.type === 'runtime-failure' || event.data?.type === 'error') fail()
+  })
+  node.port.start()
+}
 
 export function deepFilterSupported(ctx: BaseAudioContext): boolean {
   return typeof AudioWorkletNode !== 'undefined' && !!ctx.audioWorklet && ctx.sampleRate === REQUIRED_SAMPLE_RATE
@@ -108,15 +170,20 @@ function waitForWorkletReady(node: AudioWorkletNode): Promise<boolean> {
       if (settled) return
       settled = true
       if (timer !== null) clearTimeout(timer)
-      node.port.onmessage = null
+      node.port.removeEventListener('message', onMessage)
+      node.removeEventListener('processorerror', onError)
       resolve(ready)
     }
     timer = setTimeout(() => finish(false), WORKLET_READY_TIMEOUT_MS)
-    node.port.onmessage = (event: MessageEvent) => {
+    const onError = () => finish(false)
+    const onMessage = (event: MessageEvent) => {
       const data = event.data as { type?: string }
       if (data?.type === 'ready') finish(true)
       else if (data?.type === 'error') finish(false)
     }
+    node.addEventListener('processorerror', onError)
+    node.port.addEventListener('message', onMessage)
+    node.port.start()
   })
 }
 
@@ -126,17 +193,28 @@ export async function createDeepFilterNode(ctx: BaseAudioContext): Promise<Audio
   if (!deepFilterSupported(ctx)) return null
   const cached = nodes.get(ctx)
   if (cached) return cached
-  const core = await getCore()
-  if (!core) return null
-  try {
-    const node = await core.createAudioWorkletNode(ctx)
-    if (!await waitForWorkletReady(node)) {
-      node.disconnect()
+  const existing = pendingNodes.get(ctx)
+  if (existing) return existing
+  const pending = (async () => {
+    const core = await getCore()
+    if (!core) return null
+    try {
+      const node = await core.createAudioWorkletNode(ctx)
+      monitorFailure(ctx, node)
+      if (!await waitForWorkletReady(node) || failures.get(node)?.failed) {
+        node.disconnect()
+        return null
+      }
+      nodes.set(ctx, node)
+      return node
+    } catch {
       return null
     }
-    nodes.set(ctx, node)
-    return node
-  } catch {
-    return null
+  })()
+  pendingNodes.set(ctx, pending)
+  try {
+    return await pending
+  } finally {
+    if (pendingNodes.get(ctx) === pending) pendingNodes.delete(ctx)
   }
 }

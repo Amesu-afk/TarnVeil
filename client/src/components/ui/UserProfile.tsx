@@ -12,6 +12,7 @@ import { useAppCtx } from '../../app/AppContext'
 import { useAppData, type PersonUser, useLastSeenLabel } from '../../app/AppData'
 import { useVoiceCtx } from '../../app/VoiceProvider'
 import { copyText, cx } from '../../lib/ui'
+import { confirmRemoveFriend } from '../../lib/relationshipPrompts'
 import Avatar from './Avatar'
 import ExpandableAvatar from './ExpandableAvatar'
 import { Icon } from './Icon'
@@ -76,7 +77,7 @@ export function UserProfileProvider({ children }: { children: ReactNode }) {
   }
 
   async function removeFriend() {
-    if (!profile || busy || !window.confirm(`Удалить ${data.nameOf(profile)} из друзей?`)) return
+    if (!profile || busy || !confirmRemoveFriend(data.nameOf(profile))) return
     setBusy(true)
     try {
       await data.removeFriend(profile.id)

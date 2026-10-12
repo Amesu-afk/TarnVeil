@@ -1518,6 +1518,12 @@ button.ms-empty-action:hover {
   color: var(--text-muted);
   background: rgba(138, 141, 153, 0.12);
 }
+/* «Сквозного шифрования нет» — групповая личка. Тон приглушённый, не тревожный:
+   это не поломка, а честно названный уровень защиты. */
+.ms-e2e.server-only {
+  color: var(--text-muted);
+  background: rgba(138, 141, 153, 0.12);
+}
 .ms-e2e.unavailable {
   color: var(--danger);
   background: rgba(240, 67, 106, 0.12);
@@ -1628,6 +1634,9 @@ button.ms-e2e:hover {
      позиция считается от начала содержимого PageShell, уже ниже верхней панели и баннера. */
   .ms-dlg-shell .page-right-toggle {
     top: 13px;
+    height: 38px;
+    width: 38px;
+    transform: none;
   }
 }
 .ms-msgs {
@@ -3644,6 +3653,14 @@ button.ms-e2e:hover {
   font-size: var(--fs-sm);
   font-weight: 700;
   color: var(--text-bright);
+}
+/* Пояснение под заголовком в сведениях: читается без наведения — на телефоне
+   всплывающей подсказки не бывает, а это как раз тот текст, который должен дойти. */
+.ms-info-note {
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  color: var(--text-muted);
 }
 .ms-info-list {
   display: flex;

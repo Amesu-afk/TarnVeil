@@ -347,7 +347,7 @@ export async function ensureMasterKey(password: string, ownCode?: string | null)
           token
         )
         myMaster = fresh
-        await saveMasterSecurely(meId, fresh).catch(() => {})
+        await saveMasterSecurely(meId, fresh)
         return
       }
       const have = new Set(master.wrappers.map((w) => w.kind))
@@ -370,8 +370,9 @@ export async function ensureMasterKey(password: string, ownCode?: string | null)
       token
     )
     myMaster = umk
-    await saveMasterSecurely(meId, umk).catch(() => {})
-  } catch {
+    await saveMasterSecurely(meId, umk)
+  } catch (error) {
+    if (error instanceof SecureStorageError) throw error
     /* сеть или отказ сервера — попробуем при следующем входе */
   }
 }
@@ -819,7 +820,8 @@ export async function unlockRetiredKeys(secret: string): Promise<number> {
   if (opened > 0) {
     try {
       await saveRetiredKeysSecurely(meId, retiredPrivs)
-    } catch {
+    } catch (error) {
+      if (error instanceof SecureStorageError) throw error
       /* не сохранилось — ключи всё равно работают до перезагрузки */
     }
   }
@@ -907,6 +909,24 @@ export function secureStorage(): SecureStorageBridge | null {
   return null
 }
 
+export class SecureStorageError extends Error {
+  constructor() {
+    super('Не удалось открыть защищённое хранилище устройства. Перезапустите приложение и войдите снова. Ключи не будут сохранены без защиты.')
+    this.name = 'SecureStorageError'
+  }
+}
+
+async function sealForDevice(storage: SecureStorageBridge, plaintext: string): Promise<string> {
+  try {
+    if (!(await storage.isAvailable())) throw new SecureStorageError()
+    const sealed = await storage.encrypt(plaintext)
+    if (!sealed) throw new SecureStorageError()
+    return sealed
+  } catch {
+    throw new SecureStorageError()
+  }
+}
+
 // Сериализовать и зашифровать ключ с помощью ОС-хранилища (если доступно)
 // Ключ хранится ОТДЕЛЬНОЙ записью на каждого пользователя.
 //
@@ -926,29 +946,32 @@ const LEGACY_SEALED = 'self_encrypted'
 async function idbDelete(key: string): Promise<void> {
   try {
     const db = await idb()
-    const tx = db.transaction(IDB_STORE, 'readwrite')
-    tx.objectStore(IDB_STORE).delete(key)
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, 'readwrite')
+      tx.objectStore(IDB_STORE).delete(key)
+      tx.oncomplete = () => resolve()
+      tx.onerror = () => reject(tx.error)
+      tx.onabort = () => reject(tx.error)
+    })
   } catch {
-    /* нечего удалять */
+    throw new SecureStorageError()
   }
+}
+
+async function removePlaintextCopy(uid: string, own: string, legacy: string): Promise<void> {
+  await idbDelete(own)
+  const stored = await idbGet<{ uid: string }>(legacy)
+  if (stored?.uid === uid) await idbDelete(legacy)
 }
 
 async function saveKeySecurely(uid: string, privKey: CryptoKey): Promise<void> {
   const storage = secureStorage()
   if (storage) {
-    try {
-      const isAvail = await storage.isAvailable()
-      if (isAvail) {
-        const jwk = await subtle().exportKey('jwk', privKey)
-        const encrypted = await storage.encrypt(JSON.stringify(jwk))
-        await idbSet(selfSealedKey(uid), { uid, encryptedPriv: encrypted })
-        // Незашифрованную копию этого же пользователя держать незачем.
-        await idbDelete(selfPlainKey(uid))
-        return
-      }
-    } catch (e) {
-      console.error('Failed to save key with safeStorage:', e)
-    }
+    const jwk = await subtle().exportKey('jwk', privKey)
+    const encrypted = await sealForDevice(storage, JSON.stringify(jwk))
+    await idbSet(selfSealedKey(uid), { uid, encryptedPriv: encrypted })
+    await removePlaintextCopy(uid, selfPlainKey(uid), LEGACY_PLAIN)
+    return
   }
   await idbSet(selfPlainKey(uid), { uid, priv: privKey })
 }
@@ -960,14 +983,9 @@ async function saveMasterSecurely(uid: string, umk: CryptoKey): Promise<void> {
   const raw = b64encode(await subtle().exportKey('raw', umk))
   const storage = secureStorage()
   if (storage) {
-    try {
-      if (await storage.isAvailable()) {
-        await idbSet(`master_encrypted:${uid}`, { uid, encrypted: await storage.encrypt(raw) })
-        return
-      }
-    } catch (e) {
-      console.error('Failed to save master key with safeStorage:', e)
-    }
+    await idbSet(`master_encrypted:${uid}`, { uid, encrypted: await sealForDevice(storage, raw) })
+    await removePlaintextCopy(uid, `master:${uid}`, 'master')
+    return
   }
   await idbSet(`master:${uid}`, { uid, raw })
 }
@@ -976,25 +994,32 @@ async function loadMasterSecurely(uid: string): Promise<CryptoKey | null> {
   const storage = secureStorage()
   if (storage) {
     try {
-      if (await storage.isAvailable()) {
+      if (!(await storage.isAvailable())) throw new SecureStorageError()
+      {
         const own = await idbGet<{ uid: string; encrypted: string }>(`master_encrypted:${uid}`)
         const legacy = own ? null : await idbGet<{ uid: string; encrypted: string }>('master_encrypted')
         const stored = own || (legacy && legacy.uid === uid ? legacy : null)
         if (stored && stored.encrypted) {
-          if (!own) await idbSet(`master_encrypted:${uid}`, { uid, encrypted: stored.encrypted })
-          return importMasterKey(ab(b64decode(await storage.decrypt(stored.encrypted))))
+          const key = await importMasterKey(ab(b64decode(await storage.decrypt(stored.encrypted))))
+          await saveMasterSecurely(uid, key)
+          return key
         }
       }
-    } catch (e) {
-      console.error('Failed to load master key with safeStorage:', e)
+    } catch {
+      throw new SecureStorageError()
     }
   }
   const own = await idbGet<{ uid: string; raw: string }>(`master:${uid}`)
-  if (own && own.raw) return importMasterKey(ab(b64decode(own.raw)))
+  if (own && own.raw) {
+    const key = await importMasterKey(ab(b64decode(own.raw)))
+    if (storage) await saveMasterSecurely(uid, key)
+    return key
+  }
   const plain = await idbGet<{ uid: string; raw: string }>('master')
   if (plain && plain.uid === uid && plain.raw) {
-    await idbSet(`master:${uid}`, { uid, raw: plain.raw })
-    return importMasterKey(ab(b64decode(plain.raw)))
+    const key = await importMasterKey(ab(b64decode(plain.raw)))
+    await saveMasterSecurely(uid, key)
+    return key
   }
   return null
 }
@@ -1006,14 +1031,9 @@ async function saveRetiredKeysSecurely(uid: string, privs: CryptoKey[]): Promise
   const jwks = await Promise.all(privs.map((priv) => subtle().exportKey('jwk', priv)))
   const storage = secureStorage()
   if (storage) {
-    try {
-      if (await storage.isAvailable()) {
-        await idbSet(`retired_encrypted:${uid}`, { uid, encrypted: await storage.encrypt(JSON.stringify(jwks)) })
-        return
-      }
-    } catch (e) {
-      console.error('Failed to save retired keys with safeStorage:', e)
-    }
+    await idbSet(`retired_encrypted:${uid}`, { uid, encrypted: await sealForDevice(storage, JSON.stringify(jwks)) })
+    await removePlaintextCopy(uid, `retired:${uid}`, 'retired')
+    return
   }
   await idbSet(`retired:${uid}`, { uid, jwks })
 }
@@ -1026,25 +1046,32 @@ async function loadRetiredKeysSecurely(uid: string): Promise<CryptoKey[]> {
   const storage = secureStorage()
   if (storage) {
     try {
-      if (await storage.isAvailable()) {
+      if (!(await storage.isAvailable())) throw new SecureStorageError()
+      {
         const own = await idbGet<{ uid: string; encrypted: string }>(`retired_encrypted:${uid}`)
         const legacy = own ? null : await idbGet<{ uid: string; encrypted: string }>('retired_encrypted')
         const stored = own || (legacy && legacy.uid === uid ? legacy : null)
         if (stored && stored.encrypted) {
-          if (!own) await idbSet(`retired_encrypted:${uid}`, { uid, encrypted: stored.encrypted })
-          return await importAll(JSON.parse(await storage.decrypt(stored.encrypted)))
+          const keys = await importAll(JSON.parse(await storage.decrypt(stored.encrypted)))
+          await saveRetiredKeysSecurely(uid, keys)
+          return keys
         }
       }
-    } catch (e) {
-      console.error('Failed to load retired keys with safeStorage:', e)
+    } catch {
+      throw new SecureStorageError()
     }
   }
   const own = await idbGet<{ uid: string; jwks: JsonWebKey[] }>(`retired:${uid}`)
-  if (own && Array.isArray(own.jwks)) return importAll(own.jwks)
+  if (own && Array.isArray(own.jwks)) {
+    const keys = await importAll(own.jwks)
+    if (storage) await saveRetiredKeysSecurely(uid, keys)
+    return keys
+  }
   const plain = await idbGet<{ uid: string; jwks: JsonWebKey[] }>('retired')
   if (plain && plain.uid === uid && Array.isArray(plain.jwks)) {
-    await idbSet(`retired:${uid}`, { uid, jwks: plain.jwks })
-    return importAll(plain.jwks)
+    const keys = await importAll(plain.jwks)
+    await saveRetiredKeysSecurely(uid, keys)
+    return keys
   }
   return []
 }
@@ -1054,8 +1081,8 @@ async function loadKeySecurely(uid: string): Promise<CryptoKey | null> {
   const storage = secureStorage()
   if (storage) {
     try {
-      const isAvail = await storage.isAvailable()
-      if (isAvail) {
+      if (!(await storage.isAvailable())) throw new SecureStorageError()
+      {
         // Своя запись, а если её ещё нет — общая, оставшаяся от прежней схемы.
         const own = await idbGet<{ uid: string; encryptedPriv: string }>(selfSealedKey(uid))
         const legacy = own ? null : await idbGet<{ uid: string; encryptedPriv: string }>(LEGACY_SEALED)
@@ -1066,19 +1093,24 @@ async function loadKeySecurely(uid: string): Promise<CryptoKey | null> {
           const key = await subtle().importKey('jwk', jwk, { name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey', 'deriveBits'])
           // Переносим на свою запись сразу: иначе вход другим аккаунтом затрёт общую,
           // и этот ключ пропадёт ровно так же, как раньше.
-          if (!own) await idbSet(selfSealedKey(uid), { uid, encryptedPriv: stored.encryptedPriv })
+          // Старый Electron-мост мог записать plaintext под видом encryptedPriv.
+          // Повторное шифрование через текущий мост защищает и такие записи.
+          await saveKeySecurely(uid, key)
           return key
         }
       }
-    } catch (e) {
-      console.error('Failed to load key with safeStorage:', e)
+    } catch {
+      throw new SecureStorageError()
     }
   }
   const own = await idbGet<{ uid: string; priv: CryptoKey }>(selfPlainKey(uid))
-  if (own && own.priv) return own.priv
+  if (own && own.priv) {
+    if (storage) await saveKeySecurely(uid, own.priv)
+    return own.priv
+  }
   const legacy = await idbGet<{ uid: string; priv: CryptoKey }>(LEGACY_PLAIN)
   if (legacy && legacy.uid === uid && legacy.priv) {
-    await idbSet(selfPlainKey(uid), { uid, priv: legacy.priv })
+    await saveKeySecurely(uid, legacy.priv)
     return legacy.priv
   }
   return null
@@ -1186,7 +1218,7 @@ export async function bootstrapWithPassword(
       if (chain) {
         myMaster = chain.umk
         myPriv = chain.priv
-        await saveMasterSecurely(meId, chain.umk).catch(() => {})
+        await saveMasterSecurely(meId, chain.umk)
       } else {
         try {
           myPriv = await unwrapPriv(mine.encPrivKey, password)
@@ -1252,7 +1284,13 @@ export async function bootstrapWithPassword(
     // И заводим Master Key тем же поводом: у аккаунтов до перехода его нет, а другого
     // момента, когда ключ переписки доступен в открытом виде, не бывает.
     await ensureMasterKey(password, recoveryCode)
-  } catch {
+  } catch (error) {
+    if (error instanceof SecureStorageError) {
+      myPriv = null
+      myMaster = null
+      sharedCache.clear()
+      throw error
+    }
     /* Ключ не меняем: ForcedPasswordChange либо перешифрует локальную пару,
        либо явно создаст новую, если восстановление идёт на новом устройстве. */
   }

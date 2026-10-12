@@ -3,6 +3,8 @@
 # Запускать ИЗ GIT-BASH на ПК (не из PowerShell — тот ломает пайп git archive | ssh):
 #   bash deploy/deploy.sh            — задеплоить текущий HEAD
 #   bash deploy/deploy.sh --dirty-ok — разрешить незакоммиченные изменения (деплоится всё равно HEAD!)
+#   RELEASE_ARTIFACTS_VERSION=3.3.0 bash deploy/deploy.sh — опубликовать заранее
+#     загруженные в server/downloads/.release-3.3.0 установщики вместе с сайтом
 #
 # Что делает: локальный тайпчек + серверные/Go-тесты → git archive на сервер → npm install + build сервера →
 # миграции (только если есть неприменённые: stop pm2 → бэкап → migrate deploy) →
@@ -17,6 +19,8 @@ SITE=https://tarnveil.ru
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 
 fail() { echo "!! ОШИБКА: $*" >&2; exit 1; }
+RELEASE_VERSION=${RELEASE_ARTIFACTS_VERSION:-}
+[[ -z "$RELEASE_VERSION" || "$RELEASE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "неверная RELEASE_ARTIFACTS_VERSION"
 
 # --- 0. Незакоммиченное не деплоится — предупреждаем заранее, а не после ---
 if [ "${1:-}" != "--dirty-ok" ] && [ -n "$(git -C "$ROOT" status --porcelain)" ]; then
@@ -67,6 +71,9 @@ fi
 echo "== [2/6] Сборка Linux-бинарника TarnMedia =="
 BUILD_DIR=$(mktemp -d "${TMPDIR:-/tmp}/tarnveil-deploy.XXXXXX")
 MEDIA_BINARY=$(mktemp "${TMPDIR:-/tmp}/tarnmedia-linux-amd64.XXXXXX")
+TMP_PARENT=$(cd "${TMPDIR:-/tmp}" && pwd -P)
+BUILD_PARENT=$(cd "$(dirname "$BUILD_DIR")" && pwd -P)
+[ "$BUILD_PARENT" = "$TMP_PARENT" ] && [[ "$(basename "$BUILD_DIR")" == tarnveil-deploy.* ]] || fail "неожиданный временный каталог сборки"
 trap 'rm -rf "$BUILD_DIR"; rm -f "$MEDIA_BINARY"' EXIT
 git -C "$ROOT" archive --format=tar HEAD | tar -xf - -C "$BUILD_DIR"
 (cd "$BUILD_DIR/tarnmedia" && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o "$MEDIA_BINARY" ./cmd/tarnmedia)
@@ -84,7 +91,7 @@ tar -cf - -C "$GTCRN_ASSETS" . | ssh -i "$SSH_KEY" "$HOST" "mkdir -p $APP/server
 tar -cf - -C "$SMARTNET_ASSETS" "$SMARTNET_MODEL.onnx"   | ssh -i "$SSH_KEY" "$HOST" "mkdir -p $APP/server/smartnet && tar xf - -C $APP/server/smartnet"
 
 echo "== [4/6] Сборка, миграции и рестарт на сервере =="
-ssh -i "$SSH_KEY" "$HOST" bash -s <<'REMOTE'
+ssh -i "$SSH_KEY" "$HOST" "TARNVEIL_RELEASE_VERSION='$RELEASE_VERSION' bash -s" <<'REMOTE'
 set -euo pipefail
 APP=/opt/voxgrid
 
@@ -153,6 +160,9 @@ if [ -d dist/assets ]; then
   find dist-next/assets -type f -mtime +14 -delete
 fi
 rm -rf dist-prev
+if [ -n "${TARNVEIL_RELEASE_VERSION:-}" ]; then
+  bash "$APP/deploy/publish-release-files.sh" "$TARNVEIL_RELEASE_VERSION"
+fi
 [ -d dist ] && mv dist dist-prev
 mv dist-next dist
 rm -rf dist-prev

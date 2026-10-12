@@ -73,6 +73,7 @@ interface VoiceCtxValue {
   videos: CallVideo[]
   ping: number | null
   quality: VoiceConnectionQuality | null
+  isConnected: boolean
   // громкость по собеседнику + локальный мьют («заглушить для меня»)
   volumes: Record<string, number>
   setUserVolume: (username: string, volume: number) => void
@@ -194,6 +195,8 @@ function readAudioProcessing(): AudioProcessing {
   try {
     const raw = localStorage.getItem('audioProcessing')
     const s = JSON.parse(raw || '{}')
+    // Retired smartnetPreview preferences no longer select a different profile.
+    // Both microphone paths use the accepted profile whenever the mode is Smart.
     processing = {
       echoCancellation: s.echoCancellation ?? true,
       noiseSuppression: migrateNoiseSuppression(s.noiseSuppression, s.rnnoise),
@@ -214,7 +217,7 @@ function readAudioProcessing(): AudioProcessing {
       }
     }
   } catch {
-    return { ...DEFAULT_AUDIO_PROCESSING }
+    return normalizeAudioProcessing({ ...DEFAULT_AUDIO_PROCESSING })
   }
   const normalized = normalizeAudioProcessing(processing)
   // Мобильные настройки нельзя оставлять расходящимися с прямым системным путём:
@@ -379,19 +382,13 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   // звонок оставался «живым» и в интерфейсе, и на сервере: собеседник висел в опустевшей
   // комнате, а мы для всех остальных числились занятыми (call_unavailable: busy).
   // Возвращает false, если пользователь передумал выходить из звонка.
-  function endCallBeforeRoom(): boolean {
+  function confirmRoomSwitch(): boolean {
     if (!callPeer) return true
     if (!window.confirm(`Сейчас идёт звонок с ${nameOf(callPeer)}. Завершить его и войти в голосовую комнату?`)) {
       return false
     }
-    // Комнату звонка берём ДО переключения: сервер снимает нас именно с неё.
-    if (callStatus === 'outgoing') {
-      socket?.emit('call_cancel', { toUserId: callPeer.id, room: voiceChannelId })
-    } else {
-      socket?.emit('call_end', { toUserId: callPeer.id, room: voiceChannelId })
-    }
-    endCallLocal()
-    setVoiceLabel('')
+    // Сервер завершает звонок только после успешной проверки входа.
+    // Отказ заполненной комнаты должен оставить текущий разговор работающим.
     return true
   }
 
@@ -400,12 +397,13 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       alert('Нет связи с сервером')
       return
     }
-    if (!endCallBeforeRoom()) return
+    if (!confirmRoomSwitch()) return
     socket.timeout(5000).emit('voice_join', channelId, (error: Error | null, result?: MediaJoinAck) => {
       if (error || !result?.ok) {
         alert(result && !result.ok ? result.error : 'Сервер не подтвердил вход в голосовую комнату')
         return
       }
+      if (callPeer) endCallLocal()
       setVoiceChannelId(channelId)
       setVoiceLabel(label)
     })
@@ -418,7 +416,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       alert('Нет связи с сервером')
       return
     }
-    if (!endCallBeforeRoom()) return
+    if (!confirmRoomSwitch()) return
     socket.timeout(5000).emit(
       'spatial_join',
       { room: roomId, x: 0.5, y: 0.5 },
@@ -427,6 +425,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
           alert(result && !result.ok ? result.error : 'Сервер не подтвердил вход в комнату')
           return
         }
+        if (callPeer) endCallLocal()
         setVoiceChannelId(roomId)
         setVoiceLabel(label)
       }
@@ -448,6 +447,8 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       setCallNote(
         reason === 'busy' || reason === 'already_in_call'
           ? 'Пользователь сейчас занят'
+          : reason === 'blocked'
+            ? 'В звонке есть заблокированный участник'
           : reason === 'timeout'
             ? 'Нет ответа'
             : 'Пользователь не в сети'
@@ -715,6 +716,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     videos: v.videos,
     ping: v.ping,
     quality: v.quality,
+    isConnected: v.isConnected,
     volumes: v.volumes,
     setUserVolume: v.setUserVolume,
     mutedUsers: v.mutedUsers,

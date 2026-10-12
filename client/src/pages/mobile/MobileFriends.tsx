@@ -7,6 +7,7 @@ import { Icon } from '../../components/ui/Icon'
 import MobileHeader from '../../shell/MobileHeader'
 import { cx } from '../../lib/ui'
 import { sortFriendsPinnedFirst } from '../../lib/friendSort'
+import { confirmRemoveFriend } from '../../lib/relationshipPrompts'
 import { useAppData, type FriendRequest, type PersonUser, useLastSeenLabel } from '../../app/AppData'
 import { useVoiceCtx } from '../../app/VoiceProvider'
 import './mobile-ui.css'
@@ -66,7 +67,7 @@ export default function MobileFriends() {
     if (r.ok) setAddName('')
   }
   async function handleRemove(f: PersonUser) {
-    if (!window.confirm(`Удалить ${nameOf(f)} из друзей?`)) return
+    if (!confirmRemoveFriend(nameOf(f))) return
     await data.removeFriend(f.id)
     setProfile(null)
   }

@@ -32,12 +32,18 @@ export default tseslint.config(
       'client/gtcrn-assets/**',
       'client/dfn3-assets/**',
       'client/smartnet-assets/**',
+      'server/gtcrn/**',
+      'server/dfn3/**',
+      'server/smartnet/**',
       'client/src/lib/audio/vendor/**',
       '**/*.min.js',
       // Go-часть медиасервера и подмодули со своими тулчейнами.
       'tarnmedia/**',
       'denoise/**',
       'github-pages/**',
+      'tmp/**',
+      'output/**',
+      '.playwright-cli/**',
     ],
   },
 
@@ -114,7 +120,7 @@ export default tseslint.config(
   },
 
   {
-    files: ['server/**/*.ts', '**/*.cjs', '**/*.mjs', 'client/electron/**/*.{js,cjs}'],
+    files: ['server/**/*.ts', '**/*.cjs', '**/*.mjs', 'client/electron/**/*.{js,cjs}', 'marketing/**/*.js'],
     languageOptions: { globals: globals.node },
   },
 
@@ -122,6 +128,11 @@ export default tseslint.config(
   // require там не пережиток, а единственно верная форма.
   {
     files: ['**/*.cjs'],
+    rules: { '@typescript-eslint/no-require-imports': 'off' },
+  },
+  {
+    files: ['marketing/ads-ru/render-video.js'],
+    languageOptions: { globals: { ...globals.node, ...globals.browser } },
     rules: { '@typescript-eslint/no-require-imports': 'off' },
   },
 

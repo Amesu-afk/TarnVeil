@@ -20,8 +20,10 @@
 // границе слышимого даже в наушниках в тихой комнате, и дальше опускать смысла нет —
 // шум перестанет делать то, ради чего он есть, и паузы снова станут цифровыми.
 const COMFORT_NOISE_GAIN = 0.00055
-// Тихая речь тоже обязана немедленно закрывать подмешивание фона.
-const SPEECH_RMS = 0.012
+// Add a floor only when the output is practically silent. This activity
+// threshold is below the added floor (~-74 dBFS), so very quiet speech also
+// closes it. It is not a speaking detector: residual room sound can close it.
+const SIGNAL_RMS = 0.00005 // -86 dBFS, about a quarter of the comfort floor RMS.
 const SPEECH_HOLD_MS = 220
 // Секунды закольцованного буфера. Короткая петля выдаёт себя периодичностью,
 // секунды достаточно, чтобы ухо её не поймало.
@@ -48,7 +50,7 @@ export function updateComfortNoiseGate(
   level: number,
   now: number,
 ): boolean {
-  if (level >= SPEECH_RMS) state.speechUntil = now + SPEECH_HOLD_MS
+  if (level >= SIGNAL_RMS) state.speechUntil = now + SPEECH_HOLD_MS
   state.audible = now >= state.speechUntil
   return state.audible
 }

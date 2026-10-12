@@ -1,11 +1,11 @@
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useRef,
   useState,
   type ChangeEvent,
-  type ClipboardEvent,
   type FormEvent,
   type MouseEvent,
   type ReactNode,
@@ -29,6 +29,7 @@ import MobileInfoSheet from '../components/chat/MobileInfoSheet'
 import ReplyQuote from '../components/chat/ReplyQuote'
 import { Icon } from '../components/ui/Icon'
 import { copyText, cx } from '../lib/ui'
+import { confirmBlockUser, confirmClearConversation, confirmRemoveFriend } from '../lib/relationshipPrompts'
 import { api, fileUrl } from '../lib/net/api'
 import { decryptList, getStatus, encryptFile, safetyCode } from '../lib/crypto/e2ee'
 import { VIDEO_CIRCLE_NAME, isVideoCircle } from '../lib/videoCircle'
@@ -126,6 +127,10 @@ export default function DmPage() {
   }, [])
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState('')
+  // Причина неудачной отправки словами. Пузырь и так краснеет, но «почему» в нём нет,
+  // а без этого отказ по темпу («слишком часто») читается как сбой связи — и человек
+  // жмёт «повторить» ровно тогда, когда ждать надо дольше. Так же сделано в группе.
+  const [sendError, setSendError] = useState('')
   // Открытая вкладка поповера композера (эмодзи/гифки/стикеры); null — закрыт
   const [pickerTab, setPickerTab] = useState<MediaTab | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
@@ -324,13 +329,18 @@ export default function DmPage() {
   // Загрузка истории
   useEffect(() => {
     if (!userId) return
-    for (const timer of deletionTimersRef.current.values()) window.clearTimeout(timer)
-    deletionTimersRef.current.clear()
-    for (const animations of deletionAnimationsRef.current.values()) animations.forEach((animation) => animation.cancel())
-    deletionAnimationsRef.current.clear()
-    fadingRef.current.clear()
-    deletingMessageIdsRef.current.clear()
-    deletionSnapshotsRef.current.clear()
+    const timers = deletionTimersRef.current
+    const animationsById = deletionAnimationsRef.current
+    const fading = fadingRef.current
+    const deletingIds = deletingMessageIdsRef.current
+    const snapshots = deletionSnapshotsRef.current
+    for (const timer of timers.values()) window.clearTimeout(timer)
+    timers.clear()
+    for (const animations of animationsById.values()) animations.forEach((animation) => animation.cancel())
+    animationsById.clear()
+    fading.clear()
+    deletingIds.clear()
+    snapshots.clear()
     setDeletingMessageIds(new Set())
     setMessages([])
     setReplyTo(null)
@@ -380,13 +390,13 @@ export default function DmPage() {
       })
     return () => {
       cancelled = true
-      for (const timer of deletionTimersRef.current.values()) window.clearTimeout(timer)
-      deletionTimersRef.current.clear()
-      for (const animations of deletionAnimationsRef.current.values()) animations.forEach((animation) => animation.cancel())
-      deletionAnimationsRef.current.clear()
-      fadingRef.current.clear()
-      deletingMessageIdsRef.current.clear()
-      deletionSnapshotsRef.current.clear()
+      for (const timer of timers.values()) window.clearTimeout(timer)
+      timers.clear()
+      for (const animations of animationsById.values()) animations.forEach((animation) => animation.cancel())
+      animationsById.clear()
+      fading.clear()
+      deletingIds.clear()
+      snapshots.clear()
     }
   }, [userId, token, meId])
 
@@ -417,13 +427,14 @@ export default function DmPage() {
   }, [userId, token])
 
   // Приём сообщений и индикатора «печатает» для ОТКРЫТОГО собеседника
+  const fadeOutFromSocket = useEffectEvent((id: string) => fadeOutMessage(id))
   useEffect(() => {
     if (!socket) return
     async function onMsg(m: DMMessage) {
       const other = m.senderId === meId ? m.recipientId : m.senderId
       if (other !== userId) return
       const [openMessage] = await decryptList<DMMessage>(userId, [m])
-      if (openMessage.deletedAt) fadeOutMessage(openMessage.id)
+      if (openMessage.deletedAt) fadeOutFromSocket(openMessage.id)
       else setMessages((prev) => mergeDelivered(prev, { ...openMessage, delivery: 'sent' }))
       // «Прочитано» — только если переписку действительно видно: за развёрнутым звонком
       // страница закрыта, и отправитель получал бы две галочки за непрочитанное.
@@ -434,7 +445,7 @@ export default function DmPage() {
       if (other !== userId) return
       const [openMessage] = await decryptList<DMMessage>(userId, [m])
       // Удаление — плавно убираем сообщение, а не подменяем плашкой «удалено».
-      if (openMessage.deletedAt) fadeOutMessage(openMessage.id)
+      if (openMessage.deletedAt) fadeOutFromSocket(openMessage.id)
       else setMessages((prev) => applyMessageUpdate(prev, openMessage))
       setPinnedMsgs((prev) =>
         openMessage.deletedAt
@@ -744,14 +755,16 @@ export default function DmPage() {
         ? prev.map((m) => (m.clientId === clientId ? { ...m, delivery: 'sending' as const } : m))
         : [...prev, optimistic]
     })
+    setSendError('')
     try {
       const delivered = await sendDm(peer, openText, attachment, attachmentKey, clientId, reply?.id)
       if (activeUserIdRef.current === userId) setMessages((prev) => mergeDelivered(prev, delivered))
-    } catch {
+    } catch (reason) {
       if (activeUserIdRef.current === userId) {
         setMessages((prev) =>
           prev.map((m) => (m.clientId === clientId ? { ...m, delivery: 'error' as const } : m))
         )
+        setSendError(reason instanceof Error ? reason.message : 'Не удалось отправить сообщение')
       }
     }
   }
@@ -1284,13 +1297,13 @@ export default function DmPage() {
   }
   async function removeFriendAndLeave() {
     setMoreOpen(false)
-    if (!window.confirm(`Удалить ${nameOf(peer)} из друзей? Переписка тоже будет удалена у обоих.`)) return
+    if (!confirmRemoveFriend(nameOf(peer))) return
     await removeFriend(userId)
     void nav('/messages')
   }
   async function clearConversation() {
     setMoreOpen(false)
-    if (!window.confirm(`Удалить всю переписку с ${nameOf(peer)}? История исчезнет у обоих.`)) return
+    if (!confirmClearConversation(nameOf(peer))) return
     try {
       await deleteDmConversation(userId)
       void nav('/messages')
@@ -1311,7 +1324,7 @@ export default function DmPage() {
   }
   async function blockAndLeave() {
     setMoreOpen(false)
-    if (!window.confirm(`Заблокировать ${nameOf(peer)}? Вы перестанете получать сообщения и звонки, дружба будет удалена.`)) return
+    if (!confirmBlockUser(nameOf(peer))) return
     try {
       await api.blockUser(userId, token)
       void nav('/messages')
@@ -1463,23 +1476,6 @@ export default function DmPage() {
     const files = Array.from(e.target.files || [])
     e.target.value = ''
     void uploadAttachments(files)
-  }
-  function handlePaste(e: ClipboardEvent<HTMLTextAreaElement>) {
-    if (editingMessage) return
-    const items = e.clipboardData?.items
-    if (!items) return
-    const files: File[] = []
-    for (let i = 0; i < items.length; i++) {
-      const it = items[i]
-      if (it.kind === 'file' && it.type.startsWith('image/')) {
-        const file = it.getAsFile()
-        if (file) files.push(file)
-      }
-    }
-    if (files.length > 0) {
-      e.preventDefault()
-      void uploadAttachments(files)
-    }
   }
 
   // --- Голосовые сообщения ---
@@ -2283,7 +2279,10 @@ export default function DmPage() {
                     : 'Шифрование недоступно на этом устройстве — попробуйте перезайти'
                 }
               >
-                <Icon name="lock" size={14} />
+                {/* Открытый замок: в обоих этих состояниях сквозного шифрования НЕТ,
+                    и закрытый обещал бы защиту, которой нет. Отличаются они не защитой,
+                    а причиной — её называет подсказка. */}
+                <Icon name="lock-open" size={14} />
               </span>
             )}
             <button
@@ -2524,6 +2523,7 @@ export default function DmPage() {
             <div className="ms-attach"><span className="ms-attach-load">Загрузка файлов…</span></div>
           )}
           {!editingMessage && uploadError && <div className="ms-attach-err">{uploadError}</div>}
+          {sendError && <div className="ms-attach-err">{sendError}</div>}
           {voiceSending && (
             <div className="ms-attach">
               <span className="ms-attach-load">Отправка голосового…</span>
@@ -2651,7 +2651,6 @@ export default function DmPage() {
                       submit()
                     }
                   }}
-                  onPaste={handlePaste}
                   placeholder={editingMessage ? 'Измените сообщение…' : isMobile ? 'Сообщение…' : `Сообщение для ${nameOf(peer)}`}
                 />
                 <button

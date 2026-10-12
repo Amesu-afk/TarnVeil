@@ -46,6 +46,11 @@ describe('micControls — общий набор настроек микрофо�
     expect(toggles.find((t) => t.key === 'autoGainControl')?.checked).toBe(false)
   })
 
+  it.each([true, false])('does not offer the retired beta toggle even with a saved preference: %s', smartnetPreview => {
+    const saved = { ...base, noiseSuppression: 'smartnet' as const, smartnetPreview }
+    expect(titles(saved)).toEqual(['Эхоподавление', 'Автоусиление громкости'])
+  })
+
   it('подпись подавителя щелчков говорит о замеренном состоянии', () => {
     const hint = (status: boolean | null) =>
       micToggles(base, { androidAudioPath: false, clickStatus: status }).find((t) => t.key === 'clickSuppression')?.sub

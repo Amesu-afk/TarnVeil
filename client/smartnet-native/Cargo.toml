@@ -1,0 +1,18 @@
+[package]
+name = "tarnveil-smartnet-native"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "tarnveil_smartnet_native"
+
+[[bin]]
+name = "tarnveil-smartnet-native"
+path = "src/main.rs"
+
+[dependencies]
+ort = { version = "=2.0.0-rc.12", default-features = false, features = ["std", "load-dynamic", "api-24"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"

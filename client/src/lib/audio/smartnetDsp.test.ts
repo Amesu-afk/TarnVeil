@@ -65,17 +65,29 @@ describe('RawRing (аварийный проход)', () => {
     const out = new Float32Array(quantum)
     const delay = 480 // задержка в отсчётах
     expect(ring.readDelayed(out, delay)).toBe(true)
-    // Последний записанный индекс = n-1; отсчёт «delay назад» от write = n-delay.
-    for (let i = 0; i < quantum; i++) expect(out[i]).toBe(n - delay + i)
+    // Delay is relative to the beginning of the current quantum.
+    for (let i = 0; i < quantum; i++) expect(out[i]).toBe(n - quantum - delay + i)
   })
 
-  it('отказывает, если задержка меньше кванта или истории мало', () => {
+  it('отказывает, если истории для полного кванта мало', () => {
     const ring = new RawRing(4096)
     const out = new Float32Array(quantum)
     ring.push(new Float32Array(quantum).fill(1))
-    expect(ring.readDelayed(out, 64)).toBe(false)   // меньше кванта
+    expect(ring.readDelayed(out, 64)).toBe(false)   // нужен текущий квант + 64 отсчёта
     expect(ring.readDelayed(out, 5000)).toBe(false) // истории столько нет
     expect(out.every((v) => v === 0)).toBe(true)     // выход не тронут при отказе
+  })
+
+  it('reads absolute positions across wraparound and pads only the pre-capture past', () => {
+    const ring = new RawRing(512), out = new Float32Array(128)
+    ring.push(Float32Array.from({ length: 768 }, (_, i) => i))
+    expect(ring.readAt(out, 400)).toBe(true)
+    expect(Array.from(out)).toEqual(Array.from({ length: 128 }, (_, i) => 400 + i))
+    expect(ring.readAt(out, 0)).toBe(false)
+    ring.reset(); ring.push(new Float32Array(128).fill(.2))
+    expect(ring.readAt(out, -64)).toBe(true)
+    expect(out.slice(0, 64).every(x => x === 0)).toBe(true)
+    expect(out.slice(64).every(x => Math.abs(x - .2) < 1e-7)).toBe(true)
   })
 
   it('непрерывен на стыке блоков — без скачка во времени', () => {

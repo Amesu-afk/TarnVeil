@@ -97,6 +97,28 @@ function generateGuestUsername(): string {
 }
 
 export async function authRoutes(app: FastifyInstance) {
+  // JSON is untrusted at runtime; TypeScript casts do not validate its shape.
+  app.addHook('preValidation', async (request, reply) => {
+    if (request.body == null) return
+    if (typeof request.body !== 'object' || Array.isArray(request.body)) {
+      return reply.code(400).send({ error: 'Тело запроса должно быть объектом' })
+    }
+    const body = request.body as Record<string, unknown>
+    for (const field of ['username', 'password', 'displayName', 'bio', 'currentPassword', 'newPassword',
+      'recoveryVerifier', 'encPrivKey', 'pubKey', 'escrowEncPrivKey', 'umkPassword']) {
+      if (body[field] !== undefined && typeof body[field] !== 'string') {
+        return reply.code(400).send({ error: `Поле ${field} должно быть строкой` })
+      }
+    }
+    if (body.url !== undefined && body.url !== null && typeof body.url !== 'string') {
+      return reply.code(400).send({ error: 'Поле url должно быть строкой или null' })
+    }
+    for (const field of ['confirmKeyLoss', 'notifyDm', 'notifyMention', 'notifyCall', 'notifyEvent', 'dndEnabled']) {
+      if (body[field] !== undefined && typeof body[field] !== 'boolean') {
+        return reply.code(400).send({ error: `Поле ${field} должно быть логическим значением` })
+      }
+    }
+  })
   // Регистрация нового пользователя. Лимит против спам-регистраций, но не такой злой,
   // как был (5 за 5 минут): счётчик тратят и неудачные попытки — занятое имя, короткий
   // пароль, — поэтому человек, промахнувшийся пару раз в форме, упирался в блокировку

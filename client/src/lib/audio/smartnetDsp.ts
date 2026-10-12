@@ -10,6 +10,9 @@ export const SMARTNET_RATE = 48_000
 export const SMARTNET_FRAME = 1024
 export const SMARTNET_WINDOW = 960
 export const SMARTNET_HOP = 480
+// Bounded input catch-up after a delivery burst. This is not playback latency:
+// playout keeps its clock and discards results whose source time has passed.
+export const SMARTNET_MAX_PENDING_HOPS = 16
 export const SMARTNET_BINS = SMARTNET_FRAME / 2 + 1
 
 export function smartnetWindow(): Float32Array {
@@ -226,6 +229,7 @@ export class RawRing {
   private readonly buf: Float32Array
   private write = 0
   private filled = 0
+  private totalWritten = 0
 
   constructor(capacity: number) {
     this.buf = new Float32Array(capacity)
@@ -234,6 +238,7 @@ export class RawRing {
   reset(): void {
     this.write = 0
     this.filled = 0
+    this.totalWritten = 0
     this.buf.fill(0)
   }
 
@@ -243,19 +248,32 @@ export class RawRing {
       this.write = (this.write + 1) % this.buf.length
     }
     this.filled = Math.min(this.buf.length, this.filled + block.length)
+    this.totalWritten += block.length
   }
 
   /**
-   * Заполнить output сырым звуком, задержанным на delaySamples. Возвращает false, если
-   * задержка меньше кванта (нельзя прочитать целый блок) или истории ещё не накопилось.
+    * Delay is measured from the start of the most recently pushed output quantum.
+    * Use readAt for timestamped audio.
    */
   readDelayed(output: Float32Array, delaySamples: number): boolean {
-    if (delaySamples < output.length || delaySamples > this.filled) return false
-    let idx = (this.write - delaySamples + this.buf.length) % this.buf.length
+    if (delaySamples < 0 || delaySamples + output.length > this.filled) return false
+    return this.readAt(output, this.totalWritten - output.length - delaySamples)
+  }
+
+  /** Read a source sample position; negative positions are the startup zero pad. */
+  readAt(output: Float32Array, startSample: number): boolean {
+    let complete = true
     for (let i = 0; i < output.length; i++) {
-      output[i] = this.buf[idx]
-      idx = idx + 1 === this.buf.length ? 0 : idx + 1
+      const sample = startSample + i
+      if (sample < 0) output[i] = 0
+      else if (sample < this.totalWritten - this.filled || sample >= this.totalWritten) {
+        output[i] = 0
+        complete = false
+      } else {
+        const behind = this.totalWritten - sample
+        output[i] = this.buf[(this.write - behind + this.buf.length) % this.buf.length]
+      }
     }
-    return true
+    return complete
   }
 }

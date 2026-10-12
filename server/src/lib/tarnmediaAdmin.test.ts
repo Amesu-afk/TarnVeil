@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { revokeTarnMediaUser } from './tarnmediaAdmin'
+import { mediaRoomParticipantLimit, revokeTarnMediaUser } from './tarnmediaAdmin'
 
 const originalEnv = { ...process.env }
 const originalFetch = globalThis.fetch
@@ -28,5 +28,52 @@ describe('TarnMedia global revocation', () => {
   it('fails closed when global revocation cannot be authenticated', async () => {
     delete process.env.TARNMEDIA_CONTROL_SECRET
     await expect(revokeTarnMediaUser('user-1')).rejects.toThrow(/not configured/)
+  })
+})
+
+describe('TarnMedia room capacity', () => {
+  it('reads the running SFU limit through the authenticated control plane', async () => {
+    process.env.TARNMEDIA_CONTROL_SECRET = 'capacity-test-runtime-secret-long-enough'
+    process.env.TARNMEDIA_CONTROL_URL = 'http://127.0.0.1:18089'
+    process.env.TARNMEDIA_MAX_PEERS_PER_ROOM = '25'
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({ maxPeersPerRoom: 50 }))
+    globalThis.fetch = fetchMock
+
+    expect(await mediaRoomParticipantLimit()).toBe(50)
+    expect(fetchMock).toHaveBeenCalledOnce()
+    expect(fetchMock.mock.calls[0][0]).toBe('http://127.0.0.1:18089/v1/capabilities')
+    expect(fetchMock.mock.calls[0][1]?.headers).toMatchObject({ authorization: 'Bearer capacity-test-runtime-secret-long-enough' })
+  })
+
+  it('shares one pending request between concurrent room joins', async () => {
+    process.env.TARNMEDIA_CONTROL_SECRET = 'capacity-test-concurrent-secret-long-enough'
+    process.env.TARNMEDIA_CONTROL_URL = 'http://127.0.0.1:18090'
+    let finish!: (response: Response) => void
+    const fetchMock = vi.fn(() => new Promise<Response>(resolve => { finish = resolve }))
+    globalThis.fetch = fetchMock
+
+    const joins = Array.from({ length: 30 }, () => mediaRoomParticipantLimit())
+    expect(fetchMock).toHaveBeenCalledOnce()
+    finish(Response.json({ maxPeersPerRoom: 40 }))
+    expect(await Promise.all(joins)).toEqual(Array(30).fill(40))
+    expect(await mediaRoomParticipantLimit()).toBe(40)
+    expect(fetchMock).toHaveBeenCalledOnce()
+  })
+
+  it('uses the configured fallback for an older control plane or an invalid reply', async () => {
+    process.env.TARNMEDIA_CONTROL_SECRET = 'capacity-test-fallback-secret-long-enough'
+    process.env.TARNMEDIA_CONTROL_URL = 'http://127.0.0.1:18091'
+    process.env.TARNMEDIA_MAX_PEERS_PER_ROOM = '12'
+    globalThis.fetch = vi.fn().mockResolvedValue(new Response('', { status: 404 }))
+    expect(await mediaRoomParticipantLimit()).toBe(12)
+
+    process.env.TARNMEDIA_CONTROL_URL = 'http://127.0.0.1:18092'
+    globalThis.fetch = vi.fn().mockResolvedValue(Response.json({ maxPeersPerRoom: 500 }))
+    expect(await mediaRoomParticipantLimit()).toBe(12)
+
+    process.env.TARNMEDIA_CONTROL_URL = 'http://127.0.0.1:18093'
+    process.env.TARNMEDIA_MAX_PEERS_PER_ROOM = '500'
+    globalThis.fetch = vi.fn().mockRejectedValue(new Error('control plane unavailable'))
+    expect(await mediaRoomParticipantLimit()).toBe(25)
   })
 })

@@ -13,7 +13,7 @@ import {
   replyPreviewText,
   withDeliveryFromRead,
 } from '../lib/dmMessages'
-import { formatDayLabel, formatTime, isGifOnly, isStickerOnly, isEmojiOnly, renderContent } from '../lib/format'
+import { formatDayLabel, formatTime, formatSize, isGifOnly, isStickerOnly, isEmojiOnly, renderContent } from '../lib/format'
 import { highlight } from '../lib/highlight'
 import { copyText, cx } from '../lib/ui'
 import ChatMediaGallery, { hasChatMedia, type ChatMediaItem, type GalleryTab } from '../components/ChatMediaGallery'
@@ -51,6 +51,7 @@ const CALL_CHAT_TINY_MIN_HEIGHT = 192
 // Лента панели показывает хвост переписки: во время звонка листать всю историю незачем,
 // а вот перейти к найденному поиском сообщению — да, и тогда окно расширяется.
 const VISIBLE_MESSAGES_STEP = 50
+const MAX_CLIPBOARD_ATTACHMENTS = 10
 
 export function clampCallChatPanelHeight(height: number, viewportHeight: number): number {
   // Чат делит вертикальное место со сценой и контролами звонка.
@@ -74,6 +75,7 @@ export default function CallChatPanel({ peer, open }: Props) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [uploading, setUploading] = useState(false)
+  const [clipboardFiles, setClipboardFiles] = useState<File[]>([])
   const [activeSection, setActiveSection] = useState<CallChatSection>('chat')
   const [galleryTab, setGalleryTab] = useState<GalleryTab>('media')
   const [pinnedMsgs, setPinnedMsgs] = useState<DMMessage[]>([])
@@ -101,6 +103,8 @@ export default function CallChatPanel({ peer, open }: Props) {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const draftBeforeEditRef = useRef('')
+
+  useEffect(() => { setClipboardFiles([]) }, [peer.id])
 
   // Авто-рост поля ввода под текст (как в обычной переписке): без него перенос строки
   // оставлял поле высотой в одну строку и верхние строки уезжали под скролл — их не было видно.
@@ -349,13 +353,22 @@ export default function CallChatPanel({ peer, open }: Props) {
       return
     }
     const content = text.trim()
-    if (!content) return
+    if (uploading || voiceSending || (!content && clipboardFiles.length === 0)) return
     const selectedReply = replyTo
     setText('')
     setReplyTo(null)
     setPickerTab(null)
     refocusComposer(textareaRef.current)
-    await sendMessage(content, undefined, undefined, selectedReply)
+    if (clipboardFiles.length > 0) {
+      const remaining = await uploadFiles(clipboardFiles, { content, reply: selectedReply })
+      setClipboardFiles(remaining)
+      if (remaining.length === clipboardFiles.length) {
+        setText(content)
+        setReplyTo(selectedReply)
+      }
+    } else {
+      await sendMessage(content, undefined, undefined, selectedReply)
+    }
   }
 
   function sendGif(url: string) {
@@ -368,16 +381,19 @@ export default function CallChatPanel({ peer, open }: Props) {
 
   // Отправка вложений: и по кнопке «скрепка», и перетаскиванием файлов в панель.
   // Файлы уходят по одному сообщением каждый — так же, как их показывает переписка.
-  async function uploadFiles(files: File[]) {
-    if (uploading || editingMessage || files.length === 0) return
+  async function uploadFiles(files: File[], draft?: { content: string; reply: DMMessage | null }) {
+    if (uploading || editingMessage || files.length === 0) return files
     setUploading(true)
     setError('')
     let tooLarge = 0
     let failed = 0
+    const remaining: File[] = []
+    let firstAttachment = true
     try {
       for (const file of files) {
         if (file.size > MAX_ATTACHMENT_BYTES) {
           tooLarge += 1
+          remaining.push(file)
           continue
         }
         try {
@@ -390,11 +406,13 @@ export default function CallChatPanel({ peer, open }: Props) {
           } else {
             res = await api.uploadFile(file, token)
           }
-          const selectedReply = replyTo
+          const selectedReply = draft ? (firstAttachment ? draft.reply : null) : replyTo
           setReplyTo(null)
-          await sendMessage('', res, fileKey, selectedReply)
+          await sendMessage(firstAttachment ? draft?.content || '' : '', res, fileKey, selectedReply)
+          firstAttachment = false
         } catch {
           failed += 1
+          remaining.push(file)
         }
       }
       if (tooLarge && !failed) setError(attachmentTooLargeMessage)
@@ -403,6 +421,7 @@ export default function CallChatPanel({ peer, open }: Props) {
       setUploading(false)
       if (fileInputRef.current) fileInputRef.current.value = ''
     }
+    return remaining
   }
 
   async function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
@@ -829,7 +848,7 @@ export default function CallChatPanel({ peer, open }: Props) {
 
   const canSubmit = editingMessage
     ? !!text.trim() && text.trim() !== editingMessage.content.trim()
-    : !!text.trim()
+    : !!text.trim() || clipboardFiles.length > 0
 
   function showCopyAction(event: ReactMouseEvent<HTMLDivElement>, message: DMMessage) {
     if (!message.content || message.deletedAt) return
@@ -1013,6 +1032,12 @@ export default function CallChatPanel({ peer, open }: Props) {
           className="cs-chat-drop"
           disabled={uploading || !!editingMessage}
           onFiles={(files) => void uploadFiles(files)}
+          onPasteFiles={(files) => {
+            if (clipboardFiles.length + files.length > MAX_CLIPBOARD_ATTACHMENTS) {
+              setError(`Можно отправить не больше ${MAX_CLIPBOARD_ATTACHMENTS} файлов за раз`)
+            }
+            setClipboardFiles((current) => [...current, ...files].slice(0, MAX_CLIPBOARD_ATTACHMENTS))
+          }}
         >
         <div className="cs-chat-messages" aria-live="polite">
         {loading && <div className="cs-chat-state">Загружаем сообщения…</div>}
@@ -1179,6 +1204,21 @@ export default function CallChatPanel({ peer, open }: Props) {
 
       <form className="cs-chat-compose" onSubmit={send}>
         <input type="file" ref={fileInputRef} hidden multiple onChange={handleFileSelect} />
+        {!editingMessage && clipboardFiles.length > 0 && (
+          <div className="ms-attach-list" aria-label="Выбранные файлы">
+            {clipboardFiles.map((file, index) => (
+              <div className="ms-attach" key={index}>
+                <Icon name="paperclip" size={16} />
+                <span className="ms-attach-name">{file.name}</span>
+                <span className="ms-attach-size">{formatSize(file.size)}</span>
+                <button type="button" className="ms-attach-x" aria-label={`Убрать ${file.name}`} disabled={uploading}
+                  onClick={() => setClipboardFiles((current) => current.filter((_, itemIndex) => itemIndex !== index))}>
+                  <Icon name="close" size={14} />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
         <ComposerBanner
           editing={!!editingMessage}
           editError={editError}

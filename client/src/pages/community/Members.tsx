@@ -8,6 +8,7 @@ import Modal from '../../components/ui/Modal'
 import { cx } from '../../lib/ui'
 import { api } from '../../lib/net/api'
 import { plural } from '../../lib/format'
+import { confirmRemoveFriend } from '../../lib/relationshipPrompts'
 import { useAppCtx } from '../../app/AppContext'
 import { useAppData, type Community, type PersonUser, useLastSeenLabel } from '../../app/AppData'
 import CmSection from './CmSection'
@@ -112,7 +113,7 @@ export default function Members() {
   }
 
   async function handleRemoveFriend(f: PersonUser) {
-    if (confirm(`Удалить ${nameOf(f)} из друзей?`)) {
+    if (confirmRemoveFriend(nameOf(f))) {
       await data.removeFriend(f.id)
     }
   }
