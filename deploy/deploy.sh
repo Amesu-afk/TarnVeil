@@ -5,6 +5,8 @@
 #   bash deploy/deploy.sh --dirty-ok — разрешить незакоммиченные изменения (деплоится всё равно HEAD!)
 #   RELEASE_ARTIFACTS_VERSION=3.3.0 bash deploy/deploy.sh — опубликовать заранее
 #     загруженные в server/downloads/.release-3.3.0 установщики вместе с сайтом
+#   SERVER_ONLY_DEPLOY=1 bash deploy/deploy.sh — обновить API без пересборки
+#     клиента, загрузки аудиоресурсов и перезапуска TarnMedia
 #
 # Что делает: локальный тайпчек + серверные/Go-тесты → git archive на сервер → npm install + build сервера →
 # миграции (только если есть неприменённые: stop pm2 → бэкап → migrate deploy) →
@@ -21,6 +23,9 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 fail() { echo "!! ОШИБКА: $*" >&2; exit 1; }
 RELEASE_VERSION=${RELEASE_ARTIFACTS_VERSION:-}
 [[ -z "$RELEASE_VERSION" || "$RELEASE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "неверная RELEASE_ARTIFACTS_VERSION"
+SERVER_ONLY=${SERVER_ONLY_DEPLOY:-0}
+[[ "$SERVER_ONLY" = 0 || "$SERVER_ONLY" = 1 ]] || fail "неверная SERVER_ONLY_DEPLOY"
+[[ "$SERVER_ONLY" = 0 || -z "$RELEASE_VERSION" ]] || fail "публикация установщиков требует полного деплоя"
 
 # --- 0. Незакоммиченное не деплоится — предупреждаем заранее, а не после ---
 if [ "${1:-}" != "--dirty-ok" ] && [ -n "$(git -C "$ROOT" status --porcelain)" ]; then
@@ -58,10 +63,12 @@ echo "-- модель шумоподавления: $SMARTNET_MODEL ($(du -h "$S
 
 echo "== [1/6] Локальные проверки типов и тесты =="
 (cd "$ROOT/server" && npm run typecheck)
+if [ "$SERVER_ONLY" = 0 ]; then
 (cd "$ROOT/client" && npm run typecheck)
 (cd "$ROOT/client" && npm run i18n:check-en)
 (cd "$ROOT/client" && npm test)
 (cd "$ROOT/tarnmedia" && go test ./...)
+fi
 if [ "${SERVER_TESTS_ALREADY_PASSED:-0}" = "1" ]; then
   echo "-- Полный server test пропущен: для текущего HEAD уже подтверждён отдельным изолированным прогоном"
 else
@@ -69,6 +76,7 @@ else
 fi
 
 echo "== [2/6] Сборка Linux-бинарника TarnMedia =="
+if [ "$SERVER_ONLY" = 0 ]; then
 BUILD_DIR=$(mktemp -d "${TMPDIR:-/tmp}/tarnveil-deploy.XXXXXX")
 MEDIA_BINARY=$(mktemp "${TMPDIR:-/tmp}/tarnmedia-linux-amd64.XXXXXX")
 TMP_PARENT=$(cd "${TMPDIR:-/tmp}" && pwd -P)
@@ -77,6 +85,9 @@ BUILD_PARENT=$(cd "$(dirname "$BUILD_DIR")" && pwd -P)
 trap 'rm -rf "$BUILD_DIR"; rm -f "$MEDIA_BINARY"' EXIT
 git -C "$ROOT" archive --format=tar HEAD | tar -xf - -C "$BUILD_DIR"
 (cd "$BUILD_DIR/tarnmedia" && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o "$MEDIA_BINARY" ./cmd/tarnmedia)
+else
+  echo "-- API-only: клиент и TarnMedia уже опубликованы, сборка не требуется"
+fi
 
 echo "== [3/6] Код и TarnMedia на сервер =="
 git -C "$ROOT" archive --format=tar HEAD | ssh -i "$SSH_KEY" "$HOST" "tar xf - -C $APP"
@@ -84,14 +95,16 @@ git -C "$ROOT" rev-parse HEAD | ssh -i "$SSH_KEY" "$HOST" "cat > $APP/DEPLOYED_C
 # git archive копирует новые файлы, но НЕ удаляет убранные из git — шлём список актуально
 # отслеживаемых, чтобы сервер снёс орфаны под src/ до сборки (см. remote-часть ниже).
 git -C "$ROOT" ls-files | ssh -i "$SSH_KEY" "$HOST" "cat > $APP/.tracked-files"
+if [ "$SERVER_ONLY" = 0 ]; then
 scp -i "$SSH_KEY" "$MEDIA_BINARY" "$HOST:/tmp/tarnmedia.new"
 # Ассеты живут вне git archive, но являются обязательной частью этого релиза.
 tar -cf - -C "$GTCRN_ASSETS" . | ssh -i "$SSH_KEY" "$HOST" "mkdir -p $APP/server/gtcrn && tar xf - -C $APP/server/gtcrn"
 # Только текущий чекпоинт: в папке лежат все прежние (177 МБ), на сервере нужен один.
 tar -cf - -C "$SMARTNET_ASSETS" "$SMARTNET_MODEL.onnx"   | ssh -i "$SSH_KEY" "$HOST" "mkdir -p $APP/server/smartnet && tar xf - -C $APP/server/smartnet"
+fi
 
 echo "== [4/6] Сборка, миграции и рестарт на сервере =="
-ssh -i "$SSH_KEY" "$HOST" "TARNVEIL_RELEASE_VERSION='$RELEASE_VERSION' bash -s" <<'REMOTE'
+ssh -i "$SSH_KEY" "$HOST" "TARNVEIL_RELEASE_VERSION='$RELEASE_VERSION' TARNVEIL_DEPLOY_SERVER_ONLY='$SERVER_ONLY' bash -s" <<'REMOTE'
 set -euo pipefail
 APP=/opt/voxgrid
 
@@ -145,6 +158,7 @@ if [ -n "$LEGACY_ADMIN_USERS" ]; then
   sed -i '/^ADMIN_USERS=/d' .env
 fi
 
+if [ "${TARNVEIL_DEPLOY_SERVER_ONLY:-0}" = 0 ]; then
 cd "$APP/client"
 ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --no-audit --no-fund
 # Собираем РЯДОМ, а не поверх dist. Сборка в dist сначала его стирает: пока шла сборка,
@@ -166,15 +180,18 @@ fi
 [ -d dist ] && mv dist dist-prev
 mv dist-next dist
 rm -rf dist-prev
+fi
 
 pm2 restart voxgrid --update-env
 
+if [ "${TARNVEIL_DEPLOY_SERVER_ONLY:-0}" = 0 ]; then
 id tarnmedia >/dev/null 2>&1 || { echo "tarnmedia user is missing; run deploy/setup.sh first" >&2; exit 1; }
 test -f /etc/systemd/system/tarnmedia.service || { echo "tarnmedia.service is missing; run deploy/setup.sh first" >&2; exit 1; }
 install -o root -g tarnmedia -m 0750 /tmp/tarnmedia.new /usr/local/bin/tarnmedia
 rm -f /tmp/tarnmedia.new
 systemctl daemon-reload
 systemctl restart tarnmedia
+fi
 systemctl is-active --quiet tarnmedia
 REMOTE
 

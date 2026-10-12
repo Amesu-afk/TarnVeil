@@ -8,6 +8,10 @@ const REQUEST_TIMEOUT_MS = 5000
 const MAX_REDIRECTS = 3
 const IMAGE_TYPES = new Set(['image/avif', 'image/bmp', 'image/gif', 'image/jpeg', 'image/png', 'image/webp'])
 const VIDEO_TYPES = new Set(['video/mp4', 'video/webm', 'video/ogg'])
+const DEFAULT_USER_AGENT = 'Mozilla/5.0 (compatible; TarnVeilLinkBot/1.0)'
+// Google's public sharing endpoint serves its OG card to social-preview
+// crawlers. Keep our identity in the compatible profile used only for it.
+const GOOGLE_PREVIEW_USER_AGENT = 'Twitterbot/1.0 (TarnVeilLinkBot/1.0; +https://tarnveil.ru)'
 
 export type LinkPreviewData = {
   title?: string
@@ -159,7 +163,17 @@ type FetchResult = { finalUrl: URL } & (
 )
 type ResponseResult = { html?: string; redirect?: URL; media?: 'image' | 'video'; contentType?: string }
 
-async function fetchPreview(target: URL, deadline: number, redirectsLeft: number): Promise<FetchResult> {
+function decodePreviewBody(bytes: Buffer, contentType: string): string {
+  const declared = contentType.match(/charset\s*=\s*["']?\s*([a-z0-9._-]+)/i)?.[1]
+    ?? bytes.subarray(0, 2048).toString('latin1').match(/<meta\b[^>]*charset\s*=\s*["']?\s*([a-z0-9._-]+)/i)?.[1]
+  try {
+    return new TextDecoder(declared || 'utf-8').decode(bytes)
+  } catch {
+    return bytes.toString('utf8')
+  }
+}
+
+async function fetchPreview(target: URL, deadline: number, redirectsLeft: number, userAgent = DEFAULT_USER_AGENT): Promise<FetchResult> {
   const resolved = await resolvePublicAddress(target, deadline)
   const remaining = deadline - Date.now()
   if (remaining <= 0) throw new Error('Preview request timed out')
@@ -172,8 +186,8 @@ async function fetchPreview(target: URL, deadline: number, redirectsLeft: number
     servername: isIP(target.hostname.replace(/^\[|\]$/g, '')) ? undefined : target.hostname,
     headers: {
       Host: target.host,
-      Accept: 'text/html,application/xhtml+xml,image/*,video/mp4,video/webm',
-      'User-Agent': 'Mozilla/5.0 (compatible; TarnVeilLinkBot/1.0)'
+      Accept: userAgent === GOOGLE_PREVIEW_USER_AGENT ? 'text/html' : 'text/html,application/xhtml+xml,image/*,video/mp4,video/webm',
+      'User-Agent': userAgent
     }
   }
   const requester = target.protocol === 'https:' ? httpsRequest : httpRequest
@@ -240,7 +254,7 @@ async function fetchPreview(target: URL, deadline: number, redirectsLeft: number
         }
         chunks.push(chunk)
       })
-      response.on('end', () => finish({ html: Buffer.concat(chunks).toString('utf8') }))
+      response.on('end', () => finish({ html: decodePreviewBody(Buffer.concat(chunks), String(response.headers['content-type'] ?? '')) }))
       response.on('error', fail)
     })
     const timer = setTimeout(() => req.destroy(new Error('Preview request timed out')), remaining)
@@ -250,7 +264,7 @@ async function fetchPreview(target: URL, deadline: number, redirectsLeft: number
 
   if (result.redirect) {
     if (redirectsLeft <= 0) throw new Error('Too many redirects')
-    return fetchPreview(result.redirect, deadline, redirectsLeft - 1)
+    return fetchPreview(result.redirect, deadline, redirectsLeft - 1, userAgent)
   }
   if (result.media && result.contentType) return { kind: result.media, contentType: result.contentType, finalUrl: target }
   if (result.html === undefined) throw new Error('Empty preview response')
@@ -258,23 +272,105 @@ async function fetchPreview(target: URL, deadline: number, redirectsLeft: number
 }
 
 function decodeHtml(value: string): string {
-  return value
-    .replace(/&quot;/gi, '"')
-    .replace(/&#0*39;|&apos;/gi, "'")
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
+  const named: Record<string, string> = {
+    quot: '"', apos: "'", lt: '<', gt: '>', nbsp: ' ', amp: '&',
+    ndash: '–', mdash: '—', hellip: '…', laquo: '«', raquo: '»',
+    lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”', copy: '©', reg: '®'
+  }
+  return value.replace(/&(?:#x([0-9a-f]+)|#([0-9]+)|([a-z]+));/gi, (entity: string, hex: string | undefined, decimal: string | undefined, name: string | undefined) => {
+    if (name) return named[name.toLowerCase()] ?? entity
+    const codePoint = Number.parseInt(hex ?? decimal ?? '', hex ? 16 : 10)
+    return codePoint > 0 && codePoint <= 0x10ffff && !(codePoint >= 0xd800 && codePoint <= 0xdfff)
+      ? String.fromCodePoint(codePoint) : '\ufffd'
+  })
+}
+
+function htmlAttribute(tag: string, name: string): string | undefined {
+  const match = tag.match(new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i'))
+  return match?.[1] ?? match?.[2] ?? match?.[3]
+}
+
+function metadataText(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  return decodeHtml(value).replace(/\s+/g, ' ').trim() || undefined
 }
 
 function metaContent(html: string, name: string): string | undefined {
-  for (const tag of html.match(/<meta\b[^>]*>/gi) ?? []) {
-    const key = tag.match(/\b(?:property|name)\s*=\s*(["'])(.*?)\1/i)?.[2]
+  for (const tag of html.match(/<meta\b(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi) ?? []) {
+    const key = htmlAttribute(tag, 'property') ?? htmlAttribute(tag, 'name') ?? htmlAttribute(tag, 'itemprop')
     if (key?.toLowerCase() !== name) continue
-    const value = tag.match(/\bcontent\s*=\s*(["'])([\s\S]*?)\1/i)?.[2]
-    if (value?.trim()) return decodeHtml(value.trim())
+    const value = metadataText(htmlAttribute(tag, 'content'))
+    if (value) return value
   }
   return undefined
+}
+
+function structuredPreview(html: string): Pick<LinkPreviewData, 'title' | 'description' | 'image'> {
+  const pending: unknown[] = []
+  for (const script of html.matchAll(/<script\b((?:[^"'<>]|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/script\s*>/gi)) {
+    if (pending.length >= 20) break
+    if (htmlAttribute(script[1], 'type')?.toLowerCase() !== 'application/ld+json') continue
+    try { pending.push(JSON.parse(script[2]) as unknown) } catch { /* Malformed page data is optional. */ }
+  }
+  const nodes: Record<string, unknown>[] = []
+  let visited = 0
+  while (pending.length && visited++ < 256 && nodes.length < 128) {
+    const value = pending.shift()
+    if (Array.isArray(value)) { pending.push(...value.slice(0, Math.max(0, 128 - pending.length))); continue }
+    if (!value || typeof value !== 'object') continue
+    const node = value as Record<string, unknown>
+    nodes.push(node)
+    if (node['@graph']) pending.push(node['@graph'])
+    if (node.mainEntity) pending.push(node.mainEntity)
+  }
+  const byId = new Map(nodes.filter(node => typeof node['@id'] === 'string').map(node => [node['@id'] as string, node]))
+  const imageUrl = (value: unknown, depth = 0): string | undefined => {
+    if (depth > 3) return undefined
+    if (typeof value === 'string') return value
+    if (Array.isArray(value)) {
+      for (const candidate of value.slice(0, 10)) { const result = imageUrl(candidate, depth + 1); if (result) return result }
+    } else if (value && typeof value === 'object') {
+      const node = value as Record<string, unknown>
+      if (typeof node.url === 'string') return node.url
+      if (typeof node.contentUrl === 'string') return node.contentUrl
+      if (typeof node['@id'] === 'string') return imageUrl(byId.get(node['@id']), depth + 1)
+    }
+    return undefined
+  }
+  let best: Pick<LinkPreviewData, 'title' | 'description' | 'image'> = {}
+  let bestScore = 0
+  for (const node of nodes) {
+    const types = Array.isArray(node['@type']) ? node['@type'] : [node['@type']]
+    const content = types.some(type => typeof type === 'string' && /^(?:.*Article|BlogPosting|Product|Movie|TVSeries|TVEpisode|Book|VideoObject|CreativeWork|Person)$/.test(type))
+    const page = types.includes('WebPage')
+    if (!content && !page) continue
+    const title = metadataText(node.headline) ?? metadataText(node.name)
+    const description = metadataText(node.description)
+    const image = imageUrl(node.image) ?? imageUrl(node.thumbnailUrl)
+    const score = (content ? 10 : 1) + Number(!!title) + Number(!!description) + Number(!!image)
+    if (score > bestScore && (title || description || image)) { best = { title, description, image }; bestScore = score }
+  }
+  return best
+}
+
+function googleSearchPreview(target: URL): { url: URL; query: string; images: boolean } | undefined {
+  if (!['google.com', 'www.google.com', 'google.ru', 'www.google.ru'].includes(target.hostname.toLowerCase()) || target.port || target.pathname !== '/search') return undefined
+  const query = target.searchParams.get('q')?.trim()
+  if (!query) return undefined
+  const url = new URL('/knowledgegraphshares', target)
+  url.protocol = 'https:'
+  url.searchParams.set('q', query)
+  for (const name of ['hl', 'lr', 'kgmid']) {
+    const value = target.searchParams.get(name)
+    if (value) url.searchParams.set(name, value)
+  }
+  return { url, query, images: target.searchParams.get('udm') === '2' || target.searchParams.get('tbm') === 'isch' }
+}
+
+export function linkPreviewCacheKey(input: string): string {
+  const target = parseWebUrl(input)
+  const google = googleSearchPreview(target)
+  return google ? `${google.url.toString()}#${google.images ? 'images' : 'search'}` : target.toString()
 }
 
 async function publicMediaUrl(value: string | undefined, base: URL, deadline: number): Promise<string | undefined> {
@@ -292,7 +388,20 @@ async function publicMediaUrl(value: string | undefined, base: URL, deadline: nu
 export async function fetchLinkPreview(input: string): Promise<LinkPreviewData> {
   const initialUrl = parseWebUrl(input)
   const deadline = Date.now() + REQUEST_TIMEOUT_MS
-  const result = await fetchPreview(initialUrl, deadline, MAX_REDIRECTS)
+  const google = googleSearchPreview(initialUrl)
+  let result: FetchResult | undefined
+  if (google) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const sharing = await fetchPreview(google.url, Math.min(deadline, Date.now() + 2000), MAX_REDIRECTS, GOOGLE_PREVIEW_USER_AGENT)
+        if (sharing.kind !== 'html' || metaContent(sharing.html, 'og:title') || metaContent(sharing.html, 'og:image')) { result = sharing; break }
+        // The sharing endpoint can briefly return only a doctype while its
+        // card is being generated. Retry that response once within the budget.
+        if (sharing.html.trim().toLowerCase() !== '<!doctype html>') break
+      } catch { break /* Rate limits and network failures use the ordinary page. */ }
+    }
+  }
+  result ??= await fetchPreview(initialUrl, deadline, MAX_REDIRECTS)
   const { finalUrl } = result
   if (result.kind !== 'html') {
     return result.kind === 'image'
@@ -301,10 +410,13 @@ export async function fetchLinkPreview(input: string): Promise<LinkPreviewData> 
   }
 
   const { html } = result
-  const title = metaContent(html, 'og:title') ?? metaContent(html, 'twitter:title') ?? decodeHtml(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]?.trim() ?? '')
-  const description = metaContent(html, 'og:description') ?? metaContent(html, 'twitter:description') ?? metaContent(html, 'description')
-  const site = metaContent(html, 'og:site_name')
-  const image = await publicMediaUrl(metaContent(html, 'og:image:secure_url') ?? metaContent(html, 'og:image') ?? metaContent(html, 'twitter:image') ?? metaContent(html, 'twitter:image:src'), finalUrl, deadline)
+  const structured = structuredPreview(html)
+  let title = metaContent(html, 'og:title') ?? metaContent(html, 'twitter:title') ?? structured.title ?? metadataText(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1])
+  if (google && (!title || /^(?:Google(?: Search)?|Search)$/i.test(title))) title = `${google.query} — Google ${google.images ? 'Images' : 'Search'}`
+  const description = metaContent(html, 'og:description') ?? metaContent(html, 'twitter:description') ?? metaContent(html, 'description') ?? structured.description
+  const site = metaContent(html, 'og:site_name') ?? (google ? initialUrl.hostname : undefined)
+  const declaredImage = html.match(/<link\b[^>]*\brel\s*=\s*["']image_src["'][^>]*>/i)?.[0]
+  const image = await publicMediaUrl(metaContent(html, 'og:image:secure_url') ?? metaContent(html, 'og:image') ?? metaContent(html, 'twitter:image') ?? metaContent(html, 'twitter:image:src') ?? metaContent(html, 'image') ?? structured.image ?? (declaredImage ? htmlAttribute(declaredImage, 'href') : undefined), finalUrl, deadline)
   const videoValue = metaContent(html, 'og:video:secure_url') ?? metaContent(html, 'og:video:url') ?? metaContent(html, 'og:video') ?? metaContent(html, 'twitter:player:stream')
   const videoType = metaContent(html, 'og:video:type') ?? metaContent(html, 'twitter:player:stream:content_type')
   // og:video бывает HTML-плеером (например, YouTube). Встраиваем только видеофайлы.

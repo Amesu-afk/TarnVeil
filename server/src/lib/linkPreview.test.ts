@@ -1,14 +1,14 @@
 import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fetchLinkPreview, isPrivateAddress } from './linkPreview'
+import { fetchLinkPreview, isPrivateAddress, linkPreviewCacheKey } from './linkPreview'
 
 const { lookupMock, requestMock } = vi.hoisted(() => ({ lookupMock: vi.fn(), requestMock: vi.fn() }))
 vi.mock('node:dns/promises', () => ({ lookup: lookupMock }))
 vi.mock('node:http', () => ({ request: requestMock }))
 vi.mock('node:https', () => ({ request: requestMock }))
 
-type StubResponse = { status?: number; contentType?: string; body?: string; location?: string; size?: number }
+type StubResponse = { status?: number; contentType?: string; body?: string | Buffer; location?: string; size?: number }
 let responses: StubResponse[]
 let streams: PassThrough[]
 
@@ -56,6 +56,84 @@ describe('link-preview SSRF address filter', () => {
 })
 
 describe('fetchLinkPreview', () => {
+  it('shares the cache for the same Google query while preserving language and search mode', () => {
+    const canonical = linkPreviewCacheKey('https://www.google.com/search?q=Pat+%26+Mat')
+    expect(linkPreviewCacheKey('https://www.google.com/search?q=Pat+%26+Mat&oq=Pat+%26+Mat&gs_lcrp=chrome')).toBe(canonical)
+    expect(linkPreviewCacheKey('https://www.google.com/search?q=Pat+%26+Mat&hl=en')).not.toBe(canonical)
+    expect(linkPreviewCacheKey('https://www.google.com/search?q=Pat+%26+Mat&udm=2')).not.toBe(canonical)
+    expect(linkPreviewCacheKey('https://example.com/article?token=one')).not.toBe(linkPreviewCacheKey('https://example.com/article?token=two'))
+  })
+  it('fetches Google search sharing metadata and decodes Cyrillic and hexadecimal entities', async () => {
+    responses.push({ body: '<meta property="og:site_name" content="www.google.com"><meta property="og:title" content="&#1055;&#1072;&#1090; &#x438; &#1052;&#1072;&#1090;"><meta property="og:description" content="Два соседа &amp; их приключения"><meta property="og:image" content="https://dimg-pa.googleapis.com/ic/collage.png?sig=public&amp;lc=false">' })
+    const preview = await fetchLinkPreview('https://www.google.com/search?q=Pat+%26+Mat&oq=Pat+%26+Mat&sourceid=chrome')
+    expect(preview).toMatchObject({ title: 'Пат и Мат', description: 'Два соседа & их приключения', site: 'www.google.com', image: 'https://dimg-pa.googleapis.com/ic/collage.png?sig=public&lc=false' })
+    expect(requestMock.mock.calls[0][0].path).toBe('/knowledgegraphshares?q=Pat+%26+Mat')
+  })
+
+  it('retrieves a Google Images collage without Chrome tracking and viewport parameters', async () => {
+    responses.push({ body: '<meta property="og:title" content="&#128270; dune spice harvester&#160;&#8211; Google Search"><meta property="og:image" content="https://dimg-pa.googleapis.com/ic/harvester.png">' })
+    const preview = await fetchLinkPreview('https://www.google.com/search?q=dune+spice+harvester&udm=2&biw=1717&bih=964&sclient=gws-wiz-img')
+    expect(preview).toMatchObject({ image: 'https://dimg-pa.googleapis.com/ic/harvester.png', site: 'www.google.com' })
+    expect(preview.title).toContain('dune spice harvester')
+    expect(preview.title).not.toContain('&#')
+    expect(requestMock.mock.calls[0][0].path).toBe('/knowledgegraphshares?q=dune+spice+harvester')
+  })
+
+  it('uses the actual search query when Google cannot provide a sharing card', async () => {
+    responses.push({ status: 429 }, { body: '<title>Google Search</title>' })
+    const preview = await fetchLinkPreview('https://www.google.com/search?q=dune+spice+harvester&udm=2')
+    expect(preview.title).toBe('dune spice harvester — Google Images')
+    expect(preview.image).toBeUndefined()
+    expect(requestMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('retries a transient empty sharing response once with HTML headers', async () => {
+    responses.push({ body: '<!doctype html>' }, { body: '<meta property="og:title" content="Pat &amp; Mat"><meta property="og:image" content="https://dimg-pa.googleapis.com/ic/pat.png">' })
+    expect(await fetchLinkPreview('https://www.google.com/search?q=Pat+%26+Mat')).toMatchObject({ title: 'Pat & Mat', image: 'https://dimg-pa.googleapis.com/ic/pat.png' })
+    expect(requestMock).toHaveBeenCalledTimes(2)
+    expect(requestMock.mock.calls[0][0].headers.Accept).toBe('text/html')
+  })
+
+  it('does not use a Google provider for a lookalike hostname', async () => {
+    responses.push({ body: '<title>Regular article</title>' })
+    expect(await fetchLinkPreview('https://www.google.com.example.com/search?q=Pat')).toMatchObject({ title: 'Regular article' })
+    expect(requestMock.mock.calls[0][0].path).toBe('/search?q=Pat')
+    expect(requestMock.mock.calls[0][0].headers['User-Agent']).toContain('TarnVeilLinkBot')
+  })
+
+  it('respects the declared HTML encoding before decoding metadata', async () => {
+    responses.push({ contentType: 'text/html; charset=iso-8859-1', body: Buffer.from('<meta property="og:title" content="caf\xe9\xa0&amp; th\xe9">', 'latin1') })
+    expect(await fetchLinkPreview('https://example.com/article')).toMatchObject({ title: 'café & thé' })
+  })
+
+  it('supports unquoted metadata attributes and single-pass entity decoding', async () => {
+    responses.push({ body: '<meta property=og:title content="A &amp;lt; B &#x1f603;"><meta content="An article" name=description>' })
+    expect(await fetchLinkPreview('https://example.com/article')).toMatchObject({ title: 'A &lt; B 😃', description: 'An article' })
+  })
+
+  it('uses article JSON-LD and its referenced image when OpenGraph is missing', async () => {
+    responses.push({ body: `<title>Generic site title</title><script type="application/ld+json">${JSON.stringify({ '@graph': [
+      { '@type': 'Organization', name: 'Publisher', logo: 'https://cdn.example.com/logo.png' },
+      { '@type': 'ImageObject', '@id': '#hero', url: '/hero.jpg' },
+      { '@type': 'NewsArticle', headline: 'Actual article', description: 'Article summary', image: { '@id': '#hero' } }
+    ] })}</script>` })
+    expect(await fetchLinkPreview('https://example.com/news/1')).toMatchObject({ title: 'Actual article', description: 'Article summary', image: 'https://example.com/hero.jpg' })
+  })
+
+  it('preserves OpenGraph fields while filling missing media from JSON-LD', async () => {
+    responses.push({ body: '<meta property="og:title" content="Preferred title"><script type="application/ld+json">{"@type":"Product","name":"Product title","image":["https://cdn.example.com/product.jpg"]}</script>' })
+    expect(await fetchLinkPreview('https://example.com/product')).toMatchObject({ title: 'Preferred title', image: 'https://cdn.example.com/product.jpg' })
+  })
+
+  it('ignores malformed JSON-LD and rejects private fallback image URLs', async () => {
+    responses.push({ body: '<title>Article</title><script type="application/ld+json">not json</script><script type="application/ld+json">{"@type":"Article","headline":"Article","image":"http://127.0.0.1/private.png"}</script>' })
+    lookupMock.mockImplementation(async hostname => [{ address: hostname === '127.0.0.1' ? '127.0.0.1' : '8.8.8.8', family: 4 }])
+    const preview = await fetchLinkPreview('https://example.com/article')
+    expect(preview.title).toBe('Article')
+    expect(preview.image).toBeUndefined()
+    expect(requestMock).toHaveBeenCalledOnce()
+  })
+
   it('recognizes the Google image URL by MIME type without reading its body', async () => {
     const url = 'https://encrypted-tbn0.gstatic.com/images?q=tbn:example&s=10'
     responses.push({ contentType: 'image/jpeg; charset=binary', size: 10_000_000 })

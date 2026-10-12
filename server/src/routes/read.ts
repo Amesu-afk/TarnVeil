@@ -2,11 +2,12 @@ import type { FastifyInstance } from 'fastify'
 import { Prisma } from '@prisma/client'
 import { prisma } from '../lib/prisma'
 import { emitToUser } from '../lib/realtime'
-import { fetchLinkPreview, type LinkPreviewData } from '../lib/linkPreview'
+import { fetchLinkPreview, linkPreviewCacheKey, type LinkPreviewData } from '../lib/linkPreview'
 import { requireActiveUser } from '../lib/requireActiveUser'
 
 const EPOCH = new Date(0)
 const PREVIEW_CACHE_TTL = 10 * 60 * 1000
+const PREVIEW_TEXT_ONLY_CACHE_TTL = 60 * 1000
 const PREVIEW_CACHE_MAX = 500
 const previewCache = new Map<string, { expiresAt: number; data: LinkPreviewData }>()
 const previewPending = new Map<string, Promise<LinkPreviewData>>()
@@ -136,26 +137,29 @@ export async function readRoutes(app: FastifyInstance) {
     if (!user) return
 
     const { url } = request.query as { url?: string }
-    if (!url) return reply.code(400).send({ error: 'Укажите url' })
+    if (typeof url !== 'string' || !url) return reply.code(400).send({ error: 'Укажите url' })
     if (url.length > 2048) return reply.code(400).send({ error: 'Слишком длинный url' })
 
-    const cached = previewCache.get(url)
+    let cacheKey: string
+    try { cacheKey = linkPreviewCacheKey(url) } catch { return reply.send({}) }
+    const cached = previewCache.get(cacheKey)
     if (cached && cached.expiresAt > Date.now()) return reply.send(cached.data)
 
     try {
-      let pending = previewPending.get(url)
+      let pending = previewPending.get(cacheKey)
       if (!pending) {
         pending = fetchLinkPreview(url)
-        previewPending.set(url, pending)
+        previewPending.set(cacheKey, pending)
       }
       const data = await pending
       if (previewCache.size >= PREVIEW_CACHE_MAX) previewCache.delete(previewCache.keys().next().value as string)
-      previewCache.set(url, { expiresAt: Date.now() + PREVIEW_CACHE_TTL, data })
+      const ttl = data.image || data.video || data.description ? PREVIEW_CACHE_TTL : PREVIEW_TEXT_ONLY_CACHE_TTL
+      previewCache.set(cacheKey, { expiresAt: Date.now() + ttl, data })
       return reply.send(data)
     } catch {
       return reply.send({})
     } finally {
-      previewPending.delete(url)
+      previewPending.delete(cacheKey)
     }
   })
 }
