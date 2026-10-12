@@ -2,15 +2,40 @@
   z-index: 220;
 }
 
+.screen-share-settings-modal .ui-modal-x {
+  top: 18px;
+  right: 18px;
+}
+
+.screen-share-settings-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 28px 24px 0;
+}
+
+.screen-share-settings-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--brand-soft);
+  color: var(--brand-text);
+}
+
 .screen-share-settings-modal .ui-modal-title {
-  margin: 0 24px 24px 0;
-  font-size: var(--fs-xl);
+  margin: 0;
+  font-size: var(--fs-lg);
+  font-weight: 650;
+  line-height: 1.35;
 }
 
 .screen-share-settings-fields {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 16px;
+  gap: 12px;
 }
 
 .screen-share-settings-field {
@@ -21,64 +46,109 @@
   color: var(--text-muted);
 }
 
+.screen-share-settings-select {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+
 .screen-share-settings-field select {
+  appearance: none;
   width: 100%;
   min-width: 0;
-  min-height: 44px;
-  padding: 10px 8px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-sm);
+  min-height: 46px;
+  padding: 11px 34px 11px 12px;
+  border: 1px solid color-mix(in srgb, var(--line-strong) 70%, transparent);
+  border-radius: 10px;
   background: var(--surface-2);
   color: var(--text-bright);
   font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.screen-share-settings-field select:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  background: var(--surface-3);
+}
+
+.screen-share-settings-select > svg {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  transform: translateY(-50%);
+  color: var(--text-muted);
+  pointer-events: none;
 }
 
 .screen-share-settings-audio {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-top: 22px;
-  min-height: 32px;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 16px;
+  min-height: 56px;
+  padding: 14px;
+  border: 1px solid color-mix(in srgb, var(--line-strong) 55%, transparent);
+  border-radius: 10px;
+  background: var(--surface-2);
   font-size: var(--fs-base);
   cursor: pointer;
 }
 
-.screen-share-settings-audio input {
-  width: 18px;
-  height: 18px;
-  margin: 0;
-  accent-color: var(--brand);
+.screen-share-settings-audio-label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 500;
 }
 
-.screen-share-settings-hint,
-.screen-share-settings-error {
-  margin: 10px 0 0;
-  font-size: var(--fs-sm);
-  line-height: 1.5;
+.screen-share-settings-audio-label svg {
+  flex: none;
   color: var(--text-muted);
 }
 
+.screen-share-settings-audio .toggle-switch {
+  margin: 0;
+  background: var(--offline);
+}
+
+.screen-share-settings-audio .toggle-switch:checked {
+  background: var(--brand);
+}
+
+.screen-share-settings-audio:has(input:checked) .screen-share-settings-audio-label svg {
+  color: var(--brand-text);
+}
+
+.screen-share-settings-audio:has(input:disabled) {
+  cursor: default;
+}
+
 .screen-share-settings-error {
+  margin: 12px 0 0;
+  font-size: var(--fs-sm);
+  line-height: 1.5;
   color: var(--danger);
 }
 
 .screen-share-settings-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 12px;
   margin-top: 24px;
 }
 
 .screen-share-settings-actions button {
   min-height: 44px;
   padding: 10px 16px;
-  border-radius: var(--r-sm);
+  border-radius: 10px;
   font-size: var(--fs-base);
   font-weight: 600;
 }
 
 .screen-share-settings-cancel {
-  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
   color: var(--text);
 }
 
@@ -86,10 +156,11 @@
   background: var(--brand-grad);
   color: var(--brand-contrast);
   border: 1px solid var(--brand-control-border);
+  box-shadow: var(--brand-control-shadow);
 }
 
 .screen-share-settings-cancel:hover {
-  background: var(--surface-3);
+  background: var(--surface-2);
 }
 
 .screen-share-settings-start:hover:not(:disabled) {
@@ -107,11 +178,12 @@
 }
 
 @media (max-width: 420px) {
-  .screen-share-settings-fields {
-    grid-template-columns: minmax(0, 1fr);
+  .ui-modal.screen-share-settings-modal {
+    padding: 20px;
   }
 
+  .screen-share-settings-fields,
   .screen-share-settings-actions {
-    flex-wrap: wrap;
+    grid-template-columns: minmax(0, 1fr);
   }
 }

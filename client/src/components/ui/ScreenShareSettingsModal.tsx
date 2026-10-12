@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import Modal from './Modal'
-import { IS_ELECTRON } from '../../lib/platform/platform'
+import { Icon } from './Icon'
 import {
   type ScreenShareFrameRate,
   type ScreenShareResolution,
@@ -56,47 +56,54 @@ export default function ScreenShareSettingsModal({ initialSettings, onStart, onC
       portal
     >
       <form ref={formRef} aria-busy={starting} aria-labelledby="screen-share-settings-title" onSubmit={submit}>
-        <h2 id="screen-share-settings-title" className="ui-modal-title">Настройки демонстрации</h2>
+        <div className="screen-share-settings-heading">
+          <span className="screen-share-settings-icon"><Icon name="screen" size={20} /></span>
+          <h2 id="screen-share-settings-title" className="ui-modal-title">Настройки демонстрации</h2>
+        </div>
         <div className="screen-share-settings-fields">
           <label className="screen-share-settings-field">
             <span>Разрешение</span>
-            <select
-              value={settings.resolution}
-              disabled={starting}
-              onChange={(event) => setSettings({ ...settings, resolution: Number(event.target.value) as ScreenShareResolution })}
-            >
-              <option value={720}>720p · 1280×720</option>
-              <option value={1080}>1080p · 1920×1080</option>
-              <option value={1440}>1440p · 2560×1440</option>
-            </select>
+            <span className="screen-share-settings-select">
+              <select
+                value={settings.resolution}
+                disabled={starting}
+                onChange={(event) => setSettings({ ...settings, resolution: Number(event.target.value) as ScreenShareResolution })}
+              >
+                <option value={720}>720p · 1280×720</option>
+                <option value={1080}>1080p · 1920×1080</option>
+                <option value={1440}>1440p · 2560×1440</option>
+              </select>
+              <Icon name="chevron" size={16} />
+            </span>
           </label>
           <label className="screen-share-settings-field">
             <span>Частота кадров</span>
-            <select
-              value={settings.frameRate}
-              disabled={starting}
-              onChange={(event) => setSettings({ ...settings, frameRate: Number(event.target.value) as ScreenShareFrameRate })}
-            >
-              <option value={30}>30 FPS</option>
-              <option value={60}>60 FPS</option>
-            </select>
+            <span className="screen-share-settings-select">
+              <select
+                value={settings.frameRate}
+                disabled={starting}
+                onChange={(event) => setSettings({ ...settings, frameRate: Number(event.target.value) as ScreenShareFrameRate })}
+              >
+                <option value={30}>30 FPS</option>
+                <option value={60}>60 FPS</option>
+              </select>
+              <Icon name="chevron" size={16} />
+            </span>
           </label>
         </div>
         <label className="screen-share-settings-audio">
+          <span className="screen-share-settings-audio-label">
+            <Icon name="speaker" size={18} />
+            <span>Передавать звук</span>
+          </span>
           <input
             type="checkbox"
+            className="toggle-switch"
             checked={settings.audio}
             disabled={starting}
             onChange={(event) => setSettings({ ...settings, audio: event.target.checked })}
           />
-          <span>Передавать звук</span>
         </label>
-        {settings.audio && <p className="screen-share-settings-hint">Передача звука зависит от выбранного источника и поддержки устройства.</p>}
-        <p className="screen-share-settings-hint">
-          {IS_ELECTRON
-            ? 'Будет показан основной монитор.'
-            : 'После нажатия «Начать демонстрацию» выберите экран, окно или вкладку.'}
-        </p>
         {!supported && <p className="screen-share-settings-error" role="alert">Демонстрация экрана недоступна на этом устройстве.</p>}
         {error && <p className="screen-share-settings-error" role="alert">{error}</p>}
         <div className="screen-share-settings-actions">
