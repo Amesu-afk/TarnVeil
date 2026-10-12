@@ -4,11 +4,12 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { api } from '../../lib/net/api'
 import { renderContent } from '../../lib/format'
 import LinkPreview from './LinkPreview'
+import { resetLinkPreviewCacheForTests } from '../../lib/net/linkPreviewLoader'
 
 vi.mock('../../lib/net/api', () => ({ api: { getLinkPreview: vi.fn() } }))
 const getPreview = vi.mocked(api.getLinkPreview)
 
-beforeEach(() => { getPreview.mockReset() })
+beforeEach(() => { resetLinkPreviewCacheForTests(); getPreview.mockReset() })
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
 describe('link previews in messages', () => {
@@ -80,6 +81,7 @@ describe('link previews in messages', () => {
     getPreview.mockReturnValueOnce(new Promise((resolve) => { finishOld = resolve }))
     getPreview.mockResolvedValueOnce({ title: 'Новая ссылка' })
     const { rerender } = render(<LinkPreview url="https://example.com/old" token="token" />)
+    await waitFor(() => { expect(getPreview).toHaveBeenCalledOnce() })
     rerender(<LinkPreview url="https://example.com/new" token="token" />)
     await screen.findByRole('link', { name: 'Новая ссылка' })
     finishOld({ title: 'Старая ссылка' })

@@ -12,6 +12,10 @@ const PREVIEW_CACHE_MAX = 500
 const previewCache = new Map<string, { expiresAt: number; data: LinkPreviewData }>()
 const previewPending = new Map<string, Promise<LinkPreviewData>>()
 
+class PreviewFetchRateLimitError extends Error {
+  constructor(readonly retryAfterSec: number) { super('Preview fetch rate limit exceeded') }
+}
+
 // Сколько «нового» в обсуждениях сообществ, где я состою.
 //
 // Отсчёт ведём от МОЕЙ отметки о прочтении, а если её нет — от вступления в сообщество:
@@ -81,6 +85,13 @@ async function unreadDiscussions(
 
 // Индикатор непрочитанного с запоминанием между заходами: ReadState хранит «до куда прочитано».
 export async function readRoutes(app: FastifyInstance) {
+  // Cached cards and already-running fetches are ordinary authenticated reads.
+  // Keep the external-crawl budget separate so chat reentry does not exhaust it.
+  const checkPreviewFetchLimit = app.createRateLimit({
+    max: 30,
+    timeWindow: '1 minute',
+    keyGenerator: request => `og-preview-fetch:${request.ip}`,
+  })
   // Сколько непрочитанного по личным чатам. Текстовых каналов в сообществах нет (там
   // обсуждения со своим счётчиком), поэтому канальную ветку отсюда убрали: она делала
   // COUNT на каждый канал каждого сообщества, а клиент этот кусок ответа выбрасывал.
@@ -132,7 +143,7 @@ export async function readRoutes(app: FastifyInstance) {
   })
 
   // Получить OpenGraph-метаданные для превью ссылок
-  app.get('/og-preview', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request, reply) => {
+  app.get('/og-preview', async (request, reply) => {
     const user = await requireActiveUser(request, reply)
     if (!user) return
 
@@ -148,7 +159,11 @@ export async function readRoutes(app: FastifyInstance) {
     try {
       let pending = previewPending.get(cacheKey)
       if (!pending) {
-        pending = fetchLinkPreview(url)
+        pending = (async () => {
+          const limit = await checkPreviewFetchLimit(request)
+          if (!limit.isAllowed && limit.isExceeded) throw new PreviewFetchRateLimitError(Math.max(1, Math.ceil(limit.ttl / 1000)))
+          return fetchLinkPreview(url)
+        })()
         previewPending.set(cacheKey, pending)
       }
       const data = await pending
@@ -156,7 +171,14 @@ export async function readRoutes(app: FastifyInstance) {
       const ttl = data.image || data.video || data.description ? PREVIEW_CACHE_TTL : PREVIEW_TEXT_ONLY_CACHE_TTL
       previewCache.set(cacheKey, { expiresAt: Date.now() + ttl, data })
       return reply.send(data)
-    } catch {
+    } catch (error) {
+      if (error instanceof PreviewFetchRateLimitError) {
+        return reply.header('retry-after', error.retryAfterSec).code(429).send({
+          code: 'rate_limited',
+          error: `Слишком много попыток подряд. Подождите ${error.retryAfterSec} сек и попробуйте снова`,
+          retryAfterSec: error.retryAfterSec,
+        })
+      }
       return reply.send({})
     } finally {
       previewPending.delete(cacheKey)

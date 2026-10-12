@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import CallChatPanel, { CALL_CHAT_MIN_HEIGHT, clampCallChatPanelHeight } from './CallChatPanel'
 import type { PersonUser, DMMessage } from '../app/AppData'
+import { resetLinkPreviewCacheForTests } from '../lib/net/linkPreviewLoader'
 
 const mockUser = {
   id: 'user-1',
@@ -78,6 +79,7 @@ vi.mock('../lib/crypto/e2ee', () => ({
 }))
 
 beforeEach(() => {
+  resetLinkPreviewCacheForTests()
   mockGetLinkPreview.mockResolvedValue({})
   mockTogglePinDm.mockResolvedValue({ pinned: true })
   mockSocket.timeout.mockReturnValue({ emit: mockSocketEmit })
@@ -271,7 +273,7 @@ describe('CallChatPanel (чат в звонке)', () => {
     await waitFor(() => {
       expect(container.querySelector('.chat-media-link-card b')?.textContent).toBe('Германия запустит новый проект')
     })
-    expect(mockGetLinkPreview).toHaveBeenCalledWith(url, 'test-token')
+    expect(mockGetLinkPreview).toHaveBeenCalledWith(url, 'test-token', expect.any(AbortSignal))
   })
 
   // Закрепить сообщение в звонке было можно, а увидеть закреплённые — нет: за ними

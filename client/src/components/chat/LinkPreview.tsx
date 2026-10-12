@@ -1,16 +1,9 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
-import { api } from '../../lib/net/api'
+import { loadLinkPreview, type LinkPreviewMeta } from '../../lib/net/linkPreviewLoader'
 import ChatImage from '../ui/ChatImage'
 import { Icon } from '../ui/Icon'
 
-type PreviewMeta = {
-  title?: string
-  description?: string
-  image?: string
-  video?: string
-  videoType?: string
-  site?: string
-}
+type PreviewMeta = LinkPreviewMeta
 
 function keepInside(event: MouseEvent) {
   event.stopPropagation()
@@ -61,10 +54,11 @@ export default function LinkPreview({ url, token }: { url: string; token?: strin
     setFailedVideo(false)
     if (!token) return
     let active = true
-    void api.getLinkPreview(url, token)
+    const controller = new AbortController()
+    void loadLinkPreview(url, token, controller.signal)
       .then((data: PreviewMeta) => { if (active) setMeta(data) })
       .catch(() => {})
-    return () => { active = false }
+    return () => { active = false; controller.abort() }
   }, [url, token])
 
   const hasText = !!(meta?.title || meta?.description)

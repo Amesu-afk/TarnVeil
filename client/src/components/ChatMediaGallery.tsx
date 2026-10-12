@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { PersonUser } from '../app/AppData'
 import { decryptFile } from '../lib/crypto/e2ee'
-import { api, fileUrl } from '../lib/net/api'
+import { fileUrl } from '../lib/net/api'
+import { loadLinkPreview } from '../lib/net/linkPreviewLoader'
 import { formatSize, isGifOnly } from '../lib/format'
 import { cx } from '../lib/ui'
 import VoiceMessage from './VoiceMessage'
@@ -28,7 +29,6 @@ type AttachmentKind = 'image' | 'video' | 'voice' | 'file'
 type LinkPreviewMeta = { title?: string; site?: string }
 
 const URL_RE = /https?:\/\/[^\s<]+/gi
-const linkPreviewCache = new Map<string, Promise<LinkPreviewMeta>>()
 
 function cleanUrl(url: string): string {
   return url.replace(/[),.;!?]+$/, '')
@@ -55,16 +55,6 @@ function fallbackLinkTitle(item: ChatMediaItem, url: string, host: string): stri
   }
 
   return `Ссылка на ${host}`
-}
-
-function getLinkPreview(url: string, token: string): Promise<LinkPreviewMeta> {
-  const cached = linkPreviewCache.get(url)
-  if (cached) return cached
-  const request = api.getLinkPreview(url, token)
-    .then((data) => ({ title: data?.title, site: data?.site }))
-    .catch(() => ({}))
-  linkPreviewCache.set(url, request)
-  return request
 }
 
 function attachmentKind(item: ChatMediaItem): AttachmentKind {
@@ -230,12 +220,13 @@ function LinkMedia({ item, url, token }: { item: ChatMediaItem; url: string; tok
   useEffect(() => {
     if (!visible || !token) return
     let active = true
-    void getLinkPreview(url, token)
+    const controller = new AbortController()
+    void loadLinkPreview(url, token, controller.signal)
       .then((meta) => {
         if (active) setPreviewMeta(meta)
       })
       .catch(() => {})
-    return () => { active = false }
+    return () => { active = false; controller.abort() }
   }, [token, url, visible])
 
   const title = previewMeta?.title?.trim() || fallbackLinkTitle(item, url, host)

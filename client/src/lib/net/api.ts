@@ -124,11 +124,15 @@ function devBaseCandidates(): string[] {
 async function fetchWithBaseFallback(
   path: string,
   makeOptions: (signal: AbortSignal) => RequestInit,
+  callerSignal?: AbortSignal | null,
 ): Promise<Response> {
   let lastError: unknown = null
 
   for (const base of devBaseCandidates()) {
     const ctrl = new AbortController()
+    const cancel = () => ctrl.abort()
+    if (callerSignal?.aborted) throw new DOMException('Request cancelled', 'AbortError')
+    callerSignal?.addEventListener('abort', cancel, { once: true })
     const timer = setTimeout(() => ctrl.abort(), 20000)
     try {
       const res = await fetch(`${base}${path}`, makeOptions(ctrl.signal))
@@ -138,6 +142,7 @@ async function fetchWithBaseFallback(
       lastError = err
     } finally {
       clearTimeout(timer)
+      callerSignal?.removeEventListener('abort', cancel)
     }
   }
 
@@ -206,7 +211,7 @@ async function request(path: string, options: RequestInit = {}, token: string | 
   // Таймаут, чтобы запрос не висел вечно на перегруженном сервере
   let res: Response
   try {
-    res = await fetchWithBaseFallback(path, (signal) => ({ ...options, headers, signal }))
+    res = await fetchWithBaseFallback(path, (signal) => ({ ...options, headers, signal }), options.signal)
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') {
       throw new ApiError('Сервер слишком долго не отвечает', 0)
@@ -214,6 +219,7 @@ async function request(path: string, options: RequestInit = {}, token: string | 
     throw new ApiError('Не удалось связаться с сервером', 0)
   }
   const data = await res.json().catch(() => ({}))
+  if (options.signal?.aborted) throw new DOMException('Request cancelled', 'AbortError')
   if (!res.ok) {
     // code:'banned' — отдельное поле именно для этого случая: обычных 403 "нет прав"
     // в проекте много (не участник сервера, недостаточно прав и т.п.), и их нельзя
@@ -438,8 +444,8 @@ export const api = {
   deleteChannel: (channelId: string, token: string) =>
     request(`/channels/${channelId}`, { method: 'DELETE' }, token),
 
-  getLinkPreview: (url: string, token: string) =>
-    request(`/og-preview?url=${encodeURIComponent(url)}`, {}, token),
+  getLinkPreview: (url: string, token: string, signal?: AbortSignal) =>
+    request(`/og-preview?url=${encodeURIComponent(url)}`, { signal }, token),
 
   // Поиск гифок или стикеров (серверный прокси к Klipy). Пустой q — трендовые.
   searchGifs: (q: string, page: number, token: string, kind: 'gifs' | 'stickers' = 'gifs') =>
