@@ -358,16 +358,15 @@ function structuredPreview(html: string): Pick<LinkPreviewData, 'title' | 'descr
 
 // A page can declare its lead media directly in its main/article content,
 // without OG tags. Do not pick navigation logos, avatars or small UI icons.
-function contentMedia(html: string): Pick<LinkPreviewData, 'image' | 'video' | 'videoType'> {
+function contentMedia(html: string): Pick<LinkPreviewData, 'image'> {
   const content = html.match(/<article\b[^>]*>([\s\S]*?)<\/article\s*>/i)?.[1]
     ?? html.match(/<main\b[^>]*>([\s\S]*?)<\/main\s*>/i)?.[1]
   if (!content) return {}
   for (const match of content.matchAll(/<video\b((?:[^"'<>]|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/video\s*>/gi)) {
-    const source = match[2].match(/<source\b(?:[^"'<>]|"[^"]*"|'[^']*')*>/i)?.[0]
-    const video = metadataText(htmlAttribute(match[1], 'src')) ?? (source ? metadataText(htmlAttribute(source, 'src')) : undefined)
-    const videoType = source ? htmlAttribute(source, 'type')?.toLowerCase() : undefined
     const image = metadataText(htmlAttribute(match[1], 'poster'))
-    if (video && (VIDEO_TYPES.has(videoType ?? '') || /\.(?:mp4|webm|ogv)(?:[?#]|$)/i.test(video))) return { image, video, videoType }
+    // A site's lead poster is useful even when arbitrary video sources are not
+    // supported by the chat player/CSP. Only declared OG/Twitter streams play.
+    if (image) return { image }
   }
   for (const tag of content.match(/<img\b(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi) ?? []) {
     const label = `${htmlAttribute(tag, 'class') ?? ''} ${htmlAttribute(tag, 'id') ?? ''} ${htmlAttribute(tag, 'alt') ?? ''}`
@@ -514,8 +513,8 @@ export async function fetchLinkPreview(input: string): Promise<LinkPreviewData> 
   const declaredImage = html.match(/<link\b[^>]*\brel\s*=\s*["']image_src["'][^>]*>/i)?.[0]
   let image = await publicMediaUrl(metaContent(html, 'og:image:secure_url') ?? metaContent(html, 'og:image') ?? metaContent(html, 'twitter:image') ?? metaContent(html, 'twitter:image:src') ?? metaContent(html, 'image') ?? structured.image ?? (declaredImage ? htmlAttribute(declaredImage, 'href') : undefined) ?? inline.image, finalUrl, deadline)
   if (genericGoogleSearch && googleBrandImage(image, finalUrl)) image = undefined
-  const videoValue = metaContent(html, 'og:video:secure_url') ?? metaContent(html, 'og:video:url') ?? metaContent(html, 'og:video') ?? metaContent(html, 'twitter:player:stream') ?? inline.video
-  const videoType = metaContent(html, 'og:video:type') ?? metaContent(html, 'twitter:player:stream:content_type') ?? inline.videoType
+  const videoValue = metaContent(html, 'og:video:secure_url') ?? metaContent(html, 'og:video:url') ?? metaContent(html, 'og:video') ?? metaContent(html, 'twitter:player:stream')
+  const videoType = metaContent(html, 'og:video:type') ?? metaContent(html, 'twitter:player:stream:content_type')
   // og:video бывает HTML-плеером (например, YouTube). Встраиваем только видеофайлы.
   const playableVideo = videoType ? VIDEO_TYPES.has(videoType.toLowerCase()) : /\.(?:mp4|webm|ogv)(?:[?#]|$)/i.test(videoValue ?? '')
   const video = playableVideo ? await publicMediaUrl(videoValue, finalUrl, deadline) : undefined

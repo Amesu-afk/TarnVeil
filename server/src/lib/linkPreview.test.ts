@@ -56,9 +56,11 @@ describe('link-preview SSRF address filter', () => {
 })
 
 describe('fetchLinkPreview', () => {
-  it('extracts a lead trailer and its poster from real page content without OG', async () => {
+  it('extracts a lead poster from real page content without starting an arbitrary trailer', async () => {
     responses.push({ body: '<title>Home - Betacraft</title><nav><img src="/logo.png"></nav><main><video src="/assets/img/trailer.mp4" poster="/assets/img/trailer.webp" controls>Trailer</video></main>' })
-    expect(await fetchLinkPreview('https://betacraft.uk/')).toMatchObject({ title: 'Home - Betacraft', image: 'https://betacraft.uk/assets/img/trailer.webp', video: 'https://betacraft.uk/assets/img/trailer.mp4' })
+    const preview = await fetchLinkPreview('https://betacraft.uk/')
+    expect(preview).toMatchObject({ title: 'Home - Betacraft', image: 'https://betacraft.uk/assets/img/trailer.webp' })
+    expect(preview.video).toBeUndefined()
   })
 
   it('uses large content images while skipping navigation, avatars and icons', async () => {
