@@ -94,6 +94,17 @@ describe('fetchLinkPreview', () => {
     expect(requestMock.mock.calls[0][0].headers.Accept).toBe('text/html')
   })
 
+  it('does not present a generic Google logo as search-result content', async () => {
+    responses.push({ body: '<meta property="og:title" content="&#128270; dune spice harvester – Google Search"><meta property="og:image" content="https://www.google.com/images/branding/googleg_gradient/1x/googleg_gradient_standard_192dp.png">' }, { status: 429 })
+    expect(await fetchLinkPreview('https://www.google.com/search?q=dune+spice+harvester&udm=2')).toMatchObject({ title: 'dune spice harvester — Google Images', image: undefined })
+  })
+
+  it('fills a logo-only regional search card from its real English sharing card', async () => {
+    responses.push({ body: '<meta property="og:title" content="&#128270; dune spice harvester – Google Search"><meta property="og:image" content="https://www.google.com/images/branding/googleg.png">' }, { body: '<meta property="og:title" content="&#128270; dune spice harvester – Google Search"><meta property="og:image" content="https://dimg-pa.googleapis.com/ic/harvester.png">' })
+    expect(await fetchLinkPreview('https://www.google.com/search?q=dune+spice+harvester&udm=2')).toMatchObject({ title: 'dune spice harvester — Google Images', image: 'https://dimg-pa.googleapis.com/ic/harvester.png' })
+    expect(requestMock.mock.calls[1][0].path).toBe('/knowledgegraphshares?q=dune+spice+harvester&hl=en')
+  })
+
   it('does not use a Google provider for a lookalike hostname', async () => {
     responses.push({ body: '<title>Regular article</title>' })
     expect(await fetchLinkPreview('https://www.google.com.example.com/search?q=Pat')).toMatchObject({ title: 'Regular article' })

@@ -360,17 +360,27 @@ function googleSearchPreview(target: URL): { url: URL; query: string; images: bo
   const url = new URL('/knowledgegraphshares', target)
   url.protocol = 'https:'
   url.searchParams.set('q', query)
+  const images = target.searchParams.get('udm') === '2' || target.searchParams.get('tbm') === 'isch'
+  // udm/tbm choose the original results view, not the public sharing-card format.
   for (const name of ['hl', 'lr', 'kgmid']) {
     const value = target.searchParams.get(name)
     if (value) url.searchParams.set(name, value)
   }
-  return { url, query, images: target.searchParams.get('udm') === '2' || target.searchParams.get('tbm') === 'isch' }
+  return { url, query, images }
 }
 
 export function linkPreviewCacheKey(input: string): string {
   const target = parseWebUrl(input)
   const google = googleSearchPreview(target)
   return google ? `${google.url.toString()}#${google.images ? 'images' : 'search'}` : target.toString()
+}
+
+function googleBrandImage(value: string | undefined, base: URL): boolean {
+  if (!value) return false
+  try {
+    const source = new URL(value, base)
+    return /^(?:www\.)?google\.(?:com|ru)$|(?:^|\.)gstatic\.com$/i.test(source.hostname) && /\/images\/branding\//i.test(source.pathname)
+  } catch { return false }
 }
 
 async function publicMediaUrl(value: string | undefined, base: URL, deadline: number): Promise<string | undefined> {
@@ -391,10 +401,21 @@ export async function fetchLinkPreview(input: string): Promise<LinkPreviewData> 
   const google = googleSearchPreview(initialUrl)
   let result: FetchResult | undefined
   if (google) {
+    const sharingUrl = new URL(google.url)
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        const sharing = await fetchPreview(google.url, Math.min(deadline, Date.now() + 2000), MAX_REDIRECTS, GOOGLE_PREVIEW_USER_AGENT)
-        if (sharing.kind !== 'html' || metaContent(sharing.html, 'og:title') || metaContent(sharing.html, 'og:image')) { result = sharing; break }
+        const sharing = await fetchPreview(sharingUrl, Math.min(deadline, Date.now() + 2000), MAX_REDIRECTS, GOOGLE_PREVIEW_USER_AGENT)
+        if (sharing.kind !== 'html') { result = sharing; break }
+        const image = metaContent(sharing.html, 'og:image')
+        if (metaContent(sharing.html, 'og:title') || image) {
+          // Some regional cards expose only the Google logo for an English
+          // query. Try the English card if the link specifies no language.
+          if (!result || (image && !googleBrandImage(image, sharing.finalUrl))) result = sharing
+          if (image && !googleBrandImage(image, sharing.finalUrl)) break
+          if (sharingUrl.searchParams.has('hl')) break
+          sharingUrl.searchParams.set('hl', 'en')
+          continue
+        }
         // The sharing endpoint can briefly return only a doctype while its
         // card is being generated. Retry that response once within the budget.
         if (sharing.html.trim().toLowerCase() !== '<!doctype html>') break
@@ -412,11 +433,13 @@ export async function fetchLinkPreview(input: string): Promise<LinkPreviewData> 
   const { html } = result
   const structured = structuredPreview(html)
   let title = metaContent(html, 'og:title') ?? metaContent(html, 'twitter:title') ?? structured.title ?? metadataText(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1])
-  if (google && (!title || /^(?:Google(?: Search)?|Search)$/i.test(title))) title = `${google.query} — Google ${google.images ? 'Images' : 'Search'}`
+  const genericGoogleSearch = google && (!title || /^🔎|^(?:Google(?: Search)?|Search)$/i.test(title))
+  if (genericGoogleSearch) title = `${google.query} — Google ${google.images ? 'Images' : 'Search'}`
   const description = metaContent(html, 'og:description') ?? metaContent(html, 'twitter:description') ?? metaContent(html, 'description') ?? structured.description
   const site = metaContent(html, 'og:site_name') ?? (google ? initialUrl.hostname : undefined)
   const declaredImage = html.match(/<link\b[^>]*\brel\s*=\s*["']image_src["'][^>]*>/i)?.[0]
-  const image = await publicMediaUrl(metaContent(html, 'og:image:secure_url') ?? metaContent(html, 'og:image') ?? metaContent(html, 'twitter:image') ?? metaContent(html, 'twitter:image:src') ?? metaContent(html, 'image') ?? structured.image ?? (declaredImage ? htmlAttribute(declaredImage, 'href') : undefined), finalUrl, deadline)
+  let image = await publicMediaUrl(metaContent(html, 'og:image:secure_url') ?? metaContent(html, 'og:image') ?? metaContent(html, 'twitter:image') ?? metaContent(html, 'twitter:image:src') ?? metaContent(html, 'image') ?? structured.image ?? (declaredImage ? htmlAttribute(declaredImage, 'href') : undefined), finalUrl, deadline)
+  if (genericGoogleSearch && googleBrandImage(image, finalUrl)) image = undefined
   const videoValue = metaContent(html, 'og:video:secure_url') ?? metaContent(html, 'og:video:url') ?? metaContent(html, 'og:video') ?? metaContent(html, 'twitter:player:stream')
   const videoType = metaContent(html, 'og:video:type') ?? metaContent(html, 'twitter:player:stream:content_type')
   // og:video бывает HTML-плеером (например, YouTube). Встраиваем только видеофайлы.
