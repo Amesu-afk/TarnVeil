@@ -19,6 +19,7 @@ HOST=root@195.209.208.54
 APP=/opt/voxgrid
 SITE=https://tarnveil.ru
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+GIT_ROOT=$(git -C "$ROOT" rev-parse --show-toplevel)
 
 fail() { echo "!! ОШИБКА: $*" >&2; exit 1; }
 RELEASE_VERSION=${RELEASE_ARTIFACTS_VERSION:-}
@@ -84,18 +85,18 @@ TMP_PARENT=$(cd "${TMPDIR:-/tmp}" && pwd -P)
 BUILD_PARENT=$(cd "$(dirname "$BUILD_DIR")" && pwd -P)
 [ "$BUILD_PARENT" = "$TMP_PARENT" ] && [[ "$(basename "$BUILD_DIR")" == tarnveil-deploy.* ]] || fail "неожиданный временный каталог сборки"
 trap 'rm -rf "$BUILD_DIR"; rm -f "$MEDIA_BINARY"' EXIT
-git -C "$ROOT" archive --format=tar "$DEPLOY_COMMIT" | tar -xf - -C "$BUILD_DIR"
+git -C "$GIT_ROOT" archive --format=tar "$DEPLOY_COMMIT" | tar -xf - -C "$BUILD_DIR"
 (cd "$BUILD_DIR/tarnmedia" && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o "$MEDIA_BINARY" ./cmd/tarnmedia)
 else
   echo "-- API-only: клиент и TarnMedia уже опубликованы, сборка не требуется"
 fi
 
 echo "== [3/6] Код и TarnMedia на сервер =="
-git -C "$ROOT" archive --format=tar "$DEPLOY_COMMIT" | ssh -i "$SSH_KEY" "$HOST" "tar xf - -C $APP"
+git -C "$GIT_ROOT" archive --format=tar "$DEPLOY_COMMIT" | ssh -i "$SSH_KEY" "$HOST" "tar xf - -C $APP"
 printf '%s\n' "$DEPLOY_COMMIT" | ssh -i "$SSH_KEY" "$HOST" "cat > $APP/DEPLOYED_COMMIT"
 # git archive копирует новые файлы, но НЕ удаляет убранные из git — шлём список актуально
 # отслеживаемых, чтобы сервер снёс орфаны под src/ до сборки (см. remote-часть ниже).
-git -C "$ROOT" ls-tree -r --name-only "$DEPLOY_COMMIT" | ssh -i "$SSH_KEY" "$HOST" "cat > $APP/.tracked-files"
+git -C "$GIT_ROOT" ls-tree -r --name-only "$DEPLOY_COMMIT" | ssh -i "$SSH_KEY" "$HOST" "cat > $APP/.tracked-files"
 if [ "$SERVER_ONLY" = 0 ]; then
 scp -i "$SSH_KEY" "$MEDIA_BINARY" "$HOST:/tmp/tarnmedia.new"
 # Ассеты живут вне git archive, но являются обязательной частью этого релиза.
