@@ -13,15 +13,20 @@ import { useAppData } from '../../app/AppData'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { plural } from '../../lib/format'
 import { MAX_IMAGE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_MB, imageTooLargeMessage } from '../../lib/uploadLimits'
+import { communityHubPath } from '../../lib/communityNavigation'
+import type { CommunityTab } from '../../lib/communityList'
+import CommunitySidebar from './CommunitySidebar'
+import CreateFlows from '../../shell/CreateFlows'
 import './community.css'
 import './community.mobile.css'
 
 type CommunityMediaKind = 'avatar' | 'banner'
 
-// Оболочка конкретного сообщества: левый сабнав (Обзор/Обсуждения/Голосовые/Участники)
-// + область раздела (Outlet). Само сообщество прокидываем разделам через context Outlet'а.
-export default function CommunityLayout() {
-  const { id = '' } = useParams()
+// Внутренние экраны используют общий список сообществ. Редактор можно открыть
+// отдельно поверх главного экрана, не создавая ещё одну оболочку страницы.
+export default function CommunityLayout({ settingsOnlyFor, onSettingsClose }: { settingsOnlyFor?: string; onSettingsClose?: () => void } = {}) {
+  const { id: routeId = '' } = useParams()
+  const id = settingsOnlyFor || routeId
   const nav = useNavigate()
   const location = useLocation()
   const isMobile = useIsMobile()
@@ -30,6 +35,10 @@ export default function CommunityLayout() {
   const [menuOpen, setMenuOpen] = useState(false)
   const [inviteOpen, setInviteOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const settingsSeeded = useRef(false)
+  const [sidebarTab, setSidebarTab] = useState<CommunityTab>('all')
+  const [sidebarQuery, setSidebarQuery] = useState('')
+  const [joinOpen, setJoinOpen] = useState(false)
   const [editName, setEditName] = useState('')
   const [editDescription, setEditDescription] = useState('')
   const [editAvatarUrl, setEditAvatarUrl] = useState<string | null>(null)
@@ -86,11 +95,11 @@ export default function CommunityLayout() {
       if (activeTab) {
         const bounds = el.getBoundingClientRect()
         const activeBounds = activeTab.getBoundingClientRect()
-        const activeLeft = activeTab.offsetLeft - el.offsetLeft
+        const activeLeft = el.scrollLeft + activeBounds.left - bounds.left
         if (activeBounds.left < bounds.left) {
-          el.scrollLeft = Math.max(0, activeLeft - 4)
+          el.scrollTo({ left: Math.max(0, activeLeft - 4), behavior: 'instant' })
         } else if (activeBounds.right > bounds.right) {
-          el.scrollLeft = activeLeft + activeTab.offsetWidth - el.clientWidth + 4
+          el.scrollTo({ left: activeLeft + activeTab.offsetWidth - el.clientWidth + 4, behavior: 'instant' })
         }
       }
       updateMobileTabsState()
@@ -123,10 +132,11 @@ export default function CommunityLayout() {
   }, [isMobile, location.pathname, community, updateMobileTabsState])
 
   useEffect(() => {
-    if (!community || new URLSearchParams(location.search).get('settings') !== 'general') return
+    if (!community || (settingsOnlyFor ? settingsSeeded.current : new URLSearchParams(location.search).get('settings') !== 'general')) return
     const role = community.members.find((member) => member.id === user.id)?.role
     const canManage = community.ownerId === user.id || !!user.isAdmin || role === 'admin'
     if (canManage) {
+      settingsSeeded.current = true
       setEditName(community.name)
       setEditDescription(community.description || '')
       setEditAvatarUrl(community.avatarUrl || null)
@@ -138,9 +148,11 @@ export default function CommunityLayout() {
       setMediaSourceFiles({})
       setSettingsTab('general')
       setSettingsOpen(true)
+    } else if (settingsOnlyFor) {
+      onSettingsClose?.()
     }
-    void nav(location.pathname, { replace: true })
-  }, [community, location.pathname, location.search, nav, user.id, user.isAdmin])
+    if (!settingsOnlyFor) void nav(location.pathname, { replace: true })
+  }, [community, location.pathname, location.search, nav, user.id, user.isAdmin, settingsOnlyFor, onSettingsClose])
 
   if (!community) {
     return (
@@ -164,7 +176,7 @@ export default function CommunityLayout() {
 
   const sections = [
     { to: base, label: 'Обзор', icon: 'home', end: true },
-    { to: `${base}/discussions`, label: 'Обсуждения', icon: 'chat', end: false },
+    { to: `${base}/discussions`, label: 'Текстовые каналы', icon: 'chat', end: false },
     { to: `${base}/voice`, label: 'Голосовые', icon: 'headphones', end: false },
     { to: `${base}/members`, label: 'Участники', icon: 'friends', end: false },
   ]
@@ -177,7 +189,7 @@ export default function CommunityLayout() {
     const tabs = Array.from(el.querySelectorAll<HTMLElement>('.cmm-tab'))
     const currentLeft = el.scrollLeft
     const currentRight = currentLeft + el.clientWidth
-    const tabLeft = (tab: HTMLElement) => tab.offsetLeft - el.offsetLeft
+    const tabLeft = (tab: HTMLElement) => el.scrollLeft + tab.getBoundingClientRect().left - el.getBoundingClientRect().left
     const hiddenTab = direction === 'next'
       ? tabs.find((tab) => tabLeft(tab) + tab.offsetWidth > currentRight + 4)
       : [...tabs].reverse().find((tab) => tabLeft(tab) < currentLeft - 4)
@@ -236,7 +248,7 @@ export default function CommunityLayout() {
         rules: editRules
       }, token)
       await reloadServers()
-      setSettingsOpen(false)
+      closeSettings()
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Ошибка')
     } finally {
@@ -332,7 +344,11 @@ export default function CommunityLayout() {
     return (
       <>
       {!mediaCrop && (
-      <Modal title="Настройки сообщества" onClose={() => setSettingsOpen(false)} width={560} className="cmu-settings-modal">
+      <Modal ariaLabel="Настройки сообщества" showCloseButton={false} onClose={closeSettings} width={560} className="cmu-settings-modal">
+        <header className="cmu-settings-header">
+          <h2 className="ui-modal-title">Настройки сообщества</h2>
+          <button type="button" className="ui-modal-x" onClick={closeSettings} aria-label="Закрыть"><Icon name="close" size={18} /></button>
+        </header>
         <form className="cmu-settings-form" onSubmit={handleUpdateCommunity}>
           <div className="cmu-settings-tabs" role="tablist" aria-label="Разделы настроек">
             <button
@@ -514,7 +530,7 @@ export default function CommunityLayout() {
           )}
 
           <div className="cmu-set-footer">
-            <button type="button" className="fr-btn" onClick={() => setSettingsOpen(false)}>Отмена</button>
+            <button type="button" className="fr-btn" onClick={closeSettings}>Отмена</button>
             <button type="submit" className="fr-btn-primary" disabled={isUpdating || uploadingMedia !== null || preparingMedia !== null || editName.trim().length < 2}>
               {isUpdating ? 'Сохраняем…' : uploadingMedia ? 'Загружаем файл…' : preparingMedia ? 'Открываем изображение…' : 'Сохранить изменения'}
             </button>
@@ -534,6 +550,13 @@ export default function CommunityLayout() {
       </>
     )
   }
+
+  function closeSettings() {
+    setSettingsOpen(false)
+    onSettingsClose?.()
+  }
+
+  if (settingsOnlyFor) return settingsOpen ? renderSettingsModal() : null
 
   if (needsOnboarding) {
     return (
@@ -654,63 +677,9 @@ export default function CommunityLayout() {
 
   return (
     <>
-    <div className="cmu-layout">
-      <aside className="cmu-nav">
-        <button className="cmu-back" onClick={() => nav('/communities')}>
-          <Icon name="chevron-right" size={16} className="cmu-back-ic" /> Все сообщества
-        </button>
-        <div className="cmu-srv" style={{
-          backgroundImage: community.bannerUrl ? `linear-gradient(rgba(0,0,0,0.5), rgba(0,0,0,0.8)), url(${fileUrl(community.bannerUrl)})` : undefined,
-          backgroundSize: community.bannerFit === 'stretch' ? '100% 100%' : community.bannerFit === 'contain' ? 'contain' : 'cover',
-          backgroundPosition: 'center',
-          backgroundRepeat: 'no-repeat',
-          borderBottom: community.bannerUrl ? 'none' : undefined,
-          textShadow: community.bannerUrl ? '0 1px 2px rgba(0,0,0,0.8)' : undefined
-        }}>
-          <ExpandableAvatar name={community.name} url={community.avatarUrl} size={44} />
-          <div className="cmu-srv-meta">
-            <div className="cmu-srv-name">{community.name}</div>
-            <div className="cmu-srv-sub">
-              {community.members.length} {plural(community.members.length, 'участник', 'участника', 'участников')}
-            </div>
-          </div>
-          <div className="cmu-manage" style={{ position: 'relative', marginLeft: 'auto' }}>
-            <button className="cmu-manage-btn" aria-label="Управление сообществом" onClick={() => setMenuOpen((o) => !o)}>
-              <Icon name="dots" size={18} />
-            </button>
-            {menuOpen && (
-              <>
-                <div className="fr-menu-backdrop" onClick={() => setMenuOpen(false)} />
-                <div className="fr-menu">
-                  <button onClick={invite}>
-                    <Icon name="user-plus" size={16} /> Пригласить
-                  </button>
-                  {canManageCommunity && (
-                    <button onClick={openSettings}>
-                      <Icon name="gear" size={16} /> Настройки
-                    </button>
-                  )}
-                  <button className="fr-menu-danger" onClick={leaveCommunity}>
-                    <Icon name="close" size={16} /> Выйти из сообщества
-                  </button>
-                  {canManageCommunity && (
-                    <button className="fr-menu-danger" onClick={deleteCommunity}>
-                      <Icon name="close" size={16} /> Удалить сообщество
-                    </button>
-                  )}
-                </div>
-              </>
-            )}
-          </div>
-        </div>
-        <nav className="cmu-sections">
-          {sections.map((s) => (
-            <NavLink key={s.to} to={s.to} end={s.end} className={({ isActive }) => cx('cmu-section', isActive && 'active')}>
-              <Icon name={s.icon} size={18} />
-              <span>{s.label}</span>
-            </NavLink>
-          ))}
-        </nav>
+    <div className="cmu-layout cmq-detail-layout">
+      <aside className="cmu-nav cmq-detail-nav">
+        <CommunitySidebar selectedId={community.id} tab={sidebarTab} query={sidebarQuery} onTabChange={setSidebarTab} onQueryChange={setSidebarQuery} onSelect={(selectedId) => { void nav(communityHubPath(selectedId)) }} onJoin={() => setJoinOpen(true)} />
       </aside>
       <div className="cmu-body">
         <div className="subpage-fade" key={location.pathname}>
@@ -730,6 +699,7 @@ export default function CommunityLayout() {
           />
         )}
     {settingsOpen && renderSettingsModal()}
+    <CreateFlows flow={joinOpen ? 'join' : null} onClose={() => setJoinOpen(false)} />
     </>
   )
 }

@@ -1,6 +1,6 @@
 /* ===== «Главная» (дашборд). Префикс hm-. =====
-   Три колонки: сообщества и группы слева, лента и голос в центре,
-   профиль/события/друзья справа. */
+   Три колонки: друзья и группы слева, лента и голос в центре,
+   профиль и события справа. */
 
 .page-3col.hm-shell {
   grid-template-columns: 268px minmax(0, 1fr) clamp(320px, 23vw, 384px);
@@ -195,6 +195,60 @@
   padding: var(--sp-2) 10px var(--sp-3);
   font-size: var(--fs-sm);
   color: var(--text-muted);
+}
+.hm-side-count {
+  margin-left: 4px;
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+}
+.hm-side-friend {
+  gap: 6px;
+  padding: 0;
+}
+.hm-side-friend-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+  padding: 8px 0 8px 10px;
+  text-align: left;
+  border-radius: var(--r-lg);
+}
+.hm-side-call {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  margin-right: 6px;
+  border-radius: var(--r-md);
+  color: var(--text-muted);
+}
+.hm-side-call:hover {
+  background: var(--surface-3);
+  color: var(--brand-text);
+}
+.hm-side-friend-main:focus-visible,
+.hm-side-call:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+.hm-side-friend .hm-side-sub {
+  display: block;
+}
+.hm-side-more {
+  display: block;
+  margin-top: var(--sp-2);
+  color: var(--brand-text);
+  font-size: var(--fs-sm);
+}
+.hm-side-more:hover {
+  text-decoration: underline;
+}
+.hm-side-all-friends {
+  margin-left: 10px;
 }
 
 /* ===================== Секции центра ===================== */

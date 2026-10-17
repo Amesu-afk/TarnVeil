@@ -1349,7 +1349,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
           {tab === 'notifications' && (
             <div className="settings-panel">
               <label className="settings-label">Push-уведомления</label>
-              <div className="settings-toggles">
+              <div className="settings-toggles settings-toggles-flat">
                 <label className="toggle-row">
                   <span className="toggle-text">
                     <span className="toggle-title">Личные сообщения</span>

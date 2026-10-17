@@ -22,6 +22,12 @@ const ICONS: Record<string, ReactNode> = {
     </>
   ),
   plus: <path d="M12 5v14M5 12h14" />,
+  crown: (
+    <>
+      <path d="m3 7 4.5 4L12 4l4.5 7L21 7l-2 11H5z" />
+      <path d="M5 21h14" />
+    </>
+  ),
   search: (
     <>
       <circle cx="11" cy="11" r="7" />

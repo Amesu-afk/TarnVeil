@@ -1,5 +1,13 @@
 /* ===== Мобильные «Друзья». Префикс mf-. ===== */
 
+.mf-screen .m-empty {
+  padding: var(--sp-4) 0;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+
 /* Кнопка «Добавить» в шапке */
 .mf-add-btn {
   flex: none;
@@ -47,230 +55,114 @@
   font-size: var(--fs-base);
 }
 
-/* Фильтр-плитки */
-.mf-tiles {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: var(--sp-2);
-  margin-bottom: var(--sp-2);
+/* Каждый список раскрывается собственным заголовком. */
+.mf-section + .mf-section {
+  margin-top: var(--sp-3);
 }
-.mf-tile {
+.mf-section-toggle {
+  width: 100%;
+  min-height: 44px;
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 5px;
-  padding: 10px 8px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 4px 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  color: var(--text-bright);
+  font-size: 18px;
+  font-weight: 700;
   text-align: left;
 }
-.mf-tile.active {
-  border-color: var(--brand);
-  background: var(--brand-soft);
-}
-.mf-tile-ic {
-  display: grid;
-  place-items: center;
-  height: 20px;
-  color: var(--text-muted);
-}
-.mf-tile.active .mf-tile-ic {
+.mf-section-count {
+  flex: none;
+  margin-left: auto;
   color: var(--brand);
+  font-size: var(--fs-sm);
+  font-weight: 500;
 }
-.mf-tile-dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--online);
-}
-.mf-tile-num {
-  font-size: 20px;
-  font-weight: 700;
-  line-height: 1;
-  color: var(--text-bright);
-}
-.mf-tile-label {
-  font-size: 11px;
-  line-height: 1.2;
+.mf-section-toggle > svg {
+  flex: none;
   color: var(--text-muted);
+  transition: transform 0.14s;
 }
-.mf-tile.active .mf-tile-label {
-  color: var(--text);
+.mf-section-toggle[aria-expanded='true'] > svg {
+  transform: rotate(180deg);
 }
-
-/* Горизонтальные карточки «Сейчас в сети» */
-.mf-online {
-  display: flex;
-  gap: var(--sp-3);
-  overflow-x: auto;
-  scrollbar-width: none;
-  margin: 0 calc(-1 * var(--sp-4));
-  padding: 0 var(--sp-4) 4px;
+.mf-section-body {
+  padding-bottom: var(--sp-2);
 }
-.mf-online::-webkit-scrollbar {
+.mf-section-body[hidden] {
   display: none;
 }
-.mf-oc {
-  --dot-ring: var(--surface);
-  flex: none;
-  width: 144px;
-  position: relative;
+.mf-request-group + .mf-request-group {
+  margin-top: var(--sp-4);
+}
+.mf-request-group h3 {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-2);
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.mf-request-group h3 > span {
+  margin-left: auto;
+  font-weight: 500;
+}
+/* Круглые аватары с никами. */
+.mf-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--sp-3);
+}
+@media (max-width: 359px) {
+  .mf-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (min-width: 600px) {
+  .mf-grid {
+    grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  }
+}
+.mf-person {
+  --dot-ring: var(--bg-app);
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  padding: var(--sp-3);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--r-lg);
-}
-.mf-oc-avatar {
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-}
-.mf-oc-avatar:active {
-  transform: scale(0.94);
-}
-.mf-req-head {
-  width: 100%;
-  text-align: left;
-}
-.mf-req-head:active {
-  opacity: 0.86;
-}
-.mf-oc-name {
-  margin-top: 8px;
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  font-weight: 700;
-  color: var(--text-bright);
-}
-.mf-oc-name > span {
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.mf-oc-status {
-  margin-top: 2px;
-  font-size: var(--fs-xs);
-  color: var(--online);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 100%;
-}
-/* Действия карточки «Сейчас в сети» — ряд единых иконок (.mf-ic) под статусом;
-   раньше была одна абсолютная кнопка чата в углу (.mf-oc-chat) — второй (звонку)
-   там не хватало места, и стиль отличался от строк списка */
-.mf-oc-actions {
-  display: flex;
-  gap: var(--sp-2);
-  margin-top: var(--sp-2);
-}
-
-/* Одиночный друг не должен оставаться узкой карточкой посреди пустого ряда.
-   Разворачиваем его в компактную строку на ширину телефона; карусель из двух
-   и более карточек сохраняет прежний вид и горизонтальную прокрутку. */
-.mf-oc:only-child {
-  width: min(calc(100vw - var(--sp-4) - var(--sp-4)), 480px);
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  grid-template-rows: auto auto;
-  align-items: center;
-  column-gap: var(--sp-3);
-  row-gap: 2px;
-}
-
-.mf-oc:only-child .mf-oc-avatar {
-  grid-column: 1;
-  grid-row: 1 / 3;
-}
-
-.mf-oc:only-child .mf-oc-name {
-  grid-column: 2;
-  grid-row: 1;
-  min-width: 0;
-  margin-top: 0;
-  align-self: end;
-}
-
-.mf-oc:only-child .mf-oc-status {
-  grid-column: 2;
-  grid-row: 2;
-  min-width: 0;
-  margin-top: 0;
-  align-self: start;
-}
-
-.mf-oc:only-child .mf-oc-actions {
-  grid-column: 3;
-  grid-row: 1 / 3;
-  margin-top: 0;
-}
-
-@media (max-width: 359px) {
-  .mf-oc:only-child {
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-
-  .mf-oc:only-child .mf-oc-actions {
-    grid-column: 1 / -1;
-    grid-row: 3;
-    width: 100%;
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    margin-top: var(--sp-2);
-  }
-
-  .mf-oc:only-child .mf-oc-actions .mf-ic {
-    width: 100%;
-  }
-}
-
-/* Список друзей */
-.mf-list {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--r-lg);
-  overflow: hidden;
-}
-.mf-row {
-  --dot-ring: var(--surface);
-  display: flex;
   align-items: center;
   gap: 6px;
-  padding-right: var(--sp-3);
+  padding: 6px 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  text-align: center;
 }
-.mf-row + .mf-row,
-.mf-req + .mf-req {
-  border-top: 1px solid var(--line);
+.mf-person > .ui-avatar {
+  transition: transform 0.14s;
 }
-.mf-row-main {
-  flex: 1;
+.mf-person:active > .ui-avatar {
+  transform: scale(0.94);
+}
+.mf-person:focus-visible > .ui-avatar {
+  outline: 2px solid var(--brand);
+  outline-offset: 4px;
+}
+.mf-person-name {
+  width: 100%;
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: var(--sp-3);
-  padding: var(--sp-3) var(--sp-2) var(--sp-3) var(--sp-4);
-  text-align: left;
-}
-.mf-row-main:active {
-  background: var(--surface-2);
-}
-.mf-row-info {
-  flex: 1;
-  min-width: 0;
-}
-.mf-row-name {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  font-weight: 700;
+  justify-content: center;
+  gap: 4px;
   color: var(--text-bright);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+}
+.mf-person-name > span {
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -280,49 +172,47 @@
   color: var(--text-muted);
   fill: none;
 }
-.mf-row-status {
-  margin-top: 2px;
-  font-size: var(--fs-sm);
-  color: var(--text-muted);
+
+/* Заявки остаются строками, разделёнными линиями. */
+.mf-list {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+.mf-req + .mf-req {
+  border-top: 1px solid var(--line);
+}
+.mf-req-head {
+  width: 100%;
+  text-align: left;
+}
+.mf-req-head:active {
+  opacity: 0.86;
+}
+.mf-req-name {
+  font-weight: 700;
+  color: var(--text-bright);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.mf-row-status.online {
-  color: var(--online);
+.mf-req-status {
+  margin-top: 2px;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
 }
-/* Единое оформление иконок-действий (строки списка и карточки «в сети»):
-   мягкая брендовая заливка — как у кнопок в списке диалогов */
-.mf-ic {
-  flex: none;
-  width: 40px;
-  height: 40px;
-  display: grid;
-  place-items: center;
-  border-radius: var(--r-md);
-  border: 1px solid color-mix(in srgb, var(--brand-ring) 45%, transparent);
-  background: var(--brand-soft);
-  color: color-mix(in srgb, var(--text) 96%, var(--text-muted));
-}
-.mf-ic:active {
-  border-color: var(--brand-ring);
-  background: var(--brand-soft);
-  color: var(--text);
-}
-.mf-oc-actions .mf-ic {
-  width: 34px;
-  height: 34px;
-}
+/* Закрепление доступно в профиле. */
 .mf-btn-ghost.pinned > svg {
   color: var(--text-muted);
   fill: none;
 }
 /* Заявки (имя/сообщение сверху, кнопки на всю ширину снизу) */
 .mf-req {
+  --dot-ring: var(--bg-app);
   display: flex;
   flex-direction: column;
   gap: var(--sp-3);
-  padding: var(--sp-3) var(--sp-4);
+  padding: var(--sp-3) 0;
 }
 .mf-req-head {
   display: flex;
@@ -356,7 +246,7 @@
   background: var(--brand);
   color: #fff;
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: 600;
 }
 
 /* Модалки «Добавить» / «Профиль» */
@@ -427,8 +317,6 @@
 }
 .mf-profile-actions {
   display: flex;
-  /* «Написать» и «Позвонить» — парой в первом ряду, «Удалить» — своим рядом ниже:
-     втроём на узком экране кнопки сжимались до нечитаемых */
   flex-wrap: wrap;
   gap: 8px;
   margin-top: var(--sp-4);

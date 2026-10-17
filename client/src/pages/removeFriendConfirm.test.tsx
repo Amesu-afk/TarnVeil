@@ -104,7 +104,7 @@ const screens: Array<{ name: string; open: () => void; removeLabel: RegExp }> = 
     open: () => {
       isMobile.value = true
       draw(<FriendsPage />)
-      fireEvent.click(screen.getAllByLabelText('Ещё действия с Анна')[0])
+      fireEvent.click(screen.getAllByLabelText('Открыть профиль Анна')[0])
     },
     removeLabel: /^Удалить$/,
   },

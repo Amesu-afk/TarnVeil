@@ -6,16 +6,20 @@ import { useIsMobile, useMobileActionsHost } from '../../hooks/useIsMobile'
 
 // Two-column area for a community section: center content plus optional right panel.
 // On narrow screens the right panel becomes a drawer opened by a dedicated button.
-export default function CmSection({ children, right }: { children: ReactNode; right?: ReactNode }) {
+export default function CmSection({ children, right }: {
+  children: ReactNode | ((openPanel: () => void) => ReactNode)
+  right?: ReactNode
+}) {
   const isMobile = useIsMobile()
   const [open, setOpen] = useState(false)
   const mobileActionsHost = useMobileActionsHost(isMobile)
+  const openPanel = () => setOpen(true)
 
   const panelButton = right ? (
     <button
       type="button"
       className="cmu-right-toggle"
-      onClick={() => setOpen(true)}
+      onClick={openPanel}
       aria-label="Показать панель"
     >
       <Icon name="menu" size={18} />
@@ -33,7 +37,7 @@ export default function CmSection({ children, right }: { children: ReactNode; ri
             {panelButton}
           </div>
         ) : null}
-        {children}
+        {typeof children === 'function' ? children(openPanel) : children}
       </main>
       {right && <aside className="cmu-right">{right}</aside>}
 

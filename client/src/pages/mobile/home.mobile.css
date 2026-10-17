@@ -1,22 +1,44 @@
 /* ===== Мобильная «Главная». Префикс m-. (общие примитивы — в mobile-ui.css) ===== */
 
-/* Карточки-сводки */
+/* Открытые секции без внешних карточек. Общие m-card остаются у других экранов. */
+.m-home .m-card,
+.m-home .m-empty {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
+}
+.m-home .m-empty {
+  padding: var(--sp-4) 0;
+  text-align: left;
+}
+.m-home .m-sec-head {
+  flex-wrap: wrap;
+}
+
+/* Сводка: две колонки, разделённые линией. */
 .m-stats {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: var(--sp-3);
+  padding-bottom: var(--sp-4);
+  border-bottom: 1px solid var(--line);
 }
 .m-stat {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: var(--sp-3);
-  padding: var(--sp-4);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--r-lg);
+  padding: var(--sp-2) 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
   text-align: left;
-  transition: background 0.14s, border-color 0.14s;
+  transition: background 0.14s;
+}
+.m-stat + .m-stat {
+  padding-left: var(--sp-4);
+  border-left: 1px solid var(--line);
 }
 .m-stat:active {
   background: var(--surface-2);
@@ -65,8 +87,6 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--sp-2);
-  padding-top: var(--sp-3);
-  border-top: 1px solid var(--line);
   color: var(--brand);
   font-size: var(--fs-xs);
   font-weight: 600;
@@ -77,12 +97,12 @@
 
 /* Диалог (Продолжить общение) */
 .m-convo {
-  --dot-ring: var(--surface);
+  --dot-ring: var(--bg-app);
   width: 100%;
   display: flex;
   align-items: flex-start;
   gap: var(--sp-3);
-  padding: var(--sp-3) var(--sp-4);
+  padding: var(--sp-3) 0;
   text-align: left;
   transition: background 0.14s;
 }
@@ -167,7 +187,7 @@
   display: flex;
   align-items: center;
   gap: var(--sp-3);
-  padding: var(--sp-3) var(--sp-4);
+  padding: var(--sp-3) 0;
   text-align: left;
   transition: background 0.14s;
 }
@@ -194,9 +214,9 @@
   gap: var(--sp-2);
 }
 .m-disc-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
+  flex: 1;
+  min-width: 0;
+  display: block;
   font-weight: 700;
   color: var(--text-bright);
   white-space: nowrap;
@@ -204,7 +224,8 @@
   text-overflow: ellipsis;
 }
 .m-disc-pin {
-  flex: none;
+  margin-right: 5px;
+  vertical-align: -1px;
   color: var(--brand);
 }
 .m-disc-time {
@@ -237,12 +258,17 @@
   gap: var(--sp-3);
   padding: var(--sp-3) var(--sp-4);
 }
+.m-home .m-today {
+  --dot-ring: var(--bg-app);
+  padding: var(--sp-3) 0;
+}
 .m-today-user {
   width: 100%;
   text-align: left;
 }
 .m-today-user:active {
   background: var(--surface-2);
+  --dot-ring: var(--surface-2);
 }
 .m-today-arrow {
   flex: none;
@@ -311,8 +337,8 @@
   white-space: nowrap;
 }
 .m-today-empty {
-  padding: var(--sp-5);
-  text-align: center;
+  padding: var(--sp-4) 0;
+  text-align: left;
   font-size: var(--fs-sm);
   color: var(--text-muted);
 }
@@ -352,7 +378,7 @@
   font-weight: 700;
 }
 
-/* Заглушка-кнопка календаря */
+/* Все события — строка действия под секцией. */
 .m-calendar {
   width: 100%;
   display: flex;
@@ -360,10 +386,11 @@
   justify-content: center;
   gap: var(--sp-2);
   margin-top: var(--sp-4);
-  padding: var(--sp-4);
-  background: var(--surface);
-  border: 1px dashed var(--line-strong);
-  border-radius: var(--r-lg);
+  padding: var(--sp-4) 0;
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
   color: var(--text-muted);
   font-size: var(--fs-sm);
   font-weight: 600;

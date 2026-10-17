@@ -124,6 +124,7 @@ describe('VoiceScreenStage', () => {
 
     expect(screen.getByText('Активная: Алиса')).toBeTruthy()
     expect(screen.getByText('Экран: Алиса')).toBeTruthy()
+    expect(bobScreen.track.attach).not.toHaveBeenCalled()
 
     const bobTab = screen.getByRole('tab', { name: 'Открыть демонстрацию: Боб' })
     fireEvent.click(bobTab)
@@ -131,6 +132,8 @@ describe('VoiceScreenStage', () => {
     expect(bobTab.getAttribute('aria-selected')).toBe('true')
     expect(screen.getByText('Активная: Боб')).toBeTruthy()
     expect(screen.getByText('Экран: Боб')).toBeTruthy()
+    expect(aliceScreen.track.detach).toHaveBeenCalledTimes(2)
+    expect(bobScreen.track.attach).toHaveBeenCalledTimes(2)
   })
 
   it('возвращается к доступной демонстрации, когда выбранная завершилась', () => {

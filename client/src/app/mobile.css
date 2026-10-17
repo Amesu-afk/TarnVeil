@@ -26,11 +26,45 @@
 .app-root.mobile:has(> .voice-float) .app-main {
   padding-bottom: 68px;
 }
+.app-root.mobile:has(> .voice-float:not(.call)) .app-main {
+  padding-bottom: 0;
+}
 
 .app-root.mobile > .voice-float {
   right: 8px;
   bottom: calc(var(--m-nav-h) + env(safe-area-inset-bottom) + 8px);
   max-width: calc(100vw - 16px);
+  width: calc(100vw - 16px);
+  flex-wrap: nowrap;
+  gap: 8px;
+  padding: 8px 10px;
+}
+.app-root.mobile > .voice-float:not(.call) {
+  position: relative;
+  flex: none;
+  left: 0;
+  right: 0;
+  bottom: auto;
+  width: 100%;
+  max-width: 100%;
+  border-width: 1px 0 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.app-root.mobile > .voice-float .voice-float-info {
+  flex: 1;
+  min-width: 0;
+}
+.app-root.mobile > .voice-float .voice-float-status {
+  white-space: normal;
+}
+.app-root.mobile > .voice-float .voice-float-actions {
+  flex: none;
+}
+.app-root.mobile > .voice-float .voice-float-btn {
+  flex: none;
+  width: 44px;
+  height: 44px;
 }
 
 @media (max-width: 360px) {
@@ -40,12 +74,12 @@
   }
 
   .app-root.mobile > .voice-float .voice-float-label {
-    max-width: 132px;
+    max-width: 100%;
   }
 
   .app-root.mobile > .voice-float .voice-float-btn {
-    width: 36px;
-    height: 36px;
+    width: 44px;
+    height: 44px;
   }
 }
 
@@ -303,17 +337,17 @@
   place-items: center;
 }
 .m-sheet-card {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--r-lg);
-  overflow: hidden;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
 }
 .m-sheet-item {
   width: 100%;
   display: flex;
   align-items: center;
   gap: var(--sp-3);
-  padding: 14px;
+  padding: 14px 0;
   text-align: left;
   transition: background 0.14s;
 }
@@ -329,8 +363,7 @@
   flex: none;
   display: grid;
   place-items: center;
-  border-radius: var(--r-md);
-  background: var(--brand-soft);
+  background: transparent;
   color: var(--brand);
 }
 .m-sheet-text {
@@ -353,20 +386,6 @@
 .m-sheet-arrow {
   flex: none;
   color: var(--text-muted);
-}
-.m-sheet-foot {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: var(--sp-4);
-  padding: var(--sp-3);
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
-  font-size: var(--fs-sm);
-  color: var(--text-muted);
-}
-.m-sheet-foot > svg {
-  flex: none;
 }
 
 /* ===== Подстраховка для ещё не адаптированных экранов =====

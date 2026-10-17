@@ -13,12 +13,12 @@ import { useVoiceCtx } from '../../app/VoiceProvider'
 import './mobile-ui.css'
 import './friends.mobile.css'
 
-type Tab = 'all' | 'online' | 'favorites' | 'requests'
-const TILES: { key: Tab; label: string; icon: string }[] = [
-  { key: 'all', label: 'Все друзья', icon: 'friends' },
-  { key: 'online', label: 'В сети', icon: 'friends' },
-  { key: 'favorites', label: 'Закреплённые', icon: 'star' },
-  { key: 'requests', label: 'Заявки', icon: 'user-plus' },
+type FriendSection = 'all' | 'online' | 'favorites'
+type SectionKey = FriendSection | 'requests'
+const FRIEND_SECTIONS: { key: FriendSection; label: string }[] = [
+  { key: 'all', label: 'Все друзья' },
+  { key: 'online', label: 'В сети' },
+  { key: 'favorites', label: 'Закреплённые' },
 ]
 
 // Мобильный экран «Друзья». Данные и действия общие с десктопом.
@@ -29,7 +29,12 @@ export default function MobileFriends() {
   const nav = useNavigate()
   const { friends, incoming, outgoing, favorites, online, nameOf, statusOf } = data
 
-  const [tab, setTab] = useState<Tab>('all')
+  const [expanded, setExpanded] = useState<Record<SectionKey, boolean>>({
+    all: true,
+    online: false,
+    favorites: false,
+    requests: false,
+  })
   const [searchOpen, setSearchOpen] = useState(false)
   const [q, setQ] = useState('')
   const [addOpen, setAddOpen] = useState(false)
@@ -42,22 +47,24 @@ export default function MobileFriends() {
   const allFriends = sortFriendsPinnedFirst(friends.filter(match), favorites, nameOf)
   const onlineFriends = allFriends.filter((f) => online.has(f.id))
   const favFriends = allFriends.filter((f) => favorites.has(f.id))
-  const list = tab === 'online' ? onlineFriends : tab === 'favorites' ? favFriends : allFriends
+  const lists: Record<FriendSection, PersonUser[]> = { all: allFriends, online: onlineFriends, favorites: favFriends }
 
-  const counts: Record<Tab, number> = {
+  const counts: Record<FriendSection, number> = {
     all: friends.length,
     online: friends.filter((f) => online.has(f.id)).length,
     favorites: friends.filter((f) => favorites.has(f.id)).length,
-    requests: incoming.length,
   }
 
-  const emptyText = query
-    ? 'Никого не нашлось'
-    : tab === 'favorites'
-      ? 'Пока нет закреплённых — закрепляйте друзей звёздочкой'
-      : tab === 'online'
-        ? 'Сейчас никого нет в сети'
-        : 'Пока нет друзей — добавьте кого-нибудь по логину'
+  function emptyText(section: FriendSection) {
+    if (query) return 'Никого не нашлось'
+    if (section === 'favorites') return 'Пока нет закреплённых — закрепляйте друзей звёздочкой'
+    if (section === 'online') return 'Сейчас никого нет в сети'
+    return 'Пока нет друзей — добавьте кого-нибудь по логину'
+  }
+
+  function toggleSection(section: SectionKey) {
+    setExpanded((current) => ({ ...current, [section]: !current[section] }))
+  }
 
   async function handleAdd(e: FormEvent) {
     e.preventDefault()
@@ -77,68 +84,24 @@ export default function MobileFriends() {
     setAddOpen(true)
   }
 
-  // Меню ⋯ убрано: тап по другу и так открывает профиль (там закрепление и удаление),
-  // а в ряду остаются два прямых действия — написать и позвонить. Иконки в едином
-  // оформлении (.mf-ic) и в строках, и в карточках «Сейчас в сети».
-  function onlineCard(f: PersonUser) {
+  // В списке — аватар и ник. Все действия доступны по тапу в профиле.
+  function friendItem(f: PersonUser) {
     const pinned = favorites.has(f.id)
     return (
-      <div className="mf-oc" key={f.id}>
-        <button
-          type="button"
-          className="mf-oc-avatar"
-          onClick={() => setProfile(f)}
-          aria-label={`Открыть профиль ${nameOf(f)}`}
-        >
-          <Avatar name={nameOf(f)} url={f.avatarUrl} size={48} online />
-        </button>
-        <div className="mf-oc-name">
+      <button
+        type="button"
+        className="mf-person"
+        key={f.id}
+        onClick={() => setProfile(f)}
+        aria-label={`Открыть профиль ${nameOf(f)}`}
+        title={nameOf(f)}
+      >
+        <Avatar name={nameOf(f)} url={f.avatarUrl} size={44} online={online.has(f.id)} />
+        <span className="mf-person-name">
           <span>{nameOf(f)}</span>
           {pinned && <Icon name="star" size={12} className="mf-star" />}
-        </div>
-        <div className="mf-oc-status">{statusOf(f.id) || 'в сети'}</div>
-        <div className="mf-oc-actions">
-          <button className="mf-ic" aria-label="Написать" onClick={() => nav(`/messages/${f.id}`)}>
-            <Icon name="chat" size={18} />
-          </button>
-          <button className="mf-ic" aria-label="Позвонить" onClick={() => voice.startCall(f)}>
-            <Icon name="phone" size={18} />
-          </button>
-          <button className="mf-ic" aria-label={`Ещё действия с ${nameOf(f)}`} onClick={() => setProfile(f)}>
-            <Icon name="dots" size={18} />
-          </button>
-        </div>
-      </div>
-    )
-  }
-
-  function row(f: PersonUser) {
-    const on = online.has(f.id)
-    const fav = favorites.has(f.id)
-    return (
-      <div className="mf-row" key={f.id}>
-        <button className="mf-row-main" onClick={() => setProfile(f)}>
-          <Avatar name={nameOf(f)} url={f.avatarUrl} size={44} online={on} />
-          <div className="mf-row-info">
-            <div className="mf-row-name">
-              {nameOf(f)}
-              {fav && <Icon name="star" size={12} className="mf-star" />}
-            </div>
-            <div className={cx('mf-row-status', on && 'online')}>
-              {on ? statusOf(f.id) || 'в сети' : lastSeenLabel(f.id, f.lastSeenAt)}
-            </div>
-          </div>
-        </button>
-        <button className="mf-ic" aria-label="Написать" onClick={() => nav(`/messages/${f.id}`)}>
-          <Icon name="chat" size={18} />
-        </button>
-        <button className="mf-ic" aria-label="Позвонить" onClick={() => voice.startCall(f)}>
-          <Icon name="phone" size={18} />
-        </button>
-        <button className="mf-ic" aria-label={`Ещё действия с ${nameOf(f)}`} onClick={() => setProfile(f)}>
-          <Icon name="dots" size={18} />
-        </button>
-      </div>
+        </span>
+      </button>
     )
   }
 
@@ -153,8 +116,8 @@ export default function MobileFriends() {
         >
           <Avatar name={nameOf(r.user)} url={r.user.avatarUrl} size={44} />
           <div className="mf-req-info">
-            <div className="mf-row-name">{nameOf(r.user)}</div>
-            <div className="mf-row-status">
+            <div className="mf-req-name">{nameOf(r.user)}</div>
+            <div className="mf-req-status">
               {kind === 'in' ? 'Хотел(а) бы добавить вас в друзья' : 'Заявка отправлена'}
             </div>
           </div>
@@ -189,7 +152,7 @@ export default function MobileFriends() {
   )
 
   return (
-    <div className="m-screen">
+    <div className="m-screen mf-screen">
       <MobileHeader
         title="Друзья"
         subtitle={
@@ -208,67 +171,73 @@ export default function MobileFriends() {
         </div>
       )}
 
-      <div className="mf-tiles">
-        {TILES.map((t) => (
-          <button key={t.key} className={cx('mf-tile', tab === t.key && 'active')} onClick={() => setTab(t.key)}>
-            <span className="mf-tile-ic">
-              {t.key === 'online' ? <span className="mf-tile-dot" /> : <Icon name={t.icon} size={18} />}
-            </span>
-            <span className="mf-tile-num">{counts[t.key]}</span>
-            <span className="mf-tile-label">{t.label}</span>
-          </button>
+      <div className="mf-sections">
+        {FRIEND_SECTIONS.map(({ key, label }) => (
+          <section className="mf-section" key={key}>
+            <h2>
+              <button
+                type="button"
+                className="mf-section-toggle"
+                id={`mf-section-${key}-heading`}
+                aria-expanded={expanded[key]}
+                aria-controls={`mf-section-${key}`}
+                onClick={() => toggleSection(key)}
+              >
+                <span>{label}</span>
+                <span className="mf-section-count">{lists[key].length}</span>
+                <Icon name="chevron" size={17} />
+              </button>
+            </h2>
+            <div
+              className="mf-section-body"
+              id={`mf-section-${key}`}
+              role="region"
+              aria-labelledby={`mf-section-${key}-heading`}
+              hidden={!expanded[key]}
+            >
+              {lists[key].length ? (
+                <div className="mf-grid">{lists[key].map(friendItem)}</div>
+              ) : (
+                <div className="m-empty">{emptyText(key)}</div>
+              )}
+            </div>
+          </section>
         ))}
+        <section className="mf-section">
+          <h2>
+            <button
+              type="button"
+              className="mf-section-toggle"
+              id="mf-section-requests-heading"
+              aria-expanded={expanded.requests}
+              aria-controls="mf-section-requests"
+              onClick={() => toggleSection('requests')}
+            >
+              <span>Заявки</span>
+              <span className="mf-section-count">{incoming.length + outgoing.length}</span>
+              <Icon name="chevron" size={17} />
+            </button>
+          </h2>
+          <div
+            className="mf-section-body"
+            id="mf-section-requests"
+            role="region"
+            aria-labelledby="mf-section-requests-heading"
+            hidden={!expanded.requests}
+          >
+            <div className="mf-request-group">
+              <h3>Входящие <span>{incoming.length}</span></h3>
+              {incoming.length ? <div className="mf-list">{incoming.map((r) => request(r, 'in'))}</div>
+                : <div className="m-empty">Нет входящих заявок</div>}
+            </div>
+            <div className="mf-request-group">
+              <h3>Исходящие <span>{outgoing.length}</span></h3>
+              {outgoing.length ? <div className="mf-list">{outgoing.map((r) => request(r, 'out'))}</div>
+                : <div className="m-empty">Нет исходящих заявок</div>}
+            </div>
+          </div>
+        </section>
       </div>
-
-      {tab === 'requests' ? (
-        <>
-          <div className="m-sec-head">
-            <h2>Входящие — {incoming.length}</h2>
-          </div>
-          {incoming.length ? (
-            <div className="mf-list">{incoming.map((r) => request(r, 'in'))}</div>
-          ) : (
-            <div className="m-empty">Нет входящих заявок</div>
-          )}
-          <div className="m-sec-head">
-            <h2>Исходящие — {outgoing.length}</h2>
-          </div>
-          {outgoing.length ? (
-            <div className="mf-list">{outgoing.map((r) => request(r, 'out'))}</div>
-          ) : (
-            <div className="m-empty">Нет исходящих заявок</div>
-          )}
-        </>
-      ) : (
-        <>
-          {tab === 'all' && onlineFriends.length > 0 && (
-            <>
-              <div className="m-sec-head">
-                <h2>Сейчас в сети</h2>
-                <span className="m-sec-link">{onlineFriends.length}</span>
-              </div>
-              <div className="mf-online">{onlineFriends.map(onlineCard)}</div>
-            </>
-          )}
-
-          <div className="m-sec-head">
-            <h2>{tab === 'online' ? 'В сети' : tab === 'favorites' ? 'Закреплённые' : 'Все друзья'}</h2>
-            <span className="m-sec-link">{list.length}</span>
-          </div>
-          {list.length ? <div className="mf-list">{list.map(row)}</div> : <div className="m-empty">{emptyText}</div>}
-
-          {tab === 'all' && incoming.length > 0 && (
-            <>
-              <div className="m-sec-head">
-                <h2>Входящие заявки</h2>
-                <span className="m-sec-link">{incoming.length}</span>
-              </div>
-              <div className="mf-list">{incoming.map((r) => request(r, 'in'))}</div>
-            </>
-          )}
-        </>
-      )}
-
       {addOpen && (
         <Modal title="Добавить друга" onClose={() => setAddOpen(false)}>
           <form className="mf-form" onSubmit={handleAdd}>
@@ -311,8 +280,7 @@ export default function MobileFriends() {
               >
                 <Icon name="phone" size={16} /> Позвонить
               </button>
-              {/* Закрепление живёт здесь: из строк списка меню ⋯ убрано, а профиль — и есть
-                  «карточка действий» по тапу на друга. Подпись обновляется без закрытия. */}
+              {/* Закрепление и удаление доступны по тапу на аватар. */}
               <button
                 className={cx('mf-btn-ghost', favorites.has(profile.id) && 'pinned')}
                 onClick={() => data.toggleFavorite(profile.id)}

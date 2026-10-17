@@ -112,6 +112,7 @@ h1 {
   font-size: clamp(40px, 7vw, 72px);
   line-height: 1.06;
   letter-spacing: -0.045em;
+  overflow-wrap: anywhere;
 }
 
 h2 {

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { NavLink, useNavigate } from 'react-router-dom'
+import { NavLink, useMatch, useNavigate } from 'react-router-dom'
 import { Capacitor } from '@capacitor/core'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData } from '../app/AppData'
@@ -18,6 +18,7 @@ import GuestLogoutConfirm from '../components/GuestLogoutConfirm'
 import { NotificationsList, useNotifCount } from './Notifications'
 import { useQuickSearch } from '../hooks/useQuickSearch'
 import LanguageSwitcher from '../i18n/LanguageSwitcher'
+import { communityHubPath } from '../lib/communityNavigation'
 
 // badge — что считаем на вкладке: 'dms' личка и группы, 'communities' новое в обсуждениях.
 // Такой же значок давно есть в нижней навигации телефона (MobileNav); на десктопе
@@ -34,6 +35,7 @@ export default function TopNav() {
   const { user, onLogout } = useAppCtx()
   const { statusOf, setStatus, nameOf, unreadDms, unreadGroupDms, unreadByServer } = useAppData()
   const nav = useNavigate()
+  const communityId = useMatch('/communities/:id/*')?.params.id
   const [createOpen, setCreateOpen] = useState(false)
   const [createFlow, setCreateFlow] = useState<CreateFlow | null>(null)
   const createWrap = useRef<HTMLDivElement>(null)
@@ -192,7 +194,7 @@ export default function TopNav() {
           return (
             <NavLink
               key={n.to}
-              to={n.to}
+              to={n.to === '/communities' && communityId ? communityHubPath(communityId) : n.to}
               end={'end' in n ? n.end : undefined}
               className={({ isActive }) => cx('nav-item', isActive && 'active')}
               aria-label={count > 0 ? `${n.label}: непрочитанных ${count}` : n.label}
@@ -279,7 +281,7 @@ export default function TopNav() {
               <div className="search-group">
                 <div className="search-group-title">Сообщества</div>
                 {serverHits.map((s) => (
-                  <button className="search-item" key={s.id} onClick={() => goSearch(`/communities/${s.id}`)}>
+                  <button className="search-item" key={s.id} onClick={() => goSearch(communityHubPath(s.id))}>
                     <Avatar name={s.name} size={30} />
                     <span>{s.name}</span>
                   </button>
@@ -288,7 +290,7 @@ export default function TopNav() {
             )}
             {contentHits.length > 0 && (
               <div className="search-group">
-                <div className="search-group-title">Обсуждения</div>
+                <div className="search-group-title">Текстовые каналы</div>
                 {contentHits.map((h) => (
                   <button
                     className="search-item"

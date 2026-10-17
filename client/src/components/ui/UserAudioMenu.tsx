@@ -23,6 +23,12 @@ export default function UserAudioMenu({ menu, onClose }: { menu: UserAudioMenuSt
   const ref = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState({ x: menu.x, y: menu.y })
 
+  useEffect(() => {
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    ref.current?.querySelector('input')?.focus({ preventScroll: true })
+    return () => { if (previous?.isConnected) previous.focus({ preventScroll: true }) }
+  }, [])
+
   // Прижимаем меню к краям окна, чтобы у правого/нижнего края не обрезалось
   useLayoutEffect(() => {
     const el = ref.current
@@ -60,7 +66,7 @@ export default function UserAudioMenu({ menu, onClose }: { menu: UserAudioMenuSt
       />
       {/* stopPropagation на pointerdown — чтобы клики по меню не утекали в сцену
           (в пространственной комнате pointerdown по полу перетаскивает аватар) */}
-      <div className="uam" ref={ref} style={{ left: pos.x, top: pos.y }} onPointerDown={(e) => e.stopPropagation()}>
+      <div className="uam" role="dialog" aria-label={`Звук ${menu.name}`} ref={ref} style={{ left: pos.x, top: pos.y }} onPointerDown={(e) => e.stopPropagation()}>
         <div className="uam-name">{menu.name}</div>
         <div className={cx('uam-vol', muted && 'off')}>
           <Icon name="speaker" size={16} />

@@ -1418,6 +1418,9 @@ button:is(
     padding: 0;
     border-left: none;
   }
+  .ms-info-drawer:not(.right-open) .page-right {
+    visibility: hidden;
+  }
   .ms-info-drawer .page-right-inner {
     width: var(--rightpanel-w);
     box-sizing: border-box;
@@ -1656,10 +1659,7 @@ button:is(
   gap: var(--sp-2);
 }
 .settings-release {
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
-  background: var(--surface-2);
-  overflow: hidden;
+  min-width: 0;
 }
 .settings-release-head {
   display: flex;
@@ -1668,7 +1668,7 @@ button:is(
   flex-wrap: wrap;
   gap: var(--sp-2);
   width: 100%;
-  padding: 10px var(--sp-3);
+  padding: 10px 0;
   border: 0;
   background: none;
   color: var(--text-muted);
@@ -1677,7 +1677,7 @@ button:is(
   cursor: pointer;
 }
 .settings-release-head:hover {
-  background: var(--surface-3);
+  color: var(--text-bright);
 }
 .settings-release-head b {
   color: var(--text-bright);
@@ -1707,7 +1707,7 @@ button:is(
 }
 .settings-release-notes {
   margin: 0;
-  padding: 0 var(--sp-4) var(--sp-3) 34px;
+  padding: 0 var(--sp-4) var(--sp-3) 22px;
   color: var(--text);
   font-size: var(--fs-sm);
   line-height: 1.5;
@@ -1985,6 +1985,10 @@ button:is(
 .voice-float-btn.off {
   background: rgba(240, 67, 106, 0.16);
   color: var(--danger);
+}
+.voice-float-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 .voice-float-btn.leave {
   background: var(--danger);

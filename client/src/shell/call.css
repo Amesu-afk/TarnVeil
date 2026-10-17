@@ -407,6 +407,9 @@ html.call-screen-open .page-right.open {
   aspect-ratio: var(--tile-ar);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
 }
+.cs-mobile .cs-focus .cs-tile.strip.novideo.speaking {
+  box-shadow: 0 0 0 2px var(--online), 0 6px 18px rgba(0, 0, 0, 0.5);
+}
 /* Аватар в плашке крупнее вслед за ней. */
 .cs-mobile .cs-focus .cs-tile.strip .ui-avatar {
   width: 46px;
@@ -479,7 +482,10 @@ html.call-screen-open .page-right.open {
 }
 .cs-tile.hasvideo.speaking .cs-vframe {
   border-color: var(--online);
-  box-shadow: 0 0 0 2px var(--online);
+  /* Рамка вплотную к обрезающей плитке: внешний box-shadow терял края. */
+  outline: 2px solid var(--online);
+  outline-offset: -2px;
+  box-shadow: none;
 }
 .cs-video-fullscreen {
   position: absolute;

@@ -39,9 +39,9 @@ vi.mock('../components/GuestLogoutConfirm', () => ({ default: () => null }))
 vi.mock('../lib/net/api', () => ({ fileUrl: (u: string) => u }))
 vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => false } }))
 
-function show() {
+function show(path = '/') {
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[path]}>
       <TopNav />
     </MemoryRouter>
   )
@@ -66,6 +66,10 @@ afterEach(() => {
 })
 
 describe('верхняя панель: значок непрочитанного', () => {
+  it('из темы вкладка «Сообщества» возвращает на основной экран текущего сообщества', () => {
+    show('/communities/current/discussions/topic')
+    expect(screen.getByRole('link', { name: 'Сообщества' }).getAttribute('href')).toBe('/communities?community=current')
+  })
   it('когда всё прочитано — значка нет', () => {
     show()
     expect(badge()).toBeNull()

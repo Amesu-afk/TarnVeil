@@ -231,7 +231,7 @@ export function NotificationsList({ onClose }: { onClose: () => void }) {
       {unreadDiscList.length > 0 && (
         <div className="nt-group">
           <div className="nt-group-title">
-            <Icon name="communities" size={14} /> Обсуждения
+            <Icon name="communities" size={14} /> Текстовые каналы
           </div>
           {unreadDiscList.map(([id, d]) => {
             const srvName = servers.find((s) => s.id === d.serverId)?.name || 'Сообщество'

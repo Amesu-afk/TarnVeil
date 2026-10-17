@@ -124,7 +124,7 @@ export async function communityRoutes(app: FastifyInstance) {
     })
   })
 
-  // Создать новый сервер: сразу создаётся голосовой канал «Общий голос», а владелец становится участником
+  // Создать сообщество с текстовым каналом «Общий чат» и членством владельца.
   app.post('/servers', async (request, reply) => {
     const user = await requireActiveUser(request, reply)
     if (!user) return
@@ -137,7 +137,7 @@ export async function communityRoutes(app: FastifyInstance) {
       data: {
         name: trimmed,
         ownerId: user.userId,
-        channels: { create: [{ name: 'Общий голос', type: 'voice' }] },
+        discussions: { create: [{ title: 'Общий чат', authorId: user.userId }] },
         memberships: { create: [{ userId: user.userId }] }
       },
       select: {

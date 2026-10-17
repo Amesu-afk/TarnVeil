@@ -129,6 +129,7 @@ export default function CommunityAudit() {
             return (
               <article
                 key={log.id}
+                className="cmu-audit-entry"
                 style={{
                   display: 'flex',
                   alignItems: 'center',

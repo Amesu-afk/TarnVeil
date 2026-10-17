@@ -1,5 +1,29 @@
 /* ===== Мобильные «Сообщения» (список). Префикс mm-. ===== */
 
+.mm-screen > .m-card,
+.mm-screen > .m-empty {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  overflow: visible;
+}
+.mm-screen > .m-empty {
+  padding: var(--sp-4) 0;
+  text-align: left;
+}
+.mm-screen > .m-empty-action {
+  min-height: 44px;
+  justify-content: flex-start;
+}
+.mm-screen .mm-convo {
+  --dot-ring: var(--bg-app);
+  padding-right: 0;
+}
+.mm-screen .mm-convo-main {
+  padding-left: 0;
+}
+
 .mm-search {
   display: flex;
   align-items: center;

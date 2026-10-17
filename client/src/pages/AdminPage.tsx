@@ -112,8 +112,8 @@ const REPORT_LABELS: Record<string, string> = {
   user: 'Пользователь',
   message: 'Сообщение',
   dm: 'Личное сообщение',
-  discussion: 'Обсуждение',
-  post: 'Пост в обсуждении'
+  discussion: 'Текстовый канал',
+  post: 'Сообщение в текстовом канале'
 }
 const ACTION_LABELS: Record<string, string> = {
   ban: 'Бан',
@@ -927,7 +927,7 @@ export default function AdminPage() {
                     <div className="adm-metric-sub">переписки 1-на-1</div>
                   </div>
                   <div className="adm-metric">
-                    <div className="adm-metric-label">Обсуждений</div>
+                    <div className="adm-metric-label">Текстовых каналов</div>
                     <div className="adm-metric-val">{nf.format(stats.totals.discussions)}</div>
                     <div className="adm-metric-sub">
                       {nf.format(stats.totals.posts)} {plural(stats.totals.posts, 'пост', 'поста', 'постов')}
@@ -1227,7 +1227,7 @@ export default function AdminPage() {
           <>
             <div className="adm-note">
               Официальное сообщество видит новичок на экране первого входа и вступает в него одним
-              кликом, без приглашения. Приветственный чат — закреплённое обсуждение этого
+              кликом, без приглашения. Приветственный чат — закреплённый текстовый канал этого
               сообщества (если закреплённых нет, берём самое живое).
             </div>
             {adminServers === null ? (
@@ -1247,7 +1247,7 @@ export default function AdminPage() {
                       <div className="adm-sub2">
                         {s.ownerName} · {s.memberCount}{' '}
                         {plural(s.memberCount, 'участник', 'участника', 'участников')} · {s.discussionCount}{' '}
-                        {plural(s.discussionCount, 'обсуждение', 'обсуждения', 'обсуждений')}
+                        {plural(s.discussionCount, 'текстовый канал', 'текстовых канала', 'текстовых каналов')}
                       </div>
                     </div>
                     <label className="adm-official-toggle">

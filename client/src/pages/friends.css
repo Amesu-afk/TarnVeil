@@ -114,9 +114,6 @@
 .fr-search input::placeholder {
   color: var(--text-muted);
 }
-.fr-search-filter {
-  flex: none;
-}
 .fr-section {
   display: flex;
   align-items: center;
@@ -465,12 +462,7 @@
   color: var(--text-bright);
 }
 .fr-rp-card {
-  --dot-ring: var(--surface);
-  margin-bottom: var(--sp-3);
-  padding: var(--sp-4);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--r-lg);
+  margin-bottom: var(--sp-6);
 }
 .fr-rp-head {
   display: flex;

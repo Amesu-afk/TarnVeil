@@ -18,6 +18,7 @@ import { useVoiceCtx } from '../app/VoiceProvider'
 import { useIsMobile } from '../hooks/useIsMobile'
 import { useIsNewcomer } from '../hooks/useWelcome'
 import MobileHome from './mobile/MobileHome'
+import HomeFriends from './HomeFriends'
 import './home.css'
 
 // Экраны первого входа догружаются отдельно: их видит только новичок, а «Главная»
@@ -81,7 +82,6 @@ function DesktopHome() {
     conversations,
     unreadDms,
     unreadGroupDms,
-    unreadByServer,
     groupDms,
     online,
     nameOf,
@@ -124,7 +124,7 @@ function DesktopHome() {
   // Большая карточка профиля и настройки — по клику на верх карточки в правой панели.
   const [profileOpen, setProfileOpen] = useState(false)
   const { openSettings, settingsModal } = useSettingsModal()
-  // Создание сообщества/группы прямо из заголовков левой колонки.
+  // Создание сообщества из ленты, группы и добавление друга из левой колонки.
   const [createCommunityOpen, setCreateCommunityOpen] = useState(false)
   const [createGroupOpen, setCreateGroupOpen] = useState(false)
   const [addFriendOpen, setAddFriendOpen] = useState(false)
@@ -192,7 +192,6 @@ function DesktopHome() {
 
   const meName = user.displayName || user.username
   const recentConvos = conversations.slice(0, 3)
-  const onlineFriends = friends.filter((f) => online.has(f.id))
 
   // Карточка человека по id: в голосовых состояниях аватара нет, берём его из уже
   // загруженных участников сообществ и списка друзей.
@@ -262,41 +261,10 @@ function DesktopHome() {
     )
   }
 
-  // ---------- Левая колонка: сообщества и группы ----------
+  // ---------- Левая колонка: друзья и группы ----------
   const sidebar = (
     <div className="hm-side">
-      <div className="hm-side-head">
-        <h2>Сообщества</h2>
-        {/* Плюс создаёт сразу, стрелка ведёт к полному списку — раньше плюс делал
-            второе, и создание пряталось за лишним переходом. */}
-        <span className="hm-side-acts">
-          <button className="hm-side-act" title="Создать сообщество" onClick={() => setCreateCommunityOpen(true)}>
-            <Icon name="plus" size={20} />
-          </button>
-          <button className="hm-side-act" title="Все сообщества" onClick={() => nav('/communities')}>
-            <Icon name="chevron-right" size={20} />
-          </button>
-        </span>
-      </div>
-      <div className="hm-side-list">
-        {servers.length === 0 && <div className="hm-side-empty">Вы пока ни в одном сообществе</div>}
-        {servers.map((s) => {
-          const onlineCount = s.members.filter((m) => online.has(m.id)).length
-          const unread = unreadByServer[s.id] || 0
-          return (
-            <button className="hm-side-row" key={s.id} onClick={() => nav(`/communities/${s.id}`)}>
-              <Avatar name={s.name} url={s.avatarUrl} size={34} />
-              <span className="hm-side-info">
-                <span className="hm-side-name">{s.name}</span>
-                <span className="hm-side-sub">
-                  <i className="hm-dot" /> {onlineCount} в сети
-                </span>
-              </span>
-              {unread > 0 && <span className="hm-side-badge">{unread > 99 ? '99+' : unread}</span>}
-            </button>
-          )
-        })}
-      </div>
+      <HomeFriends onAddFriend={() => setAddFriendOpen(true)} />
 
       <div className="hm-side-head">
         <h2>Мои группы</h2>
@@ -331,7 +299,7 @@ function DesktopHome() {
     </div>
   )
 
-  // ---------- Правая колонка: профиль, события, друзья ----------
+  // ---------- Правая колонка: профиль и события ----------
   const right = (
     <div>
       <div className="hm-rp-card hm-me">
@@ -419,45 +387,6 @@ function DesktopHome() {
         })}
       </div>
 
-      <div className="hm-rp-title hm-rp-title-row">
-        Друзья в сети
-        <button className="hm-side-act" title="Добавить друга" onClick={() => setAddFriendOpen(true)}>
-          <Icon name="user-plus" size={23} />
-        </button>
-      </div>
-      <div className="hm-rp-card">
-        {onlineFriends.length === 0 && <div className="hm-rp-empty">Сейчас никого нет в сети</div>}
-        {onlineFriends.slice(0, 6).map((f) => (
-          <div className="hm-rp-item" key={f.id}>
-            <Avatar name={nameOf(f)} url={f.avatarUrl} size={32} online />
-            <div className="hm-rp-item-info">
-              <div className="hm-rp-item-name">{nameOf(f)}</div>
-              {/* Это список тех, кто СЕЙЧАС в сети, а не лобби голосовых: под именем —
-                  его собственный статус, а не «где сидит». */}
-              <div className="hm-rp-item-sub">{statusOf(f.id) || 'в сети'}</div>
-            </div>
-            <button
-              className="hm-rp-icon"
-              title="Написать"
-              aria-label={`Написать: ${nameOf(f)}`}
-              onClick={() => nav(`/messages/${f.id}`)}
-            >
-              <Icon name="chat" size={16} />
-            </button>
-            <button
-              className="hm-rp-icon"
-              title="Позвонить"
-              aria-label={`Позвонить: ${nameOf(f)}`}
-              onClick={() => voice.startCall(f)}
-            >
-              <Icon name="phone" size={16} />
-            </button>
-          </div>
-        ))}
-        <button className="hm-rp-link" onClick={() => nav('/friends')}>
-          Все друзья ›
-        </button>
-      </div>
     </div>
   )
 
@@ -576,11 +505,11 @@ function DesktopHome() {
               <Icon name={servers.length === 0 ? 'communities' : 'message-plus'} size={26} />
             </span>
             <div className="hm-feed-empty-title">
-              {servers.length === 0 ? 'Здесь появится лента ваших сообществ' : 'В обсуждениях пока пусто'}
+              {servers.length === 0 ? 'Здесь появится лента ваших сообществ' : 'В текстовых каналах пока пусто'}
             </div>
             <div className="hm-feed-empty-sub">
               {servers.length === 0
-                ? 'Вступите в сообщество — его обсуждения, события и голосовые будут собираться на этом экране'
+                ? 'Вступите в сообщество — его текстовые каналы, события и голосовые будут собираться на этом экране'
                 : 'Начните тему первым — её увидят все участники'}
             </div>
             <div className="hm-feed-empty-actions">
@@ -630,7 +559,7 @@ function DesktopHome() {
                 <Icon name="chat" size={15} /> {d.posts} {plural(d.posts, 'сообщение', 'сообщения', 'сообщений')}
               </span>
               <button className="hm-post-open" onClick={() => nav(`/communities/${d.serverId}/discussions/${d.id}`)}>
-                Открыть обсуждение <Icon name="chevron-right" size={14} />
+                Открыть канал <Icon name="chevron-right" size={14} />
               </button>
             </footer>
           </article>

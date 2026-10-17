@@ -1061,6 +1061,12 @@ button.link:hover {
   border-radius: 12px;
   padding: 0 14px;
 }
+.settings-toggles-flat {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+}
 .toggle-row {
   display: flex;
   align-items: center;
@@ -1071,6 +1077,9 @@ button.link:hover {
 }
 .toggle-row:not(:last-child) {
   border-bottom: 1px solid var(--border);
+}
+.settings-toggles-flat .toggle-row {
+  border-bottom: 0;
 }
 .toggle-text {
   display: flex;

@@ -173,12 +173,12 @@ export default function MobileHome() {
   }
 
   return (
-    <div className="m-screen">
+    <div className="m-screen m-home">
       {/* Без приветствия: на маленьком экране оно съедало первый экран, ничего не сообщая.
           Шапка остаётся ради ряда действий (поиск, уведомления, настройки). */}
       <MobileHeader large actions={headerActions} />
 
-      {/* Карточки-сводки */}
+      {/* Сводка */}
       <div className="m-stats">
         <button className="m-stat" onClick={() => nav('/messages')}>
           <div className="m-stat-head">
@@ -226,7 +226,7 @@ export default function MobileHome() {
           <div className="m-sec-head">
             <h2>В сообществах</h2>
             <button className="m-sec-link" onClick={() => nav('/communities')}>
-              Все обсуждения <Icon name="chevron-right" size={15} />
+              Все текстовые каналы <Icon name="chevron-right" size={15} />
             </button>
           </div>
           <div className="m-card">
@@ -426,7 +426,7 @@ export default function MobileHome() {
                 {contentHits.length > 0 && (
                   <>
                     <div className="nt-group-title">
-                      <Icon name="edit" size={14} /> Обсуждения
+                      <Icon name="chat" size={14} /> Текстовые каналы
                     </div>
                     {contentHits.map((h) => (
                       <button

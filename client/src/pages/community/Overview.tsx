@@ -2,14 +2,14 @@ import { useEffect, useState } from 'react'
 import { Link, useOutletContext } from 'react-router-dom'
 import Avatar from '../../components/ui/Avatar'
 import ExpandableAvatar from '../../components/ui/ExpandableAvatar'
-import { ProfileName, useUserProfile } from '../../components/ui/UserProfile'
+import { useUserProfile } from '../../components/ui/UserProfile'
 import InviteModal from '../../components/ui/InviteModal'
 import { Icon } from '../../components/ui/Icon'
 import { api } from '../../lib/net/api'
 import { fileUrl } from '../../lib/net/api'
 import { formatAgo, plural } from '../../lib/format'
 import { useAppCtx } from '../../app/AppContext'
-import { useAppData, type Community } from '../../app/AppData'
+import { useAppData, type Community, type PersonUser } from '../../app/AppData'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import CmSection from './CmSection'
 
@@ -48,40 +48,33 @@ export default function Overview() {
   }, [community.id, token])
 
   const onlineMembers = community.members.filter((m) => online.has(m.id))
-  const owner = community.members.find((m) => m.id === community.ownerId)
+  const channelCount = discussions.length + community.channels.filter((c) => c.type === 'voice').length
   const base = `/communities/${community.id}`
   const activeDiscussions = [...discussions]
     .sort((a, b) => +new Date(b.updatedAt) - +new Date(a.updatedAt))
     .slice(0, 4)
 
-  const triggerToggle = () => {
-    const defaultBtn = document.querySelector('.cmu-center > .cmu-mobile-tools .cmu-right-toggle') as HTMLButtonElement | null
-    defaultBtn?.click()
+  function memberButton(member: PersonUser) {
+    return (
+      <button type="button" className="cmu-member-chip" key={member.id} title={nameOf(member)} onClick={() => openUserProfile(member)}>
+        <span className="cmu-member-avatar">
+          <Avatar name={nameOf(member)} url={member.avatarUrl} size={isMobile ? 44 : 36} online={online.has(member.id)} />
+          {member.id === community.ownerId && (
+            <span className="cmu-owner-badge" role="img" aria-label="Владелец" title="Владелец">
+              <Icon name="crown" size={14} />
+            </span>
+          )}
+        </span>
+        <span data-i18n-skip>{nameOf(member)}</span>
+      </button>
+    )
   }
 
   const right = (
-    <div>
-      <div className="cmu-rp-title">О сообществе</div>
-      <div className="cmu-rp-card">
-        <div className="cmu-rp-row">
-          <span>Владелец</span>
-          {owner ? <ProfileName user={owner} className="cmu-rp-owner" /> : <b>—</b>}
-        </div>
-        <div className="cmu-rp-row">
-          <span>Участников</span>
-          <b>{community.members.length}</b>
-        </div>
-        <div className="cmu-rp-row">
-          <span>Каналов</span>
-          <b>{community.channels.length}</b>
-        </div>
-        <div className="cmu-rp-row">
-          <span>В сети</span>
-          <b>{onlineMembers.length}</b>
-        </div>
-      </div>
-      <div className="cmu-rp-card cmu-soon">
-        <Icon name="shield" size={16} /> Обсуждения, голосовые, события и роли — в разделах слева
+    <div className="cmu-panel-members">
+      <h2 className="cmu-rp-title">Участники <span className="cmu-rp-count">{community.members.length}</span></h2>
+      <div className="cmu-members-grid">
+        {community.members.map(memberButton)}
       </div>
     </div>
   )
@@ -90,6 +83,7 @@ export default function Overview() {
 
   return (
     <CmSection right={right}>
+      {(openPanel) => <>
       <div className={bannerSrc ? `cmu-banner has-cover fit-${bannerFit}` : 'cmu-banner'}>
         {bannerSrc && (
           <div className="cmu-banner-media">
@@ -102,17 +96,17 @@ export default function Overview() {
           </div>
         )}
         <div className="cmu-banner-content">
-          <ExpandableAvatar name={community.name} url={community.avatarUrl} size={64} />
+          <ExpandableAvatar name={community.name} url={community.avatarUrl} size={isMobile ? 44 : 64} />
           <div className="cmu-banner-info">
-            <h1>{community.name}</h1>
+            <h1 title={community.name} data-i18n-skip>{community.name}</h1>
             <div className="cmu-banner-stats">
               <span>
                 <Icon name="friends" size={15} /> {community.members.length}{' '}
                 {plural(community.members.length, 'участник', 'участника', 'участников')}
               </span>
               <span>
-                <Icon name="chat" size={15} /> {community.channels.length}{' '}
-                {plural(community.channels.length, 'канал', 'канала', 'каналов')}
+                <Icon name="chat" size={15} /> {channelCount}{' '}
+                {plural(channelCount, 'канал', 'канала', 'каналов')}
               </span>
               <span>
                 <span className="cmu-dot" /> {onlineMembers.length} в сети
@@ -120,14 +114,14 @@ export default function Overview() {
             </div>
           </div>
           <div className="cmu-banner-actions">
-            <button className="cmu-invite-btn" onClick={() => setInviteOpen(true)}>
-              <Icon name="user-plus" size={18} /> Пригласить
+            <button type="button" className="cmu-invite-btn" aria-label="Пригласить" title="Пригласить" onClick={() => setInviteOpen(true)}>
+              <Icon name="user-plus" size={18} /> <span className="cmu-invite-label">Пригласить</span>
             </button>
             {!isMobile && (
               <button
                 type="button"
                 className="cmu-right-toggle"
-                onClick={triggerToggle}
+                onClick={openPanel}
                 aria-label="Показать панель"
               >
                 <Icon name="menu" size={18} />
@@ -138,46 +132,29 @@ export default function Overview() {
         </div>
       </div>
 
-      <h2 className="cmu-sec">Сейчас в сети — {onlineMembers.length}</h2>
+      <div className="cmu-sec-head">
+        <h2 className="cmu-sec">Сейчас в сети — {onlineMembers.length}</h2>
+        <button type="button" className="cmu-link" onClick={openPanel}>Все участники ›</button>
+      </div>
       {onlineMembers.length === 0 ? (
         <div className="cmu-empty">Сейчас никого нет в сети</div>
       ) : (
         <div className="cmu-members-grid">
-          {onlineMembers.slice(0, 8).map((m) => (
-            <button type="button" className="cmu-member-chip" key={m.id} onClick={() => openUserProfile(m)}>
-              <Avatar name={nameOf(m)} url={m.avatarUrl} size={36} online />
-              <span>{nameOf(m)}</span>
-            </button>
-          ))}
+          {onlineMembers.slice(0, 8).map(memberButton)}
         </div>
       )}
 
       <div className="cmu-sec-head">
-        <h2 className="cmu-sec">Участники</h2>
-        <Link className="cmu-link" to={`${base}/members`}>
-          Все участники ›
-        </Link>
-      </div>
-      <div className="cmu-members-grid">
-        {community.members.slice(0, 8).map((m) => (
-          <button type="button" className="cmu-member-chip" key={m.id} onClick={() => openUserProfile(m)}>
-            <Avatar name={nameOf(m)} url={m.avatarUrl} size={36} online={online.has(m.id)} />
-            <span>{nameOf(m)}</span>
-          </button>
-        ))}
-      </div>
-
-      <div className="cmu-sec-head">
-        <h2 className="cmu-sec">Активные обсуждения</h2>
+        <h2 className="cmu-sec">Активные каналы</h2>
         <Link className="cmu-link" to={`${base}/discussions`}>
-          Все темы ›
+          Все каналы ›
         </Link>
       </div>
       {activeDiscussions.length === 0 ? (
         <div className="cmu-empty">
-          Обсуждений пока нет —{' '}
+          Текстовых каналов пока нет —{' '}
           <Link className="cmu-link" to={`${base}/discussions`}>
-            начните первое
+            создайте первый
           </Link>
           .
         </div>
@@ -210,6 +187,7 @@ export default function Overview() {
           onClose={() => setInviteOpen(false)}
         />
       )}
+      </>}
     </CmSection>
   )
 }

@@ -1,10 +1,10 @@
 {
-  "version": "3.3.0",
-  "notes": "На Windows и в веб-версии обновлён профиль «Умного» шумоподавления: улучшена защита тихой речи и шёпота.\nВ Windows-приложения встроен нативный движок «Умного» шумоподавления; модель входит в установщик.\nИсправлено переключение шумодавов в проверке микрофона и закрытие старых аудиоканалов после смены режима и завершения разговора.\nВ групповом звонке можно повторно присоединиться к продолжающемуся разговору; улучшены проверки доступа и заполненности голосовых комнат.\nНастройки микрофона в звонке собраны в одном окне: устройства, фильтры, активация голосом, рация и громкость.\nПревью ссылок в чатах компактнее; изображения, GIF и поддерживаемые видео открываются непосредственно из сообщения.\nДобавлена вставка изображений из буфера обмена в чаты и панель переписки во время звонка.\nБольшие обсуждения загружаются частями; улучшены работа модальных окон, подтверждения действий и переводы интерфейса.\nУсилена защита ключей переписки в Windows-приложениях и проверка сессий и запросов на сервере.",
-  "pub_date": "2026-10-12T08:52:16Z",
+  "version": "4.0.0",
+  "notes": "Новый дизайн главной страницы, друзей и сообществ в тёмном и светлом оформлении.\nОбновлена навигация по сообществам, обсуждениям и голосовым комнатам.\nКомпактный список участников голосовой комнаты и переключение между несколькими трансляциями.\nУправление микрофоном, звуком и демонстрацией собрано в нижней панели; улучшена мобильная раскладка.\nИсправлены обводка говорящего, определение тихого голоса и устаревшая индикация после отключения микрофона или выхода участника.\nИсправлены переполнения и обрезание элементов на узких экранах.",
+  "pub_date": "2026-10-17T13:36:21.444Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSbE42b1dKeHljb01pc3FwRERma2xBZEh2ZW9UQm5rUnZjQjNQaDZZM2tMODUvSm1Gck5Fa2t6d0pZWDRveHBtNGN6RitSWmI0ZEoraWUvbEFqWTFqRUhJTFl1ZXV3c2drPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzkxNzk1NDEwCWZpbGU6VGFyblZlaWwgVGF1cmkgQmV0YV8zLjMuMF94NjQtc2V0dXAuZXhlClRnTFdLbldSRE8yRUFSZmRveUU1QmJId0Z6SkdIRy9rQURhMmtJelpyOW9GL1ArcDFmRVI1T09BTnhycWVEd3FQaFNFL3owL3BHYW1ONEplL0tvQ0F3PT0K",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSbE42b1dKeHljb010am13WklxS1RyM0FKR2UxeGh5UDhCcFRGdzdhcE96cnZZR2JWdURLdDBZL3ZGVFUzN1UyeFJSNFVGdUx5MGZwQ1FyanJnNHFMZng1YU50OThSVHd3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzkyMjQ0OTU3CWZpbGU6VGFyblZlaWwgVGF1cmkgQmV0YV80LjAuMF94NjQtc2V0dXAuZXhlCm1xbFlocVlYZEUwSlhncUJxVVAvUWRIeUNtZ2lTa2RjRnZ4Ny9VYmhsUlN3TG4rNk9xRFBRVGthazdWRlE0QTdMSHhaQmtDMnVEdTNqV2N6RGQyOEF3PT0K",
       "url": "https://tarnveil.ru/download/tarnveil-tauri-setup.exe"
     }
   }

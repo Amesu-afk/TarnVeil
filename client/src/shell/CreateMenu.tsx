@@ -70,7 +70,7 @@ export default function CreateMenu({ onClose, onPick }: { onClose: () => void; o
 
       <div className="cm-foot">
         <Icon name="communities" size={16} />
-        <span>Обсуждение создаётся внутри выбранного сообщества</span>
+        <span>Текстовый канал создаётся внутри выбранного сообщества</span>
         <button className="cm-link" onClick={goCommunities}>
           Перейти в сообщества
         </button>

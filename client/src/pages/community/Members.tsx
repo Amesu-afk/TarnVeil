@@ -182,7 +182,7 @@ export default function Members() {
           </span>
           <div className="cmu-role-info">
             <div className="cmu-role-name">Модератор</div>
-            <div className="cmu-role-desc">Управление обсуждениями</div>
+            <div className="cmu-role-desc">Управление текстовыми каналами</div>
           </div>
           <span className="cmu-role-count">{modCount}</span>
         </div>

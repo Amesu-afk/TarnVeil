@@ -1,7 +1,7 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate, useOutletContext } from 'react-router-dom'
 import { ProfileAvatar, ProfileName } from '../../components/ui/UserProfile'
-import Modal from '../../components/ui/Modal'
+import CreateDiscussionModal from './CreateDiscussionModal'
 import { Icon } from '../../components/ui/Icon'
 import { cx } from '../../lib/ui'
 import { api } from '../../lib/net/api'
@@ -36,11 +36,6 @@ export default function Discussions() {
   const [onlyPinned, setOnlyPinned] = useState(false)
 
   const [createOpen, setCreateOpen] = useState(false)
-  const [title, setTitle] = useState('')
-  const [content, setContent] = useState('')
-  const [tagsInput, setTagsInput] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState('')
 
   async function load() {
     setLoading(true)
@@ -57,30 +52,6 @@ export default function Discussions() {
     void load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [community.id, token])
-
-  async function handleCreate(e: FormEvent) {
-    e.preventDefault()
-    if (!title.trim() || busy) return
-    setBusy(true)
-    setErr('')
-    try {
-      const tags = tagsInput
-        .split(',')
-        .map((t) => t.trim())
-        .filter(Boolean)
-      const r = await api.createDiscussion(community.id, { title: title.trim(), content: content.trim(), tags }, token)
-      setCreateOpen(false)
-      setTitle('')
-      setContent('')
-      setTagsInput('')
-      await load()
-      void nav(`/communities/${community.id}/discussions/${r.id}`)
-    } catch (e2) {
-      setErr(e2 instanceof Error ? e2.message : 'Не удалось создать')
-    } finally {
-      setBusy(false)
-    }
-  }
 
   function openThread(id: string) {
     void nav(`/communities/${community.id}/discussions/${id}`)
@@ -112,6 +83,7 @@ export default function Discussions() {
         tabIndex={0}
         onClick={() => openThread(d.id)}
         onKeyDown={(event) => {
+          if (event.target !== event.currentTarget) return
           if (event.key === 'Enter' || event.key === ' ') {
             event.preventDefault()
             openThread(d.id)
@@ -210,23 +182,22 @@ export default function Discussions() {
     <CmSection right={right}>
       <div className="ds-head">
         <div>
-          <h1>Обсуждения</h1>
-          <p>Темы и разговоры сообщества</p>
+          <h1>Текстовые каналы</h1>
+          <p>Переписка в сообществе</p>
         </div>
         <button
           className="ds-new"
           onClick={() => {
-            setErr('')
             setCreateOpen(true)
           }}
         >
-          <Icon name="edit" size={18} /> Начать обсуждение
+          <Icon name="plus" size={18} /> Создать канал
         </button>
       </div>
 
       <div className="ds-search">
         <Icon name="search" size={18} />
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Поиск обсуждений" />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Найти канал" />
       </div>
 
       <div className="ds-chips">
@@ -259,27 +230,14 @@ export default function Discussions() {
         <div className="ds-empty">Загрузка…</div>
       ) : shown.length === 0 ? (
         <div className="ds-empty">
-          {items.length === 0 ? 'Обсуждений пока нет. Начните первое!' : 'Ничего не найдено'}
+          {items.length === 0 ? 'Текстовых каналов пока нет. Создайте первый!' : 'Ничего не найдено'}
         </div>
       ) : (
         <div className="ds-list">{shown.map(renderCard)}</div>
       )}
 
       {createOpen && (
-        <Modal title="Новое обсуждение" onClose={() => setCreateOpen(false)}>
-          <form className="ds-form" onSubmit={handleCreate}>
-            <label>Заголовок</label>
-            <input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder="О чём тема?" maxLength={120} />
-            <label>Первое сообщение</label>
-            <textarea value={content} onChange={(e) => setContent(e.target.value)} placeholder="Опишите тему…" rows={4} />
-            <label>Теги (через запятую)</label>
-            <input value={tagsInput} onChange={(e) => setTagsInput(e.target.value)} placeholder="дизайн, ui, идеи" />
-            {err && <div className="cm-msg err">{err}</div>}
-            <button type="submit" className="ds-new ds-form-submit" disabled={busy || !title.trim()}>
-              Создать обсуждение
-            </button>
-          </form>
-        </Modal>
+        <CreateDiscussionModal serverId={community.id} onClose={() => setCreateOpen(false)} onCreated={openThread} />
       )}
     </CmSection>
   )

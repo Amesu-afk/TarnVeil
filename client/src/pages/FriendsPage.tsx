@@ -243,7 +243,7 @@ function DesktopFriends() {
   function renderEmpty(text: string, withAdd: boolean) {
     return (
       <div className="fr-empty">
-        <div style={{ fontSize: 34 }}>🫥</div>
+        <div style={{ fontSize: 34 }} aria-hidden="true">👋</div>
         <div>{text}</div>
         {withAdd && (
           <button className="fr-btn-primary" onClick={openAdd}>
@@ -331,9 +331,6 @@ function DesktopFriends() {
         <div className="fr-search">
           <Icon name="search" size={18} />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Найти друзей" />
-          <button className="fr-icon-btn fr-search-filter" title="Фильтры">
-            <Icon name="sliders" size={18} />
-          </button>
         </div>
 
         {tab === 'requests' ? (

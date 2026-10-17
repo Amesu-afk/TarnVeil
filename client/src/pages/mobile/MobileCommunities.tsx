@@ -5,7 +5,7 @@ import { ProfileAvatar } from '../../components/ui/UserProfile'
 import Modal from '../../components/ui/Modal'
 import { Icon } from '../../components/ui/Icon'
 import MobileHeader from '../../shell/MobileHeader'
-import { avatarColor, cx } from '../../lib/ui'
+import { cx } from '../../lib/ui'
 import { api, fileUrl } from '../../lib/net/api'
 import { useAppCtx } from '../../app/AppContext'
 import { useAppData, type Community } from '../../app/AppData'
@@ -111,7 +111,7 @@ export default function MobileCommunities() {
     setCreateOpen(true)
   }
 
-  function card(s: Community) {
+  function communityRow(s: Community) {
     const owner = s.ownerId === meId
     const fav = favorites.has(s.id)
     const disc = discCounts[s.id] || 0
@@ -126,13 +126,14 @@ export default function MobileCommunities() {
           tabIndex={0}
           onClick={() => nav(`/communities/${s.id}`)}
           onKeyDown={(event) => {
+            if (event.target !== event.currentTarget) return
             if (event.key === 'Enter' || event.key === ' ') {
               event.preventDefault()
               void nav(`/communities/${s.id}`)
             }
           }}
         >
-          {themed ? (
+          {themed && (
             <div className="mc-cover" aria-hidden="true">
               <div
                 className="mc-cover-backdrop"
@@ -140,27 +141,25 @@ export default function MobileCommunities() {
               />
               <img className={cx('mc-cover-image', `fit-${bannerFit}`)} src={fileUrl(s.bannerUrl!)} alt="" />
             </div>
-          ) : (
-            <div className="mc-accent" style={{ background: avatarColor(s.name) }} />
           )}
           <div className="mc-content">
             <div className="mc-top">
               <div className="mc-avatar-frame">
-                <Avatar name={s.name} url={s.avatarUrl} size={56} />
+                <Avatar name={s.name} url={s.avatarUrl} size={44} />
               </div>
               <div className="mc-info">
                 <div className="mc-name">
-                  {s.name}
+                  <span className="mc-name-text" title={s.name} data-i18n-skip>{s.name}</span>
                   {owner && <span className="mc-badge">управляю</span>}
                   {unread > 0 && (
-                    <span className="cm-unread" title="Новое в обсуждениях">
+                    <span className="cm-unread" title="Новое в текстовых каналах">
                       {unread > 99 ? '99+' : unread}
                     </span>
                   )}
                 </div>
                 <div className="mc-meta">
                   {s.members.length} {plural(s.members.length, 'участник', 'участника', 'участников')}
-                  {disc > 0 && ` · ${disc} ${plural(disc, 'обсуждение', 'обсуждения', 'обсуждений')}`}
+                  {disc > 0 && ` · ${disc} ${plural(disc, 'текстовый канал', 'текстовых канала', 'текстовых каналов')}`}
                 </div>
               </div>
             </div>
@@ -190,7 +189,7 @@ export default function MobileCommunities() {
   )
 
   return (
-    <div className="m-screen">
+    <div className="m-screen mc-screen">
       <MobileHeader
         title="Сообщества"
         subtitle={`${servers.length} ${plural(servers.length, 'сообщество', 'сообщества', 'сообществ')} · ${totalMembers} ${plural(totalMembers, 'участник', 'участника', 'участников')}`}
@@ -215,7 +214,7 @@ export default function MobileCommunities() {
         <h2>Мои сообщества</h2>
       </div>
       {shown.length ? (
-        <div className="mc-list">{shown.map(card)}</div>
+        <div className="mc-list">{shown.map(communityRow)}</div>
       ) : (
         <div className="m-empty">
           {query ? 'Ничего не найдено' : 'У вас пока нет сообществ — создайте своё или вступите по коду'}

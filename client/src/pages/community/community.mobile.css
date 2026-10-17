@@ -216,23 +216,50 @@
 }
 
 .cmm-body .cmu-banner {
-  border-radius: 20px;
+  --dot-ring: var(--bg-app);
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
 }
 
 .cmm-body .cmu-banner.has-cover {
-  border-color: rgba(255, 255, 255, 0.12);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    0 18px 42px rgba(0, 0, 0, 0.24);
+  box-shadow: none;
 }
 
 .cmm-body .cmu-banner-media {
-  height: clamp(150px, 44vw, 205px);
+  height: auto;
+  aspect-ratio: 3 / 1;
 }
 
 .cmm-body .cmu-banner-content {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
   gap: var(--sp-3);
-  padding: var(--sp-4);
+  padding: var(--sp-4) 0;
+}
+
+.cmm-body .cmu-banner-content > .expandable-avatar-button,
+.cmm-body .cmu-banner-content > .ui-avatar {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.cmm-body .cmu-banner-info {
+  display: contents;
+}
+
+.cmm-body .cmu-banner-stats {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  gap: 6px 12px;
+  margin-top: 0;
+}
+
+.cmm-body .cmu-banner-actions {
+  grid-column: 3;
+  grid-row: 1;
+  margin-left: 0;
 }
 
 .cmm-body .cmu-banner.has-cover .cmu-banner-content {
@@ -243,31 +270,39 @@
 .cmm-body .cmu-banner.has-cover .cmu-banner-content > .ui-avatar {
   position: relative;
   z-index: 3;
-  margin-top: -38px;
-}
-
-.cmm-body .cmu-banner.has-cover .cmu-banner-info {
-  flex: 1 1 160px;
-}
-
-.cmm-body .cmu-banner.has-cover .cmu-banner-actions {
-  width: 100%;
-  margin-left: 0;
+  margin-top: -24px;
 }
 
 .cmm-body .cmu-banner.has-cover .cmu-invite-btn {
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.24);
+  box-shadow: none;
 }
 
 .cmm-body .cmu-banner-info h1 {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
   font-size: var(--fs-xl);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
 }
 
 .cmm-body .cmu-invite-btn {
-  flex-basis: 100%;
+  min-height: 44px;
   justify-content: center;
-  padding: 11px;
+  padding: 10px 12px;
+}
+
+@media (max-width: 420px) {
+  .cmm-body .cmu-invite-btn {
+    width: 44px;
+    padding: 0;
+  }
+
+  .cmm-body .cmu-invite-label {
+    display: none;
+  }
 }
 
 .cmm-body .cmu-head h1,
@@ -284,6 +319,10 @@
 
 .cmm-body .ds-new {
   justify-content: center;
+}
+
+.cmm-body .ds-head .ds-new {
+  margin-right: 0;
 }
 
 .cmm-body .cmu-head-row {
@@ -320,29 +359,29 @@
     padding: 10px;
   }
 
-  .cmm-body .cmu-vparts-list {
-    padding: 4px;
-    border-radius: 13px;
-  }
-
   .cmm-body .cmu-vpart {
-    grid-template-columns: minmax(0, 1fr) 28px;
-    gap: 2px;
-    min-height: 54px;
-    padding: 3px 5px 3px 3px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+    min-height: 52px;
+    padding: 4px 0;
   }
 
   .cmm-body .cmu-vpart-profile {
-    grid-template-columns: 38px minmax(0, 1fr) 28px;
-    gap: 8px;
+    grid-template-columns: 36px minmax(0, 1fr);
+    gap: 10px;
     min-height: 46px;
-    padding: 3px;
+    padding: 0;
+  }
+  .cmm-body .cmu-vpart-tools > button {
+    flex: none;
+    min-width: 44px;
+    height: 44px;
   }
 
   .cmm-body .cmu-vpart-avatar,
   .cmm-body .cmu-vpart-avatar .ui-avatar {
-    width: 38px !important;
-    height: 38px !important;
+    width: 36px !important;
+    height: 36px !important;
   }
 
   .cmm-body .cmu-vpart-state,
@@ -559,4 +598,115 @@
 
 .cmm-body .th-composer {
   padding: var(--sp-3) var(--sp-4) var(--sp-4);
+}
+
+/* Мобильные секции на общем фоне; отделяем списки линиями. */
+.cmm-body .cmu-member-chip,
+.cmm-body .cmu-disc-row,
+.cmm-body .cmu-rp-card,
+.cmm-body .cmu-role-item,
+.cmm-body .cmu-vroom,
+.cmm-body .cmu-vroom.active,
+.cmm-body .cmu-ev-card,
+.cmm-body .sp-entry,
+.cmm-body .cmu-empty,
+.cmm-body .ds-card,
+.cmm-body .ds-rp-card,
+.cmm-body .ds-empty {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.cmm-body .cmu-banner.has-cover .cmu-banner-content > .ui-avatar,
+.cmm-body .cmu-banner.has-cover .expandable-avatar-button .ui-avatar {
+  outline-color: var(--bg-app);
+  box-shadow: none;
+}
+.cmm-body .cmu-members-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--sp-3);
+}
+.cmm-body .cmu-member-chip {
+  --dot-ring: var(--bg-app);
+  flex-direction: column;
+  min-width: 0;
+  gap: 6px;
+  padding: 6px 0;
+  text-align: center;
+}
+.cmm-body .cmu-member-chip:hover,
+.cmm-body .cmu-member-chip:focus-visible {
+  background: transparent;
+}
+.cmm-body .cmu-member-chip > span:last-child {
+  max-width: 100%;
+}
+.cmm-body .cmu-member-chip > .ui-avatar {
+  overflow: visible;
+}
+.cmm-body .cmu-disc-ic,
+.cmm-body .ds-card-ic {
+  background: transparent;
+  border-radius: 0;
+}
+.cmm-body .cmu-disc-list,
+.cmm-body .cmu-mlist,
+.cmm-body .cmu-roles,
+.cmm-body .cmu-vlist,
+.cmm-body .cmu-ev-list,
+.cmm-body .ds-list {
+  gap: 0;
+}
+.cmm-body .cmu-disc-row,
+.cmm-body .cmu-role-item,
+.cmm-body .cmu-ev-card,
+.cmm-body .ds-card {
+  padding: var(--sp-3) 0;
+}
+.cmm-body .cmu-mrow {
+  padding-inline: 0;
+  border-radius: 0;
+}
+.cmm-body .cmu-vroom-row {
+  padding: var(--sp-4) 0;
+}
+.cmm-body .sp-entry {
+  padding-inline: 0;
+}
+.cmm-body .cmu-disc-row + .cmu-disc-row,
+.cmm-body .cmu-mrow + .cmu-mrow,
+.cmm-body .cmu-role-item + .cmu-role-item,
+.cmm-body .cmu-vroom + .cmu-vroom,
+.cmm-body .cmu-ev-card + .cmu-ev-card,
+.cmm-body .ds-card + .ds-card {
+  border-top: 1px solid var(--line);
+}
+.cmm-body .cmu-rp-card,
+.cmm-body .ds-rp-card {
+  padding: var(--sp-3) 0;
+}
+.cmm-body .cmu-empty,
+.cmm-body .ds-empty {
+  padding: var(--sp-4) 0;
+  text-align: left;
+}
+.cmm-body .cmu-audit-entry {
+  padding: var(--sp-3) 0 !important;
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+}
+.cmm-body .cmu-audit-entry + .cmu-audit-entry {
+  border-top: 1px solid var(--line) !important;
+}
+@media (max-width: 359px) {
+  .cmm-body .cmu-members-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (min-width: 600px) {
+  .cmm-body .cmu-members-grid {
+    grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  }
 }

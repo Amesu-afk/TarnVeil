@@ -86,10 +86,6 @@ export default function CreateSheet({ onClose, onPick }: { onClose: () => void; 
           </button>
         </div>
 
-        <div className="m-sheet-foot">
-          <Icon name="communities" size={15} />
-          <span>Обсуждение создаётся внутри сообщества</span>
-        </div>
       </div>
     </div>
   )

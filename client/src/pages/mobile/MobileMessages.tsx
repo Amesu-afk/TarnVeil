@@ -141,7 +141,7 @@ export default function MobileMessages() {
   )
 
   return (
-    <div className="m-screen">
+    <div className="m-screen mm-screen">
       <MobileHeader title="Сообщения" subtitle="Личные и групповые диалоги" actions={headerActions} />
 
       {searchOpen && (

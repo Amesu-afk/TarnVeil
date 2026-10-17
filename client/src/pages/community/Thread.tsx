@@ -18,6 +18,7 @@ import { formatAgo, formatSize, renderContent, displayOf, plural } from '../../l
 import { useIsMobile, useMobileActionsHost } from '../../hooks/useIsMobile'
 import { useAppCtx } from '../../app/AppContext'
 import { useAppData, type Community } from '../../app/AppData'
+import { communityHubPath } from '../../lib/communityNavigation'
 import './discussions.css'
 import './thread.css'
 
@@ -76,6 +77,7 @@ export default function Thread() {
   const { discussionId = '' } = useParams()
   const nav = useNavigate()
   const isMobile = useIsMobile()
+  const discussionsPath = isMobile ? `/communities/${community.id}/discussions` : communityHubPath(community.id, true)
   const { token, user } = useAppCtx()
   const meId = user.id
   const { nameOf, markDiscussionRead, setActiveDiscussion, socket } = useAppData()
@@ -354,10 +356,10 @@ export default function Thread() {
     }
   }
   async function removeDiscussion() {
-    if (!disc || !window.confirm('Удалить обсуждение со всеми сообщениями?')) return
+    if (!disc || !window.confirm('Удалить текстовый канал со всеми сообщениями?')) return
     try {
       await api.deleteDiscussion(disc.id, token)
-      void nav(`/communities/${community.id}/discussions`)
+      void nav(discussionsPath)
     } catch {
       /* игнор */
     }
@@ -412,8 +414,8 @@ export default function Thread() {
   }
 
   const backBtn = (
-    <button className="ds-back" onClick={() => nav(`/communities/${community.id}/discussions`)}>
-      <Icon name="chevron-right" size={15} className="cmu-back-ic" /> К обсуждениям
+    <button className="ds-back" onClick={() => nav(discussionsPath)}>
+      <Icon name="chevron-right" size={15} className="cmu-back-ic" /> К текстовым каналам
     </button>
   )
 
@@ -432,7 +434,7 @@ export default function Thread() {
       <div className="cmu-2col no-right">
         <div className="cmu-center">
           {backBtn}
-          <div className="ds-empty">Тема не найдена</div>
+          <div className="ds-empty">Канал не найден</div>
         </div>
       </div>
     )
@@ -516,7 +518,7 @@ export default function Thread() {
                       if (chan?.type === 'voice') {
                         void nav(`/communities/${community.id}/voice`)
                       } else {
-                        void nav(`/communities/${community.id}/discussions`)
+                        void nav(discussionsPath)
                       }
                     },
                     token
@@ -651,7 +653,7 @@ export default function Thread() {
                         )}
                         {canDelete && (
                           <button className="fr-menu-danger" onClick={removeDiscussion}>
-                            <Icon name="close" size={16} /> Удалить обсуждение
+                            <Icon name="close" size={16} /> Удалить канал
                           </button>
                         )}
                       </div>
@@ -662,7 +664,7 @@ export default function Thread() {
             </div>
           </div>
 
-          {disc.pageInfo && (disc.pageInfo.hasPrevious || disc.pageInfo.hasNext) && <nav className="th-pagination" aria-label="Страницы обсуждения">
+          {disc.pageInfo && (disc.pageInfo.hasPrevious || disc.pageInfo.hasNext) && <nav className="th-pagination" aria-label="Страницы канала">
             <button disabled={paging || !disc.pageInfo.hasPrevious} onClick={() => { void load(false, firstPage) }}>В начало</button>
             <button aria-label="Предыдущие сообщения" disabled={paging || !disc.pageInfo.hasPrevious} onClick={() => { void load(false, { limit: 100, before: disc.pageInfo!.firstCursor! }) }}>Назад</button>
             <button aria-label="Следующие сообщения" disabled={paging || !disc.pageInfo.hasNext} onClick={() => { void load(false, { limit: 100, after: disc.pageInfo!.lastCursor! }) }}>Далее</button>
@@ -762,7 +764,7 @@ export default function Thread() {
                   }
                 }}
                 onPaste={(event) => pasteImageAttachments(event, (files) => void uploadAttachment(files[0]), uploading)}
-                placeholder={replyTo ? `Ответить ${nameOf(replyTo.author)}` : 'Ответить в обсуждении'}
+                placeholder={replyTo ? `Ответить ${nameOf(replyTo.author)}` : 'Написать сообщение'}
               />
               <button
                 type="button"

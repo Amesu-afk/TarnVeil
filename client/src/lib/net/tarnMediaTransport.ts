@@ -337,7 +337,7 @@ export class BrowserMediaTrack implements AttachableMediaTrack {
   readonly mediaStreamTrack: MediaStreamTrack
   private readonly elements = new Set<HTMLMediaElement>()
 
-  constructor(track: MediaStreamTrack) {
+  constructor(track: MediaStreamTrack, private readonly onAttachmentChange?: (attached: boolean) => void) {
     this.mediaStreamTrack = track
   }
 
@@ -348,7 +348,9 @@ export class BrowserMediaTrack implements AttachableMediaTrack {
     target.autoplay = true
     if (target instanceof HTMLVideoElement) target.playsInline = true
     target.srcObject = new MediaStream([this.mediaStreamTrack])
+    const wasAttached = this.elements.size > 0
     this.elements.add(target)
+    if (!wasAttached) this.onAttachmentChange?.(true)
     void target.play().catch(() => {})
     return target
   }
@@ -357,12 +359,16 @@ export class BrowserMediaTrack implements AttachableMediaTrack {
   detach(element: HTMLMediaElement): HTMLMediaElement
   detach(element?: HTMLMediaElement): HTMLMediaElement | HTMLMediaElement[] {
     if (element) {
-      if (this.elements.delete(element)) element.srcObject = null
+      if (this.elements.delete(element)) {
+        element.srcObject = null
+        if (this.elements.size === 0) this.onAttachmentChange?.(false)
+      }
       return element
     }
     const detached = [...this.elements]
     for (const target of detached) target.srcObject = null
     this.elements.clear()
+    if (detached.length > 0) this.onAttachmentChange?.(false)
     return detached
   }
 
@@ -444,6 +450,7 @@ export class TarnMediaTransport {
     track: BrowserMediaTrack
   }>()
   private remoteAudioTracks = new Map<string, RemoteAudio>()
+  private watchedScreenParticipants = new Set<string>()
   private contextOutputDevice: string | null = null
   private contextOutputFailed: string | null = null
   private contextOutputRevision = 0
@@ -586,6 +593,7 @@ export class TarnMediaTransport {
     this.localVideoTracks.clear()
     this.remoteVideoTracks.clear()
     this.remoteAudioTracks.clear()
+    this.watchedScreenParticipants.clear()
     if (this.boostTimer) { clearInterval(this.boostTimer); this.boostTimer = null }
     this.audioContext?.close().catch(() => {})
     this.audioContext = null
@@ -1702,7 +1710,9 @@ export class TarnMediaTransport {
       && existing.mediaTrack === track
     ) return
     existing?.track.dispose()
-    const adapter = new BrowserMediaTrack(track)
+    const adapter = new BrowserMediaTrack(track, assignment.source === 'screen'
+      ? (attached) => this.setScreenWatching(assignment.participantId, attached)
+      : undefined)
     this.remoteVideoTracks.set(mid, {
       id: assignment.trackId,
       participantId: assignment.participantId,
@@ -1755,6 +1765,7 @@ export class TarnMediaTransport {
       entry.sourceNode.connect(entry.analyser)
       if (this.options.webAudioMix) {
         entry.gain = context.createGain()
+        entry.gain.gain.value = 0
         entry.analyser.connect(entry.gain)
         entry.gain.connect(context.destination)
       } else {
@@ -1769,17 +1780,18 @@ export class TarnMediaTransport {
 
     if (!this.options.webAudioMix) {
       const element = document.createElement('audio')
+      element.muted = true
       element.autoplay = true
       element.setAttribute('playsinline', '')
       element.srcObject = stream
       this.options.audioContainer?.appendChild(element)
       entry.element = element
       this.applyOutputDevice(element)
-      void element.play().catch(() => {})
     }
 
     this.remoteAudioTracks.set(key, entry)
     this.applyRemoteAudioVolume(entry)
+    void entry.element?.play().catch(() => {})
     track.onended = () => {
       if (this.remoteAudioTracks.get(key)?.mediaTrack === track) this.removeRemoteAudio(key)
     }
@@ -1906,10 +1918,20 @@ export class TarnMediaTransport {
     }
   }
 
+  private setScreenWatching(participantId: string, watching: boolean) {
+    if (watching) this.watchedScreenParticipants.add(participantId)
+    else this.watchedScreenParticipants.delete(participantId)
+    for (const entry of this.remoteAudioTracks.values()) {
+      if (entry.participantId === participantId && entry.source === 'screenAudio') this.applyRemoteAudioVolume(entry)
+    }
+  }
+
   private applyRemoteAudioVolume(entry: RemoteAudio) {
     const username = this.participants.get(entry.participantId)?.username ?? ''
     const duck = this.feedbackDucked ? FEEDBACK_DUCK_GAIN : 1
-    const wanted = this.deafened ? 0 : clampUserVolume(this.options.getParticipantVolume(username)) * duck
+    // Звук экрана включается вместе с просмотром, независимо от микрофона автора.
+    const muted = this.deafened || (entry.source === 'screenAudio' && !this.watchedScreenParticipants.has(entry.participantId))
+    const wanted = muted ? 0 : clampUserVolume(this.options.getParticipantVolume(username)) * duck
     // Выше единицы элемент не умеет: у HTMLMediaElement.volume потолок ровно 1. Для
     // этого и только для этого звук перекладывается на путь через Web Audio, где
     // усиливает узел. Обычная громкость играет прямо из дорожки, как раньше, —
@@ -1918,7 +1940,7 @@ export class TarnMediaTransport {
     entry.boosted = boost
     const mix = this.options.webAudioMix && entry.gain !== null && this.audioContext !== null
       && this.ensureContextOutput(this.audioContext)
-    const settings = remoteVolumeSettings(wanted, boost || mix, this.deafened)
+    const settings = remoteVolumeSettings(wanted, boost || mix, muted)
     if (entry.element) {
       // Во время усиления элемент замолкает, иначе звук шёл бы двумя путями сразу.
       entry.element.muted = settings.elementMuted
@@ -2252,8 +2274,9 @@ export class TarnMediaTransport {
         }
         if (entry.analyser) {
           const level = this.analyserLevel(entry.analyser)
-          const threshold = this.floorFor(participant.username).update(level, performance.now())
-          if (level > threshold) detected.add(participant.username)
+          // Проверяем принадлежность дорожки и mute после общего await ниже:
+          // участник мог выйти или отключить микрофон, пока читался getStats.
+          remoteStats.push(Promise.resolve({ key, entry, username: participant.username, level }))
           continue
         }
         // Android deliberately has no parallel Web Audio graph because it
@@ -2276,11 +2299,14 @@ export class TarnMediaTransport {
       ])
       if (this.closedByClient) return
 
-      let localLevel = this.lastLocalLevel
+      let localLevel = this.micAnalyser ? this.lastLocalLevel : 0
       if (localStatsLevel !== null) {
         localLevel = localStatsLevel
         this.lastLocalLevel = localStatsLevel
         this.options.onLocalLevel?.(localStatsLevel)
+        // Без Web Audio collectLocalLevel не обновляет фон микрофона.
+        // Путь через stats должен подстраивать тот же порог по свежим замерам.
+        if (me) this.floorFor(me).update(localStatsLevel, performance.now())
       }
       // Себя добавляем отдельно: собственного голоса среди remoteAudioTracks
       // нет по определению. Порог берём готовый: фон уже обновлён в collectLocalLevel,

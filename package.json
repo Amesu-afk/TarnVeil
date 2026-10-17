@@ -13,6 +13,9 @@
     "assets:strip-provenance": "node scripts/strip-image-provenance.mjs",
     "assets:check-provenance": "node scripts/strip-image-provenance.mjs --check --tracked"
   },
+  "overrides": {
+    "shell-quote": "1.11.0"
+  },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "concurrently": "^10.0.3",

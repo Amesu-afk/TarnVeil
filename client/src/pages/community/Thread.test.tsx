@@ -44,7 +44,7 @@ describe('live discussion', () => {
     await start()
     const screenshot = new File(['screenshot'], 'image.png', { type: 'image/png' })
     testState.uploadFile.mockResolvedValue({ url: '/uploads/image.png', name: screenshot.name, type: screenshot.type, size: screenshot.size })
-    const textarea = screen.getByPlaceholderText('Ответить в обсуждении') as HTMLTextAreaElement
+    const textarea = screen.getByPlaceholderText('Написать сообщение') as HTMLTextAreaElement
     fireEvent.change(textarea, { target: { value: 'Подпись к скриншоту' } })
 
     await act(async () => {
@@ -104,7 +104,7 @@ describe('live discussion', () => {
     testState.getDiscussion.mockResolvedValue(page(Array.from({ length: 100 }, (_, i) => `Page one ${i}`), 'first', 'last', false, true))
     vi.useFakeTimers(); act(() => emit('discussion_activity', 'one'))
     await act(async () => { await vi.advanceTimersByTimeAsync(160) })
-    const draft = screen.getByPlaceholderText('Ответить в обсуждении') as HTMLTextAreaElement
+    const draft = screen.getByPlaceholderText('Написать сообщение') as HTMLTextAreaElement
     fireEvent.change(draft, { target: { value: 'Saved draft' } })
     testState.getDiscussion.mockResolvedValue(page(['Page two'], 'second-first', 'second-last', true, true))
     fireEvent.click(screen.getByRole('button', { name: 'Следующие сообщения' })); await act(async () => {})
@@ -152,7 +152,7 @@ describe('live discussion', () => {
     testState.getDiscussion.mockResolvedValue({ discussion: { ...discussion('one', []), posts: [...discussion('one', Array.from({ length: 99 }, (_, i) => `Newest ${i}`)).posts, own], pageInfo: { firstCursor: 'new-first', lastCursor: 'new-last', hasPrevious: true, hasNext: false } } })
     const scroll = document.querySelector('.th-scroll')!
     Object.defineProperty(scroll, 'scrollHeight', { value: 1000 })
-    const draft = screen.getByPlaceholderText('Ответить в обсуждении') as HTMLTextAreaElement
+    const draft = screen.getByPlaceholderText('Написать сообщение') as HTMLTextAreaElement
     fireEvent.change(draft, { target: { value: 'My new post' } }); fireEvent.submit(draft.closest('form')!)
     await act(async () => {})
     expect(testState.getDiscussion).toHaveBeenLastCalledWith('one', 'test-token', { limit: 100, latest: true })

@@ -59,7 +59,7 @@
       body { margin: 0; background: radial-gradient(circle at 25% 10%, rgba(107,78,214,.18), transparent 30%), var(--bg); color: var(--text); font-family: "Segoe UI", system-ui, -apple-system, sans-serif; line-height: 1.65; }
       a { color: inherit; }
       .wrap { width: min(1080px, calc(100% - 32px)); margin: 0 auto; }
-      header { display: flex; align-items: center; justify-content: space-between; padding: 24px 0; }
+      header { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between; padding: 24px 0; }
       .brand { display: flex; align-items: center; gap: 12px; font-size: 26px; font-weight: 800; line-height: 1; text-decoration: none; }
       .brand img { width: 54px; height: 54px; }
       .open { padding: 10px 16px; border: 1px solid var(--line); border-radius: 10px; text-decoration: none; background: rgba(255,255,255,.04); }
@@ -106,8 +106,8 @@
       .platforms p { margin: 0; color: var(--muted); }
       .checksum { max-width: 760px; margin: 18px 0 0; color: var(--muted); font-size: 13px; }
       .checksum code { word-break: break-all; background: rgba(255,255,255,.06); border-radius: 6px; padding: 1px 6px; }
-      footer { padding: 28px 0 40px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
-      footer a { margin-right: 18px; }
+      footer { display: flex; flex-wrap: wrap; gap: 10px 18px; padding: 28px 0 40px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
+      footer a { min-width: 0; overflow-wrap: anywhere; }
       @media (max-width: 700px) { .brand { gap: 9px; font-size: 22px; } .brand img { width: 46px; height: 46px; } main { padding-top: 38px; } .features { grid-template-columns: 1fr; margin-top: 42px; } .feature { padding: 22px; } }
     </style>
     <script defer src="/metrika.js"></script>
