@@ -1948,5 +1948,7 @@
   "Компактный список участников голосовой комнаты и переключение между несколькими трансляциями.": "A compact voice participant list and switching between multiple screen shares.",
   "Управление микрофоном, звуком и демонстрацией собрано в нижней панели; улучшена мобильная раскладка.": "Microphone, sound and screen sharing controls are brought together in the bottom bar, with an improved mobile layout.",
   "Исправлены обводка говорящего, определение тихого голоса и устаревшая индикация после отключения микрофона или выхода участника.": "Fixed active speaker outlines, quiet voice detection and stale indicators after muting or leaving a room.",
-  "Исправлены переполнения и обрезание элементов на узких экранах.": "Fixed overflowing and clipped controls on narrow screens."
+  "Исправлены переполнения и обрезание элементов на узких экранах.": "Fixed overflowing and clipped controls on narrow screens.",
+  "На компьютере друзья показаны сеткой круглых аватаров с никами снизу. Кнопки сообщения и звонка появляются при наведении или выборе с клавиатуры.": "On desktop, friends appear in a grid of round avatars with nicknames below. Message and call controls appear on hover or keyboard focus.",
+  "Меню действий с друзьями открывается целиком у краёв экрана.": "Friend action menus remain fully visible near the edges of the screen."
 }

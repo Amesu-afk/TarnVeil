@@ -1,10 +1,10 @@
 {
-  "version": "4.0.0",
-  "notes": "Новый дизайн главной страницы, друзей и сообществ в тёмном и светлом оформлении.\nОбновлена навигация по сообществам, обсуждениям и голосовым комнатам.\nКомпактный список участников голосовой комнаты и переключение между несколькими трансляциями.\nУправление микрофоном, звуком и демонстрацией собрано в нижней панели; улучшена мобильная раскладка.\nИсправлены обводка говорящего, определение тихого голоса и устаревшая индикация после отключения микрофона или выхода участника.\nИсправлены переполнения и обрезание элементов на узких экранах.",
-  "pub_date": "2026-10-17T13:36:21.444Z",
+  "version": "4.0.1",
+  "notes": "На компьютере друзья показаны сеткой круглых аватаров с никами снизу. Кнопки сообщения и звонка появляются при наведении или выборе с клавиатуры.\nМеню действий с друзьями открывается целиком у краёв экрана.",
+  "pub_date": "2026-10-17T14:23:19.487Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSbE42b1dKeHljb010am13WklxS1RyM0FKR2UxeGh5UDhCcFRGdzdhcE96cnZZR2JWdURLdDBZL3ZGVFUzN1UyeFJSNFVGdUx5MGZwQ1FyanJnNHFMZng1YU50OThSVHd3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzkyMjQ0OTU3CWZpbGU6VGFyblZlaWwgVGF1cmkgQmV0YV80LjAuMF94NjQtc2V0dXAuZXhlCm1xbFlocVlYZEUwSlhncUJxVVAvUWRIeUNtZ2lTa2RjRnZ4Ny9VYmhsUlN3TG4rNk9xRFBRVGthazdWRlE0QTdMSHhaQmtDMnVEdTNqV2N6RGQyOEF3PT0K",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSbE42b1dKeHljb01BcWVuZ1ltZ0dNQVJoUnhKMWpoUkdHdVdPaUgwZk8zRkZwelpRWVB2N29DWXJKcU8xWDQvN21tY1M5RktuTXBXSjdtaThCWTdjQWVNdmx6Y05ZWUFjPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzkyMjQ3MTU5CWZpbGU6VGFyblZlaWwgVGF1cmkgQmV0YV80LjAuMV94NjQtc2V0dXAuZXhlCndJREh3RDlmN0hwdXVXamlic0RyYWxDTlp2Uk9tQndOZGt5SklWRU90OFMxYy9kZ3lNTjZFOHo1YXRSVG1zUkNaSTVXMnJQVFRMSEowSmlSaTNIMUN3PT0K",
       "url": "https://tarnveil.ru/download/tarnveil-tauri-setup.exe"
     }
   }

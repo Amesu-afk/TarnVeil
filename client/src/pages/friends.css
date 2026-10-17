@@ -129,41 +129,52 @@
   margin-top: 0;
 }
 
-/* Карточки онлайна */
+/* Десктопная сетка: круглый аватар и ник под ним. */
 .fr-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: var(--sp-3);
+  grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
+  gap: var(--sp-4);
 }
 .fr-card {
-  --dot-ring: var(--surface);
-  padding: var(--sp-4);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--r-lg);
-  transition:
-    background-color 0.16s ease,
-    border-color 0.16s ease,
-    box-shadow 0.16s ease;
-}
-.fr-card:hover {
-  --dot-ring: var(--brand-bg-tint);
-  border-color: var(--brand-ring);
-  background: var(--brand-bg-tint);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
-}
-.fr-card-top {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-3);
-}
-.fr-card-meta {
+  --dot-ring: var(--bg-app);
   min-width: 0;
+  padding: 8px;
+  background: transparent;
+}
+.fr-card .fr-card-top {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+}
+.fr-card-top > .ui-avatar {
+  flex: none;
+  transition: box-shadow 0.14s;
+}
+.fr-card-top .ui-av-dot {
+  width: 14px;
+  height: 14px;
+  right: 0;
+  bottom: 0;
+}
+.fr-card-top:hover > .ui-avatar,
+.fr-card-top:focus-visible > .ui-avatar {
+  box-shadow: 0 0 0 3px var(--brand-ring);
+}
+.fr-card-top:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 3px;
+  border-radius: var(--r-sm);
 }
 .fr-card-name {
   display: flex;
+  justify-content: center;
   align-items: center;
   gap: 6px;
+  width: 100%;
+  min-width: 0;
   font-weight: 700;
   color: var(--text-bright);
 }
@@ -173,26 +184,53 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.fr-card-status {
-  font-size: var(--fs-sm);
-  color: var(--text-muted);
-}
-.fr-card-status.online {
-  color: var(--online);
-}
 .fr-card-actions {
   display: flex;
-  gap: var(--sp-2);
-  margin-top: var(--sp-3);
-  padding-top: var(--sp-3);
-  border-top: 1px solid var(--line);
+  justify-content: center;
+  margin-top: 10px;
 }
 .fr-card-actions > .fr-row-actions {
-  width: 100%;
+  gap: 6px;
 }
-.fr-card-actions .fr-btn {
-  flex: 1;
-  justify-content: center;
+.fr-card-actions .fr-icon-btn {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  display: grid;
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-muted);
+}
+.fr-card-actions .fr-icon-btn:hover,
+.fr-card-actions .fr-icon-btn:focus-visible,
+.fr-card-actions .fr-icon-btn.active {
+  background: var(--brand-soft);
+  color: var(--text-bright);
+}
+.fr-card-actions .fr-action-write > span {
+  display: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .fr-card-actions {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.14s;
+  }
+  .fr-card:hover .fr-card-actions,
+  .fr-card:focus-within .fr-card-actions,
+  .fr-card:has(.fr-action-more[aria-expanded='true']) .fr-card-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+.fr-card-menu.fr-more-menu {
+  position: fixed;
+  right: auto;
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+}
+.fr-card-menu.fr-more-menu::before {
+  display: none;
 }
 
 /* Строки */

@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
+import { createPortal } from 'react-dom'
 import { useNavigate, useLocation } from 'react-router-dom'
 import PageShell from '../components/ui/PageShell'
 import Avatar from '../components/ui/Avatar'
@@ -51,6 +52,8 @@ function DesktopFriends() {
   const [addMsg, setAddMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [profile, setProfile] = useState<PersonUser | null>(null)
   const [moreFor, setMoreFor] = useState<string | null>(null)
+  const [morePosition, setMorePosition] = useState({ left: 0, top: 0 })
+  const moreTrigger = useRef<HTMLButtonElement | null>(null)
 
   const query = q.trim().toLowerCase()
   const match = (f: PersonUser) => !query || nameOf(f).toLowerCase().includes(query)
@@ -110,17 +113,29 @@ function DesktopFriends() {
             aria-label={`Ещё действия с ${nameOf(f)}`}
             aria-haspopup="menu"
             aria-expanded={menuOpen}
-            onClick={() => setMoreFor((current) => (current === instanceKey ? null : instanceKey))}
+            onClick={(event) => {
+              const rect = event.currentTarget.getBoundingClientRect()
+              const width = Math.min(230, window.innerWidth - 24)
+              moreTrigger.current = event.currentTarget
+              setMorePosition({
+                left: Math.max(12, Math.min(rect.right - width, window.innerWidth - width - 12)),
+                top: Math.max(12, Math.min(rect.bottom + 8, window.innerHeight - 184)),
+              })
+              setMoreFor((current) => (current === instanceKey ? null : instanceKey))
+            }}
           >
             <Icon name="dots" size={18} />
           </button>
-          {menuOpen && (
+          {menuOpen && createPortal(
             <>
-              <button type="button" className="fr-more-backdrop" aria-label="Закрыть меню" onClick={() => setMoreFor(null)} />
-              <div className="fr-more-menu" role="menu" aria-label={`Действия с ${nameOf(f)}`}>
+              <button type="button" className="fr-more-backdrop" aria-label="Закрыть меню" onClick={() => { setMoreFor(null); moreTrigger.current?.focus() }} />
+              <div className="fr-more-menu fr-card-menu" style={morePosition} role="menu" aria-label={`Действия с ${nameOf(f)}`} onKeyDown={(event) => {
+                if (event.key === 'Escape') { setMoreFor(null); moreTrigger.current?.focus() }
+              }}>
                 <button
                   type="button"
                   role="menuitem"
+                  autoFocus
                   onClick={() => {
                     setProfile(f)
                     setMoreFor(null)
@@ -151,63 +166,32 @@ function DesktopFriends() {
                   <Icon name="close" size={16} /> Удалить из друзей
                 </button>
               </div>
-            </>
+            </>, document.body
           )}
         </div>
       </div>
     )
   }
 
-  function renderCard(f: PersonUser) {
+  function renderCard(f: PersonUser, section: 'online' | 'list') {
     const on = online.has(f.id)
     const pinned = favorites.has(f.id)
     return (
-      <div className="fr-card" key={f.id}>
+      <div className="fr-card" role="listitem" key={f.id}>
         <button
           type="button"
           className="fr-card-top fr-open-profile"
           onClick={() => setProfile(f)}
           aria-label={`Открыть профиль ${nameOf(f)}`}
+          title={on ? data.statusOf(f.id) || 'в сети' : lastSeenLabel(f.id, f.lastSeenAt)}
         >
-          <Avatar name={nameOf(f)} url={f.avatarUrl} size={52} online={on} />
-          <div className="fr-card-meta">
-            <div className="fr-card-name" title={nameOf(f)}>
-              <span>{nameOf(f)}</span>
-              {pinned && <Icon name="star" size={13} className="fr-star" />}
-            </div>
-            <div className={cx('fr-card-status', on && 'online')}>
-              {on ? data.statusOf(f.id) || 'в сети' : lastSeenLabel(f.id, f.lastSeenAt)}
-            </div>
-          </div>
+          <Avatar name={nameOf(f)} url={f.avatarUrl} size={72} online={on} />
+          <span className="fr-card-name" title={nameOf(f)}>
+            <span data-i18n-skip>{nameOf(f)}</span>
+            {pinned && <Icon name="star" size={13} className="fr-star" />}
+          </span>
         </button>
-        <div className="fr-card-actions">{renderFriendActions(f, `online:${f.id}`)}</div>
-      </div>
-    )
-  }
-
-  function renderRow(f: PersonUser) {
-    const on = online.has(f.id)
-    const fav = favorites.has(f.id)
-    return (
-      <div className="fr-row" key={f.id}>
-        <button
-          type="button"
-          className="fr-open-profile"
-          onClick={() => setProfile(f)}
-          aria-label={`Открыть профиль ${nameOf(f)}`}
-        >
-          <Avatar name={nameOf(f)} url={f.avatarUrl} size={40} online={on} />
-          <div className="fr-row-info">
-            <div className="fr-row-name">
-              {nameOf(f)}
-              {fav && <Icon name="star" size={13} className="fr-star" />}
-            </div>
-            <div className={cx('fr-row-status', on && 'online')}>
-              {on ? data.statusOf(f.id) || 'в сети' : lastSeenLabel(f.id, f.lastSeenAt)}
-            </div>
-          </div>
-        </button>
-        {renderFriendActions(f, `list:${f.id}`)}
+        <div className="fr-card-actions">{renderFriendActions(f, `${section}:${f.id}`)}</div>
       </div>
     )
   }
@@ -351,15 +335,15 @@ function DesktopFriends() {
                 <h2 className="fr-section">
                   <span className="fr-dot" /> Сейчас в сети — {onlineFriends.length}
                 </h2>
-                <div className="fr-cards">{onlineFriends.map((f) => renderCard(f))}</div>
+                <div className="fr-cards" role="list" aria-label={TAB_TITLE.online}>{onlineFriends.map((f) => renderCard(f, 'online'))}</div>
               </>
             )}
             <h2 className="fr-section">
               {TAB_TITLE[tab]} — {list.length}
             </h2>
-            <div className="fr-rows">
-              {list.length ? list.map((f) => renderRow(f)) : renderEmpty(emptyText(), tab === 'all' && !query)}
-            </div>
+            {list.length ? (
+              <div className="fr-cards" role="list" aria-label={TAB_TITLE[tab]}>{list.map((f) => renderCard(f, 'list'))}</div>
+            ) : renderEmpty(emptyText(), tab === 'all' && !query)}
             {tab === 'all' && incoming.length > 0 && (
               <>
                 <h2 className="fr-section">Заявки в друзья — {incoming.length}</h2>
