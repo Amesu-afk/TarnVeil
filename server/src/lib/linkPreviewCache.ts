@@ -7,7 +7,7 @@ const FRESH_TTL = 10 * 60 * 1000
 const RETRY_TTL = 60 * 1000
 const STALE_TTL = 24 * 60 * 60 * 1000
 const MAX_ENTRIES = 500
-const hasMedia = (data: LinkPreviewData) => !!(data.image || data.video)
+const hasMedia = (data: LinkPreviewData) => !!(data.image || data.video || data.embed)
 
 // Keep the last successful media card through transient provider failures and
 // server restarts. Store only bounded metadata, never page bodies or media files.
@@ -35,8 +35,9 @@ export class LinkPreviewCache {
         if (typeof entry.freshUntil !== 'number' || typeof entry.staleUntil !== 'number' || !Number.isFinite(entry.freshUntil) || !Number.isFinite(entry.staleUntil) || entry.staleUntil <= this.now() || entry.staleUntil > this.now() + STALE_TTL || entry.freshUntil > entry.staleUntil) continue
         const data = entry.data
         if (!data || typeof data !== 'object' || !hasMedia(data)) continue
-        const limits = { title: 300, description: 1000, image: 2048, video: 2048, videoType: 50, site: 100 }
+        const limits = { title: 300, description: 1000, image: 2048, video: 2048, videoType: 50, embed: 2048, site: 100 }
         if (Object.entries(data).some(([name, value]) => !(name in limits) || typeof value !== 'string' || value.length > limits[name as keyof typeof limits])) continue
+        if (data.embed && !/^https:\/\/www\.redditmedia\.com\/mediaembed\/[a-z0-9]+$/i.test(data.embed)) continue
         this.entries.set(key, entry as Entry)
       }
     } catch { /* Missing/corrupt cache is a cold start, not an API failure. */ }

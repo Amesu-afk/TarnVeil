@@ -19,6 +19,7 @@ export type LinkPreviewData = {
   image?: string
   video?: string
   videoType?: string
+  embed?: string
   site?: string
   unavailable?: 'restricted' | 'no_image'
 }
@@ -241,7 +242,7 @@ async function fetchPreview(target: URL, deadline: number, redirectsLeft: number
         return
       }
       const declaredSize = Number(response.headers['content-length'] ?? 0)
-      if (Number.isFinite(declaredSize) && declaredSize > MAX_HTML_BYTES) {
+      if (format === 'json' && Number.isFinite(declaredSize) && declaredSize > MAX_HTML_BYTES) {
         response.resume()
         fail(new Error('Preview response is too large'))
         return
@@ -250,12 +251,17 @@ async function fetchPreview(target: URL, deadline: number, redirectsLeft: number
       const chunks: Buffer[] = []
       let size = 0
       response.on('data', (chunk: Buffer) => {
+        const available = MAX_HTML_BYTES - size
+        chunks.push(chunk.subarray(0, available))
         size += chunk.length
-        if (size > MAX_HTML_BYTES) {
-          response.destroy(new Error('Preview response is too large'))
+        if (size >= MAX_HTML_BYTES) {
+          if (format === 'json') fail(new Error('Preview response is too large'))
+          else finish({ html: decodePreviewBody(Buffer.concat(chunks), String(response.headers['content-type'] ?? '')) })
+          // Large pages often put valid metadata in the head. Read a bounded
+          // prefix instead of discarding the card because of the page's size.
+          response.destroy()
           return
         }
-        chunks.push(chunk)
       })
       response.on('end', () => finish({ html: decodePreviewBody(Buffer.concat(chunks), String(response.headers['content-type'] ?? '')) }))
       response.on('error', fail)
@@ -308,7 +314,7 @@ function metaContent(html: string, name: string): string | undefined {
   return undefined
 }
 
-function structuredPreview(html: string): Pick<LinkPreviewData, 'title' | 'description' | 'image'> {
+function structuredPreview(html: string): Pick<LinkPreviewData, 'title' | 'description' | 'image' | 'video' | 'videoType'> {
   const pending: unknown[] = []
   for (const script of html.matchAll(/<script\b((?:[^"'<>]|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/script\s*>/gi)) {
     if (pending.length >= 20) break
@@ -340,7 +346,7 @@ function structuredPreview(html: string): Pick<LinkPreviewData, 'title' | 'descr
     }
     return undefined
   }
-  let best: Pick<LinkPreviewData, 'title' | 'description' | 'image'> = {}
+  let best: ReturnType<typeof structuredPreview> = {}
   let bestScore = 0
   for (const node of nodes) {
     const types = Array.isArray(node['@type']) ? node['@type'] : [node['@type']]
@@ -350,8 +356,10 @@ function structuredPreview(html: string): Pick<LinkPreviewData, 'title' | 'descr
     const title = metadataText(node.headline) ?? metadataText(node.name)
     const description = metadataText(node.description)
     const image = imageUrl(node.image) ?? imageUrl(node.thumbnailUrl)
-    const score = (content ? 10 : 1) + Number(!!title) + Number(!!description) + Number(!!image)
-    if (score > bestScore && (title || description || image)) { best = { title, description, image }; bestScore = score }
+    const video = types.includes('VideoObject') ? metadataText(node.contentUrl) : undefined
+    const videoType = video ? metadataText(node.encodingFormat) : undefined
+    const score = (content ? 10 : 1) + Number(!!title) + Number(!!description) + Number(!!image) + Number(!!video)
+    if (score > bestScore && (title || description || image || video)) { best = { title, description, image, video, videoType }; bestScore = score }
   }
   return best
 }
@@ -379,32 +387,57 @@ function contentMedia(html: string): Pick<LinkPreviewData, 'image'> {
   return {}
 }
 
-function redditPost(target: URL): { permalink: URL; subreddit: string } | undefined {
-  if (!['reddit.com', 'www.reddit.com'].includes(target.hostname.toLowerCase()) || target.port) return undefined
+function redditPost(target: URL): { permalink: URL; subreddit: string; id: string } | undefined {
+  if (!['reddit.com', 'www.reddit.com', 'old.reddit.com', 'new.reddit.com', 'm.reddit.com'].includes(target.hostname.toLowerCase()) || target.port) return undefined
   const path = target.pathname.match(/^\/r\/([a-z0-9_]+)\/comments\/([a-z0-9]+)(?:\/([^/]*))?\/?$/i)
   if (!path) return undefined
-  return { permalink: new URL(target.pathname, 'https://www.reddit.com'), subreddit: path[1] }
+  return { permalink: new URL(target.pathname, 'https://www.reddit.com'), subreddit: path[1], id: path[2] }
 }
 
-async function redditPreview(post: { permalink: URL; subreddit: string }, deadline: number): Promise<LinkPreviewData | undefined> {
-  // Use Reddit's public oEmbed endpoint. Only consume plain metadata, never its
-  // script/iframe HTML, and keep the normal DNS/redirect/size/time protections.
+async function redditPreview(post: NonNullable<ReturnType<typeof redditPost>>, deadline: number): Promise<LinkPreviewData | undefined> {
+  // oEmbed omits video and sometimes even the thumbnail. Reddit's official
+  // public embed page exposes the media without requiring a logged-in session.
   const endpoint = new URL('/oembed', post.permalink)
   endpoint.searchParams.set('url', post.permalink.toString())
-  const response = await fetchPreview(endpoint, deadline, MAX_REDIRECTS, DEFAULT_USER_AGENT, 'json')
-  if (response.kind !== 'json') return undefined
-  const data: unknown = JSON.parse(response.html)
-  if (!data || typeof data !== 'object' || Array.isArray(data)) return undefined
-  const record = data as Record<string, unknown>
-  const title = metadataText(record.title)
-  if (!title) return undefined
-  const image = await publicMediaUrl(metadataText(record.thumbnail_url), response.finalUrl, deadline)
-  return { title: title.slice(0, 300), site: `Reddit · r/${post.subreddit}`.slice(0, 100), image }
+  const embedPage = new URL(post.permalink.pathname, 'https://embed.reddit.com')
+  embedPage.searchParams.set('embed', 'true')
+  const [oembed, page] = await Promise.allSettled([
+    fetchPreview(endpoint, deadline, MAX_REDIRECTS, DEFAULT_USER_AGENT, 'json'),
+    fetchPreview(embedPage, deadline, MAX_REDIRECTS)
+  ])
+  let title: string | undefined
+  let thumbnail: string | undefined
+  if (oembed.status === 'fulfilled' && oembed.value.kind === 'json') {
+    try {
+      const data: unknown = JSON.parse(oembed.value.html)
+      if (data && typeof data === 'object' && !Array.isArray(data)) {
+        title = metadataText((data as Record<string, unknown>).title)
+        thumbnail = metadataText((data as Record<string, unknown>).thumbnail_url)
+      }
+    } catch { /* The embed page can still supply the media. */ }
+  }
+  let embed: string | undefined
+  let html: string | undefined
+  if (page.status === 'fulfilled' && page.value.kind === 'html') {
+    html = page.value.html
+    title ??= metaContent(html, 'og:title') ?? metadataText(html.match(/<h[12]\b[^>]*>([\s\S]*?)<\/h[12]>/i)?.[1]?.replace(/<[^>]+>/g, ' '))
+    const player = html.match(/<shreddit-player\b(?:[^"'<>]|"[^"]*"|'[^']*')*>/i)?.[0]
+    if (player) {
+      thumbnail = metadataText(htmlAttribute(player, 'poster')) ?? thumbnail
+      // Use Reddit's complete audio/video player, not its silent DASH MP4.
+      // This URL is constructed here; never return arbitrary page iframe HTML.
+      embed = `https://www.redditmedia.com/mediaembed/${post.id}`
+    }
+    thumbnail ??= metaContent(html, 'og:image') ?? contentMedia(html).image
+  }
+  const image = await publicMediaUrl(thumbnail, embedPage, deadline)
+  if (!title && !image && !embed) return undefined
+  return { title: title?.slice(0, 300), site: `Reddit · r/${post.subreddit}`.slice(0, 100), image, embed }
 }
 
 function restrictedSite(target: URL): string | undefined {
   if (target.port) return undefined
-  return ({ 'dns-shop.ru': 'DNS', 'www.dns-shop.ru': 'DNS', 'ozon.ru': 'Ozon', 'www.ozon.ru': 'Ozon' } as Record<string, string>)[target.hostname.toLowerCase()]
+  return ({ 'dns-shop.ru': 'DNS', 'www.dns-shop.ru': 'DNS', 'ozon.ru': 'Ozon', 'www.ozon.ru': 'Ozon', 'nexusmods.com': 'Nexus Mods', 'www.nexusmods.com': 'Nexus Mods', 'next.nexusmods.com': 'Nexus Mods' } as Record<string, string>)[target.hostname.toLowerCase()]
 }
 
 function googleSearchPreview(target: URL): { url: URL; query: string; images: boolean } | undefined {
@@ -449,6 +482,33 @@ async function publicMediaUrl(value: string | undefined, base: URL, deadline: nu
   }
 }
 
+async function firstPublicImage(values: (string | undefined)[], base: URL, deadline: number, google = false): Promise<string | undefined> {
+  for (const value of new Set(values)) {
+    if (!value || google && googleBrandImage(value, base)) continue
+    const image = await publicMediaUrl(value, base, deadline)
+    if (image) return image
+  }
+  return undefined
+}
+
+function googleResultImages(html: string, base: URL): string[] {
+  const images: string[] = []
+  for (const tag of html.match(/<img\b(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi) ?? []) {
+    for (const name of ['data-src', 'src']) {
+      const value = metadataText(htmlAttribute(tag, name))
+      if (!value) continue
+      try {
+        const image = new URL(value, base)
+        // Only actual result thumbnails, never arbitrary result-page links,
+        // logos, tracking pixels, inline scripts or base64 data.
+        if (/^encrypted-tbn\d+\.gstatic\.com$/i.test(image.hostname) && image.pathname === '/images') images.push(image.toString())
+      } catch { /* Optional result thumbnail. */ }
+    }
+    if (images.length >= 5) break
+  }
+  return images
+}
+
 export async function fetchLinkPreview(input: string): Promise<LinkPreviewData> {
   const initialUrl = parseWebUrl(input)
   const deadline = Date.now() + REQUEST_TIMEOUT_MS
@@ -480,6 +540,7 @@ export async function fetchLinkPreview(input: string): Promise<LinkPreviewData> 
         // The sharing endpoint can briefly return only a doctype while its
         // card is being generated. Retry that response once within the budget.
         if (sharing.html.trim().toLowerCase() !== '<!doctype html>') break
+        if (!sharingUrl.searchParams.has('hl')) sharingUrl.searchParams.set('hl', 'en')
       } catch { break /* Rate limits and network failures use the ordinary page. */ }
     }
   }
@@ -511,10 +572,20 @@ export async function fetchLinkPreview(input: string): Promise<LinkPreviewData> 
   const description = metaContent(html, 'og:description') ?? metaContent(html, 'twitter:description') ?? metaContent(html, 'description') ?? structured.description
   const site = metaContent(html, 'og:site_name') ?? (google ? initialUrl.hostname : undefined)
   const declaredImage = html.match(/<link\b[^>]*\brel\s*=\s*["']image_src["'][^>]*>/i)?.[0]
-  let image = await publicMediaUrl(metaContent(html, 'og:image:secure_url') ?? metaContent(html, 'og:image') ?? metaContent(html, 'twitter:image') ?? metaContent(html, 'twitter:image:src') ?? metaContent(html, 'image') ?? structured.image ?? (declaredImage ? htmlAttribute(declaredImage, 'href') : undefined) ?? inline.image, finalUrl, deadline)
-  if (genericGoogleSearch && googleBrandImage(image, finalUrl)) image = undefined
-  const videoValue = metaContent(html, 'og:video:secure_url') ?? metaContent(html, 'og:video:url') ?? metaContent(html, 'og:video') ?? metaContent(html, 'twitter:player:stream')
-  const videoType = metaContent(html, 'og:video:type') ?? metaContent(html, 'twitter:player:stream:content_type')
+  let image = await firstPublicImage([metaContent(html, 'og:image:secure_url'), metaContent(html, 'og:image'), metaContent(html, 'twitter:image'), metaContent(html, 'twitter:image:src'), metaContent(html, 'image'), structured.image, declaredImage ? htmlAttribute(declaredImage, 'href') : undefined, inline.image, ...(google ? googleResultImages(html, finalUrl) : [])], finalUrl, deadline, !!google)
+  if (google && !image && Date.now() < deadline) {
+    try {
+      const resultsUrl = new URL('/search', initialUrl)
+      resultsUrl.searchParams.set('q', google.query)
+      resultsUrl.searchParams.set('udm', '2')
+      const language = initialUrl.searchParams.get('hl')
+      if (language) resultsUrl.searchParams.set('hl', language)
+      const results = await fetchPreview(resultsUrl, deadline, MAX_REDIRECTS)
+      if (results.kind === 'html') image = await firstPublicImage([metaContent(results.html, 'og:image'), ...googleResultImages(results.html, results.finalUrl)], results.finalUrl, deadline, true)
+    } catch { /* Keep the text card if Google withholds result images. */ }
+  }
+  const videoValue = metaContent(html, 'og:video:secure_url') ?? metaContent(html, 'og:video:url') ?? metaContent(html, 'og:video') ?? metaContent(html, 'twitter:player:stream') ?? structured.video
+  const videoType = metaContent(html, 'og:video:type') ?? metaContent(html, 'twitter:player:stream:content_type') ?? structured.videoType
   // og:video бывает HTML-плеером (например, YouTube). Встраиваем только видеофайлы.
   const playableVideo = videoType ? VIDEO_TYPES.has(videoType.toLowerCase()) : /\.(?:mp4|webm|ogv)(?:[?#]|$)/i.test(videoValue ?? '')
   const video = playableVideo ? await publicMediaUrl(videoValue, finalUrl, deadline) : undefined

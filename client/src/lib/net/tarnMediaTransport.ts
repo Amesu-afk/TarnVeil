@@ -1293,7 +1293,11 @@ export class TarnMediaTransport {
       // связи. Возвращаем каплю фона — после анализатора, чтобы она не попала в
       // индикатор уровня и не поднималась ручным усилением микрофона.
       if (capture.denoiser && !capture.comfortNoise) {
-        capture.comfortNoise = createComfortNoise(analyser.context, capture.destination)
+        capture.comfortNoise = createComfortNoise(
+          analyser.context,
+          capture.destination,
+          capture.denoiserMode === 'smartnet' ? 'smartnet' : 'balanced',
+        )
       }
     } else {
       // Direct browser capture still needs a local analyser for the speaking
@@ -1672,7 +1676,7 @@ export class TarnMediaTransport {
   private reconcileAssignedTracks() {
     for (const [mid, entry] of this.remoteAudioTracks) {
       const assignment = this.trackAssignments.get(mid)
-      if (!assignment || assignment.participantId !== entry.participantId || assignment.source !== 'microphone') {
+      if (!assignment || assignment.participantId !== entry.participantId || assignment.source !== entry.source) {
         this.removeRemoteAudio(mid)
       }
     }

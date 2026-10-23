@@ -7,23 +7,25 @@
 // дыхания, ни комнатного тона, ни намёка, что собеседник ещё здесь. Про то же
 // написано в deepFilterNet.ts, где предел подавления намеренно оставлен на 50 дБ.
 //
-// Поэтому в паузы возвращается капля собственного шума — так делают и коммерческие
-// шумодавы. Уровень выбран заведомо ниже порога, на котором его можно опознать как
-// шум: он не слышен отдельно, но убирает ощущение оборванной линии.
+// Поэтому в паузы возвращается небольшой собственный фон. Он идёт отдельной
+// веткой и не меняет амплитуду сигнала микрофона.
 
 // Уровень мерен, а не назначен: множитель умножается на буфер, чей собственный rms
 // −8.5 dBFS (фильтр и множитель 3.2 в fillPinkish друг друга почти гасят), так что
 // итог считается от него.
 //
-// −62 дБFS оказалось различимо как белый шум, особенно в режиме «Сильное». Затем
-// −68 — тише, но владелец всё равно слышал шум отдельно. Теперь −74: это уже на
-// границе слышимого даже в наушниках в тихой комнате, и дальше опускать смысла нет —
-// шум перестанет делать то, ради чего он есть, и паузы снова станут цифровыми.
+// Balanced сохраняет прежний уровень около−74дБFS. В SmartNet применяем
+// прослушанный исследовательский профиль ещё на12дБ ниже, около−86дБFS.
 const COMFORT_NOISE_GAIN = 0.00055
+// SmartNet listening trials used a 12dB lower additive floor. The microphone
+// signal has a separate connection; this changes only the generated room tone.
+export type ComfortNoiseProfile = 'balanced' | 'smartnet'
+const SMARTNET_COMFORT_FACTOR = 10 ** (-12 / 20)
 // Add a floor only when the output is practically silent. This activity
-// threshold is below the added floor (~-74 dBFS), so very quiet speech also
-// closes it. It is not a speaking detector: residual room sound can close it.
-const SIGNAL_RMS = 0.00005 // -86 dBFS, about a quarter of the comfort floor RMS.
+// threshold stays unchanged for both floor profiles, so lowering the generated
+// noise never changes which microphone samples close it. It is not a speaking
+// detector: quiet speech or residual room sound can close it.
+const SIGNAL_RMS = 0.00005 // -86 dBFS; measured before the added floor.
 const SPEECH_HOLD_MS = 220
 // Секунды закольцованного буфера. Короткая петля выдаёт себя периодичностью,
 // секунды достаточно, чтобы ухо её не поймало.
@@ -70,8 +72,13 @@ function fillPinkish(data: Float32Array): void {
 // отправкой. Иначе комфортный шум попал бы в индикатор уровня и обводку говорящего
 // (собеседник вечно «говорит»), а ручное усиление микрофона поднимало бы его вместе
 // с голосом.
-export function createComfortNoise(ctx: BaseAudioContext, destination: AudioNode): ComfortNoise | null {
+export function createComfortNoise(
+  ctx: BaseAudioContext,
+  destination: AudioNode,
+  profile: ComfortNoiseProfile = 'balanced',
+): ComfortNoise | null {
   try {
+    const floor = COMFORT_NOISE_GAIN * (profile === 'smartnet' ? SMARTNET_COMFORT_FACTOR : 1)
     const frames = Math.floor(ctx.sampleRate * LOOP_SECONDS)
     const buffer = ctx.createBuffer(1, frames, ctx.sampleRate)
     fillPinkish(buffer.getChannelData(0))
@@ -94,7 +101,7 @@ export function createComfortNoise(ctx: BaseAudioContext, destination: AudioNode
       source,
       gain,
       update(level, now) {
-        const target = updateComfortNoiseGate(state, level, now) ? COMFORT_NOISE_GAIN : 0
+        const target = updateComfortNoiseGate(state, level, now) ? floor : 0
         try {
           // Голос закрывает шум почти мгновенно; в паузу «комната» возвращается
           // плавнее, чтобы граница не читалась отдельным щелчком.

@@ -44,6 +44,32 @@ function PreviewVideo({ meta, onError }: { meta: PreviewMeta; onError: () => voi
   )
 }
 
+function PreviewEmbed({ src, meta, onImageError }: { src: string; meta: PreviewMeta; onImageError: () => void }) {
+  const [started, setStarted] = useState(false)
+  const { language } = useLanguage()
+  return (
+    <span className="lp-media lp-embed-media">
+      {started ? (
+        <iframe
+          className="lp-embed"
+          src={src}
+          title={meta.title || (language === 'en' ? 'Reddit video' : 'Видео Reddit')}
+          sandbox="allow-scripts allow-same-origin allow-popups"
+          allow="autoplay; fullscreen; picture-in-picture"
+          referrerPolicy="no-referrer"
+        />
+      ) : (
+        <>
+          {meta.image && <img className="lp-embed-poster" src={meta.image} alt="" referrerPolicy="no-referrer" onError={onImageError} />}
+          <button type="button" className="lp-play" aria-label={language === 'en' ? 'Play video' : 'Воспроизвести видео'} onClick={() => setStarted(true)}>
+            <Icon name="play" size={28} />
+          </button>
+        </>
+      )}
+    </span>
+  )
+}
+
 export default function LinkPreview({ url, token }: { url: string; token?: string | null }) {
   const { language } = useLanguage()
   const [meta, setMeta] = useState<PreviewMeta | null>(null)
@@ -66,7 +92,9 @@ export default function LinkPreview({ url, token }: { url: string; token?: strin
   const hasText = !!(meta?.title || meta?.description)
   const image = !failedImage && meta?.image
   const video = !failedVideo && meta?.video
-  if (!meta || (!hasText && !image && !video)) return null
+  // API/cache metadata cannot introduce arbitrary iframes.
+  const embed = meta?.embed && /^https:\/\/www\.redditmedia\.com\/mediaembed\/[a-z0-9]+$/i.test(meta.embed) ? meta.embed : undefined
+  if (!meta || (!hasText && !image && !video && !embed)) return null
 
   return (
     <span
@@ -81,7 +109,7 @@ export default function LinkPreview({ url, token }: { url: string; token?: strin
           {meta.site && <span className="lp-site">{meta.site}</span>}
           {meta.title && <a className="lp-title" href={url} target="_blank" rel="noreferrer noopener">{meta.title}</a>}
           {meta.description && <span className="lp-desc">{meta.description}</span>}
-          {meta.unavailable && !image && !video && (
+          {meta.unavailable && !image && !video && !embed && (
             <span className="lp-desc">
               {meta.unavailable === 'restricted'
                 ? language === 'en' ? 'This site limits previews. Open the link to view the page.' : 'Сайт ограничил предпросмотр. Откройте ссылку, чтобы посмотреть страницу.'
@@ -90,7 +118,9 @@ export default function LinkPreview({ url, token }: { url: string; token?: strin
           )}
         </span>
       )}
-      {video ? (
+      {embed ? (
+        <PreviewEmbed key={embed} src={embed} meta={{ ...meta, image: image || undefined }} onImageError={() => setFailedImage(true)} />
+      ) : video ? (
         <PreviewVideo key={video} meta={meta} onError={() => setFailedVideo(true)} />
       ) : image ? (
         <span className="lp-media" onError={() => setFailedImage(true)}>

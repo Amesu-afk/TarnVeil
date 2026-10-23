@@ -44,4 +44,12 @@ describe('Content-Security-Policy', () => {
     // Инлайновые стили расставляются через style.cssText (распад сообщения, звонок).
     expect(d.styleSrc).toContain("'unsafe-inline'")
   })
+
+  it('allows only the official Reddit player and keeps media restrictions', async () => {
+    const res = await app.inject({ method: 'GET', url: '/health' })
+    const policy = String(res.headers['content-security-policy'])
+    expect(policy).toMatch(/(?:^|;)frame-src https:\/\/www\.redditmedia\.com\/mediaembed\/(?:;|$)/)
+    expect(cspDirectives().mediaSrc).not.toContain('https:')
+    expect(cspDirectives().frameSrc).not.toContain('https:')
+  })
 })

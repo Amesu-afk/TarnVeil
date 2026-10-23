@@ -9,9 +9,11 @@ beforeEach(() => { resetLinkPreviewCacheForTests(); getPreview.mockReset() })
 afterEach(() => { resetLinkPreviewCacheForTests(); vi.useRealTimers() })
 
 describe('shared link preview loading', () => {
-  it('retains a previous image when refresh returns a partial card, without extending its one-day lifetime', async () => {
+  it.each([
+    { title: 'Dune', image: 'https://cdn.example.com/dune.jpg' },
+    { title: 'Reddit video', embed: 'https://www.redditmedia.com/mediaembed/abc' }
+  ])('retains previous media when refresh returns a partial card, without extending its one-day lifetime: $title', async rich => {
     vi.useFakeTimers()
-    const rich = { title: 'Dune', image: 'https://cdn.example.com/dune.jpg' }
     getPreview.mockResolvedValueOnce(rich).mockResolvedValue({ title: 'Dune — Google Images', unavailable: 'no_image' })
     expect(await loadLinkPreview('https://example.com/dune', 'session-a')).toEqual(rich)
     await vi.advanceTimersByTimeAsync(300_001)
@@ -19,7 +21,8 @@ describe('shared link preview loading', () => {
     expect(await loadLinkPreview('https://example.com/dune', 'session-a')).toEqual(rich)
     expect(getPreview).toHaveBeenCalledTimes(2)
     await vi.advanceTimersByTimeAsync(24 * 60 * 60_000)
-    expect((await loadLinkPreview('https://example.com/dune', 'session-a')).image).toBeUndefined()
+    const expired = await loadLinkPreview('https://example.com/dune', 'session-a')
+    expect(expired.image || expired.embed).toBeUndefined()
   })
   it('shares one request across repeated messages and retains it when the chat is reopened', async () => {
     getPreview.mockResolvedValue({ title: 'Article', image: 'https://cdn.example.com/cover.jpg' })

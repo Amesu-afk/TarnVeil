@@ -13,6 +13,19 @@ afterEach(async () => {
 })
 
 describe('last successful link preview cache', () => {
+  it('preserves and restores a Reddit player even without a thumbnail', async () => {
+    const folder = await mkdtemp(join(tmpdir(), 'tarnveil-preview-cache-')); folders.push(folder)
+    const file = join(folder, 'cards.json')
+    let now = 1_000_000
+    const cache = new LinkPreviewCache(file, () => now)
+    const data = { title: 'Video', embed: 'https://www.redditmedia.com/mediaembed/abc' }
+    await cache.put('post', data)
+    now += 11 * 60_000
+    const restarted = new LinkPreviewCache(file, () => now)
+    await restarted.ready()
+    expect(await restarted.put('post', {})).toEqual(data)
+  })
+
   it('preserves a media card after partial responses and expires it after one day', async () => {
     let now = 1_000_000
     const cache = new LinkPreviewCache(undefined, () => now)

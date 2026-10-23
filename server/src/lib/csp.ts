@@ -57,8 +57,9 @@ export function cspDirectives(): Record<string, string[]> {
     // Web Worker'ы шумодава собраны в бандл (свой origin), worklet — из blob:.
     workerSrc: ["'self'", 'blob:'],
 
-    // Встраивать себя в чужой iframe не даём (кликджекинг) и сами чужих не встраиваем.
-    frameSrc: ["'none'"],
+    // Внешние iframe разрешены только для официального плеера Reddit по нажатию.
+    // Встраивать себя в чужой iframe не даём (кликджекинг).
+    frameSrc: ['https://www.redditmedia.com/mediaembed/'],
     frameAncestors: ["'none'"],
     objectSrc: ["'none'"],
     baseUri: ["'self'"],

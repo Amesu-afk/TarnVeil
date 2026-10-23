@@ -7,6 +7,7 @@ export type LinkPreviewMeta = {
   image?: string
   video?: string
   videoType?: string
+  embed?: string
   site?: string
   unavailable?: 'restricted' | 'no_image'
 }
@@ -15,6 +16,7 @@ type Job = { controller: AbortController; consumers: number; settled: boolean; p
 type Session = { cache: Map<string, { expiresAt: number; staleUntil: number; data: LinkPreviewMeta }>; pending: Map<string, Job> }
 const sessions = new Map<string, Session>()
 const MAX_CACHE_ENTRIES = 256
+const hasMedia = (data: LinkPreviewMeta) => !!(data.image || data.video || data.embed)
 const abortError = () => new DOMException('Preview request cancelled', 'AbortError')
 
 function sessionFor(token: string): Session {
@@ -76,13 +78,13 @@ export function loadLinkPreview(url: string, token: string, signal?: AbortSignal
       created.settled = true
       removePending()
       const previous = session.cache.get(url)
-      if (!data.image && !data.video && previous?.data && (previous.data.image || previous.data.video) && Date.now() < previous.staleUntil) {
+      if (!hasMedia(data) && previous?.data && hasMedia(previous.data) && Date.now() < previous.staleUntil) {
         previous.expiresAt = Date.now() + 60_000
         return previous.data
       }
       if (!session.cache.has(url) && session.cache.size >= MAX_CACHE_ENTRIES) session.cache.delete(session.cache.keys().next().value as string)
-      const ttl = data.unavailable ? 60_000 : data.image || data.video || data.description ? 300_000 : data.title ? 60_000 : 10_000
-      session.cache.set(url, { data, expiresAt: Date.now() + ttl, staleUntil: Date.now() + (data.image || data.video ? 24 * 60 * 60 * 1000 : ttl) })
+      const ttl = data.unavailable ? 60_000 : hasMedia(data) || data.description ? 300_000 : data.title ? 60_000 : 10_000
+      session.cache.set(url, { data, expiresAt: Date.now() + ttl, staleUntil: Date.now() + (hasMedia(data) ? 24 * 60 * 60 * 1000 : ttl) })
       return data
     }, error => { created.settled = true; removePending(); throw error })
     session.pending.set(url, created)

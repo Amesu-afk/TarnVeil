@@ -13,6 +13,29 @@ beforeEach(() => { resetLinkPreviewCacheForTests(); getPreview.mockReset() })
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
 describe('link previews in messages', () => {
+  it('loads only the official Reddit player on demand, keeping its poster until the click', async () => {
+    getPreview.mockResolvedValue({ title: 'Reddit video', image: 'https://preview.redd.it/post.png', embed: 'https://www.redditmedia.com/mediaembed/1wwpfd9' })
+    const bubbleClick = vi.fn()
+    const { container } = render(<div onClick={bubbleClick}><LinkPreview url="https://www.reddit.com/r/test/comments/1wwpfd9/post/" token="token" /></div>)
+    const button = await screen.findByRole('button', { name: 'Воспроизвести видео' })
+    expect(container.querySelector('iframe')).toBeNull()
+    expect(container.querySelector('.lp-embed-poster')?.getAttribute('src')).toBe('https://preview.redd.it/post.png')
+    fireEvent.click(button)
+    const player = screen.getByTitle('Reddit video')
+    expect(player.getAttribute('src')).toBe('https://www.redditmedia.com/mediaembed/1wwpfd9')
+    expect(player.getAttribute('sandbox')).toBe('allow-scripts allow-same-origin allow-popups')
+    expect(bubbleClick).not.toHaveBeenCalled()
+    expect(screen.getByRole('link', { name: 'Reddit video' }).getAttribute('href')).toBe('https://www.reddit.com/r/test/comments/1wwpfd9/post/')
+  })
+
+  it.each(['https://evil.example/player', 'https://www.redditmedia.com.evil.example/mediaembed/abc', 'https://www.redditmedia.com/mediaembed/abc?url=https://evil.example'])('rejects an untrusted embed URL: %s', async embed => {
+    getPreview.mockResolvedValue({ title: 'Article', embed })
+    const { container } = render(<LinkPreview url="https://example.com/" token="token" />)
+    await screen.findByRole('link', { name: 'Article' })
+    expect(container.querySelector('iframe')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Воспроизвести видео' })).toBeNull()
+  })
+
   it('explains a confirmed provider restriction and keeps its original link available', async () => {
     const url = 'https://www.dns-shop.ru/product/id/name/'
     getPreview.mockResolvedValue({ title: 'DNS', unavailable: 'restricted' })

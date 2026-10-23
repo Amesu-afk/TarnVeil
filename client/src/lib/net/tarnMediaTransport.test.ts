@@ -8,6 +8,7 @@ import {
 } from './tarnMediaTransport'
 import type { AudioProcessingOptions } from '../audio/audioTuning'
 import * as smartnet from '../audio/smartnet'
+import * as comfortNoise from '../audio/comfortNoise'
 
 const processing: AudioProcessingOptions = {
   echoCancellation: true,
@@ -82,6 +83,25 @@ function deferred<T>() {
 }
 
 describe('TarnMediaTransport: accepted Smart profile', () => {
+  it.each(['smartnet', 'deep'] as const)('selects the comfort floor from the captured %s mode', mode => {
+    const transport = new TarnMediaTransport(session, createOptions())
+    const ctx = {} as BaseAudioContext
+    const destination = {} as MediaStreamAudioDestinationNode
+    const makeNode = () => ({ connect: vi.fn(), port: { postMessage: vi.fn() } })
+    const capture = { ...fakeCapture(), denoiserMode: mode,
+      denoiser: makeNode() as unknown as AudioWorkletNode,
+      sourceNode: makeNode() as unknown as MediaStreamAudioSourceNode,
+      gainNode: makeNode() as unknown as GainNode,
+      analyser: { ...makeNode(), context: ctx } as unknown as AnalyserNode,
+      destination }
+    const factory = vi.spyOn(comfortNoise, 'createComfortNoise').mockReturnValue(null)
+    try {
+      const internal = transport as unknown as { connectCapturedMicrophone(value: unknown): void }
+      internal.connectCapturedMicrophone(capture)
+      expect(factory).toHaveBeenCalledWith(ctx, destination, mode === 'smartnet' ? 'smartnet' : 'balanced')
+    } finally { vi.restoreAllMocks() }
+  })
+
   it.each([undefined, false, true])('uses the accepted profile regardless of the retired preview preference: %s', async smartnetPreview => {
     const transport = new TarnMediaTransport(session, createOptions())
     const internal = transport as unknown as {
@@ -842,6 +862,85 @@ describe('звук демонстрации экрана', () => {
 })
 
 describe('TarnMediaTransport output routing', () => {
+  it.each(['microphone', 'screenAudio'] as const)('retains the same %s player across repeated track assignments', source => {
+    const transport = new TarnMediaTransport(session, createOptions())
+    const track = { kind: 'audio', id: `friend:${source}:123` } as MediaStreamTrack
+    const entry = { participantId: 'friend', source, mediaTrack: track }
+    const internal = transport as unknown as {
+      pc: { getTransceivers(): unknown[] }
+      remoteAudioTracks: Map<string, typeof entry>
+      trackAssignments: Map<string, { participantId: string; source: string; trackId: string; mid: string }>
+      reconcileAssignedTracks(): void
+      removeRemoteAudio(mid: string): void
+      addRemoteAudio(mid: string, participant: string, value: MediaStreamTrack, source: string): void
+      emitVideos(): void
+    }
+    internal.pc = { getTransceivers: () => [{ mid: 'downlink', receiver: { track } }] }
+    internal.remoteAudioTracks.set('downlink', entry)
+    internal.trackAssignments.set('downlink', { mid: 'downlink', trackId: track.id, participantId: 'friend', source })
+    const remove = vi.spyOn(internal, 'removeRemoteAudio')
+    const add = vi.spyOn(internal, 'addRemoteAudio').mockImplementation(() => {})
+    vi.spyOn(internal, 'emitVideos').mockImplementation(() => {})
+    try {
+      internal.reconcileAssignedTracks()
+      internal.reconcileAssignedTracks()
+      expect(remove).not.toHaveBeenCalled()
+      expect(add).not.toHaveBeenCalled()
+      expect(internal.remoteAudioTracks.get('downlink')).toBe(entry)
+    } finally { vi.restoreAllMocks() }
+  })
+
+  it.each(['microphone', 'screenAudio'] as const)('does not render a self-assigned %s downlink', source => {
+    const transport = new TarnMediaTransport(session, createOptions())
+    const track = { kind: 'audio', id: `self:${source}:123` } as MediaStreamTrack
+    const internal = transport as unknown as {
+      selfParticipantId: string
+      pc: { getTransceivers(): unknown[] }
+      trackAssignments: Map<string, { participantId: string; source: string; trackId: string; mid: string }>
+      reconcileAssignedTracks(): void
+      addRemoteAudio(...args: unknown[]): void
+      emitVideos(): void
+    }
+    internal.selfParticipantId = 'self'
+    internal.pc = { getTransceivers: () => [{ mid: 'downlink', receiver: { track } }] }
+    internal.trackAssignments.set('downlink', { mid: 'downlink', trackId: track.id, participantId: 'self', source })
+    const add = vi.spyOn(internal, 'addRemoteAudio').mockImplementation(() => {})
+    vi.spyOn(internal, 'emitVideos').mockImplementation(() => {})
+    try {
+      internal.reconcileAssignedTracks()
+      expect(add).not.toHaveBeenCalled()
+    } finally { vi.restoreAllMocks() }
+  })
+
+  it.each([
+    { participantId: 'other-friend', source: 'microphone' },
+    { participantId: 'friend', source: 'screenAudio' },
+  ] as const)('replaces an audio route when its assignment changes to $participantId/$source', assignment => {
+    const transport = new TarnMediaTransport(session, createOptions())
+    const track = { kind: 'audio', id: 'downlink-track' } as MediaStreamTrack
+    const entry = { participantId: 'friend', source: 'microphone', mediaTrack: track }
+    const internal = transport as unknown as {
+      pc: { getTransceivers(): unknown[] }
+      remoteAudioTracks: Map<string, typeof entry>
+      trackAssignments: Map<string, { participantId: string; source: string; trackId: string; mid: string }>
+      reconcileAssignedTracks(): void
+      removeRemoteAudio(mid: string): void
+      addRemoteAudio(mid: string, participant: string, value: MediaStreamTrack, source: string): void
+      emitVideos(): void
+    }
+    internal.pc = { getTransceivers: () => [{ mid: 'downlink', receiver: { track } }] }
+    internal.remoteAudioTracks.set('downlink', entry)
+    internal.trackAssignments.set('downlink', { mid: 'downlink', trackId: track.id, ...assignment })
+    const remove = vi.spyOn(internal, 'removeRemoteAudio')
+    const add = vi.spyOn(internal, 'addRemoteAudio').mockImplementation(() => {})
+    vi.spyOn(internal, 'emitVideos').mockImplementation(() => {})
+    try {
+      internal.reconcileAssignedTracks()
+      expect(remove).toHaveBeenCalledWith('downlink')
+      expect(add).toHaveBeenCalledWith('downlink', assignment.participantId, track, assignment.source)
+    } finally { vi.restoreAllMocks() }
+  })
+
   function outputTransport(setSinkId?: ReturnType<typeof vi.fn>) {
     const param = () => ({ value: 0, cancelScheduledValues: vi.fn(), setTargetAtTime: vi.fn() })
     const context = {

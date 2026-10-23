@@ -76,19 +76,42 @@ describe('fetchLinkPreview', () => {
   })
 
   it('uses official Reddit oEmbed metadata without executing its embed HTML', async () => {
-    responses.push({ contentType: 'application/json', body: JSON.stringify({ title: 'I restored the 2013 Minecraft website!', thumbnail_url: 'https://preview.redd.it/minecraft.jpg', html: '<script>unsafe()</script>' }) })
+    responses.push({ contentType: 'application/json', body: JSON.stringify({ title: 'I restored the 2013 Minecraft website!', thumbnail_url: 'https://preview.redd.it/minecraft.jpg', html: '<script>unsafe()</script>' }) }, { body: '' })
     const url = 'https://www.reddit.com/r/SilverAgeMinecraft/comments/18w0pfm/i_restored_the_2013_minecraft_website_different/?utm_source=share'
     expect(await fetchLinkPreview(url)).toMatchObject({ title: 'I restored the 2013 Minecraft website!', site: 'Reddit · r/SilverAgeMinecraft', image: 'https://preview.redd.it/minecraft.jpg' })
     expect(requestMock.mock.calls[0][0].path).toBe('/oembed?url=https%3A%2F%2Fwww.reddit.com%2Fr%2FSilverAgeMinecraft%2Fcomments%2F18w0pfm%2Fi_restored_the_2013_minecraft_website_different%2F')
-    expect(requestMock).toHaveBeenCalledOnce()
+    expect(requestMock).toHaveBeenCalledTimes(2)
+    expect(requestMock.mock.calls[1][0].servername).toBe('embed.reddit.com')
   })
 
   it('falls back safely when Reddit oEmbed is invalid or points its thumbnail at a private host', async () => {
-    responses.push({ contentType: 'application/json', body: 'invalid json' }, { body: '<title>Actual post</title><meta property="og:image" content="/post.jpg">' })
+    responses.push({ contentType: 'application/json', body: 'invalid json' }, { status: 403 }, { body: '<title>Actual post</title><meta property="og:image" content="/post.jpg">' })
     expect(await fetchLinkPreview('https://www.reddit.com/r/test/comments/abc/post/')).toMatchObject({ title: 'Actual post', image: 'https://www.reddit.com/post.jpg' })
-    responses.push({ contentType: 'application/json', body: JSON.stringify({ title: 'Post', thumbnail_url: 'http://127.0.0.1/internal.png' }) })
+    responses.push({ contentType: 'application/json', body: JSON.stringify({ title: 'Post', thumbnail_url: 'http://127.0.0.1/internal.png' }) }, { body: '' })
     lookupMock.mockImplementation(async hostname => [{ address: hostname === '127.0.0.1' ? '127.0.0.1' : '8.8.8.8', family: 4 }])
     expect(await fetchLinkPreview('https://www.reddit.com/r/test/comments/def/post/')).toMatchObject({ title: 'Post', image: undefined })
+  })
+
+  it('enriches a title-only Reddit card with the official audio/video player and poster', async () => {
+    responses.push(
+      { contentType: 'application/json', body: JSON.stringify({ title: 'How the 10x Vibe Coding Speedup is Going', html: '<iframe src="https://unsafe.example/embed"></iframe>' }) },
+      { body: '<shreddit-player src="https://v.redd.it/clip/HLSPlaylist.m3u8" poster="https://external-preview.redd.it/post.png?width=640&amp;format=pjpg"><script>ignored()</script></shreddit-player>' }
+    )
+    expect(await fetchLinkPreview('https://www.reddit.com/r/vibecoding/comments/1wwpfd9/how_the_10x_vibe_coding_speedup_is_going/')).toEqual({
+      title: 'How the 10x Vibe Coding Speedup is Going', site: 'Reddit · r/vibecoding',
+      image: 'https://external-preview.redd.it/post.png?width=640&format=pjpg',
+      embed: 'https://www.redditmedia.com/mediaembed/1wwpfd9'
+    })
+    expect(requestMock.mock.calls[1][0].path).toBe('/r/vibecoding/comments/1wwpfd9/how_the_10x_vibe_coding_speedup_is_going/?embed=true')
+  })
+
+  it('retains Reddit media when oEmbed fails and rejects a private embed-page redirect', async () => {
+    responses.push({ status: 403 }, { body: '<h2>Video post</h2><shreddit-player poster="/poster.png"></shreddit-player>' })
+    expect(await fetchLinkPreview('https://old.reddit.com/r/test/comments/abc/post/')).toMatchObject({ title: 'Video post', embed: 'https://www.redditmedia.com/mediaembed/abc' })
+    responses.push({ contentType: 'application/json', body: '{"title":"Post"}' }, { status: 302, location: 'http://127.0.0.1/internal' })
+    lookupMock.mockImplementation(async hostname => [{ address: hostname === '127.0.0.1' ? '127.0.0.1' : '8.8.8.8', family: 4 }])
+    expect(await fetchLinkPreview('https://www.reddit.com/r/test/comments/def/post/')).toMatchObject({ title: 'Post', embed: undefined })
+    expect(requestMock.mock.calls.some(([options]) => options.hostname === '127.0.0.1')).toBe(false)
   })
 
   it('shows the real provider restriction without inventing merchant content', async () => {
@@ -96,6 +119,8 @@ describe('fetchLinkPreview', () => {
     expect(await fetchLinkPreview('https://www.dns-shop.ru/product/id/name/')).toEqual({ title: 'DNS', unavailable: 'restricted' })
     responses.push({ status: 403 })
     expect(await fetchLinkPreview('https://www.ozon.ru/product/item-1/')).toEqual({ title: 'Ozon', unavailable: 'restricted' })
+    responses.push({ status: 403 })
+    expect(await fetchLinkPreview('https://www.nexusmods.com/valheim/mods/3614')).toEqual({ title: 'Nexus Mods', unavailable: 'restricted' })
     responses.push({ status: 401 })
     await expect(fetchLinkPreview('https://www.dns-shop.ru.example.com/product/id/name/')).rejects.toThrow('HTTP 401')
   })
@@ -124,12 +149,12 @@ describe('fetchLinkPreview', () => {
   })
 
   it('uses the actual search query when Google cannot provide a sharing card', async () => {
-    responses.push({ status: 429 }, { body: '<title>Google Search</title>' })
+    responses.push({ status: 429 }, { body: '<title>Google Search</title>' }, { body: '' })
     const preview = await fetchLinkPreview('https://www.google.com/search?q=dune+spice+harvester&udm=2')
     expect(preview.title).toBe('dune spice harvester — Google Images')
     expect(preview.image).toBeUndefined()
     expect(preview.unavailable).toBe('no_image')
-    expect(requestMock).toHaveBeenCalledTimes(2)
+    expect(requestMock).toHaveBeenCalledTimes(3)
   })
 
   it('retries a transient empty sharing response once with HTML headers', async () => {
@@ -148,6 +173,31 @@ describe('fetchLinkPreview', () => {
     responses.push({ body: '<meta property="og:title" content="&#128270; dune spice harvester – Google Search"><meta property="og:image" content="https://www.google.com/images/branding/googleg.png">' }, { body: '<meta property="og:title" content="&#128270; dune spice harvester – Google Search"><meta property="og:image" content="https://dimg-pa.googleapis.com/ic/harvester.png">' })
     expect(await fetchLinkPreview('https://www.google.com/search?q=dune+spice+harvester&udm=2')).toMatchObject({ title: 'dune spice harvester — Google Images', image: 'https://dimg-pa.googleapis.com/ic/harvester.png' })
     expect(requestMock.mock.calls[1][0].path).toBe('/knowledgegraphshares?q=dune+spice+harvester&hl=en')
+  })
+
+  it('fills a missing Google sharing image from an actual result thumbnail', async () => {
+    responses.push(
+      { body: '<!doctype html>' }, { body: '<!doctype html>' },
+      { body: '<title>Google Search</title>' },
+      { body: '<img src="https://www.google.com/images/branding/logo.png"><img data-src="https://encrypted-tbn0.gstatic.com/images?q=pat&amp;s=10">' }
+    )
+    const preview = await fetchLinkPreview('https://www.google.com/search?q=Pat+%26+Mat&sourceid=chrome')
+    expect(preview).toMatchObject({ title: 'Pat & Mat — Google Search', image: 'https://encrypted-tbn0.gstatic.com/images?q=pat&s=10' })
+    expect(preview.unavailable).toBeUndefined()
+    expect(requestMock.mock.calls[3][0].path).toBe('/search?q=Pat+%26+Mat&udm=2')
+  })
+
+  it('skips an unusable OpenGraph image and uses a valid Twitter fallback', async () => {
+    responses.push({ body: '<title>Article</title><meta property="og:image:secure_url" content="data:image/png;base64,invalid"><meta property="og:image" content="http://127.0.0.1/private"><meta name="twitter:image" content="https://cdn.example.com/cover.jpg">' })
+    lookupMock.mockImplementation(async hostname => [{ address: hostname === '127.0.0.1' ? '127.0.0.1' : '8.8.8.8', family: 4 }])
+    expect(await fetchLinkPreview('https://example.com/article')).toMatchObject({ image: 'https://cdn.example.com/cover.jpg' })
+  })
+
+  it('plays a declared JSON-LD video file while ignoring HTML embed URLs', async () => {
+    responses.push({ body: '<script type="application/ld+json">{"@type":"VideoObject","name":"Clip","contentUrl":"/clip.mp4","encodingFormat":"video/mp4","thumbnailUrl":"/poster.jpg","embedUrl":"https://untrusted.example/player"}</script>' })
+    const preview = await fetchLinkPreview('https://example.com/watch')
+    expect(preview).toMatchObject({ title: 'Clip', image: 'https://example.com/poster.jpg', video: 'https://example.com/clip.mp4', videoType: 'video/mp4' })
+    expect(preview.embed).toBeUndefined()
   })
 
   it('does not use a Google provider for a lookalike hostname', async () => {
@@ -250,9 +300,16 @@ describe('fetchLinkPreview', () => {
     expect(requestMock).toHaveBeenCalledOnce()
   })
 
-  it('retains the HTML body limit and rejects unsupported downloads', async () => {
-    responses.push({ size: 600_000 }, { contentType: 'application/pdf' })
-    await expect(fetchLinkPreview('https://example.com/large')).rejects.toThrow('too large')
+  it('reads only a bounded prefix of large pages without losing their head metadata', async () => {
+    responses.push({ size: 900_000, body: '<title>Large page</title><meta property="og:image" content="/cover.jpg">' + ' '.repeat(600_000) + '<meta property="og:title" content="Past the limit">' })
+    expect(await fetchLinkPreview('https://example.com/large')).toMatchObject({ title: 'Large page', image: 'https://example.com/cover.jpg' })
+    expect(streams[0].destroyed).toBe(true)
+  })
+
+  it('rejects oversized JSON and unsupported downloads', async () => {
+    responses.push({ contentType: 'application/json', size: 600_000 }, { body: '' }, { body: '<title>Fallback post</title>' })
+    expect(await fetchLinkPreview('https://www.reddit.com/r/test/comments/abc/post/')).toMatchObject({ title: 'Fallback post' })
+    responses.push({ contentType: 'application/pdf' })
     await expect(fetchLinkPreview('https://example.com/file')).rejects.toThrow('Unsupported preview content type')
   })
 })
