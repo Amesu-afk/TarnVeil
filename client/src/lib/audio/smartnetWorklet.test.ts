@@ -10,7 +10,7 @@ interface Processor {
   port: Port
   process(input: Float32Array[][], output: Float32Array[][]): boolean
 }
-let Processor: new () => Processor
+let Processor: new (options?: { processorOptions?: { pauseSuppression?: boolean } }) => Processor
 const port = (): Port => ({ onmessage: null, postMessage: vi.fn(), start() {}, close() {} })
 
 beforeAll(async () => {
@@ -22,6 +22,55 @@ afterEach(() => { vi.clearAllMocks(); vi.unstubAllEnvs(); vi.stubGlobal('current
 afterAll(() => vi.unstubAllGlobals())
 
 describe('SmartNet bounded development source clocks', () => {
+  it('runs the integrated pause gate, keeps its clock on failure and resets both classifier generations', () => {
+    const p = new Processor({ processorOptions: { pauseSuppression: true } }), neural = port(), vad = port()
+    const output = new Float32Array(128), input = new Float32Array(128).fill(.02)
+    neural.postMessage.mockImplementation(m => {
+      if (m.type === 'block') neural.onmessage!({ data: { ...m, startSample: m.sequence * 480 - 304, speechProbability: 0 } })
+    })
+    vad.postMessage.mockImplementation(m => {
+      if (m.type === 'vad-block') vad.onmessage!({ data: { type: 'vad-result', sequence: m.sequence, generation: m.generation, probability: 0 } })
+    })
+    p.port.onmessage!({ data: { type: 'connect', port: neural } })
+    p.port.onmessage!({ data: { type: 'vad-connect', port: vad } })
+    for (let i = 0; i < 500; i++) p.process([[input]], [[output]])
+    const stats = p.port.postMessage.mock.calls.filter(([m]) => m.type === 'stats').at(-1)![0]
+    expect(stats.playbackDelaySamples).toBe(2352)
+    expect(stats.pauseGate.attenuatedSamples).toBeGreaterThan(1000)
+    expect(output.every(v => Math.abs(v - Math.fround(.02 * 10 ** (-18 / 20))) < 1e-8)).toBe(true)
+    vad.onmessage!({ data: { type: 'vad-failure', generation: 0 } })
+    for (let i = 0; i < 30; i++) p.process([[input]], [[output]])
+    expect(output.every(v => v === Math.fround(.02))).toBe(true)
+    expect(p.port.postMessage.mock.calls.some(([m]) => m.type === 'runtime-failure')).toBe(false)
+    p.port.onmessage!({ data: { type: 'RESET' } })
+    expect(vad.postMessage).toHaveBeenCalledWith({ type: 'reset', generation: 1 })
+    vad.onmessage!({ data: { type: 'vad-failure', generation: 0 } })
+    for (let i = 0; i < 500; i++) p.process([[input]], [[output]])
+    expect(output[0]).toBeCloseTo(.02 * 10 ** (-18 / 20), 7)
+    p.port.onmessage!({ data: { type: 'DISCONNECT' } })
+    vad.postMessage.mockClear()
+    for (let i = 0; i < 30; i++) p.process([[input]], [[output]])
+    expect(vad.postMessage).not.toHaveBeenCalled()
+    expect(output.every(v => v === 0)).toBe(true)
+  })
+
+  it('protects speech on either model evidence and never attenuates after a classifier initialization failure', () => {
+    for (const failure of [false, true]) {
+      const p = new Processor({ processorOptions: { pauseSuppression: true } }), neural = port(), vad = port()
+      const output = new Float32Array(128), input = new Float32Array(128).fill(1e-7)
+      neural.postMessage.mockImplementation(m => {
+        if (m.type === 'block') neural.onmessage!({ data: { ...m, startSample: m.sequence * 480 - 304, speechProbability: .5 } })
+      })
+      vad.postMessage.mockImplementation(m => {
+        if (m.type === 'vad-block') vad.onmessage!({ data: { type: 'vad-result', sequence: m.sequence, generation: m.generation, probability: 0 } })
+      })
+      p.port.onmessage!({ data: { type: 'connect', port: neural } })
+      if (failure) p.port.onmessage!({ data: { type: 'PAUSE_DISABLE' } })
+      else p.port.onmessage!({ data: { type: 'vad-connect', port: vad } })
+      for (let i = 0; i < 500; i++) p.process([[input]], [[output]])
+      expect(output).toEqual(input)
+    }
+  })
   it('stops sending inference hops after its stream is disconnected for parking', () => {
     const p = new Processor(), worker = port(), output = new Float32Array(128)
     const close = vi.spyOn(worker, 'close')

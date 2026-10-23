@@ -6,6 +6,7 @@ import { createNativeSmartNetBridge } from './smartnetNativeBridge'
 import type { NativeSmartNetBridge } from './smartnetNativeBridge'
 import type { SmartNetQuietProtectionProfile } from './smartnetQuietProtection'
 import type { AudioProcessingOptions } from './audioTuning'
+import { connectSmartNetPauseWorker, type SmartNetPauseState } from './smartnetPauseRuntime'
 
 const NODE_NAME = 'tarnveil-smartnet'
 // Which checkpoint the Smart mode («Умное») runs. stage3 was trained and scored on scenes whose
@@ -102,7 +103,9 @@ const NODE_NAME = 'tarnveil-smartnet'
 // ещё 240 отсчётов, возвращая задержку к 544 отсчётам (11.33 мс).
 //
 // v33 лежит рядом в smartnet-assets и доступна через setSmartNetModel для сравнения.
-export const SMARTNET_MODEL = 'smartnet-v54-psa'
+// Accepted repair1600 + frozen generic pause protection. Versioned separately
+// from v54: immutable browser caches must never alias different model weights.
+export const SMARTNET_MODEL = 'smartnet-v54-clicks-v1'
 const READY_TIMEOUT_MS = 20_000
 const CHANNEL_TIMEOUT_MS = 5_000
 const IDLE_WORKER_TTL_MS = 60_000
@@ -214,6 +217,9 @@ function runtimeOrigin(): string {
 // очереди) и стоимость воркера (p50/p95 обработки блока при бюджете 10 мс). Поля
 // приходят порциями из двух потоков и накапливаются, поэтому все опциональны.
 export interface SmartNetStats {
+  model?: string
+  pauseSuppression?: SmartNetPauseState
+  pauseGate?: { unknownSamples?: number; attenuatedSamples?: number; failure?: string | null }
   runtime?: 'wasm' | 'native-cpu'
   underruns?: number
   queueBlocks?: number
@@ -254,6 +260,7 @@ export interface SmartNetOptions {
   // Product microphone paths use smartNetOptionsForAudioProcessing. Low-level
   // callers can still omit the profile for diagnostic comparisons with v54.
   quietProtection?: SmartNetQuietProtectionProfile
+  pauseSuppression?: boolean
 }
 
 export function smartNetOptionsForAudioProcessing(
@@ -261,7 +268,7 @@ export function smartNetOptionsForAudioProcessing(
 ): SmartNetOptions {
   // Quiet-speech protection is part of regular Smart mode, including old settings.
   return processing.noiseSuppression === 'smartnet'
-    ? { quietProtection: 'protect12-bounded-v1' }
+    ? { quietProtection: 'protect12-bounded-v1', pauseSuppression: true }
     : {}
 }
 
@@ -284,6 +291,7 @@ export async function createSmartNetNode(ctx: BaseAudioContext, options: SmartNe
       channelCount: 1,
       channelCountMode: 'explicit',
       channelInterpretation: 'speakers',
+      ...(options.pauseSuppression ? { processorOptions: { pauseSuppression: true } } : {}),
     })
     if (!await waitForWorkletReady(node, 5_000)) {
       node.disconnect()
@@ -317,6 +325,7 @@ export async function createSmartNetNode(ctx: BaseAudioContext, options: SmartNe
         modelUrl: `${origin}/smartnet/${SMARTNET_MODEL}.onnx`,
         ortBase: `${origin}/gtcrn/ort/`,
         quietProtection,
+        pauseSuppression: options.pauseSuppression === true,
         native: native?.endpoint,
       }, native?.endpoint.transport === 'port' ? [native.endpoint.port] : [])
       if (!await modelReady) {
@@ -374,7 +383,7 @@ export async function createSmartNetNode(ctx: BaseAudioContext, options: SmartNe
     activeWorker.addEventListener('error', onWorkerError)
 
     const statsListeners = new Set<(stats: SmartNetStats) => void>()
-    const stats: SmartNetStats = initialRuntime ? { runtime: initialRuntime } : {}
+    const stats: SmartNetStats = { model: SMARTNET_MODEL, ...(initialRuntime ? { runtime: initialRuntime } : {}) }
     const notifyStats = (patch: SmartNetStats) => {
       Object.assign(stats, patch)
       if (import.meta.env.DEV) {
@@ -404,7 +413,7 @@ export async function createSmartNetNode(ctx: BaseAudioContext, options: SmartNe
     node.port.onmessage = (event: MessageEvent) => {
       const data = event.data as { type?: string; reason?: unknown; underruns?: number; queueBlocks?: number;
         lateBlocks?: number; playbackDelaySamples?: number; processedSamples?: number; underrunSamples?: number;
-        bypassSamples?: number; sourceOriginFrame?: number }
+        bypassSamples?: number; sourceOriginFrame?: number; pauseGate?: SmartNetStats['pauseGate'] }
       if (data?.type === 'channel-ready') {
         workletConnected = true
         confirmChannel()
@@ -416,7 +425,9 @@ export async function createSmartNetNode(ctx: BaseAudioContext, options: SmartNe
       } else if (data?.type === 'stats') notifyStats({ underruns: data.underruns, queueBlocks: data.queueBlocks,
         lateBlocks: data.lateBlocks, playbackDelaySamples: data.playbackDelaySamples,
         processedSamples: data.processedSamples, underrunSamples: data.underrunSamples,
-        bypassSamples: data.bypassSamples, sourceOriginFrame: data.sourceOriginFrame })
+        bypassSamples: data.bypassSamples, sourceOriginFrame: data.sourceOriginFrame,
+        ...(data.pauseGate ? { pauseGate: data.pauseGate,
+          ...(data.pauseGate.failure ? { pauseSuppression: 'unavailable' as const } : {}) } : {}) })
     }
     activeWorker.onmessage = (event: MessageEvent) => {
       const data = event.data as { type?: string; reason?: unknown; p50?: number; p95?: number; p99?: number; max?: number }
@@ -433,7 +444,7 @@ export async function createSmartNetNode(ctx: BaseAudioContext, options: SmartNe
       }
     }
     // A reused Worker must not retain the previous call's experimental mode.
-    activeWorker.postMessage({ type: 'connect', port: channel.port1, quietProtection }, [channel.port1])
+    activeWorker.postMessage({ type: 'connect', port: channel.port1, quietProtection, pauseSuppression: options.pauseSuppression === true }, [channel.port1])
     node.port.postMessage({ type: 'connect', port: channel.port2 }, [channel.port2])
     if (!await channelReady) {
       node.port.onmessage = null
@@ -446,6 +457,9 @@ export async function createSmartNetNode(ctx: BaseAudioContext, options: SmartNe
       return null
     }
 
+    const pauseWorker = options.pauseSuppression
+      ? await connectSmartNetPauseWorker(node, runtimeOrigin(), state => notifyStats({ pauseSuppression: state }))
+      : null
     return {
       node,
       bypass: () => {
@@ -477,6 +491,7 @@ export async function createSmartNetNode(ctx: BaseAudioContext, options: SmartNe
         stopWatch()
         failureListeners.clear()
         statsListeners.clear()
+        pauseWorker?.dispose()
         node.port.postMessage({ type: 'DISCONNECT' })
         node.port.onmessage = null
         node.removeEventListener('processorerror', onProcessorError)

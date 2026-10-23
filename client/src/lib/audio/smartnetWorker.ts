@@ -94,6 +94,8 @@ let fineSpectrum: Float32Array = new Float32Array(0)
 let quietProtection: SmartNetQuietProtection | null = null
 let inputFeed: Record<string, ort.Tensor> | null = null
 const AUDIO_OUTPUT_NAMES = ['enhanced', 'hidden_out', 'log_magnitude_out']
+let pauseSuppression = false
+let speechProbability = NaN
 
 // Заимствование маски у соседа справа (SmartNetMaskLookahead) отключено в боевом
 // тракте: на реальных клипах мыши/клавиатуры оно двигало подавление щелчка на ~0.01 дБ,
@@ -254,7 +256,7 @@ async function processBlock(input: Float32Array, timing?: SmartNetDiagnosticTimi
   else framer.analyze(input, spectrum)
   if (import.meta.env.DEV && timing) timing.analyzeMs = performance.now() - timing.startedMs
   const inferenceStarted = import.meta.env.DEV && timing ? performance.now() : 0
-  const outputs = await active.run(feed, AUDIO_OUTPUT_NAMES)
+  const outputs = await active.run(feed, pauseSuppression ? [...AUDIO_OUTPUT_NAMES, 'auxiliary_logits'] : AUDIO_OUTPUT_NAMES)
   const inferenceFinished = import.meta.env.DEV && timing ? performance.now() : 0
   if (import.meta.env.DEV && timing) timing.inferenceMs = inferenceFinished - inferenceStarted
   // Reset/model replacement can arrive while ORT is awaiting completion. An
@@ -265,6 +267,11 @@ async function processBlock(input: Float32Array, timing?: SmartNetDiagnosticTimi
   const nextHidden = validatedOutput(outputs.hidden_out, hiddenSize)
   const nextMagnitude = validatedOutput(outputs.log_magnitude_out, SMARTNET_BINS)
   const enhanced = validatedOutput(outputs.enhanced, grid ? FINE_LENGTH : SMARTNET_BINS * 2)
+  if (pauseSuppression) {
+    const logits = outputs.auxiliary_logits?.data
+    speechProbability = logits instanceof Float32Array && logits.length === 3 && Number.isFinite(logits[0])
+      ? 1 / (1 + Math.exp(-logits[0])) : NaN
+  }
   // This transferred hop is owned exclusively by the Worker. Analysis has
   // already copied it into the STFT history, so return its buffer as the audio
   // result instead of allocating another 480-sample array every 10 ms.
@@ -349,7 +356,8 @@ async function handleAudioMessage(event: MessageEvent, receivingPort: MessagePor
           capture.outputs.push(output.slice())
         }
         if (output) port?.postMessage({ type: 'block', samples: output, sequence: block.sequence,
-          generation: block.generation, startSample }, [output.buffer])
+          generation: block.generation, startSample,
+          ...(pauseSuppression ? { speechProbability } : {}) }, [output.buffer])
       } catch {
         if (generation === stateGeneration) reportRuntimeFailure('inference')
       }
@@ -364,6 +372,7 @@ self.onmessage = async (event: MessageEvent) => {
     type?: string
     modelUrl?: string
     quietProtection?: SmartNetQuietProtectionProfile
+    pauseSuppression?: boolean
     ortBase?: string
     port?: MessagePort
     native?: NativeSmartNetEndpoint
@@ -384,6 +393,7 @@ self.onmessage = async (event: MessageEvent) => {
   }
   if (data?.type === 'init') {
     try {
+      pauseSuppression = data.pauseSuppression === true
       quietProtection = data.quietProtection === 'protect12-v1' || data.quietProtection === 'protect12-bounded-v1' ? new SmartNetQuietProtection(data.quietProtection) : null
       await initialize(data.modelUrl ?? '', data.ortBase ?? '', data.native)
       self.postMessage({ type: 'ready', runtime: session?.runtimeKind ?? 'wasm' })
@@ -394,6 +404,7 @@ self.onmessage = async (event: MessageEvent) => {
   }
   if (data?.type === 'connect' && data.port) {
     audioPort?.close()
+    pauseSuppression = data.pauseSuppression === true
     quietProtection = data.quietProtection === 'protect12-v1' || data.quietProtection === 'protect12-bounded-v1' ? new SmartNetQuietProtection(data.quietProtection) : null
     resetState()
     streamGeneration = 0

@@ -114,7 +114,7 @@ describe('TarnMediaTransport: accepted Smart profile', () => {
     try {
       const saved = { ...processing, noiseSuppression: 'smartnet' as const, smartnetPreview }
       await internal.prepareDenoiser(saved)
-      expect(factory).toHaveBeenCalledWith(ctx, { quietProtection: 'protect12-bounded-v1' })
+      expect(factory).toHaveBeenCalledWith(ctx, { quietProtection: 'protect12-bounded-v1', pauseSuppression: true })
     } finally { vi.restoreAllMocks() }
   })
 

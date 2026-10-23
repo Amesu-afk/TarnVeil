@@ -4,6 +4,7 @@ import { SMARTNET_FRAME, SMARTNET_HOP, SMARTNET_MAX_PENDING_HOPS, SMARTNET_SUBFR
 import { SmartNetPlayout } from './smartnetPlayout'
 import { readSmartNetDiagnosticRequest } from './smartnetDiagnostics'
 import type { SmartNetDiagnosticRequest } from './smartnetDiagnostics'
+import { SmartNetPauseProtection } from './smartnetPauseProtection'
 
 const NODE_NAME = 'tarnveil-smartnet'
 const STARTUP_TIMEOUT_BLOCKS = 75
@@ -38,13 +39,15 @@ class SmartNetProcessor extends AudioWorkletProcessor {
   private readonly pending = new Float32Array(SMARTNET_HOP)
   private pendingFill = 0
   private readonly hopBuffers: Float32Array[] = []
-  private readonly playout = new SmartNetPlayout(samples => {
+  private readonly playout: SmartNetPlayout
+  private readonly pause: SmartNetPauseProtection | null
+  private recycle(samples: Float32Array): void {
     // A result stays owned by playout until every source sample has passed.
     // Only returned, attached buffers can become future input hops.
     if (samples.length === SMARTNET_HOP && this.hopBuffers.length < SMARTNET_MAX_PENDING_HOPS) {
       this.hopBuffers.push(samples)
     }
-  })
+  }
   private hopBuffersCreated = 0
   private hopBuffersReused = 0
   private mono = new Float32Array(128)
@@ -57,9 +60,17 @@ class SmartNetProcessor extends AudioWorkletProcessor {
   private frameTicks = 0
   private sourceOriginFrame: number | null = null
   private diagnostic: DiagnosticCapture | null = null
+  private vadPort: MessagePort | null = null
+  private vadPending = new Float32Array(1536)
+  private vadFill = 0
+  private vadSequence = 0
 
-  constructor() {
+  constructor(options?: { processorOptions?: { pauseSuppression?: boolean } }) {
     super()
+    const enabled = options?.processorOptions?.pauseSuppression === true
+    // Same49ms frozen source-clock budget: old playout plus10ms classifier reserve.
+    this.playout = new SmartNetPlayout(samples => this.recycle(samples), enabled ? 480 : 0)
+    this.pause = enabled ? new SmartNetPauseProtection(.5, false, true, true) : null
     this.port.onmessage = (event: MessageEvent) => {
       const data = event.data as { type?: string; port?: MessagePort; reason?: RuntimeFailureReason;
         id?: string; maxBlocks?: number }
@@ -78,13 +89,26 @@ class SmartNetProcessor extends AudioWorkletProcessor {
         }
         return
       }
-      if (data?.type === 'connect' && data.port) {
+      if (data?.type === 'vad-connect' && data.port && this.pause) {
+        this.vadPort?.close(); this.vadPort = data.port
+        this.vadPort.onmessage = event => {
+          const message = event.data
+          if (message?.generation !== this.generation) return
+          if (message.type === 'vad-result') this.pause?.observeVad(message.probability, message.sequence)
+          else if (message.type === 'vad-failure') this.pause?.fail('vad-failure')
+        }
+        this.vadPort.start()
+        this.port.postMessage({ type: 'vad-channel-ready' })
+      } else if (data?.type === 'PAUSE_DISABLE') {
+        this.pause?.fail('vad-unavailable')
+      } else if (data?.type === 'connect' && data.port) {
         this.audioPort?.close()
         this.audioPort = data.port
         this.audioPort.onmessage = message => this.handleWorkerMessage(message)
         this.audioPort.start()
         this.port.postMessage({ type: 'channel-ready' })
       } else if (data?.type === 'DISCONNECT') {
+        this.vadPort?.close(); this.vadPort = null
         if (this.audioPort) {
           this.audioPort.onmessage = null
           this.audioPort.close()
@@ -100,7 +124,7 @@ class SmartNetProcessor extends AudioWorkletProcessor {
 
   private handleWorkerMessage(event: MessageEvent): void {
     const data = event.data as { type?: string; samples?: Float32Array; reason?: RuntimeFailureReason;
-      sequence?: number; generation?: number; startSample?: number }
+      sequence?: number; generation?: number; startSample?: number; speechProbability?: number }
     if (data?.generation !== this.generation) return
     if (data.type === 'block' && !this.bypass) {
       const { samples, sequence, startSample } = data
@@ -112,6 +136,7 @@ class SmartNetProcessor extends AudioWorkletProcessor {
         return
       }
       this.receivedBlocks++
+      this.pause?.observeSmartNet(data.speechProbability!, sequence!)
       if (import.meta.env.DEV && this.diagnostic) {
         const trace = this.diagnostic.bySequence.get(`${this.generation}/${sequence}`)
         if (trace) {
@@ -127,6 +152,8 @@ class SmartNetProcessor extends AudioWorkletProcessor {
 
   private reset(): void {
     this.generation++
+    this.pause?.reset(); this.vadFill = 0; this.vadSequence = 0
+    this.vadPort?.postMessage({ type: 'reset', generation: this.generation })
     this.playout.reset()
     this.pendingFill = 0
     this.receivedBlocks = 0
@@ -171,6 +198,16 @@ class SmartNetProcessor extends AudioWorkletProcessor {
     // AudioContext sample position of source sample zero, renewed after RESET.
     if (this.sourceOriginFrame === null) this.sourceOriginFrame = typeof currentFrame === 'number' ? currentFrame : 0
     this.playout.appendInput(this.mono)
+    if (this.vadPort && this.pause && !this.pause.failed && !this.bypass) {
+      for (let i = 0; i < this.mono.length; i++) {
+        this.vadPending[this.vadFill++] = this.mono[i]
+        if (this.vadFill === 1536) {
+          const samples = this.vadPending
+          this.vadPort.postMessage({ type: 'vad-block', generation: this.generation, sequence: this.vadSequence++, samples }, [samples.buffer])
+          this.vadPending = new Float32Array(1536); this.vadFill = 0
+        }
+      }
+    }
     if (this.audioPort && !this.bypass) {
       for (let i = 0; i < this.mono.length; i++) {
         this.pending[this.pendingFill++] = this.mono[i]
@@ -195,7 +232,10 @@ class SmartNetProcessor extends AudioWorkletProcessor {
       }
     }
     const started = this.playout.started
+    const previousMissing = this.playout.underrunSamples
     this.playout.render(output, this.bypass)
+    this.pause?.render(output, output, (this.playout.sourcePosition ?? 0) - output.length,
+      this.bypass || this.playout.underrunSamples > previousMissing)
     if (!started && this.playout.started) this.reportStats(true)
     else this.reportStats()
     if (!this.playout.started && this.sentBlocks >= STARTUP_TIMEOUT_BLOCKS) this.failOpen('startup-timeout')
@@ -209,7 +249,8 @@ class SmartNetProcessor extends AudioWorkletProcessor {
       lateBlocks: this.playout.lateBlocks, playbackDelaySamples: this.playout.delaySamples,
       processedSamples: this.playout.processedSamples, underrunSamples: this.playout.underrunSamples,
       bypassSamples: this.playout.bypassSamples, sourceOriginFrame: this.sourceOriginFrame,
-      hopBuffersCreated: this.hopBuffersCreated, hopBuffersReused: this.hopBuffersReused })
+      hopBuffersCreated: this.hopBuffersCreated, hopBuffersReused: this.hopBuffersReused,
+      ...(this.pause ? { pauseGate: this.pause.stats() } : {}) })
   }
 }
 

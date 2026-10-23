@@ -44,6 +44,8 @@ export function clickSuppressionProfile(mode: NoiseSuppressionMode): ClickSuppre
 // (медиана 22.6 против 15.5 дБ) и держал речь на 1.4 дБ вернее — при цене ClickV2 в 8 мс
 // задержки и постоянного воркета. Поэтому v54 давит щелчки сам, а ClickSuppressorV2
 // остаётся только у «Сильного»/DeepFilterNet, где модель размывает фронт удара.
+// SmartNet clicks-v1 now adds its own speech-protected pause attenuation. That
+// integrated stage is separate from the legacy transient ClickSuppressorV2.
 // Остальные режимы слушаются тумблера.
 export function effectiveClickSuppression(
   mode: NoiseSuppressionMode,

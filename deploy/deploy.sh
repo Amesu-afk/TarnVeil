@@ -59,8 +59,13 @@ done
 # Имя берём из клиента, чтобы смена чекпоинта не разошлась с тем, что уезжает на сервер.
 SMARTNET_ASSETS="$ROOT/client/smartnet-assets"
 SMARTNET_MODEL=$(grep -oE "SMARTNET_MODEL = '[^']+'" "$ROOT/client/src/lib/audio/smartnet.ts" | head -1 | cut -d"'" -f2)
+SMARTNET_VAD_MODEL=$(grep -oE "SMARTNET_VAD_MODEL = '[^']+'" "$ROOT/client/src/lib/audio/smartnetPauseRuntime.ts" | head -1 | cut -d"'" -f2)
 [ -n "$SMARTNET_MODEL" ] || fail "не удалось прочитать SMARTNET_MODEL из client/src/lib/audio/smartnet.ts"
 [ -f "$SMARTNET_ASSETS/$SMARTNET_MODEL.onnx" ]   || fail "нет $SMARTNET_ASSETS/$SMARTNET_MODEL.onnx — «Умное» шумоподавление на проде не заработает"
+[ -n "$SMARTNET_VAD_MODEL" ] && [ -f "$SMARTNET_ASSETS/$SMARTNET_VAD_MODEL.onnx" ] || fail "нет закреплённой VAD-модели для защиты речи"
+# Pin the two accepted artifacts before any upload; never replace v54 in place.
+[ "$(sha256sum "$SMARTNET_ASSETS/$SMARTNET_MODEL.onnx" | cut -d' ' -f1)" = 622fcdf43682d3d6a2562360e76a85888e350d391112750ec8a16a9aaeb71d13 ] || fail "неожиданные веса SmartNet clicks-v1"
+[ "$(sha256sum "$SMARTNET_ASSETS/$SMARTNET_VAD_MODEL.onnx" | cut -d' ' -f1)" = 1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3 ] || fail "неожиданные веса Silero VAD"
 echo "-- модель шумоподавления: $SMARTNET_MODEL ($(du -h "$SMARTNET_ASSETS/$SMARTNET_MODEL.onnx" | cut -f1))"
 
 echo "== [1/6] Локальные проверки типов и тесты =="
@@ -102,7 +107,7 @@ scp -i "$SSH_KEY" "$MEDIA_BINARY" "$HOST:/tmp/tarnmedia.new"
 # Ассеты живут вне git archive, но являются обязательной частью этого релиза.
 tar -cf - -C "$GTCRN_ASSETS" . | ssh -i "$SSH_KEY" "$HOST" "mkdir -p $APP/server/gtcrn && tar xf - -C $APP/server/gtcrn"
 # Только текущий чекпоинт: в папке лежат все прежние (177 МБ), на сервере нужен один.
-tar -cf - -C "$SMARTNET_ASSETS" "$SMARTNET_MODEL.onnx"   | ssh -i "$SSH_KEY" "$HOST" "mkdir -p $APP/server/smartnet && tar xf - -C $APP/server/smartnet"
+tar -cf - -C "$SMARTNET_ASSETS" "$SMARTNET_MODEL.onnx" "$SMARTNET_VAD_MODEL.onnx" | ssh -i "$SSH_KEY" "$HOST" "mkdir -p $APP/server/smartnet && tar xf - -C $APP/server/smartnet"
 fi
 
 echo "== [4/6] Сборка, миграции и рестарт на сервере =="
@@ -307,6 +312,13 @@ for GTCRN_ASSET in \
   GTCRN_CODE=$(curl -fsSI -o /dev/null -w '%{http_code}' "$SITE$GTCRN_ASSET" || true)
   [ "$GTCRN_CODE" = 200 ] || fail "GTCRN asset $GTCRN_ASSET returned $GTCRN_CODE, expected 200"
   echo "-- GTCRN: $GTCRN_ASSET (200)"
+done
+
+for SMARTNET_ASSET in "$SMARTNET_MODEL.onnx" "$SMARTNET_VAD_MODEL.onnx"; do
+  EXPECTED_SHA=$(sha256sum "$SMARTNET_ASSETS/$SMARTNET_ASSET" | cut -d' ' -f1)
+  PUBLIC_SHA=$(curl -fsS "$SITE/smartnet/$SMARTNET_ASSET" | sha256sum | cut -d' ' -f1)
+  [ "$PUBLIC_SHA" = "$EXPECTED_SHA" ] || fail "публичная SmartNet-модель $SMARTNET_ASSET не совпадает с релизом"
+  echo "-- SmartNet: $SMARTNET_ASSET SHA256 совпадает"
 done
 
 MECODE=$(curl -s -o /dev/null -w '%{http_code}' "$SITE/auth/me")

@@ -33,6 +33,11 @@ beforeEach(() => {
 afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
 describe('SmartNet runtime liveness and cleanup', () => {
+  it('selects the accepted pause protection in ordinary Smart mode', async () => {
+    const { smartNetOptionsForAudioProcessing, SMARTNET_MODEL } = await import('./smartnet')
+    expect(SMARTNET_MODEL).toBe('smartnet-v54-clicks-v1')
+    expect(smartNetOptionsForAudioProcessing({ noiseSuppression: 'smartnet' })).toEqual({ quietProtection: 'protect12-bounded-v1', pauseSuppression: true })
+  })
   it('does not reuse a parking Worker before its old audio channel is closed', async () => {
     const postMessage = TestWorker.prototype.postMessage
     vi.spyOn(TestWorker.prototype, 'postMessage').mockImplementation(function (this: TestWorker, data) {

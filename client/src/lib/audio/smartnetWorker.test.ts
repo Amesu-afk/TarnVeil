@@ -37,6 +37,18 @@ beforeEach(async () => {
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.restoreAllMocks() })
 
 describe('SmartNet bounded development frame capture', () => {
+  it('exposes the model speech head only for an integrated pause-protected call', async () => {
+    mock.run.mockImplementation(async () => ({ ...valid(), auxiliary_logits: { data: new Float32Array([0, -2, -3]) } }))
+    await worker.onmessage({ data: { type: 'connect', port, pauseSuppression: true } })
+    await block()
+    expect(mock.run.mock.calls[0][1]).toContain('auxiliary_logits')
+    expect(port.postMessage.mock.calls[0][0].speechProbability).toBe(.5)
+    await worker.onmessage({ data: { type: 'connect', port } })
+    sequence = 0; port.postMessage.mockClear(); mock.run.mockClear()
+    await block()
+    expect(mock.run.mock.calls[0][1]).not.toContain('auxiliary_logits')
+    expect(port.postMessage.mock.calls[0][0]).not.toHaveProperty('speechProbability')
+  })
   it('captures exact input hops and model output in order without changing processing', async () => {
     await worker.onmessage({ data: { type: 'diagnostic-start', id: 'frame-test', maxBlocks: 2 } })
     const inputs = [new Float32Array(480).map((_, i) => i / 4800), new Float32Array(480).fill(.01)]

@@ -8,7 +8,7 @@ const TRANSITION_SAMPLES = 96 // 2 ms at 48 kHz.
 
 /** One source clock for processed audio and raw filler. Late results never rewind it. */
 export class SmartNetPlayout {
-  constructor(private readonly recycle?: (samples: Float32Array) => void) {}
+  constructor(private readonly recycle?: (samples: Float32Array) => void, private readonly extraDelaySamples = 0) {}
 
   private release(block: TimedBlock | undefined): void {
     if (block) this.recycle?.(block.samples)
@@ -82,7 +82,7 @@ export class SmartNetPlayout {
         // synthesis delay and one render quantum for the 480/128 phase.
         // Keep this clock fixed rather than increasing delay during a call.
         const synthesisDelay = Math.max(0, -this.blocks[0].startSample)
-        const minimumDelay = SMARTNET_HOP * 3 + synthesisDelay + output.length
+        const minimumDelay = SMARTNET_HOP * 3 + synthesisDelay + output.length + this.extraDelaySamples
         this.delay = Math.min(MAX_DELAY_SAMPLES, Math.max(minimumDelay,
           quantumStart - this.blocks[0].startSample + output.length))
         this.cursor = quantumStart - this.delay
