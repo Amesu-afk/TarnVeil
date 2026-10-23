@@ -46,9 +46,10 @@ function PreviewVideo({ meta, onError }: { meta: PreviewMeta; onError: () => voi
 
 function PreviewEmbed({ src, meta, onImageError }: { src: string; meta: PreviewMeta; onImageError: () => void }) {
   const [started, setStarted] = useState(false)
+  const [ratio, setRatio] = useState(16 / 9)
   const { language } = useLanguage()
   return (
-    <span className="lp-media lp-embed-media">
+    <span className="lp-media lp-embed-media" style={{ aspectRatio: String(ratio) }}>
       {started ? (
         <iframe
           className="lp-embed"
@@ -60,7 +61,10 @@ function PreviewEmbed({ src, meta, onImageError }: { src: string; meta: PreviewM
         />
       ) : (
         <>
-          {meta.image && <img className="lp-embed-poster" src={meta.image} alt="" referrerPolicy="no-referrer" onError={onImageError} />}
+          {meta.image && <img className="lp-embed-poster" src={meta.image} alt="" referrerPolicy="no-referrer" onError={onImageError} onLoad={event => {
+            const { naturalWidth, naturalHeight } = event.currentTarget
+            if (naturalWidth > 0 && naturalHeight > 0) setRatio(naturalWidth / naturalHeight)
+          }} />}
           <button type="button" className="lp-play" aria-label={language === 'en' ? 'Play video' : 'Воспроизвести видео'} onClick={() => setStarted(true)}>
             <Icon name="play" size={28} />
           </button>
@@ -95,10 +99,11 @@ export default function LinkPreview({ url, token }: { url: string; token?: strin
   // API/cache metadata cannot introduce arbitrary iframes.
   const embed = meta?.embed && /^https:\/\/www\.redditmedia\.com\/mediaembed\/[a-z0-9]+$/i.test(meta.embed) ? meta.embed : undefined
   if (!meta || (!hasText && !image && !video && !embed)) return null
+  const thumbnail = hasText && image && !video && !embed && meta.imageLayout === 'thumbnail'
 
   return (
     <span
-      className={`lp-card${hasText ? '' : ' lp-media-only'}`}
+      className={`lp-card${hasText ? '' : ' lp-media-only'}${thumbnail ? ' lp-thumbnail' : ''}`}
       data-i18n-skip
       onClick={keepInside}
       onDoubleClick={keepInside}

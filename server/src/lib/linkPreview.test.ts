@@ -11,14 +11,17 @@ vi.mock('node:https', () => ({ request: requestMock }))
 type StubResponse = { status?: number; contentType?: string; body?: string | Buffer; location?: string; size?: number }
 let responses: StubResponse[]
 let streams: PassThrough[]
+let requestBodies: (string | undefined)[]
 
 beforeEach(() => {
   responses = []
   streams = []
+  requestBodies = []
   lookupMock.mockReset().mockResolvedValue([{ address: '8.8.8.8', family: 4 }])
   requestMock.mockReset().mockImplementation((_options, onResponse) => {
     const request = Object.assign(new EventEmitter(), {
-      end: () => {
+      end: (body?: string) => {
+        requestBodies.push(body)
         queueMicrotask(() => {
           const stub = responses.shift()
           if (!stub) { request.emit('error', new Error('Missing response fixture')); return }
@@ -119,10 +122,65 @@ describe('fetchLinkPreview', () => {
     expect(await fetchLinkPreview('https://www.dns-shop.ru/product/id/name/')).toEqual({ title: 'DNS', unavailable: 'restricted' })
     responses.push({ status: 403 })
     expect(await fetchLinkPreview('https://www.ozon.ru/product/item-1/')).toEqual({ title: 'Ozon', unavailable: 'restricted' })
-    responses.push({ status: 403 })
+    responses.push({ status: 403 }, { status: 403 })
     expect(await fetchLinkPreview('https://www.nexusmods.com/valheim/mods/3614')).toEqual({ title: 'Nexus Mods', unavailable: 'restricted' })
     responses.push({ status: 401 })
     await expect(fetchLinkPreview('https://www.dns-shop.ru.example.com/product/id/name/')).rejects.toThrow('HTTP 401')
+  })
+
+  it('reads a public Nexus mod from the official catalogue without authentication or game-specific constants', async () => {
+    responses.push(
+      { contentType: 'application/json', body: JSON.stringify({ data: { game: { id: 42, domainName: 'anothergame', name: 'Another Game' } } }) },
+      { contentType: 'application/json', body: JSON.stringify({ data: { mod: { modId: 123, name: 'Railway', summary: 'Build stations', pictureUrl: 'https://staticdelivery.nexusmods.com/mods/42/images/poster.png', game: { domainName: 'anothergame' } } } }) }
+    )
+    expect(await fetchLinkPreview('https://www.nexusmods.com/anothergame/mods/123?tab=files')).toEqual({ title: 'Railway', description: 'Build stations', image: 'https://staticdelivery.nexusmods.com/mods/42/images/poster.png', site: 'Nexus Mods :: Another Game' })
+    expect(requestMock.mock.calls.map(([options]) => ({ method: options.method, servername: options.servername, path: options.path }))).toEqual([
+      { method: 'POST', servername: 'api.nexusmods.com', path: '/v2/graphql' },
+      { method: 'POST', servername: 'api.nexusmods.com', path: '/v2/graphql' }
+    ])
+    expect(JSON.parse(requestBodies[0]!).variables).toEqual({ domain: 'anothergame' })
+    expect(JSON.parse(requestBodies[1]!).variables).toEqual({ game: '42', mod: '123' })
+    expect(requestMock.mock.calls[0][0].headers).not.toHaveProperty('Authorization')
+    expect(requestMock.mock.calls[0][0].headers).not.toHaveProperty('Cookie')
+  })
+
+  it.each([
+    { modId: 99, game: { domainName: 'valheim' } },
+    { modId: 3614, game: { domainName: 'anothergame' } },
+  ])('rejects mismatched Nexus catalogue results: %j', async identity => {
+    responses.push(
+      { contentType: 'application/json', body: JSON.stringify({ data: { game: { id: 3667, domainName: 'valheim' } } }) },
+      { contentType: 'application/json', body: JSON.stringify({ data: { mod: { ...identity, name: 'Wrong mod', pictureUrl: 'https://cdn.example.com/wrong.png' } } }) },
+      { status: 403 }
+    )
+    expect(await fetchLinkPreview('https://www.nexusmods.com/valheim/mods/3614')).toEqual({ title: 'Nexus Mods', unavailable: 'restricted' })
+  })
+
+  it('rejects a private Nexus image and never forwards API POST bodies through redirects', async () => {
+    responses.push(
+      { contentType: 'application/json', body: JSON.stringify({ data: { game: { id: 3667, domainName: 'valheim' } } }) },
+      { contentType: 'application/json', body: JSON.stringify({ data: { mod: { modId: 3614, name: 'Real mod', pictureUrl: 'http://127.0.0.1/private', game: { domainName: 'valheim' } } } }) },
+      { status: 302, location: 'https://evil.example/query' },
+      { body: '<title>Ordinary page fallback</title>' }
+    )
+    lookupMock.mockImplementation(async hostname => [{ address: hostname === '127.0.0.1' ? '127.0.0.1' : '8.8.8.8', family: 4 }])
+    expect(await fetchLinkPreview('https://www.nexusmods.com/valheim/mods/3614')).toMatchObject({ title: 'Real mod', image: undefined })
+    expect(await fetchLinkPreview('https://www.nexusmods.com/valheim/mods/3615')).toMatchObject({ title: 'Ordinary page fallback' })
+    expect(requestMock.mock.calls.some(([options]) => options.servername === 'evil.example' || options.hostname === '127.0.0.1')).toBe(false)
+  })
+
+  it('does not send Nexus catalogue queries for lookalike hosts or unrelated paths', async () => {
+    responses.push({ body: '<title>Ordinary page</title>' }, { body: '<title>Nexus news</title>' })
+    await fetchLinkPreview('https://www.nexusmods.com.evil.example/valheim/mods/3614')
+    await fetchLinkPreview('https://www.nexusmods.com/news/3614')
+    expect(requestMock.mock.calls.every(([options]) => options.method === 'GET')).toBe(true)
+  })
+
+  it('uses a compact thumbnail only when the page declares a summary card', async () => {
+    responses.push({ body: '<meta property="og:title" content="Pat &amp; Mat"><meta property="og:image" content="https://cdn.example.com/collage.png"><meta name="twitter:card" content="summary">' })
+    expect(await fetchLinkPreview('https://example.com/topic')).toMatchObject({ title: 'Pat & Mat', imageLayout: 'thumbnail' })
+    responses.push({ body: '<meta property="og:image" content="https://cdn.example.com/poster.png"><meta name="twitter:card" content="summary_large_image">' })
+    expect((await fetchLinkPreview('https://example.com/article')).imageLayout).toBeUndefined()
   })
 
   it('shares the cache for the same Google query while preserving language and search mode', () => {

@@ -13,6 +13,30 @@ beforeEach(() => { resetLinkPreviewCacheForTests(); getPreview.mockReset() })
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
 describe('link previews in messages', () => {
+  it('adapts the Reddit media box to the loaded poster and keeps that ratio when playing', async () => {
+    getPreview.mockResolvedValue({ title: 'Video', image: 'https://preview.redd.it/post.png', embed: 'https://www.redditmedia.com/mediaembed/abc' })
+    const { container } = render(<LinkPreview url="https://www.reddit.com/r/test/comments/abc/post/" token="token" />)
+    const play = await screen.findByRole('button', { name: 'Воспроизвести видео' })
+    const poster = container.querySelector('.lp-embed-poster')!
+    Object.defineProperties(poster, { naturalWidth: { value: 1920 }, naturalHeight: { value: 1080 } })
+    fireEvent.load(poster)
+    const media = container.querySelector<HTMLElement>('.lp-embed-media')!
+    expect(Number.parseFloat(media.style.aspectRatio)).toBeCloseTo(16 / 9)
+    fireEvent.click(play)
+    expect(media.querySelector('iframe')).toBeTruthy()
+    expect(Number.parseFloat(media.style.aspectRatio)).toBeCloseTo(16 / 9)
+  })
+
+  it('uses a side thumbnail for summary cards and releases its space when the image fails', async () => {
+    getPreview.mockResolvedValue({ title: 'Pat & Mat', description: 'Two neighbours', image: 'https://cdn.example.com/collage.png', imageLayout: 'thumbnail' })
+    const { container } = render(<LinkPreview url="https://example.com/topic" token="token" />)
+    const image = await screen.findByRole('img', { name: 'Pat & Mat' })
+    expect(container.querySelector('.lp-thumbnail')).toBeTruthy()
+    fireEvent.error(image)
+    expect(container.querySelector('.lp-thumbnail')).toBeNull()
+    expect(screen.getByRole('link', { name: 'Pat & Mat' })).toBeTruthy()
+  })
+
   it('loads only the official Reddit player on demand, keeping its poster until the click', async () => {
     getPreview.mockResolvedValue({ title: 'Reddit video', image: 'https://preview.redd.it/post.png', embed: 'https://www.redditmedia.com/mediaembed/1wwpfd9' })
     const bubbleClick = vi.fn()

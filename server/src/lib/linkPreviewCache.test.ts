@@ -13,6 +13,16 @@ afterEach(async () => {
 })
 
 describe('last successful link preview cache', () => {
+  it('restores the declared summary thumbnail layout after restart', async () => {
+    const folder = await mkdtemp(join(tmpdir(), 'tarnveil-preview-cache-')); folders.push(folder)
+    const file = join(folder, 'cards.json')
+    const data = { title: 'Topic', image: 'https://cdn.example.com/topic.png', imageLayout: 'thumbnail' as const }
+    await new LinkPreviewCache(file).put('topic', data)
+    const restarted = new LinkPreviewCache(file)
+    await restarted.ready()
+    expect(restarted.fresh('topic')).toEqual(data)
+  })
+
   it('preserves and restores a Reddit player even without a thumbnail', async () => {
     const folder = await mkdtemp(join(tmpdir(), 'tarnveil-preview-cache-')); folders.push(folder)
     const file = join(folder, 'cards.json')

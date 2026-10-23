@@ -35,9 +35,10 @@ export class LinkPreviewCache {
         if (typeof entry.freshUntil !== 'number' || typeof entry.staleUntil !== 'number' || !Number.isFinite(entry.freshUntil) || !Number.isFinite(entry.staleUntil) || entry.staleUntil <= this.now() || entry.staleUntil > this.now() + STALE_TTL || entry.freshUntil > entry.staleUntil) continue
         const data = entry.data
         if (!data || typeof data !== 'object' || !hasMedia(data)) continue
-        const limits = { title: 300, description: 1000, image: 2048, video: 2048, videoType: 50, embed: 2048, site: 100 }
+        const limits = { title: 300, description: 1000, image: 2048, imageLayout: 9, video: 2048, videoType: 50, embed: 2048, site: 100 }
         if (Object.entries(data).some(([name, value]) => !(name in limits) || typeof value !== 'string' || value.length > limits[name as keyof typeof limits])) continue
         if (data.embed && !/^https:\/\/www\.redditmedia\.com\/mediaembed\/[a-z0-9]+$/i.test(data.embed)) continue
+        if (data.imageLayout && data.imageLayout !== 'thumbnail') continue
         this.entries.set(key, entry as Entry)
       }
     } catch { /* Missing/corrupt cache is a cold start, not an API failure. */ }

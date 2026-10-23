@@ -11,12 +11,13 @@ const VIDEO_TYPES = new Set(['video/mp4', 'video/webm', 'video/ogg'])
 const DEFAULT_USER_AGENT = 'Mozilla/5.0 (compatible; TarnVeilLinkBot/1.0)'
 // Google's public sharing endpoint serves its OG card to social-preview
 // crawlers. Keep our identity in the compatible profile used only for it.
-const GOOGLE_PREVIEW_USER_AGENT = 'Twitterbot/1.0 (TarnVeilLinkBot/1.0; +https://tarnveil.ru)'
+const GOOGLE_PREVIEW_USER_AGENT = 'Twitterbot/1.0 TarnVeilLinkBot/1.0'
 
 export type LinkPreviewData = {
   title?: string
   description?: string
   image?: string
+  imageLayout?: 'thumbnail'
   video?: string
   videoType?: string
   embed?: string
@@ -177,7 +178,7 @@ function decodePreviewBody(bytes: Buffer, contentType: string): string {
   }
 }
 
-async function fetchPreview(target: URL, deadline: number, redirectsLeft: number, userAgent = DEFAULT_USER_AGENT, format: 'html' | 'json' = 'html'): Promise<FetchResult> {
+async function fetchPreview(target: URL, deadline: number, redirectsLeft: number, userAgent = DEFAULT_USER_AGENT, format: 'html' | 'json' = 'html', body?: string): Promise<FetchResult> {
   const resolved = await resolvePublicAddress(target, deadline)
   const remaining = deadline - Date.now()
   if (remaining <= 0) throw new Error('Preview request timed out')
@@ -186,12 +187,13 @@ async function fetchPreview(target: URL, deadline: number, redirectsLeft: number
     hostname: resolved.address,
     port: target.port || undefined,
     path: `${target.pathname}${target.search}`,
-    method: 'GET',
+    method: body === undefined ? 'GET' : 'POST',
     servername: isIP(target.hostname.replace(/^\[|\]$/g, '')) ? undefined : target.hostname,
     headers: {
       Host: target.host,
       Accept: format === 'json' ? 'application/json' : userAgent === GOOGLE_PREVIEW_USER_AGENT ? 'text/html' : 'text/html,application/xhtml+xml,image/*,video/mp4,video/webm',
-      'User-Agent': userAgent
+      'User-Agent': userAgent,
+      ...(body === undefined ? {} : { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) })
     }
   }
   const requester = target.protocol === 'https:' ? httpsRequest : httpRequest
@@ -216,6 +218,9 @@ async function fetchPreview(target: URL, deadline: number, redirectsLeft: number
       const location = response.headers.location
       if ([301, 302, 303, 307, 308].includes(status) && location) {
         response.resume()
+        // Public provider queries have one fixed endpoint. Never forward a
+        // POST body to a redirect supplied by a third party.
+        if (body !== undefined) { fail(new Error('Unexpected preview API redirect')); return }
         try {
           finish({ redirect: parseWebUrl(new URL(location, target).toString()) })
         } catch (error) {
@@ -268,7 +273,7 @@ async function fetchPreview(target: URL, deadline: number, redirectsLeft: number
     })
     const timer = setTimeout(() => req.destroy(new Error('Preview request timed out')), remaining)
     req.on('error', fail)
-    req.end()
+    req.end(body)
   })
 
   if (result.redirect) {
@@ -440,6 +445,40 @@ function restrictedSite(target: URL): string | undefined {
   return ({ 'dns-shop.ru': 'DNS', 'www.dns-shop.ru': 'DNS', 'ozon.ru': 'Ozon', 'www.ozon.ru': 'Ozon', 'nexusmods.com': 'Nexus Mods', 'www.nexusmods.com': 'Nexus Mods', 'next.nexusmods.com': 'Nexus Mods' } as Record<string, string>)[target.hostname.toLowerCase()]
 }
 
+function nexusMod(target: URL): { game: string; id: string } | undefined {
+  if (!['nexusmods.com', 'www.nexusmods.com', 'next.nexusmods.com'].includes(target.hostname.toLowerCase()) || target.port) return undefined
+  const path = target.pathname.match(/^\/([a-z0-9][a-z0-9_-]{0,99})\/mods\/([1-9][0-9]{0,9})\/?$/i)
+  return path ? { game: path[1].toLowerCase(), id: path[2] } : undefined
+}
+
+async function nexusPreview(post: NonNullable<ReturnType<typeof nexusMod>>, deadline: number): Promise<LinkPreviewData | undefined> {
+  // The official anonymous catalogue exposes public mod metadata even when
+  // the HTML page requires a browser challenge. No user keys or cookies.
+  const endpoint = new URL('https://api.nexusmods.com/v2/graphql')
+  const query = async (document: string, variables: Record<string, string>): Promise<Record<string, unknown> | undefined> => {
+    const result = await fetchPreview(endpoint, deadline, 0, DEFAULT_USER_AGENT, 'json', JSON.stringify({ query: document, variables }))
+    if (result.kind !== 'json') return undefined
+    const parsed: unknown = JSON.parse(result.html)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined
+    const record = parsed as Record<string, unknown>
+    if (record.errors) return undefined
+    const data = record.data
+    return data && typeof data === 'object' && !Array.isArray(data) ? data as Record<string, unknown> : undefined
+  }
+  const gameData = await query('query PreviewGame($domain: String!) { game(domainName: $domain) { id domainName name } }', { domain: post.game })
+  const game = gameData?.game as { id?: unknown; domainName?: unknown; name?: unknown } | undefined
+  if (game?.domainName !== post.game || !/^[1-9][0-9]{0,9}$/.test(String(game?.id))) return undefined
+  const modData = await query('query PreviewMod($game: ID!, $mod: ID!) { mod(gameId: $game, modId: $mod) { modId name summary pictureUrl game { domainName } } }', { game: String(game.id), mod: post.id })
+  const mod = modData?.mod as { modId?: unknown; name?: unknown; summary?: unknown; pictureUrl?: unknown; game?: { domainName?: unknown } } | undefined
+  if (String(mod?.modId) !== post.id || mod?.game?.domainName !== post.game) return undefined
+  const title = metadataText(mod.name)
+  if (!title) return undefined
+  const description = metadataText(mod.summary)
+  const image = await publicMediaUrl(metadataText(mod.pictureUrl), endpoint, deadline)
+  const gameName = metadataText(game.name)
+  return { title: title.slice(0, 300), description: description?.slice(0, 1000), image, site: `Nexus Mods${gameName ? ` :: ${gameName}` : ''}`.slice(0, 100) }
+}
+
 function googleSearchPreview(target: URL): { url: URL; query: string; images: boolean } | undefined {
   if (!['google.com', 'www.google.com', 'google.ru', 'www.google.ru'].includes(target.hostname.toLowerCase()) || target.port || target.pathname !== '/search') return undefined
   const query = target.searchParams.get('q')?.trim()
@@ -514,12 +553,19 @@ export async function fetchLinkPreview(input: string): Promise<LinkPreviewData> 
   const deadline = Date.now() + REQUEST_TIMEOUT_MS
   const google = googleSearchPreview(initialUrl)
   const reddit = redditPost(initialUrl)
+  const nexus = nexusMod(initialUrl)
   let result: FetchResult | undefined
   if (reddit) {
     try {
       const preview = await redditPreview(reddit, Math.min(deadline, Date.now() + 2500))
       if (preview) return preview
     } catch { /* Keep the regular page as fallback when oEmbed is unavailable. */ }
+  }
+  if (nexus) {
+    try {
+      const preview = await nexusPreview(nexus, Math.min(deadline, Date.now() + 2500))
+      if (preview) return preview
+    } catch { /* The ordinary page/restriction card remains the fallback. */ }
   }
   if (google) {
     const sharingUrl = new URL(google.url)
@@ -594,6 +640,7 @@ export async function fetchLinkPreview(input: string): Promise<LinkPreviewData> 
     title: title ? title.slice(0, 300) : undefined,
     description: description ? description.slice(0, 1000) : undefined,
     image,
+    ...(image && !video && metaContent(html, 'twitter:card')?.toLowerCase() === 'summary' ? { imageLayout: 'thumbnail' as const } : {}),
     video,
     videoType: video ? videoType?.toLowerCase() : undefined,
     site: site ? site.slice(0, 100) : undefined,

@@ -5,6 +5,7 @@ export type LinkPreviewMeta = {
   title?: string
   description?: string
   image?: string
+  imageLayout?: 'thumbnail'
   video?: string
   videoType?: string
   embed?: string
