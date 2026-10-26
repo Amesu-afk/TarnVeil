@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   useVoice,
   DEFAULT_VOICE_TUNING,
@@ -12,7 +12,7 @@ import {
 } from '../hooks/useVoice'
 import { hasActiveVoiceSession, mobileAudioProcessing } from '../lib/audio/audioTuning'
 import { useSpatial, type SpatialApi } from '../hooks/useSpatial'
-import { startRingtone, stopRingtone } from '../lib/sounds'
+import { playCallEnd, startRingtone, stopRingtone } from '../lib/sounds'
 import { setNativeCallAudioActive } from '../lib/audio/nativeCallAudio'
 import { appIsInFocus, hideDesktopToast, showDesktopToast } from '../lib/platform/desktopNotifications'
 import { isMobileAudioPath } from '../lib/platform/mobileAudio'
@@ -31,7 +31,13 @@ interface IncomingCall {
   // Проставлен, если зовут в групповой чат: экран звонка покажет группу, а не звонящего.
   groupId?: string
 }
-type CallStatus = 'outgoing' | 'active' | null
+type CallStatus = 'outgoing' | 'active' | 'waiting' | null
+export interface AvailableCall {
+  room: string
+  groupId?: string
+  peerId?: string
+  participants: number
+}
 type MediaJoinAck = { ok: true } | { ok: false; error: string }
 // Сколько максимум может висеть входящий звонок. Сервер снимает приглашение через 45 с
 // (PENDING_CALL_TTL в socket/calls.ts) — запас поверх него, чтобы не обгонять честный call_canceled.
@@ -112,6 +118,9 @@ interface VoiceCtxValue {
   declineCall: () => void
   hangUp: () => void
   inviteToCall: (friend: PersonUser) => void
+  availableCalls: AvailableCall[]
+  joiningCallRoom: string | null
+  joinCall: (room: string) => void
 }
 
 const Ctx = createContext<VoiceCtxValue | null>(null)
@@ -257,6 +266,12 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const [callStatus, setCallStatus] = useState<CallStatus>(null)
   const [incomingCall, setIncomingCall] = useState<IncomingCall | null>(null)
   const [callNote, setCallNote] = useState('')
+  // Снимаем синхронно: call_ended может прийти вслед за локальным отбоем до рендера.
+  const callInProgress = useRef(false)
+  const currentCallRoom = useRef<string | null>(null)
+  const joinAttempt = useRef(0)
+  const [availableCalls, setAvailableCalls] = useState<AvailableCall[]>([])
+  const [joiningCallRoom, setJoiningCallRoom] = useState<string | null>(null)
   const [callSeconds, setCallSeconds] = useState(0)
   const [callExpanded, setCallExpanded] = useState(true)
   const [callChatOpen, setCallChatOpen] = useState(false)
@@ -308,7 +323,17 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const setSpkId = persist('spkId', setSpkIdState)
   const setCamId = persist('camId', setCamIdState)
 
-  const endCallLocal = useCallback(() => {
+  const endCallLocal = useCallback((feedback = true) => {
+    joinAttempt.current += 1
+    setJoiningCallRoom(null)
+    const hadCall = callInProgress.current
+    callInProgress.current = false
+    currentCallRoom.current = null
+    stopRingtone()
+    if (hadCall && feedback) {
+      playCallEnd()
+      setCallNote('Звонок завершён')
+    }
     setScreenShareRequest(null)
     setVoiceChannelId(null)
     setCallPeer(null)
@@ -435,15 +460,51 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   // --- звонки: сигналинг (приём) ---
   useEffect(() => {
     if (!socket) return
-    const onRinging = ({ room }: { room: string }) => setVoiceChannelId(room) // зашли в комнату, ждём ответа
-    const onAccepted = () => setCallStatus('active')
-    const onDeclined = ({ room }: { room?: string } = {}) => {
+    let disposed = false
+    let version = 0
+    const refresh = () => {
+      const request = ++version
+      socket.timeout(5000).emit('call_list', null, (error: Error | null, calls?: AvailableCall[]) => {
+        if (!disposed && request === version && !error && Array.isArray(calls)) setAvailableCalls(calls)
+      })
+    }
+    const disconnected = () => { version += 1; setAvailableCalls([]) }
+    socket.on('connect', refresh)
+    socket.on('calls_changed', refresh)
+    socket.on('group_dm_update', refresh)
+    socket.on('disconnect', disconnected)
+    if (socket.connected) refresh()
+    return () => {
+      disposed = true
+      socket.off('connect', refresh)
+      socket.off('calls_changed', refresh)
+      socket.off('group_dm_update', refresh)
+      socket.off('disconnect', disconnected)
+    }
+  }, [socket])
+
+  useEffect(() => {
+    if (!socket) return
+    const onRinging = ({ room }: { room: string }) => {
+      currentCallRoom.current = room
+      setVoiceChannelId(room)
+    }
+    const onAccepted = ({ room }: { room?: string } = {}) => {
+      if (!room || room === currentCallRoom.current) setCallStatus('active')
+    }
+    const onWaiting = ({ room }: { room: string }) => {
+      if (room === currentCallRoom.current && callInProgress.current) setCallStatus('waiting')
+    }
+    const onDeclined = ({ room, persistent }: { room?: string; persistent?: boolean } = {}) => {
       if (room && room !== voiceChannelId) return
-      endCallLocal()
+      if (persistent) return
+      endCallLocal(false)
       setCallNote('Звонок отклонён')
     }
-    const onUnavailable = ({ reason }: { reason?: string } = {}) => {
-      endCallLocal()
+    const onUnavailable = ({ reason, persistent, room }: { reason?: string; persistent?: boolean; room?: string } = {}) => {
+      if (room && room !== voiceChannelId) return
+      if (persistent) return
+      endCallLocal(false)
       setCallNote(
         reason === 'busy' || reason === 'already_in_call'
           ? 'Пользователь сейчас занят'
@@ -486,9 +547,14 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       setCallNote('Звонок продолжен на другом устройстве')
     }
     const onEnded = ({ room }: { room?: string } = {}) => {
-      if (!room || room === voiceChannelId) endCallLocal()
+      if (!room || room === currentCallRoom.current) endCallLocal()
     }
-    const onParticipantLeft = () => setCallNote('Участник вышел из звонка')
+    const onParticipantLeft = ({ room, remaining }: { room?: string; remaining?: number } = {}) => {
+      if ((room && room !== currentCallRoom.current) || !callInProgress.current) return
+      playCallEnd()
+      setCallNote('Участник вышел из звонка')
+      if (remaining === 1) setCallStatus('waiting')
+    }
 
     const forceLeaveLocal = (message: string) => {
       socket.emit('voice_leave')
@@ -527,6 +593,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     socket.on('connect', onConnect)
     socket.on('call_ringing', onRinging)
     socket.on('call_accepted', onAccepted)
+    socket.on('call_waiting', onWaiting)
     socket.on('call_declined', onDeclined)
     socket.on('call_unavailable', onUnavailable)
     socket.on('incoming_call', onIncoming)
@@ -542,6 +609,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       socket.off('connect', onConnect)
       socket.off('call_ringing', onRinging)
       socket.off('call_accepted', onAccepted)
+      socket.off('call_waiting', onWaiting)
       socket.off('call_declined', onDeclined)
       socket.off('call_unavailable', onUnavailable)
       socket.off('incoming_call', onIncoming)
@@ -578,13 +646,13 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   // Заметка о звонке («отклонён»/«не в сети») гаснет сама
   useEffect(() => {
     if (!callNote) return
-    const t = setTimeout(() => setCallNote(''), 4000)
+    const t = setTimeout(() => setCallNote(''), callNote === 'Звонок завершён' ? 1800 : 4000)
     return () => clearTimeout(t)
   }, [callNote])
 
   // Таймер длительности активного разговора
   useEffect(() => {
-    if (callStatus !== 'active') {
+    if (callStatus !== 'active' && callStatus !== 'waiting') {
       setCallSeconds(0)
       return
     }
@@ -593,8 +661,45 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   }, [callStatus])
 
   // --- звонки: действия ---
+  const joinCall = useCallback((room: string) => {
+    if (!socket?.connected || joiningCallRoom) return
+    if (callPeer && voiceChannelId === room) {
+      setCallExpanded(true)
+      return
+    }
+    if (callPeer) return
+    const attempt = ++joinAttempt.current
+    setJoiningCallRoom(room)
+    socket.timeout(5000).emit('call_join', { room }, (error: Error | null, result?: {
+      ok: boolean; room?: string; groupId?: string; peer?: PersonUser; waiting?: boolean
+    }) => {
+      if (attempt !== joinAttempt.current) return
+      setJoiningCallRoom(null)
+      if (error || !result?.ok || !result.peer || result.room !== room) {
+        setCallNote('Не удалось присоединиться к звонку')
+        return
+      }
+      callInProgress.current = true
+      currentCallRoom.current = room
+      setIncomingCall(null)
+      setVoiceChannelId(room)
+      setCallPeer(result.peer)
+      setCallGroupId(result.groupId ?? null)
+      setCallStatus(result.waiting ? 'waiting' : 'active')
+      setCallNote('')
+      setCallExpanded(true)
+      setCallChatOpen(false)
+    })
+  }, [socket, joiningCallRoom, callPeer, voiceChannelId])
+
   const startCall = useCallback(
     (peer: PersonUser) => {
+      if (joiningCallRoom) return
+      if (callPeer) { setCallExpanded(true); return }
+      const existing = availableCalls.find(call => !call.groupId && call.peerId === peer.id)
+      if (existing) { joinCall(existing.room); return }
+      joinAttempt.current += 1
+      callInProgress.current = true
       if (voiceChannelId && !callPeer) {
         socket?.emit(voiceChannelId.startsWith('spatial:') ? 'spatial_leave' : 'voice_leave')
       }
@@ -605,13 +710,19 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       setCallExpanded(true)
       setCallChatOpen(false)
     },
-    [socket, voiceChannelId, callPeer]
+    [socket, voiceChannelId, callPeer, availableCalls, joinCall, joiningCallRoom]
   )
   // Звонок всему групповому чату: сервер создаёт комнату сразу и зовёт всех участников
   // одновременно. Свой «собеседник» здесь синтетический — экран звонка держится за
   // callPeer, а показывает при этом группу (см. callGroupId).
   const startGroupCall = useCallback(
     (group: { id: string; name: string; avatarUrl?: string | null }) => {
+      if (joiningCallRoom) return
+      if (callPeer) { setCallExpanded(true); return }
+      const existing = availableCalls.find(call => call.groupId === group.id)
+      if (existing) { joinCall(existing.room); return }
+      joinAttempt.current += 1
+      callInProgress.current = true
       if (voiceChannelId && !callPeer) {
         socket?.emit(voiceChannelId.startsWith('spatial:') ? 'spatial_leave' : 'voice_leave')
       }
@@ -628,7 +739,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       setCallExpanded(true)
       setCallChatOpen(false)
     },
-    [socket, voiceChannelId, callPeer]
+    [socket, voiceChannelId, callPeer, availableCalls, joinCall, joiningCallRoom]
   )
 
   const acceptCall = useCallback(() => {
@@ -643,6 +754,8 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     // устройстве, сервер этот `call_accept` отвергает, а клиент всё равно заходил в
     // комнату — грант выдан пользователю, а не сессии. Собеседник слышал два голоса.
     const enter = () => {
+      callInProgress.current = true
+      currentCallRoom.current = room
       setVoiceChannelId(room)
       setCallPeer(from)
       // Звали в группу — экран должен показать её, а не одного лишь позвонившего.
@@ -747,6 +860,9 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     declineCall,
     hangUp,
     inviteToCall,
+    availableCalls,
+    joiningCallRoom,
+    joinCall,
   }
 
   return (

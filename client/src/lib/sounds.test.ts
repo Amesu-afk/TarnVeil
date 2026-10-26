@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { startRingtone, stopRingtone } from './sounds'
+import { playCallEnd, startRingtone, stopRingtone } from './sounds'
 
 // Рингтон зациклен (loop), а play() асинхронный: старт, запрошенный до отбоя, может
 // фактически случиться уже ПОСЛЕ него. Раньше такой старт никто не глушил, и звонок
@@ -57,5 +57,47 @@ describe('рингтон входящего звонка', () => {
     element!.muted = true
     startRingtone()
     expect(element?.muted).toBe(false)
+  })
+})
+
+describe('сигнал завершения звонка', () => {
+  beforeEach(() => {
+    stopRingtone()
+    play.mockClear()
+    pause.mockClear()
+  })
+
+  it('проигрывает короткий сигнал один раз и повторно использует тот же элемент', () => {
+    playCallEnd()
+    const audio = element!
+    expect(audio.src).toContain('call-end.wav')
+    expect(audio.loop).toBe(false)
+    expect(audio.volume).toBe(0.55)
+    audio.currentTime = 0.2
+    audio.muted = true
+
+    playCallEnd()
+
+    expect(element).toBe(audio)
+    expect(audio.currentTime).toBe(0)
+    expect(audio.muted).toBe(false)
+  })
+
+  it('разблокировка первым жестом не прерывает сигнал, запущенный тем же жестом', async () => {
+    window.dispatchEvent(new Event('pointerdown'))
+    playCallEnd()
+    const audio = element!
+    await Promise.resolve()
+
+    expect(pause.mock.contexts).not.toContain(audio)
+    expect(audio.muted).toBe(false)
+  })
+
+  it('переносит отказ автоплея без ошибки и позволяет повторить воспроизведение', async () => {
+    play.mockRejectedValueOnce(new Error('NotAllowedError'))
+    expect(() => playCallEnd()).not.toThrow()
+    await Promise.resolve()
+    playCallEnd()
+    expect(play).toHaveBeenCalledTimes(2)
   })
 })

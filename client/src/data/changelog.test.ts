@@ -38,12 +38,14 @@ describe('CHANGELOG', () => {
     expect(CHANGELOG.map((r) => r.version)).toContain(pkg.version)
   })
 
-  it('показывает те же изменения, что и предложения обновиться на Android и Windows', () => {
+  it('сверяет заметки манифестов с их версиями, включая отдельное обновление веба', () => {
     expect(CHANGELOG[0].version).toBe(pkg.version)
-    expect(androidRelease.versionName).toBe(pkg.version)
-    expect(desktopRelease.version).toBe(pkg.version)
-    expect(androidRelease.notes).toEqual(CHANGELOG[0].notes)
-    expect(desktopRelease.notes).toEqual(CHANGELOG[0].notes)
-    expect(tauriRelease.notes).toEqual(CHANGELOG[0].notes)
+    const androidEntry = CHANGELOG.find(entry => entry.version === androidRelease.versionName)
+    const desktopEntry = CHANGELOG.find(entry => entry.version === desktopRelease.version)
+    expect(androidEntry).toBeDefined()
+    expect(desktopEntry).toBeDefined()
+    expect(androidRelease.notes).toEqual(androidEntry?.notes)
+    expect(desktopRelease.notes).toEqual(desktopEntry?.notes)
+    expect(tauriRelease.notes).toEqual(desktopEntry?.notes)
   })
 })

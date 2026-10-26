@@ -1,0 +1,43 @@
+.call-join-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+  padding: 12px 20px;
+  background: var(--accent-soft);
+  border-bottom: 1px solid var(--line);
+  color: var(--accent);
+}
+.call-join-banner-info {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  gap: 3px;
+}
+.call-join-banner-info strong {
+  color: var(--text-bright);
+  font-size: var(--fs-sm);
+}
+.call-join-banner-info span {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+.call-join-banner button {
+  flex: none;
+  padding: 8px 12px;
+  border-radius: var(--r-sm);
+  background: var(--accent);
+  color: #fff;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.call-join-banner button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+@media (max-width: 400px) {
+  .call-join-banner { gap: 8px; padding-inline: 12px; flex-wrap: wrap; }
+  .call-join-banner-info { flex-basis: calc(100% - 32px); }
+  .call-join-banner button { margin-left: 28px; }
+}

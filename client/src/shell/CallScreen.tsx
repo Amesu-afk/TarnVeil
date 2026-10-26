@@ -304,9 +304,10 @@ export default function CallScreen() {
 
   if (!v.callPeer || !v.callExpanded) return null
   const peer = v.callPeer
-  const accepted = v.callStatus === 'active'
+  const waiting = v.callStatus === 'waiting'
+  const accepted = v.callStatus === 'active' || waiting
   const active = accepted && v.isConnected
-  const callStatusLabel = active ? 'Созвон идёт' : accepted
+  const callStatusLabel = active ? (waiting ? 'Ожидаем участников…' : 'Созвон идёт') : accepted
     ? (v.quality === 'lost' ? 'Переподключаемся…' : 'Подключаемся…')
     : 'Звоним…'
   // Групповой звонок: шапка, подпись и возврат ведут в ГРУППУ, а не к позвонившему.
@@ -360,7 +361,7 @@ export default function CallScreen() {
     micMuted: p.micMuted,
     username: p.username,
   }))
-  if (!peerInRoster) {
+  if (!peerInRoster && !waiting) {
     tiles.push({ key: 'peer', name: nameOf(peer), avatarUrl: peer.avatarUrl ?? null, isLocal: false, micMuted: false, username: null })
   }
   // В групповом чате звонок групповой с самого начала, даже пока трубку взял один

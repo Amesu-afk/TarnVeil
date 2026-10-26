@@ -26,7 +26,7 @@ describe('пропущенный звонок виден после того, к
         timeout: 5000,
       })
       open.push(socket)
-      socket.on('connect', () => resolve(socket))
+      socket.on('connect', () => socket.timeout(5000).emit('call_list', null, (error: Error | null) => error ? reject(error) : resolve(socket)))
       socket.on('connect_error', reject)
     })
 
@@ -68,9 +68,9 @@ describe('пропущенный звонок виден после того, к
 
   it('вызываемого разбудить нечем — след остаётся, иначе о звонке не узнает никто', async () => {
     const socket = await connect(caller)
-    // Вызываемый не подключён и без push-устройств: сервер отвечает «недоступен» сразу.
+    // Вызываемый не подключён: остаётся комната ожидания и запись о пропущенном.
     socket.emit('call_invite', { toUserId: callee.id })
-    expect(await waitFor(socket, 'call_unavailable')).toMatchObject({ reason: 'offline' })
+    expect(await waitFor(socket, 'call_waiting')).toMatchObject({ reason: 'offline' })
 
     // Запись создаётся вне обработки события — ждём её появления, а не «одного тика».
     const found = await waitForRecord(() => missedCalls(caller.id, callee.id))

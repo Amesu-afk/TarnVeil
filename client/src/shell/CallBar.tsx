@@ -15,7 +15,16 @@ export default function CallBar() {
   const [addOpen, setAddOpen] = useState(false)
 
   if (!v.callPeer) {
-    if (v.callNote) return <div className="voice-note">{v.callNote}</div>
+    if (v.callNote) return (
+      <div
+        className={cx('voice-note call-note', v.callNote === 'Звонок завершён' && 'ended')}
+        role="status"
+        aria-atomic="true"
+      >
+        <span className="call-note-icon" aria-hidden="true"><Icon name="phone" size={20} /></span>
+        <span>{v.callNote}</span>
+      </div>
+    )
     return null
   }
   // Когда звонок развёрнут — его рисует полноэкранный CallScreen, плашку прячем.
@@ -23,7 +32,7 @@ export default function CallBar() {
 
   const isGroup = v.participants.length > 2
   const title = isGroup ? `Групповой звонок · ${v.participants.length}` : nameOf(v.callPeer)
-  const status = v.callStatus === 'outgoing' ? 'Звоним…' : formatDuration(v.callSeconds)
+  const status = v.callStatus === 'outgoing' ? 'Звоним…' : v.callStatus === 'waiting' ? 'Ожидаем участников…' : formatDuration(v.callSeconds)
   const inCall = new Set(v.participants.map((p) => p.username))
   const addable = friends.filter((f) => !inCall.has(f.username))
 

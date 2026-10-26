@@ -27,7 +27,7 @@ describe('звонок доходит в неактивную вкладку', (
         timeout: 5000,
       })
       open.push(socket)
-      socket.on('connect', () => resolve(socket))
+      socket.on('connect', () => socket.timeout(5000).emit('call_list', null, (error: Error | null) => error ? reject(error) : resolve(socket)))
       socket.on('connect_error', reject)
     })
 
@@ -98,11 +98,11 @@ describe('звонок доходит в неактивную вкладку', (
     calleeSocket.close()
   })
 
-  it('совсем никого — по-прежнему честное «недоступен» сразу', async () => {
+  it('вызываемый офлайн — звонящий остаётся ждать в комнате', async () => {
     const callerSocket = await connect(caller)
-    // Вызываемый не подключён и без устройств: держать звонящего на гудках незачем.
+    // Вызываемый не подключён: прекращаем дозвон, но сохраняем комнату ожидания.
     // Ожидание вешаем ДО отправки — ответ приходит в том же обороте событий.
-    const answer = waitFor(callerSocket, 'call_unavailable')
+    const answer = waitFor(callerSocket, 'call_waiting')
     callerSocket.emit('call_invite', { toUserId: callee.id })
     expect(await answer).toMatchObject({ reason: 'offline' })
     callerSocket.close()

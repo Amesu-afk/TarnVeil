@@ -31,7 +31,7 @@ describe('доступ к звонку от приглашения до отбо
         timeout: 5000,
       })
       open.push(socket)
-      socket.on('connect', () => resolve(socket))
+      socket.on('connect', () => socket.timeout(5000).emit('call_list', null, (error: Error | null) => error ? reject(error) : resolve(socket)))
       socket.on('connect_error', reject)
     })
 
@@ -178,9 +178,9 @@ describe('доступ к звонку от приглашения до отбо
       .toEqual({ ok: false, reason: 'no_invite' })
 
     // Решающая проверка: в комнате звонка ровно ОДИН сокет друга. Видно по рассылке —
-    // call_ended уходит всем, кто в `call:<room>`.
-    const endedOnPhone = waitFor(phone, 'call_ended')
-    const endedOnLaptop = waitFor(laptop, 'call_ended', 1500)
+    // Выход участника уходит только текущему устройству собеседника.
+    const endedOnPhone = waitFor(phone, 'call_participant_left')
+    const endedOnLaptop = waitFor(laptop, 'call_participant_left', 1500)
     callerSocket.emit('call_end', { room })
     expect(await endedOnPhone).not.toBeNull()
     expect(await endedOnLaptop).toBeNull()
@@ -262,7 +262,7 @@ describe('доступ к звонку от приглашения до отбо
   // Микрофон один: уйдя из звонка в голосовую комнату сообщества, в звонке остаться
   // нельзя. Раньше сервер этого не знал — собеседник висел в опустевшей комнате, а
   // ушедший числился занятым и не принимал новых звонков.
-  it('вход в голосовую комнату завершает личный звонок', async () => {
+  it('вход в голосовую комнату выводит только нас, собеседник может ждать возвращения', async () => {
     const server = await prisma.server.create({ data: { name: `call_voice_${Date.now()}`, ownerId: caller.id } })
     await prisma.membership.create({ data: { userId: caller.id, serverId: server.id, role: 'member' } })
     const channel = await prisma.channel.create({
@@ -280,24 +280,21 @@ describe('доступ к звонку от приглашения до отбо
     await waitFor(callerSocket, 'call_accepted')
     expect((await mediaSession(caller, room)).statusCode).toBe(200)
 
-    // Уходим в голосовую комнату — собеседнику должно прийти завершение звонка.
-    const ended = waitFor(friendSocket, 'call_ended')
+    // Уходим в голосовую комнату — собеседнику приходит выход участника.
+    const ended = waitFor(friendSocket, 'call_participant_left')
     const joined: Promise<unknown> = new Promise((resolve) =>
       callerSocket.emit('voice_join', channel.id, resolve)
     )
     expect(await joined).toEqual({ ok: true })
     expect(await ended).not.toBeNull()
 
-    // Грант на комнату звонка снят у обоих: звонка больше нет.
+    // Грант снят у ушедшего, оставшийся продолжает звонок.
     expect((await mediaSession(caller, room)).statusCode).toBe(403)
-    expect((await mediaSession(friend, room)).statusCode).toBe(403)
+    expect((await mediaSession(friend, room)).statusCode).toBe(200)
 
-    // И мы снова свободны: новый входящий звонок доходит, а не отбивается «занято».
-    const second = waitFor(callerSocket, 'incoming_call')
-    friendSocket.emit('call_invite', { toUserId: caller.id })
-    expect(await second).not.toBeNull()
-    friendSocket.emit('call_cancel', { toUserId: caller.id })
-    await waitFor(callerSocket, 'call_canceled')
+    // Можно вернуться без повторного вызова; голосовая комната при этом освобождается.
+    expect(await emitWithAck(callerSocket, 'call_join', { room })).toMatchObject({ ok: true, room })
+    expect((await mediaSession(caller, room)).statusCode).toBe(200)
 
     callerSocket.close()
     friendSocket.close()

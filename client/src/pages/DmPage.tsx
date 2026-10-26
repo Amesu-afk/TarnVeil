@@ -57,6 +57,7 @@ import RecordWave from '../components/RecordWave'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData, type Attachment, type DMMessage, type DMReactionSummary, type PersonUser, useLastSeenLabel } from '../app/AppData'
 import { useVoiceCtx } from '../app/VoiceProvider'
+import CallJoinBanner from '../components/chat/CallJoinBanner'
 import { useIsMobile } from '../hooks/useIsMobile'
 import { useHoldToRecord } from '../hooks/useHoldToRecord'
 import { QUICK_REACTIONS } from '../lib/reactions'
@@ -2357,6 +2358,8 @@ export default function DmPage() {
             </div>
           </div>
         </div>
+
+        {isFriend && <CallJoinBanner peerId={peer.id} />}
 
         {searchOpen && (
           <div className="ms-search-bar">

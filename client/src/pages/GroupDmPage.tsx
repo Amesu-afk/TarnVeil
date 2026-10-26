@@ -34,6 +34,7 @@ import {
 } from '../lib/groupDmMessages'
 import { useAppCtx } from '../app/AppContext'
 import { useVoiceCtx } from '../app/VoiceProvider'
+import CallJoinBanner from '../components/chat/CallJoinBanner'
 import { useAppData, type Attachment, type DMReactionSummary, type GroupDm, type GroupDmMessage } from '../app/AppData'
 import { useIsMobile } from '../hooks/useIsMobile'
 import { QUICK_REACTIONS } from '../lib/reactions'
@@ -884,6 +885,8 @@ export default function GroupDmPage() {
             </button>
           )}
         </div>
+
+        {group && <CallJoinBanner groupId={group.id} />}
 
         <div className="ms-scrollwrap">
           <div className="ms-msgs" ref={listRef} onScroll={(event) => { if (event.currentTarget.scrollTop < 100) void loadOlder() }}>

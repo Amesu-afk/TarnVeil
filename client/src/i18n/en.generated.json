@@ -593,6 +593,7 @@
   "Звонки": "Calls",
   "Звонок больше не обрывался мгновенно, если у собеседника открыта соседняя вкладка.": "The call no longer ends immediately if the other person has an adjacent tab open.",
   "Звонок всей группе: в групповом чате появилась кнопка вызова — приглашение уходит всем участникам сразу, и отказ одного не отменяет звонок для остальных.": "Call the whole group: group chats now have a call button — everyone is invited at once, and one person declining no longer cancels the call for the rest.",
+  "Звонок завершён": "Call ended",
   "Звонок отклонён": "Call rejected",
   "Звонок продолжен на другом устройстве": "Call continued on another device",
   "Звонок уже принят на другом устройстве": "The call was already answered on another device",
@@ -1951,5 +1952,14 @@
   "Исправлены обводка говорящего, определение тихого голоса и устаревшая индикация после отключения микрофона или выхода участника.": "Fixed active speaker outlines, quiet voice detection and stale indicators after muting or leaving a room.",
   "Исправлены переполнения и обрезание элементов на узких экранах.": "Fixed overflowing and clipped controls on narrow screens.",
   "На компьютере друзья показаны сеткой круглых аватаров с никами снизу. Кнопки сообщения и звонка появляются при наведении или выборе с клавиатуры.": "On desktop, friends appear in a grid of round avatars with nicknames below. Message and call controls appear on hover or keyboard focus.",
-  "Меню действий с друзьями открывается целиком у краёв экрана.": "Friend action menus remain fully visible near the edges of the screen."
+  "Меню действий с друзьями открывается целиком у краёв экрана.": "Friend action menus remain fully visible near the edges of the screen.",
+  "Звонок продолжается": "Call is ongoing",
+  "Не удалось присоединиться к звонку": "Could not join the call",
+  "Ожидаем участников…": "Waiting for participants…",
+  "Открыть звонок": "Open call",
+  "Участников:": "Participants:",
+  "Добавлен короткий цифровой звук выхода из звонка.": "Added a short digital sound when leaving a call.",
+  "При завершении звонка появляется плавная анимация и плашка.": "A smooth animation and notification now appear when a call ends.",
+  "Добавлена кнопка возврата в продолжающийся звонок в личных и групповых чатах. Для этой возможности требуется обновление сервера.": "Added a button to rejoin ongoing calls in personal and group chats. This feature requires a server update.",
+  "Обновления приложений Windows и Android теперь загружаются из GitHub Releases.": "Updates for Windows and Android apps are now downloaded from GitHub Releases."
 }

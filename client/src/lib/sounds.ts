@@ -1,12 +1,23 @@
 import { Capacitor } from '@capacitor/core'
 import notificationUrl from '../assets/sounds/notification.mp3'
 import ringtoneUrl from '../assets/sounds/ringtone.mp3'
+import callEndUrl from '../assets/sounds/call-end.wav'
 
-// Звуки приложения: короткий «поп» на уведомления и зацикленный рингтон входящего звонка.
+// Звуки приложения: уведомления, входящий звонок и короткий сигнал завершения.
 // Держим по одному <audio> на звук, чтобы не создавать элемент на каждое событие.
 
 let notifAudio: HTMLAudioElement | null = null
 let lastNotifAt = 0
+let callEndAudio: HTMLAudioElement | null = null
+let callEndPlayback = 0
+
+function ensureCallEndAudio(): HTMLAudioElement {
+  if (!callEndAudio) {
+    callEndAudio = new Audio(callEndUrl)
+    callEndAudio.volume = 0.55
+  }
+  return callEndAudio
+}
 
 function ensureNotifAudio(): HTMLAudioElement {
   if (!notifAudio) {
@@ -24,7 +35,8 @@ let audioUnlocked = false
 function unlockAudio() {
   if (audioUnlocked) return
   audioUnlocked = true
-  for (const el of [ensureNotifAudio(), ensureRingAudio()]) {
+  const callEndVersion = callEndPlayback
+  for (const el of [ensureNotifAudio(), ensureRingAudio(), ensureCallEndAudio()]) {
     const prevMuted = el.muted
     el.muted = true
     void el
@@ -32,7 +44,7 @@ function unlockAudio() {
       .then(() => {
         // Разблокировка не должна глушить рингтон, который уже успел зазвонить по-настоящему:
         // play() резолвится асинхронно, и этот pause мог бы прилететь ПОСЛЕ startRingtone().
-        if (el === ringAudio && ringWanted) {
+        if ((el === ringAudio && ringWanted) || (el === callEndAudio && callEndPlayback !== callEndVersion)) {
           el.muted = prevMuted
           return
         }
@@ -107,4 +119,15 @@ export function stopRingtone() {
   if (!ringAudio) return
   ringAudio.pause()
   ringAudio.currentTime = 0
+}
+
+// «Цифровой отбой», вариант 7.
+// Исходник — scripts/generate-call-end-sound.mjs (digital).
+// Сбой автоплея не должен мешать завершению звонка.
+export function playCallEnd() {
+  callEndPlayback += 1
+  const audio = ensureCallEndAudio()
+  audio.muted = false
+  audio.currentTime = 0
+  void audio.play().catch(() => {})
 }

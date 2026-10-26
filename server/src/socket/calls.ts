@@ -8,6 +8,7 @@ import { grantCallAccess, revokeCallAccess, revokeCallRoom } from '../lib/callGr
 import { deleteMediaRoom, removeUserFromMediaRoom } from '../lib/mediaAdmin'
 import type { SocketContext } from './context'
 import { hasForeground, isConnected } from './presence'
+import { broadcastVoiceState, ejectUserFromVoiceAndSpatial, removeFromSpatial, removeFromVoice } from './mediaRooms'
 
 interface CallState {
   room: string
@@ -15,12 +16,16 @@ interface CallState {
   sockets: Set<string>      // socketId
   invites: Map<string, string> // invitee userId -> inviter userId
   inviteTimers: Map<string, NodeJS.Timeout>
+  // Invitation history is separate from ringing and from media access.
+  peers: Map<string, string> // userId -> conversation peer userId
+  groupId?: string
 }
 const activeCalls = new Map<string, CallState>()
+const pendingDepartures = new Map<string, Promise<void>>()
 
 // Ожидающие звонки для тех, кто был офлайн в момент вызова (приложение закрыто).
-// Шлём push и держим звонок, пока вызываемый не откроет приложение (доставим incoming_call
-// при подключении) или не выйдет таймаут. calleeId -> данные звонка.
+// Шлём push и держим входящее приглашение до ответа или таймаута. После таймаута
+// сама комната остаётся доступной через call_list / call_join. calleeId -> приглашение.
 interface CallFrom {
   id: string
   username: string
@@ -28,7 +33,39 @@ interface CallFrom {
   avatarUrl: string | null
 }
 const pendingCalls = new Map<string, { from: CallFrom; room: string; timer: NodeJS.Timeout }>()
-const PENDING_CALL_TTL = 45000 // 45с — сколько ждём, пока вызываемый откроет приложение
+const PENDING_CALL_TTL = 45000 // 45с гудков; срок не ограничивает жизнь комнаты
+
+function notifyCallsChanged(io: Server, call: CallState) {
+  // Invalidation carries no call metadata; call_list rechecks current access.
+  for (const userId of call.peers.keys()) io.to(`user:${userId}`).emit('calls_changed')
+}
+
+// 4.0.2 clients request call_list on connection; older clients cannot display a waiting call.
+function supportsPersistentCalls(io: Server, call: CallState): boolean {
+  return Array.from(call.sockets).some(id => io.sockets.sockets.get(id)?.data.supportsPersistentCalls === true)
+}
+
+function legacyCallShouldEnd(io: Server, call: CallState): boolean {
+  return call.participants.size === 1 && call.invites.size === 0 && !supportsPersistentCalls(io, call)
+}
+
+async function canJoinCall(call: CallState, userId: string): Promise<boolean> {
+  if (call.groupId) {
+    const member = await prisma.groupDmMember.findUnique({
+      where: { groupId_userId: { groupId: call.groupId, userId } }, select: { id: true },
+    })
+    if (!member) return false
+  } else {
+    const peerId = call.peers.get(userId)
+    if (!peerId || !(await canContact(userId, peerId))) return false
+  }
+  return (await blockedAmong(userId, Array.from(call.participants))).size === 0
+}
+
+function waitForParticipants(io: Server, call: CallState, reason: string) {
+  if (call.participants.size === 1) io.to(`call:${call.room}`).emit('call_waiting', { room: call.room, reason })
+  notifyCallsChanged(io, call)
+}
 
 // Имя TarnMedia-комнаты для звонка пары (детерминированно — обе стороны вычисляют одинаково)
 function dmRoom(a: string, b: string): string {
@@ -58,6 +95,7 @@ function clearCallInvite(call: CallState, inviteeId: string) {
 function closeCall(io: Server, call: CallState, fromUserId: string, notify = true) {
   for (const timer of call.inviteTimers.values()) clearTimeout(timer)
   for (const inviteeId of call.invites.keys()) {
+    io.to(`user:${inviteeId}`).emit('call_canceled', { from: fromUserId, room: call.room })
     const pending = pendingCalls.get(inviteeId)
     if (pending?.room === call.room) pendingCalls.delete(inviteeId)
   }
@@ -69,6 +107,7 @@ function closeCall(io: Server, call: CallState, fromUserId: string, notify = tru
     void io.sockets.sockets.get(socketId)?.leave(`call:${call.room}`)
   }
   activeCalls.delete(call.room)
+  notifyCallsChanged(io, call)
   revokeCallRoom(call.room)
   void deleteMediaRoom(call.room)
 }
@@ -82,7 +121,12 @@ function removeCallSocket(io: Server, call: CallState, socketId: string, userId:
 
   call.participants.delete(userId)
   revokeCallAccess(call.room, userId)
-  void removeUserFromMediaRoom(call.room, userId, username)
+  const departureKey = `${call.room}::${userId}`
+  const departure = removeUserFromMediaRoom(call.room, userId, username).catch(() => {})
+  pendingDepartures.set(departureKey, departure)
+  void departure.finally(() => {
+    if (pendingDepartures.get(departureKey) === departure) pendingDepartures.delete(departureKey)
+  })
   return true
 }
 
@@ -139,10 +183,11 @@ function handleParticipantLeft(
   const participantLeft = removeCallSocket(io, call, socket.id, userId, username)
   if (!participantLeft) return false
   cancelInvitesFrom(io, call, userId)
-  if (call.participants.size <= 1) {
+  if (call.participants.size === 0 || (call.participants.size === 1 && !supportsPersistentCalls(io, call))) {
     closeCall(io, call, userId)
   } else {
-    socket.to(`call:${call.room}`).emit('call_participant_left', { userId, room: call.room })
+    socket.to(`call:${call.room}`).emit('call_participant_left', { userId, room: call.room, remaining: call.participants.size })
+    waitForParticipants(io, call, 'participant_left')
   }
   return true
 }
@@ -153,10 +198,14 @@ function scheduleInviteTimeout(io: Server, call: CallState, inviteeId: string, i
   const timer = setTimeout(() => {
     if (call.invites.get(inviteeId) !== inviterId) return
     clearCallInvite(call, inviteeId)
-    io.to(`user:${inviterId}`).emit('call_unavailable', { toUserId: inviteeId, reason: 'timeout' })
     io.to(`user:${inviteeId}`).emit('call_canceled', { from: inviterId, room: call.room })
     void recordMissedCall(inviterId, inviteeId)
-    if (call.participants.size <= 1 && call.invites.size === 0) closeCall(io, call, inviterId, false)
+    if (legacyCallShouldEnd(io, call)) {
+      io.to(`call:${call.room}`).emit('call_unavailable', { toUserId: inviteeId, reason: 'timeout', room: call.room })
+      closeCall(io, call, inviterId, false)
+    } else {
+      waitForParticipants(io, call, 'timeout')
+    }
   }, PENDING_CALL_TTL)
   call.inviteTimers.set(inviteeId, timer)
   return timer
@@ -171,12 +220,62 @@ export function deliverPendingCall({ socket, user }: SocketContext) {
   pendingCalls.delete(user.userId)
   const call = activeCalls.get(pending.room)
   if (call?.invites.get(user.userId) === pending.from.id && isConnected(pending.from.id)) {
-    socket.emit('incoming_call', { from: pending.from, room: pending.room })
+    socket.emit('incoming_call', { from: pending.from, room: pending.room, groupId: call.groupId })
   }
 }
 
 // Звонки (голос). Сигналинг-реле; медиа — в TarnMedia-комнате dmcall:*
 export function registerCallHandlers({ io, socket, user, displayName, on }: SocketContext) {
+  on('call_list', async (_payload: unknown, ack?: unknown) => {
+    if (typeof ack !== 'function') return
+    socket.data.supportsPersistentCalls = true
+    const calls = []
+    for (const call of activeCalls.values()) {
+      if (!call.groupId && !call.peers.has(user.userId)) continue
+      if (!(await canJoinCall(call, user.userId))) continue
+      if (activeCalls.get(call.room) !== call || call.participants.size === 0) continue
+      calls.push({ room: call.room, groupId: call.groupId, peerId: call.peers.get(user.userId), participants: call.participants.size })
+    }
+    ;(ack as (value: unknown) => void)(calls)
+  })
+
+  const joinExistingCall = async (payload?: { room?: string }, ack?: unknown) => {
+    const reply = (value: unknown) => { if (typeof ack === 'function') (ack as (value: unknown) => void)(value) }
+    const call = payload?.room ? activeCalls.get(payload.room) : undefined
+    if (!call || !(await canJoinCall(call, user.userId))) return reply({ ok: false, reason: 'unavailable' })
+    const peerId = call.groupId
+      ? Array.from(call.participants).find(id => id !== user.userId) ?? user.userId
+      : call.peers.get(user.userId)
+    const peer = peerId ? await prisma.user.findUnique({
+      where: { id: peerId }, select: { id: true, username: true, displayName: true, avatarUrl: true },
+    }) : null
+    // Complete the previous SFU removal before admitting a fresh media session.
+    await pendingDepartures.get(`${call.room}::${user.userId}`)
+    if (!peer || !socket.connected || activeCalls.get(call.room) !== call || call.participants.size === 0) {
+      return reply({ ok: false, reason: 'unavailable' })
+    }
+    if (Array.from(activeCalls.values()).some(c => c !== call && c.participants.has(user.userId))) {
+      return reply({ ok: false, reason: 'already_in_call' })
+    }
+    ejectUserFromVoiceAndSpatial(io, user.userId, socket.id)
+    if (removeFromVoice(socket.id)) broadcastVoiceState(io)
+    for (const room of removeFromSpatial(socket.id)) {
+      socket.leave(`spatialroom:${room}`)
+      io.to(`spatialroom:${room}`).emit('spatial_left', { userId: user.userId })
+    }
+    clearCallInvite(call, user.userId)
+    call.peers.set(user.userId, call.peers.get(user.userId) ?? peer.id)
+    call.participants.add(user.userId)
+    claimCallSocket(io, socket, call, user.userId)
+    socket.join(`call:${call.room}`)
+    grantCallAccess(call.room, user.userId)
+    socket.to(`user:${user.userId}`).emit('call_answered_elsewhere', { room: call.room })
+    socket.to(`call:${call.room}`).emit('call_accepted', { from: user.userId, room: call.room })
+    notifyCallsChanged(io, call)
+    reply({ ok: true, room: call.room, groupId: call.groupId, peer, waiting: call.participants.size === 1 })
+  }
+  on('call_join', joinExistingCall)
+
   // Звонок всему групповому чату. В отличие от пары, комната создаётся СРАЗУ и
   // приглашения уходят всем участникам одновременно: кто взял трубку — тот и вошёл.
   // Иначе пришлось бы звонить первому и подтягивать остальных только после его ответа,
@@ -219,7 +318,9 @@ export function registerCallHandlers({ io, socket, user, displayName, on }: Sock
         participants: new Set<string>(),
         sockets: new Set<string>(),
         invites: new Map<string, string>(),
-        inviteTimers: new Map<string, NodeJS.Timeout>()
+        inviteTimers: new Map<string, NodeJS.Timeout>(),
+        peers: new Map(members.map(member => [member.userId, user.userId])),
+        groupId,
       }
       activeCalls.set(room, call)
     }
@@ -229,6 +330,7 @@ export function registerCallHandlers({ io, socket, user, displayName, on }: Sock
     call.participants.add(user.userId)
     claimCallSocket(io, socket, call, user.userId)
     grantCallAccess(room, user.userId)
+    notifyCallsChanged(io, call)
 
     // Повторный звонок группе присоединяет к продолжающемуся разговору.
     // Отсутствие новых приглашений не означает, что эту комнату надо закрыть.
@@ -281,9 +383,13 @@ export function registerCallHandlers({ io, socket, user, displayName, on }: Sock
     }
 
     if (invited === 0 && call.invites.size === 0) {
-      // Позвать оказалось некого — комнату не оставляем висеть.
-      closeCall(io, call, user.userId, false)
-      socket.emit('call_unavailable', { groupId, reason: 'offline' })
+      if (legacyCallShouldEnd(io, call)) {
+        closeCall(io, call, user.userId, false)
+        socket.emit('call_unavailable', { groupId, reason: 'offline' })
+      } else {
+        socket.emit('call_ringing', { room, groupId })
+        waitForParticipants(io, call, 'offline')
+      }
       return
     }
     socket.emit('call_ringing', { room, groupId })
@@ -307,11 +413,22 @@ export function registerCallHandlers({ io, socket, user, displayName, on }: Sock
       return
     }
 
+    const continuing = activeCalls.get(room)
+    if (!existingRoom && continuing?.peers.has(user.userId)) {
+      await joinExistingCall({ room }, (result: { ok: boolean }) => {
+        if (result.ok) {
+          socket.emit('call_ringing', { room, toUserId })
+          socket.emit('call_accepted', { room, from: user.userId })
+        } else socket.emit('call_unavailable', { toUserId, reason: 'blocked' })
+      })
+      return
+    }
+
     const targetBusy = Array.from(activeCalls.values()).some(
       (call) => call.participants.has(toUserId) || call.invites.has(toUserId)
     )
     if (targetBusy) {
-      socket.emit('call_unavailable', { toUserId, reason: 'busy' })
+      socket.emit('call_unavailable', { toUserId, reason: 'busy', ...(existingRoom ? { persistent: true, room: existingRoom } : {}) })
       // Занят другим разговором — сам вызов до него не дошёл, но узнать о нём он должен.
       void recordMissedCall(user.userId, toUserId)
       return
@@ -324,11 +441,13 @@ export function registerCallHandlers({ io, socket, user, displayName, on }: Sock
         participants: new Set<string>(),
         sockets: new Set<string>(),
         invites: new Map<string, string>(),
-        inviteTimers: new Map<string, NodeJS.Timeout>()
+        inviteTimers: new Map<string, NodeJS.Timeout>(),
+        peers: new Map([[user.userId, toUserId], [toUserId, user.userId]]),
       }
       activeCalls.set(room, call)
     }
 
+    call.peers.set(toUserId, call.peers.get(toUserId) ?? user.userId)
     call.invites.set(toUserId, user.userId)
     socket.join(`call:${room}`)
     call.participants.add(user.userId)
@@ -336,6 +455,7 @@ export function registerCallHandlers({ io, socket, user, displayName, on }: Sock
 
     grantCallAccess(room, user.userId)
     grantCallAccess(room, toUserId)
+    notifyCallsChanged(io, call)
 
     const from: CallFrom = {
       id: user.userId,
@@ -364,11 +484,15 @@ export function registerCallHandlers({ io, socket, user, displayName, on }: Sock
     const foreground = hasForeground(toUserId)
 
     if (!connected && !(await hasPushTarget(toUserId))) {
-      // Ни соединения, ни устройства с push: честнее сказать «недоступен» сразу,
-      // чем держать звонящего на гудках все 45 секунд.
+      // Без соединения и push сразу переходим к тихому ожиданию в комнате.
       clearCallInvite(call, toUserId)
-      closeCall(io, call, user.userId, false)
-      socket.emit('call_unavailable', { toUserId, reason: 'offline' })
+      if (legacyCallShouldEnd(io, call)) {
+        closeCall(io, call, user.userId, false)
+        socket.emit('call_unavailable', { toUserId, reason: 'offline' })
+      } else {
+        socket.emit('call_ringing', { toUserId, room })
+        waitForParticipants(io, call, 'offline')
+      }
       // Разбудить было нечем — тем более важно оставить след: иначе о звонке
       // не узнает вообще никто, кроме звонившего.
       void recordMissedCall(user.userId, toUserId)
@@ -439,6 +563,13 @@ export function registerCallHandlers({ io, socket, user, displayName, on }: Sock
     if (!call || call.invites.get(user.userId) !== toUserId) {
       return reply({ ok: false, reason: 'no_invite' })
     }
+    if (!(await canJoinCall(call, user.userId))) return reply({ ok: false, reason: 'not_allowed' })
+    if (!socket.connected || activeCalls.get(room) !== call || call.invites.get(user.userId) !== toUserId) {
+      return reply({ ok: false, reason: 'no_invite' })
+    }
+    if (Array.from(activeCalls.values()).some(c => c !== call && c.participants.has(user.userId))) {
+      return reply({ ok: false, reason: 'already_in_call' })
+    }
 
     clearCallInvite(call, user.userId)
     grantCallAccess(room, user.userId)
@@ -451,6 +582,7 @@ export function registerCallHandlers({ io, socket, user, displayName, on }: Sock
     // claimCallSocket. Комната передаётся, чтобы устройство не погасило ДРУГОЙ входящий.
     socket.to(`user:${user.userId}`).emit('call_answered_elsewhere', { room })
     socket.to(`call:${room}`).emit('call_accepted', { from: user.userId, room })
+    notifyCallsChanged(io, call)
     reply({ ok: true })
   })
 
@@ -467,8 +599,16 @@ export function registerCallHandlers({ io, socket, user, displayName, on }: Sock
     if (!call || call.invites.get(user.userId) !== toUserId) return
 
     clearCallInvite(call, user.userId)
-    io.to(`user:${toUserId}`).emit('call_declined', { from: user.userId, room })
-    if (call.participants.size <= 1 && call.invites.size === 0) closeCall(io, call, user.userId, false)
+    const endLegacyCall = legacyCallShouldEnd(io, call)
+    for (const id of io.sockets.adapter.rooms.get(`user:${toUserId}`) ?? []) {
+      const target = io.sockets.sockets.get(id)
+      // Legacy clients treat any decline as the end of their entire call.
+      if (target && (target.data.supportsPersistentCalls === true || endLegacyCall)) {
+        target.emit('call_declined', { from: user.userId, room, persistent: true })
+      }
+    }
+    if (endLegacyCall) closeCall(io, call, user.userId, false)
+    else waitForParticipants(io, call, 'declined')
   })
 
   on('call_cancel', async (p?: { toUserId?: string; room?: string }) => {
@@ -481,16 +621,9 @@ export function registerCallHandlers({ io, socket, user, displayName, on }: Sock
     const call = activeCalls.get(room)
     if (!call || !call.participants.has(user.userId) || !call.sockets.has(socket.id)) return
 
-    if (call.invites.get(toUserId) === user.userId) {
-      clearCallInvite(call, toUserId)
-      io.to(`user:${toUserId}`).emit('call_canceled', { from: user.userId, room })
-      void recordMissedCall(user.userId, toUserId)
-      if (call.participants.size <= 1 && call.invites.size === 0) closeCall(io, call, user.userId, false)
-      return
-    }
-
     // Ответ мог прийти одновременно с локальной ошибкой медиа-подключения. В этом случае
     // cancel превращается в обычный выход инициатора из уже принятого звонка.
+    socket.leave(`call:${call.room}`)
     handleParticipantLeft(io, socket, call, user.userId, user.username)
   })
 
@@ -538,9 +671,8 @@ export function endCallsBetween(io: Server, a: string, b: string): void {
       }
     }
 
-    // Выводим из разговора того, кто заблокировал: в разговоре вдвоём это закроет
-    // звонок целиком (общий хвост handleParticipantLeft увидит, что остался один),
-    // а в групповом остальных участников чужая блокировка не касается.
+    // Выводим из разговора того, кто заблокировал. Оставшиеся могут продолжать,
+    // а повторный вход обязательно перепроверит актуальные блокировки.
     if (bothIn) {
       for (const socketId of Array.from(call.sockets)) {
         const socket = io.sockets.sockets.get(socketId)
@@ -553,9 +685,8 @@ export function endCallsBetween(io: Server, a: string, b: string): void {
 }
 
 // Личный звонок и голосовая комната делят один микрофон: быть в обоих сразу нельзя.
-// Новый клиент завершает звонок сам, но подстраховка нужна на сервере — установленные
-// сборки этого шага не знают, а «повисший» звонок держит собеседника в мёртвой комнате
-// и делает нас «занятыми» (call_unavailable: busy) для всех остальных.
+// При переходе в голосовую комнату снимаем именно наше участие в звонке. Остальные
+// продолжают разговор или ждут возвращения; наш сокет больше не считается занятым.
 export function endActiveCallsForSocket({ io, socket, user }: SocketContext) {
   for (const call of Array.from(activeCalls.values())) {
     if (!call.sockets.has(socket.id)) continue
