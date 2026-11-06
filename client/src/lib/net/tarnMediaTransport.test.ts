@@ -130,6 +130,70 @@ describe('TarnMediaTransport: accepted Smart profile', () => {
     } finally { vi.restoreAllMocks() }
   })
 
+  it('does not restart the microphone when only VAD is unavailable', async () => {
+    const transport = new TarnMediaTransport(session, createOptions({
+      audioProcessing: { ...processing, noiseSuppression: 'smartnet' },
+    }))
+    const internal = transport as unknown as {
+      setActiveMicrophoneCapture(capture: unknown): void
+    }
+    const restart = vi.spyOn(
+      transport as unknown as { restartMicrophone(): Promise<void> },
+      'restartMicrophone',
+    ).mockResolvedValue(undefined)
+    const capture = {
+      ...fakeCapture(),
+      denoiserMode: 'smartnet' as const,
+      denoiserOnStats: (listener: (stats: { pauseSuppression: 'active'; vad: 'unavailable' }) => void) => {
+        listener({ pauseSuppression: 'active', vad: 'unavailable' })
+        return () => {}
+      },
+    }
+    try {
+      internal.setActiveMicrophoneCapture(capture)
+      await new Promise<void>(resolve => queueMicrotask(resolve))
+      expect(restart).not.toHaveBeenCalled()
+    } finally {
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('restarts the capture once when the model-side pause gate is unavailable', async () => {
+    const transport = new TarnMediaTransport(session, createOptions({
+      audioProcessing: { ...processing, noiseSuppression: 'smartnet' },
+    }))
+    const internal = transport as unknown as {
+      setActiveMicrophoneCapture(capture: unknown): void
+      pauseGateRestartAttempted: boolean
+    }
+    const restart = vi.spyOn(
+      transport as unknown as { restartMicrophone(): Promise<void> },
+      'restartMicrophone',
+    ).mockResolvedValue(undefined)
+    let emit!: (stats: { pauseSuppression: 'unavailable' }) => void
+    const capture = {
+      ...fakeCapture(),
+      denoiserMode: 'smartnet' as const,
+      denoiserOnStats: (listener: (stats: { pauseSuppression: 'unavailable' }) => void) => {
+        emit = listener
+        listener({ pauseSuppression: 'unavailable' })
+        return () => {}
+      },
+    }
+    try {
+      internal.setActiveMicrophoneCapture(capture)
+      await new Promise<void>(resolve => queueMicrotask(resolve))
+      expect(restart).toHaveBeenCalledTimes(1)
+      expect(internal.pauseGateRestartAttempted).toBe(true)
+
+      emit({ pauseSuppression: 'unavailable' })
+      await Promise.resolve()
+      expect(restart).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.restoreAllMocks()
+    }
+  })
+
   it('retries a failed Smart runtime only when changing noise mode, ignoring retired preview preferences', async () => {
     const initial = { ...processing, noiseSuppression: 'smartnet' as const, smartnetPreview: true }
     const transport = new TarnMediaTransport(session, createOptions({ audioProcessing: initial }))

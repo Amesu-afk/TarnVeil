@@ -12,14 +12,18 @@ Generic Silero VAD is pinned to upstream commit
 `1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3`.
 Its MIT license is served at `/licenses/silero-vad.txt`.
 
-The frozen rule uses VAD0.5 with classifier-only input gain8, two consecutive
-SmartNet speech probabilities >=0.1,320ms speech-tail protection,5ms fades
-and18dB attenuation outside protected speech. The source-clock reserve adds
-480 samples to existing playout (49ms measured at48kHz/128-sample render
-quanta). Unknown/late/invalid evidence preserves the main model output.
+The gate's baseline decision is the SmartNet auxiliary speech head: four
+consecutive probabilities >=0.1,320ms speech-tail protection,5ms fades and18dB
+attenuation outside protected speech. Silero VAD0.5 with classifier-only input
+gain8 is an optional second opinion; when it is unavailable the gate continues
+on the SmartNet head instead of disabling pause protection. The source-clock
+reserve adds480 samples to existing playout (49ms measured at48kHz/128-sample
+render quanta). Unknown/late/invalid evidence preserves the main model output.
 A separate per-call VAD worker is disposed when the microphone node is
-disposed; it never enters the main model's idle pool. Native helpers that do
-not recognize the new checkpoint use the existing WASM fallback.
+disposed; it never enters the main model's idle pool. A bounded16-block VAD
+queue resynchronises on overflow, and a failed VAD worker gets one in-place
+reconnect before the gate stays on the model head. Native helpers that do not
+recognize the new checkpoint use the existing WASM fallback.
 
 The integrated production build matches the accepted isolated prototype
 sample-for-sample on seven reused public scenes. This establishes migration

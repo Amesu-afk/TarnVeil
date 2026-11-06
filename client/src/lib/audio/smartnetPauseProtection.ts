@@ -1,12 +1,23 @@
 // Streaming pause protection. Evaluate decisions by the same source sample clock
 // as SmartNet playout, and pass audio unchanged until every decision is known.
 interface Span { start: number; end: number }
+// A mouse click can make the classifier fire for two or three 10 ms frames.
+// Four consecutive frames are the shortest run treated as speech without VAD;
+// this keeps a click-induced burst from opening the 320 ms protection window.
+const MIN_NN_SPEECH_FRAMES = 4
+export type SmartNetVadStatus = 'pending' | 'active' | 'unavailable'
 export class SmartNetPauseProtection {
   private spans: Span[] = []
   private vadIndex = -1
   private nnIndex = -1
+  private nnSpeechRun = 0
   private previousSpeech = false
+  // NN/gate failure is fatal for attenuation: without model evidence the gate
+  // cannot safely distinguish speech from a pause. VAD failure is not: the
+  // auxiliary head alone can keep the gate working.
   private failure: string | null = null
+  private vadFailure: string | null = null
+  private vadState: SmartNetVadStatus = 'pending'
   readonly floor = 10 ** (-18 / 20)
   renderedSamples = 0
   attenuatedSamples = 0
@@ -22,11 +33,34 @@ export class SmartNetPauseProtection {
     readonly knownNegativeLookahead = false, readonly invariantDecisions = false) {}
   reset(): void {
     this.spans = []; this.vadIndex = this.nnIndex = -1
+    this.nnSpeechRun = 0
     this.previousSpeech = false; this.failure = null
+    this.vadFailure = null; this.vadState = 'pending'
     this.renderedSamples = this.attenuatedSamples = this.unknownSamples = this.fallbackSamples = 0
     this.deadlineMisses = []; this.unknownVadOnly = this.unknownNnOnly = this.unknownBoth = 0
     this.invariantZeroSamples = this.protectedUnitySamples = 0
   }
+
+  /** Resume after a VAD queue overflow without touching the main SmartNet path. */
+  reconnectVad(): void {
+    this.vadIndex = -1
+    this.vadFailure = null
+    this.vadState = 'pending'
+    // Only the classifier is resynchronised. A broken model sequence must stay
+    // fail-open; do not resume attenuation on partial model evidence.
+    if (!this.failure?.startsWith('nn-')) this.failure = null
+    // Keep model-derived spans: the classifier is being resynchronised, not the
+    // model. They expire by source clock as usual.
+  }
+
+  /** VAD is an optional second opinion; losing it must not disable the gate. */
+  vadUnavailable(reason: string): void {
+    this.vadFailure ??= reason
+    this.vadState = 'unavailable'
+  }
+
+  get vadStatus(): SmartNetVadStatus { return this.vadState }
+  get vadFailureReason(): string | null { return this.vadFailure }
   fail(reason: string): void { this.failure ??= reason }
   get failed(): string | null { return this.failure }
   private add(start: number, end: number): void {
@@ -45,8 +79,10 @@ export class SmartNetPauseProtection {
   }
   observeVad(probability: number, sequence: number): boolean {
     if (!Number.isFinite(probability) || probability < 0 || probability > 1 || sequence !== this.vadIndex + 1) {
-      this.fail('vad-sequence'); return false
+      this.vadUnavailable('vad-sequence'); return false
     }
+    this.vadState = 'active'
+    this.vadFailure = null
     this.vadIndex = sequence
     if (probability >= this.vadThreshold) this.add(sequence * 1536, (sequence + 1) * 1536 + 15360)
     return true
@@ -57,13 +93,20 @@ export class SmartNetPauseProtection {
     }
     this.nnIndex = sequence
     const speech = probability >= .1
-    if (speech && this.previousSpeech) this.add((sequence - 1) * 480 - 512, sequence * 480 + 448 + 15360)
+    this.nnSpeechRun = speech ? this.nnSpeechRun + 1 : 0
+    if (speech && this.nnSpeechRun >= MIN_NN_SPEECH_FRAMES) {
+      this.add((sequence - (MIN_NN_SPEECH_FRAMES - 1)) * 480 - 512, sequence * 480 + 448 + 15360)
+    }
     this.previousSpeech = speech
     return true
   }
   ready(sample: number): boolean {
-    return !this.failure && sample < (this.vadIndex + 1) * 1536 - 240
-      && sample < this.nnReadyThrough()
+    if (this.failure) return false
+    if (sample >= this.nnReadyThrough()) return false
+    // While VAD is pending or active it is part of the decision. Once it is
+    // unavailable, the auxiliary SmartNet head is the only speech evidence.
+    if (this.vadState !== 'unavailable' && sample >= (this.vadIndex + 1) * 1536 - 240) return false
+    return true
   }
   private nnReadyThrough(): number {
     // Two adjacent positive NN frames are required to add a speech span.
@@ -140,6 +183,7 @@ export class SmartNetPauseProtection {
       unknownSamples: this.unknownSamples, fallbackSamples: this.fallbackSamples,
       vadThrough: (this.vadIndex + 1) * 1536, nnThrough: (this.nnIndex + 1) * 480,
       retainedSpans: this.spans.length, failure: this.failure,
+      vadState: this.vadState, vadFailure: this.vadFailure,
       ...(this.invariantDecisions ? {invariantZeroSamples: this.invariantZeroSamples,
         protectedUnitySamples: this.protectedUnitySamples} : {}),
       ...(this.traceDeadlines ? {deadlineTrace: {unknownVadOnly: this.unknownVadOnly,

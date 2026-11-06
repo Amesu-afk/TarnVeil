@@ -440,6 +440,11 @@ export class TarnMediaTransport {
   // с браузерным шумодавом и не попадёт в цикл «сломался → перезапуск».
   private smartnetRuntimeDisabled = false
   private deepRuntimeDisabled = false
+  // The pause gate can fail independently of the main SmartNet worker. Allow
+  // one transparent capture restart per call, then stay on the fail-open model
+  // output instead of looping microphone restarts. A VAD-only failure no
+  // longer reaches this path: the gate continues on the model head.
+  private pauseGateRestartAttempted = false
 
   private localVideoTracks = new Map<TarnMediaVideoSource, BrowserMediaTrack>()
   private remoteVideoTracks = new Map<string, {
@@ -738,6 +743,7 @@ export class TarnMediaTransport {
     // fallback вызывает restart с тем же режимом и сохраняет блокировку до конца звонка.
     if (audioProcessing.noiseSuppression !== 'smartnet' || previousNoiseMode !== 'smartnet') {
       this.smartnetRuntimeDisabled = false
+      this.pauseGateRestartAttempted = false
     }
     if (audioProcessing.noiseSuppression !== 'deep' || previousNoiseMode !== 'deep') {
       this.deepRuntimeDisabled = false
@@ -1320,8 +1326,19 @@ export class TarnMediaTransport {
     this.micDestination = capture.destination
     this.micOwnVoiceGate = capture.ownVoiceGate
     capture.denoiserStatsUnsubscribe = capture.denoiserOnStats?.(stats => {
-      if (!capture.fallbackDelay || !Number.isFinite(stats.playbackDelaySamples)) return
-      capture.fallbackDelay.delayTime.value = Math.max(0, Math.min(0.1, stats.playbackDelaySamples! / 48_000))
+      if (capture.fallbackDelay && Number.isFinite(stats.playbackDelaySamples)) {
+        capture.fallbackDelay.delayTime.value = Math.max(0, Math.min(0.1, stats.playbackDelaySamples! / 48_000))
+      }
+      // A VAD-only failure is already degraded to the SmartNet head by the
+      // worklet. Only a broken model decision reaches 'unavailable', which
+      // gets one transparent capture restart; repeated failures stay fail-open.
+      if (stats.pauseSuppression === 'unavailable' && !this.pauseGateRestartAttempted && !this.closedByClient) {
+        this.pauseGateRestartAttempted = true
+        queueMicrotask(() => {
+          if (this.closedByClient || this.microphoneCapture !== capture) return
+          void this.restartMicrophone(this.options.micId, this.options.audioProcessing).catch(() => {})
+        })
+      }
     }) ?? null
     capture.denoiserFailureUnsubscribe = capture.denoiserOnFailure?.(
       () => this.handleDenoiserRuntimeFailure(capture),

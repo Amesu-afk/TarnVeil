@@ -53,4 +53,40 @@ describe('Silero source-clock classification worker', () => {
     expect(port.postMessage.mock.calls[0][0].type).toBe('vad-failure')
     expect(mock.run).not.toHaveBeenCalled()
   })
+  it('resynchronises instead of dying when inference falls behind', async () => {
+    let finish!: (result: ReturnType<typeof valid>) => void
+    mock.run.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    for (let sequence = 0; sequence <= 17; sequence++) {
+      port.onmessage({ data: { type: 'vad-block', samples: new Float32Array(1536), sequence, generation: 0 } })
+    }
+    expect(port.postMessage).toHaveBeenCalledWith({ type: 'vad-reset', generation: 0 })
+    expect(port.postMessage.mock.calls.some(([message]) => message.type === 'vad-failure')).toBe(false)
+    expect(worker.postMessage).not.toHaveBeenCalledWith({ type: 'failure' })
+    expect(mock.run).toHaveBeenCalledOnce()
+
+    finish(valid())
+    await Promise.resolve()
+    // The worklet may still have an old-sequence block in flight; it must be
+    // ignored, not turned into a permanent VAD failure.
+    port.onmessage({ data: { type: 'vad-block', samples: new Float32Array(1536), sequence: 1, generation: 0 } })
+    expect(port.postMessage.mock.calls.some(([message]) => message.type === 'vad-failure')).toBe(false)
+    port.onmessage({ data: { type: 'vad-block', samples: new Float32Array(1536), sequence: 0, generation: 0 } })
+    await vi.waitFor(() => expect(port.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'vad-result', generation: 0, sequence: 0, probability: .75 }),
+    ))
+  })
+  it('answers liveness pings without running inference', async () => {
+    port.onmessage({ data: { type: 'ping', id: 7 } })
+    expect(worker.postMessage).toHaveBeenCalledWith({ type: 'pong', id: 7 })
+    worker.postMessage.mockClear()
+    await worker.onmessage({ data: { type: 'ping', id: 8 } })
+    expect(worker.postMessage).toHaveBeenCalledWith({ type: 'pong', id: 8 })
+    expect(mock.run).not.toHaveBeenCalled()
+  })
+  it('fails closed on a non-finite or out-of-range classifier result', async () => {
+    mock.run.mockResolvedValueOnce({ output: { data: new Float32Array([NaN]) }, stateN: { data: new Float32Array(256) } })
+    port.onmessage({ data: { type: 'vad-block', samples: new Float32Array(1536), sequence: 0, generation: 0 } })
+    await vi.waitFor(() => expect(port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'vad-failure' })))
+    expect(worker.postMessage).toHaveBeenCalledWith({ type: 'failure' })
+  })
 })

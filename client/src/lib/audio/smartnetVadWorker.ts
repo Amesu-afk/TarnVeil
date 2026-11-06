@@ -9,11 +9,14 @@ let port: MessagePort | null = null
 let state: Float32Array<ArrayBufferLike> = new Float32Array(256)
 let context = new Float32Array(64)
 let generation = 0, epoch = 0, next = 0
-let busy = false, failed = false
+let busy = false, failed = false, resyncing = false
 const queue: Block[] = []
+// About half a second of 32 ms classifier blocks. This absorbs GC and main
+// thread scheduling bursts before the worker has to resynchronise.
+const MAX_QUEUED_VAD_BLOCKS = 16
 
 function reset(value: number): void {
-  generation = value; epoch++; next = 0; failed = false
+  generation = value; epoch++; next = 0; failed = false; resyncing = false
   state = new Float32Array(256); context = new Float32Array(64); queue.length = 0
 }
 function fail(): void {
@@ -50,18 +53,42 @@ async function drain(): Promise<void> {
   } finally { busy = false }
 }
 function receive(event: MessageEvent): void {
-  const data = event.data as Partial<Block> & { type?: string }
+  const data = event.data as Partial<Block> & { type?: string; id?: number }
+  if (data?.type === 'ping') {
+    self.postMessage({ type: 'pong', id: data.id })
+    return
+  }
   if (data?.type === 'reset') {
     if (Number.isSafeInteger(data.generation) && data.generation! >= generation) reset(data.generation!)
     return
   }
   if (data?.type !== 'vad-block' || data.generation !== generation || failed) return
-  if (data.sequence !== next || !(data.samples instanceof Float32Array) || data.samples.length !== 1536
-    || !data.samples.every(Number.isFinite) || queue.length >= 4) { fail(); return }
+  if (!(data.samples instanceof Float32Array) || data.samples.length !== 1536
+    || !data.samples.every(Number.isFinite)) { fail(); return }
+  if (resyncing) {
+    // The worklet may have already queued a few blocks with the old sequence
+    // before it receives vad-reset. Ignore those until it starts at zero again.
+    if (data.sequence !== 0) return
+    resyncing = false
+  }
+  if (data.sequence !== next) { fail(); return }
+  if (queue.length >= MAX_QUEUED_VAD_BLOCKS) {
+    // Do not kill the classifier or the call for a scheduling burst. Drop the
+    // backlog and this block, reset the recurrent state, and ask the worklet to
+    // restart its VAD sequence at zero; the next live block becomes sequence 0.
+    reset(generation)
+    resyncing = true
+    port?.postMessage({ type: 'vad-reset', generation })
+    return
+  }
   next++; queue.push(data as Block); void drain()
 }
 self.onmessage = async (event: MessageEvent) => {
-  const data = event.data as { type?: string; modelUrl: string; ortBase: string; port?: MessagePort }
+  const data = event.data as { type?: string; modelUrl: string; ortBase: string; port?: MessagePort; id?: number }
+  if (data?.type === 'ping') {
+    self.postMessage({ type: 'pong', id: data.id })
+    return
+  }
   try {
     if (data?.type === 'init') {
       ort.env.wasm.wasmPaths = data.ortBase; ort.env.wasm.numThreads = 1; ort.env.logLevel = 'error'

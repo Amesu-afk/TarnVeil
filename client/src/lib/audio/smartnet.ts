@@ -219,7 +219,8 @@ function runtimeOrigin(): string {
 export interface SmartNetStats {
   model?: string
   pauseSuppression?: SmartNetPauseState
-  pauseGate?: { unknownSamples?: number; attenuatedSamples?: number; failure?: string | null }
+  vad?: SmartNetPauseState
+  pauseGate?: { unknownSamples?: number; attenuatedSamples?: number; failure?: string | null; vadState?: string; vadFailure?: string | null }
   runtime?: 'wasm' | 'native-cpu'
   underruns?: number
   queueBlocks?: number
@@ -383,7 +384,13 @@ export async function createSmartNetNode(ctx: BaseAudioContext, options: SmartNe
     activeWorker.addEventListener('error', onWorkerError)
 
     const statsListeners = new Set<(stats: SmartNetStats) => void>()
-    const stats: SmartNetStats = { model: SMARTNET_MODEL, ...(initialRuntime ? { runtime: initialRuntime } : {}) }
+    const stats: SmartNetStats = {
+      model: SMARTNET_MODEL,
+      ...(initialRuntime ? { runtime: initialRuntime } : {}),
+      // The gate starts on the SmartNet auxiliary head alone. Silero is an
+      // optional second opinion that connects in the background.
+      ...(options.pauseSuppression ? { pauseSuppression: 'active' as const, vad: 'initializing' as const } : {}),
+    }
     const notifyStats = (patch: SmartNetStats) => {
       Object.assign(stats, patch)
       if (import.meta.env.DEV) {
@@ -427,7 +434,10 @@ export async function createSmartNetNode(ctx: BaseAudioContext, options: SmartNe
         processedSamples: data.processedSamples, underrunSamples: data.underrunSamples,
         bypassSamples: data.bypassSamples, sourceOriginFrame: data.sourceOriginFrame,
         ...(data.pauseGate ? { pauseGate: data.pauseGate,
-          ...(data.pauseGate.failure ? { pauseSuppression: 'unavailable' as const } : {}) } : {}) })
+          // A VAD-only failure no longer sets pauseGate.failure: the gate keeps
+          // working on the model head. Only a broken model decision disables it.
+          ...(data.pauseGate.failure ? { pauseSuppression: 'unavailable' as const }
+            : stats.pauseSuppression === 'unavailable' ? { pauseSuppression: 'active' as const } : {}) } : {}) })
     }
     activeWorker.onmessage = (event: MessageEvent) => {
       const data = event.data as { type?: string; reason?: unknown; p50?: number; p95?: number; p99?: number; max?: number }
@@ -457,9 +467,18 @@ export async function createSmartNetNode(ctx: BaseAudioContext, options: SmartNe
       return null
     }
 
-    const pauseWorker = options.pauseSuppression
-      ? await connectSmartNetPauseWorker(node, runtimeOrigin(), state => notifyStats({ pauseSuppression: state }))
-      : null
+    let pauseWorker: { dispose(): void } | null = null
+    if (options.pauseSuppression) {
+      // Optional classifier: never delay microphone capture or the main model.
+      // The worklet starts on the SmartNet head and switches to VAD+head when
+      // this background connection succeeds.
+      void connectSmartNetPauseWorker(node, runtimeOrigin(), state => notifyStats({ vad: state }))
+        .then(worker => {
+          pauseWorker = worker
+          if (disposed) worker.dispose()
+        })
+        .catch(() => {})
+    }
     return {
       node,
       bypass: () => {

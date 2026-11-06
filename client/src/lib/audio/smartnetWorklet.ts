@@ -91,16 +91,23 @@ class SmartNetProcessor extends AudioWorkletProcessor {
       }
       if (data?.type === 'vad-connect' && data.port && this.pause) {
         this.vadPort?.close(); this.vadPort = data.port
+        this.pause.reconnectVad()
+        this.vadFill = 0; this.vadSequence = 0
+        if (this.generation !== 0) this.vadPort.postMessage({ type: 'reset', generation: this.generation })
         this.vadPort.onmessage = event => {
           const message = event.data
           if (message?.generation !== this.generation) return
           if (message.type === 'vad-result') this.pause?.observeVad(message.probability, message.sequence)
-          else if (message.type === 'vad-failure') this.pause?.fail('vad-failure')
+          else if (message.type === 'vad-reset') {
+            this.pause?.reconnectVad()
+            this.vadFill = 0
+            this.vadSequence = 0
+          } else if (message.type === 'vad-failure') this.pause?.vadUnavailable('vad-failure')
         }
         this.vadPort.start()
         this.port.postMessage({ type: 'vad-channel-ready' })
-      } else if (data?.type === 'PAUSE_DISABLE') {
-        this.pause?.fail('vad-unavailable')
+      } else if (data?.type === 'VAD_DISABLE' || data?.type === 'PAUSE_DISABLE') {
+        this.pause?.vadUnavailable('vad-unavailable')
       } else if (data?.type === 'connect' && data.port) {
         this.audioPort?.close()
         this.audioPort = data.port
@@ -198,7 +205,7 @@ class SmartNetProcessor extends AudioWorkletProcessor {
     // AudioContext sample position of source sample zero, renewed after RESET.
     if (this.sourceOriginFrame === null) this.sourceOriginFrame = typeof currentFrame === 'number' ? currentFrame : 0
     this.playout.appendInput(this.mono)
-    if (this.vadPort && this.pause && !this.pause.failed && !this.bypass) {
+    if (this.vadPort && this.pause && !this.pause.failed && this.pause.vadStatus !== 'unavailable' && !this.bypass) {
       for (let i = 0; i < this.mono.length; i++) {
         this.vadPending[this.vadFill++] = this.mono[i]
         if (this.vadFill === 1536) {

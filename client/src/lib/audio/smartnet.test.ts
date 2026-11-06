@@ -38,6 +38,30 @@ describe('SmartNet runtime liveness and cleanup', () => {
     expect(SMARTNET_MODEL).toBe('smartnet-v54-clicks-v1')
     expect(smartNetOptionsForAudioProcessing({ noiseSuppression: 'smartnet' })).toEqual({ quietProtection: 'protect12-bounded-v1', pauseSuppression: true })
   })
+  it('does not block node creation on the optional VAD worker', async () => {
+    const { createSmartNetNode } = await import('./smartnet')
+    const smart = await createSmartNetNode(context() as unknown as BaseAudioContext, { pauseSuppression: true })
+    expect(smart).not.toBeNull()
+    const stats = vi.fn()
+    smart!.onStats(stats)
+    expect(stats).toHaveBeenCalledWith(expect.objectContaining({
+      pauseSuppression: 'active', vad: 'initializing',
+    }))
+    smart!.dispose()
+  })
+  it('keeps the pause gate active when only VAD is unavailable', async () => {
+    const { createSmartNetNode } = await import('./smartnet')
+    const smart = await createSmartNetNode(context() as unknown as BaseAudioContext, { pauseSuppression: true })
+    const stats = vi.fn(); smart!.onStats(stats)
+    const node = smart!.node as unknown as TestNode
+    node.port.onmessage!({ data: { type: 'stats', pauseGate: { failure: null, vadState: 'unavailable', vadFailure: 'vad-timeout' } } })
+    expect(stats).toHaveBeenLastCalledWith(expect.objectContaining({ pauseSuppression: 'active' }))
+    node.port.onmessage!({ data: { type: 'stats', pauseGate: { failure: 'nn-sequence' } } })
+    expect(stats).toHaveBeenLastCalledWith(expect.objectContaining({ pauseSuppression: 'unavailable' }))
+    node.port.onmessage!({ data: { type: 'stats', pauseGate: { failure: null } } })
+    expect(stats).toHaveBeenLastCalledWith(expect.objectContaining({ pauseSuppression: 'active' }))
+    smart!.dispose()
+  })
   it('does not reuse a parking Worker before its old audio channel is closed', async () => {
     const postMessage = TestWorker.prototype.postMessage
     vi.spyOn(TestWorker.prototype, 'postMessage').mockImplementation(function (this: TestWorker, data) {
