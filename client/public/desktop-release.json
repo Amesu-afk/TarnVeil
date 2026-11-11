@@ -2,11 +2,11 @@
   "version": "4.0.3",
   "publishedAt": "2026-11-11",
   "downloadUrl": "https://tarnveil.ru/download/tarnveil-setup.exe",
-  "sha256": "8f6aea625fad0b0a00701b13f575470bd245d5aeeb5f85cc38843c1a031438ab",
+  "sha256": "8336c8bd62e7db814b2a5eeb54eb86a57df938ce8da153019c4f8e075ef8460d",
   "portable": {
     "downloadUrl": "https://tarnveil.ru/download/tarnveil-portable.exe",
-    "sha256": "548cca2cb87ce1b070e9755e8e8727dda7f5d22798d845d19d741848b9754cc2",
-    "size": 142311094
+    "sha256": "704974f051711f82403a49043faafd4ad25f4fa2df5079d07b924bf584bec21d",
+    "size": 173718726
   },
   "notes": [
     "Обрыв связи больше не выбрасывает из голосового канала: место в комнате держится до 30 секунд, а клиент переподключается автоматически.",
@@ -17,9 +17,9 @@
   ],
   "tauri": {
     "downloadUrl": "https://tarnveil.ru/download/tarnveil-tauri-setup.exe",
-    "sha256": "4afb51334306b377c9dc2e43a7d4deed6b9851078c8ebfa3140ad496fce162bd",
-    "size": 45328035
+    "sha256": "ed05235a50327dc405a8174e0c81cbc5a66bc5f09af9fd28be62997a1b2d3c47",
+    "size": 76764387
   },
-  "size": 142617412,
+  "size": 174025046,
   "updateSource": "Amesu-afk/TarnVeil"
 }
