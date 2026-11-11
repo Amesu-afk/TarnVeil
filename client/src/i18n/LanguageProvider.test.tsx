@@ -40,11 +40,15 @@ function PortalFixture() {
 describe('LanguageProvider', () => {
   beforeEach(() => {
     localStorage.clear()
+    delete document.documentElement.dataset.publicLanguage
+    history.replaceState(null, "", "/")
     setBrowserLanguages('ru-RU', 'ru')
     document.title = 'TarnVeil — мессенджер и сообщества'
   })
   afterEach(() => {
     cleanup()
+    delete document.documentElement.dataset.publicLanguage
+    history.replaceState(null, "", "/")
     document.getElementById('root')?.remove()
   })
 
@@ -112,6 +116,30 @@ describe('LanguageProvider', () => {
     render(<Fixture />)
     await waitFor(() => expect(screen.getAllByText('Главная').length).toBeGreaterThan(0))
     expect(document.documentElement.lang).toBe('ru')
+  })
+
+  it('keeps the Russian public landing stable on an English browser', async () => {
+    setBrowserLanguages('en-US')
+    document.documentElement.dataset.publicLanguage = 'ru'
+    render(<Fixture />)
+    await waitFor(() => expect(document.documentElement.lang).toBe('ru'))
+    expect(screen.getAllByText('Главная').length).toBeGreaterThan(0)
+  })
+
+  it('honors an English landing link before the saved language', async () => {
+    document.documentElement.dataset.publicLanguage = 'ru'
+    localStorage.setItem('tarnveil-language', 'ru')
+    history.replaceState(null, '', '/?lang=en&source=en-home')
+    render(<Fixture />)
+    await waitFor(() => expect(screen.getByText('Home')).toBeTruthy())
+  })
+
+  it('preserves browser language detection in an authenticated app', async () => {
+    setBrowserLanguages('en-US')
+    document.documentElement.dataset.publicLanguage = 'ru'
+    localStorage.setItem('token', 'test-session')
+    render(<Fixture />)
+    await waitFor(() => expect(screen.getByText('Home')).toBeTruthy())
   })
 
   it('points at the language-matched copy of the privacy policy', () => {

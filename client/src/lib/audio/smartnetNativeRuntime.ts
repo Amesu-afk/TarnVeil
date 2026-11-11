@@ -4,8 +4,9 @@ export type NativeSmartNetEndpoint = { transport: 'port'; port: MessagePort } | 
 export type SmartNetRuntimeSession = Pick<ort.InferenceSession, 'inputNames' | 'inputMetadata' | 'run' | 'release'> & { runtimeKind?: 'wasm' | 'native-cpu' }
 const MAX_PACKET = 16 * 1024
 const models = new Map([
-  ['smartnet-v54-psa', { number: 0, hidden: 512, sha: '37009b8639e3e1eb65d065b4b93e4053bf59485e8baed4e5afe50b4b8cdff5ce' }],
-  ['smartnet-v5-candidate', { number: 1, hidden: 513, sha: 'ddbd499da622d7017316407e7ab9fad310777b0338e7910c70ea3bfaa54b5b44' }],
+  ['smartnet-v54-psa', { number: 0, hidden: 512, auxiliary: false, sha: '37009b8639e3e1eb65d065b4b93e4053bf59485e8baed4e5afe50b4b8cdff5ce' }],
+  ['smartnet-v5-candidate', { number: 1, hidden: 513, auxiliary: false, sha: 'ddbd499da622d7017316407e7ab9fad310777b0338e7910c70ea3bfaa54b5b44' }],
+  ['smartnet-v54-clicks-v1', { number: 2, hidden: 512, auxiliary: true, sha: '622fcdf43682d3d6a2562360e76a85888e350d391112750ec8a16a9aaeb71d13' }],
 ])
 
 export class NativeSmartNetTransport {
@@ -68,7 +69,7 @@ class NativeSession implements SmartNetRuntimeSession {
   private readonly values: Float32Array<ArrayBuffer>
   private running = false
   private released = false
-  constructor(private readonly transport: NativeSmartNetTransport, private readonly sessionId: number, private readonly hidden: number) {
+  constructor(private readonly transport: NativeSmartNetTransport, private readonly sessionId: number, private readonly hidden: number, private readonly auxiliary: boolean) {
     this.inputMetadata = [ [1,1,513,2], [1,1,2,257,2], [1,1,hidden], [1,513] ].map(shape => ({ name: '', isTensor: true, type: 'float32', shape }))
     this.packet = new Uint8Array(16 + 4 * (2054 + hidden + 513))
     new DataView(this.packet.buffer).setUint32(12, sessionId, true)
@@ -85,11 +86,13 @@ class NativeSession implements SmartNetRuntimeSession {
     this.running = true
     try {
       const { bytes } = await this.transport.request(2, this.packet.subarray(12), this.packet)
-      if (bytes.byteLength !== 4 * (1028 + this.hidden + 513)) throw Error('Invalid native output size')
+      if (bytes.byteLength !== 4 * (1028 + this.hidden + 513 + (this.auxiliary ? 3 : 0))) throw Error('Invalid native output size')
       const values = new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4)
       if (values.some(x => !Number.isFinite(x))) throw Error('Invalid native output value')
       const h = 1028 + this.hidden
-      return { enhanced: new ort.Tensor('float32', values.subarray(0,1028), [1,1,2,257,2]), hidden_out: new ort.Tensor('float32', values.subarray(1028,h), [1,1,this.hidden]), log_magnitude_out: new ort.Tensor('float32', values.subarray(h), [1,513]) }
+      const p = h + 513
+      return { enhanced: new ort.Tensor('float32', values.subarray(0,1028), [1,1,2,257,2]), hidden_out: new ort.Tensor('float32', values.subarray(1028,h), [1,1,this.hidden]), log_magnitude_out: new ort.Tensor('float32', values.subarray(h,p), [1,513]),
+        ...(this.auxiliary ? { auxiliary_logits: new ort.Tensor('float32', values.subarray(p), [1,1,3]) } : {}) }
     } finally { this.running = false }
   }
   async release(): Promise<void> {
@@ -108,6 +111,7 @@ export async function createNativeSmartNetSession(transport: NativeSmartNetTrans
   const body = new Uint8Array(4); new DataView(body.buffer).setUint32(0,model.number,true)
   const { id, bytes } = await transport.request(1,body)
   const info = JSON.parse(new TextDecoder().decode(bytes))
-  if (info.sessionId !== id || info.modelSha256 !== model.sha || info.hiddenSize !== model.hidden || info.provider !== 'CPUExecutionProvider') { transport.close(); throw Error('Native model identity mismatch') }
-  return new NativeSession(transport,id,model.hidden)
+  if (info.sessionId !== id || info.modelSha256 !== model.sha || info.hiddenSize !== model.hidden || info.provider !== 'CPUExecutionProvider'
+    || (model.auxiliary && info.auxiliaryOutputs !== 3)) { transport.close(); throw Error('Native model identity mismatch') }
+  return new NativeSession(transport,id,model.hidden,model.auxiliary)
 }

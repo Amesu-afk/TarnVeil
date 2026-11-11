@@ -6,6 +6,7 @@ import { isVideoCircle } from '../lib/videoCircle'
 import { Icon } from './ui/Icon'
 import { fileUrl } from '../lib/net/api'
 import { decryptFile } from '../lib/crypto/e2ee'
+import { downloadFile } from '../lib/download'
 
 // Рендер вложения личного сообщения. Если у сообщения есть fileKey — файл зашифрован
 // (см. lib/e2ee encryptFile): вместо прямой ссылки на сервер сами качаем шифротекст,
@@ -52,6 +53,7 @@ export default function DmAttachmentView({
   if (fileKey && !blobUrl) return <span className="ms-attach-load">Расшифровка…</span>
 
   const displayUrl = fileKey ? blobUrl! : fileUrl(url)
+  const fileName = name.trim() || 'файл'
   if (mimeType.startsWith('image')) {
     return <ChatImage src={displayUrl} alt={name || 'Изображение'} />
   }
@@ -63,8 +65,24 @@ export default function DmAttachmentView({
     return <video className="ms-video" src={displayUrl} controls playsInline preload="metadata" />
   }
   return (
-    <a className="ms-file" href={displayUrl} target="_blank" rel="noreferrer">
-      <Icon name="link" size={16} /> {name || 'файл'}
+    <a
+      className="ms-file"
+      href={displayUrl}
+      download={fileName}
+      target="_blank"
+      rel="noreferrer"
+      title={`Скачать ${fileName}`}
+      // Скачиваем сами: ссылка на чужой origin (dev-клиент и файлы на разных портах)
+      // потеряла бы имя файла, а blob-ссылка расшифрованного вложения открылась бы
+      // вкладкой вместо загрузки.
+      onClick={(event) => {
+        event.preventDefault()
+        event.stopPropagation()
+        void downloadFile(displayUrl, fileName)
+      }}
+      onMouseUp={(event) => event.stopPropagation()}
+    >
+      <Icon name="download" size={16} /> {fileName}
     </a>
   )
 }

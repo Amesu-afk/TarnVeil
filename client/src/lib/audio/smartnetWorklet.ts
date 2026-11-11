@@ -65,12 +65,26 @@ class SmartNetProcessor extends AudioWorkletProcessor {
   private vadFill = 0
   private vadSequence = 0
 
-  constructor(options?: { processorOptions?: { pauseSuppression?: boolean } }) {
+  constructor(options?: { processorOptions?: {
+    pauseSuppression?: boolean
+    pauseFloorDb?: number
+    pauseLowShelfDb?: number
+    pauseLowShelfHz?: number
+    pauseAfterFrames?: number
+  } }) {
     super()
-    const enabled = options?.processorOptions?.pauseSuppression === true
+    const pauseOptions = options?.processorOptions
+    const enabled = pauseOptions?.pauseSuppression === true
     // Same49ms frozen source-clock budget: old playout plus10ms classifier reserve.
     this.playout = new SmartNetPlayout(samples => this.recycle(samples), enabled ? 480 : 0)
-    this.pause = enabled ? new SmartNetPauseProtection(.5, false, true, true) : null
+    // Deep attenuation is opt-in: passing an empty object would silently enable
+    // the aggressive defaults, so only an explicit field creates the profile.
+    const deep = enabled && (pauseOptions?.pauseFloorDb !== undefined
+      || pauseOptions?.pauseLowShelfDb !== undefined)
+      ? { floorDb: pauseOptions.pauseFloorDb, afterFrames: pauseOptions.pauseAfterFrames,
+        lowShelfDb: pauseOptions.pauseLowShelfDb, lowShelfHz: pauseOptions.pauseLowShelfHz }
+      : undefined
+    this.pause = enabled ? new SmartNetPauseProtection(.5, false, true, true, deep) : null
     this.port.onmessage = (event: MessageEvent) => {
       const data = event.data as { type?: string; port?: MessagePort; reason?: RuntimeFailureReason;
         id?: string; maxBlocks?: number }

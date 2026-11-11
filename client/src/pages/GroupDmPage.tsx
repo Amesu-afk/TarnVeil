@@ -26,6 +26,7 @@ import { downscaleImage } from '../lib/image'
 import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENT_MB, MAX_IMAGE_UPLOAD_BYTES, imageTooLargeMessage } from '../lib/uploadLimits'
 import { formatDayLabel, formatSize, formatTime, isGifOnly, isStickerOnly, isEmojiOnly, renderContent } from '../lib/format'
 import { copyText, cx } from '../lib/ui'
+import { downloadFile } from '../lib/download'
 import {
   applyGroupMessageUpdate,
   applyGroupReactionUpdate,
@@ -84,7 +85,7 @@ export default function GroupDmPage() {
   const [editingBusy, setEditingBusy] = useState(false)
   const [editError, setEditError] = useState('')
   const [menuFor, setMenuFor] = useState<{ msg: GroupDmMessage; x: number; y: number } | null>(null)
-  const [copyAction, setCopyAction] = useState<{ messageId: string; text: string; label: string; copied: boolean } | null>(null)
+  const [copyAction, setCopyAction] = useState<{ messageId: string; text: string; label: string } | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const draftBeforeEditRef = useRef('')
@@ -422,14 +423,15 @@ export default function GroupDmPage() {
       messageId: message.id,
       text: link.href,
       label: 'Копировать ссылку',
-      copied: false,
     })
   }
 
   async function runCopyAction() {
-    if (!copyAction) return
-    const copied = await copyText(copyAction.text)
-    setCopyAction((current) => current ? { ...current, copied } : current)
+    const action = copyAction
+    if (!action) return
+    await copyText(action.text)
+    // Скопировали — подсказку сразу убираем: это разовое действие, а не режим.
+    setCopyAction((current) => (current && current.messageId === action.messageId && current.text === action.text ? null : current))
   }
 
   function openSideMenu(event: MouseEvent<HTMLButtonElement>, message: GroupDmMessage) {
@@ -653,6 +655,17 @@ export default function GroupDmPage() {
     const own = message.senderId === user.id
     const image = message.attachmentUrl && (message.attachmentType || '').startsWith('image')
     const audio = message.attachmentUrl && (message.attachmentType || '').startsWith('audio')
+    // Время и состояние отправки. Без реакций стоят прямо в строке текста; когда реакции
+    // есть — переезжают в подвал пузыря, чтобы реакции и время делили одну строку.
+    const meta = (
+      <>
+        <span className="gdm-time">{formatTime(message.createdAt)}</span>
+        {own && message.delivery === 'sending' && <Icon name="clock" size={12} />}
+        {own && message.delivery === 'error' && <Icon name="retry" size={12} />}
+      </>
+    )
+    // Реакции — внутри пузыря, а не отдельной пилюлей под ним.
+    const reactions = !message.deletedAt && message.reactions?.length ? message.reactions : undefined
     items.push(
       <div className={cx('gdm-row', own && 'own', message.pinned && 'pinned')} key={message.id} data-group-mid={message.id}>
         {!own && <ProfileAvatar user={message.sender} size={32} online={online.has(message.senderId)} />}
@@ -664,11 +677,11 @@ export default function GroupDmPage() {
           {copyAction?.messageId === message.id && (
             <button
               type="button"
-              className={cx('ms-copy-action', copyAction.copied && 'copied')}
+              className="ms-copy-action"
               onClick={() => void runCopyAction()}
             >
-              <Icon name={copyAction.copied ? 'check' : 'copy'} size={14} />
-              {copyAction.copied ? 'Скопировано' : copyAction.label}
+              <Icon name="copy" size={14} />
+              {copyAction.label}
             </button>
           )}
           <div
@@ -713,24 +726,39 @@ export default function GroupDmPage() {
                 ) : audio ? (
                   <VoiceMessage src={fileUrl(message.attachmentUrl)} />
                 ) : (
-                  <a className="ms-file" href={fileUrl(message.attachmentUrl)} target="_blank" rel="noreferrer">
-                    <Icon name="link" size={15} /> {message.attachmentName || 'файл'}
+                  <a
+                    className="ms-file"
+                    href={fileUrl(message.attachmentUrl)}
+                    download={message.attachmentName || 'файл'}
+                    target="_blank"
+                    rel="noreferrer"
+                    title={`Скачать ${message.attachmentName || 'файл'}`}
+                    onClick={(event) => {
+                      event.preventDefault()
+                      event.stopPropagation()
+                      void downloadFile(fileUrl(message.attachmentUrl!), message.attachmentName || 'файл')
+                    }}
+                    onMouseUp={(event) => event.stopPropagation()}
+                  >
+                    <Icon name="download" size={15} /> {message.attachmentName || 'файл'}
                   </a>
                 ))}
               </>
             )}
             {message.editedAt && !message.deletedAt && <span className="ms-edited">изменено</span>}
             {message.pinned && !message.deletedAt && <span className="gdm-pinned" title="Закреплено"><Icon name="pin" size={11} /></span>}
-            <span className="gdm-time">{formatTime(message.createdAt)}</span>
-            {own && message.delivery === 'sending' && <Icon name="clock" size={12} />}
-            {own && message.delivery === 'error' && <Icon name="retry" size={12} />}
+            {reactions ? (
+              <div className="gdm-bubble-foot">
+                <MessageReactions
+                  reactions={reactions}
+                  onToggle={(emoji) => void toggleGroupReaction(message, emoji)}
+                />
+                {meta}
+              </div>
+            ) : (
+              meta
+            )}
           </div>
-          {!message.deletedAt && (
-            <MessageReactions
-              reactions={message.reactions}
-              onToggle={(emoji) => void toggleGroupReaction(message, emoji)}
-            />
-          )}
         </div>
         {!own && !message.deletedAt && message.delivery !== 'sending' && message.delivery !== 'error' && (
           <button type="button" className="ms-message-more" aria-label="Действия сообщения" onClick={(event) => openSideMenu(event, message)}>⋯</button>

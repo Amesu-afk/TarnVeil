@@ -109,7 +109,7 @@ export default function DmPage() {
   const [replyTo, setReplyTo] = useState<DMMessage | null>(null)
   // Контекстное меню сообщения (действия по клику/правой кнопке/тапу) — позиция у курсора
   const [menuFor, setMenuFor] = useState<{ msg: DMMessage; x: number; y: number } | null>(null)
-  const [copyAction, setCopyAction] = useState<{ messageId: string; text: string; label: string; copied: boolean } | null>(null)
+  const [copyAction, setCopyAction] = useState<{ messageId: string; text: string; label: string } | null>(null)
   const [editingMessage, setEditingMessage] = useState<DMMessage | null>(null)
   const [editingBusy, setEditingBusy] = useState(false)
   const [editError, setEditError] = useState('')
@@ -798,14 +798,16 @@ export default function DmPage() {
       messageId: m.id,
       text: link.href,
       label: 'Копировать ссылку',
-      copied: false,
     })
   }
 
   async function runCopyAction() {
-    if (!copyAction) return
-    const copied = await copyText(copyAction.text)
-    setCopyAction((current) => current ? { ...current, copied } : current)
+    const action = copyAction
+    if (!action) return
+    await copyText(action.text)
+    // Подсказка «Копировать ссылку» — не режим, а одноразовое действие: скопировали
+    // и убрали, иначе она висела над сообщением и мешала читать переписку.
+    setCopyAction((current) => (current && current.messageId === action.messageId && current.text === action.text ? null : current))
   }
 
   function canOpenMessageMenu(e: MouseEvent<HTMLDivElement>, m: DMMessage) {
@@ -1937,6 +1939,53 @@ export default function DmPage() {
       continue
     }
 
+    // Время и состояние доставки — в одной коробке. Обычно она «прозрачная»
+    // (display: contents), и оба значка ведут себя как раньше; а там, где подпись
+    // кладётся плашкой поверх снимка, коробка становится самой плашкой — тогда
+    // время и галочка стоят в строке и наложиться друг на друга не могут.
+    const meta = (
+      <span className="ms-meta">
+        <span
+          className="ms-time ms-time-select"
+          title="Выбрать сообщение"
+          onClick={(e) => {
+            e.stopPropagation()
+            if (!isDeleting) toggleSelect(m.id)
+          }}
+        >
+          {formatTime(m.createdAt)}
+        </span>
+        {own &&
+          (m.delivery === 'error' ? (
+            <button
+              type="button"
+              className="ms-delivery error"
+              title="Не отправлено — нажмите, чтобы повторить"
+              aria-label="Повторить отправку"
+              onClick={() => retryMessage(m)}
+            >
+              <Icon name="retry" size={12} />
+            </button>
+          ) : m.delivery === 'sending' ? (
+            <span className="ms-delivery sending" title="Отправляется">
+              <Icon name="clock" size={13} />
+            </span>
+          ) : m.delivery === 'read' ? (
+            <span className="ms-delivery read" title="Прочитано">
+              <Icon name="check-double" size={15} />
+            </span>
+          ) : (
+            <span className="ms-delivery" title="Доставлено">
+              <Icon name="check" size={14} />
+            </span>
+          ))}
+      </span>
+    )
+    // Реакции живут ВНУТРИ пузыря: под текстом, слева, а время уходит вправо от них.
+    // Отдельной пилюлей под пузырём они читались как ещё одно сообщение — и визуально
+    // отрывались от того, на что поставлены.
+    const reactions = !isDeleted && m.reactions?.length ? m.reactions : undefined
+
     items.push(
       <div
         className={cx(
@@ -1999,11 +2048,11 @@ export default function DmPage() {
           {copyAction?.messageId === m.id && (
             <button
               type="button"
-              className={cx('ms-copy-action', copyAction.copied && 'copied')}
+              className="ms-copy-action"
               onClick={() => void runCopyAction()}
             >
-              <Icon name={copyAction.copied ? 'check' : 'copy'} size={14} />
-              {copyAction.copied ? 'Скопировано' : copyAction.label}
+              <Icon name="copy" size={14} />
+              {copyAction.label}
             </button>
           )}
           <div className="ms-bubble-stage">
@@ -2068,55 +2117,19 @@ export default function DmPage() {
             </>
           )}
           {m.editedAt && !isDeleted && <span className="ms-edited">изменено</span>}
-          {/* Время и состояние доставки — в одной коробке. Обычно она «прозрачная»
-              (display: contents), и оба значка ведут себя как раньше; а там, где подпись
-              кладётся плашкой поверх снимка, коробка становится самой плашкой — тогда
-              время и галочка стоят в строке и наложиться друг на друга не могут. */}
-          <span className="ms-meta">
-          <span
-            className="ms-time ms-time-select"
-            title="Выбрать сообщение"
-            onClick={(e) => {
-              e.stopPropagation()
-              if (!isDeleting) toggleSelect(m.id)
-            }}
-          >
-            {formatTime(m.createdAt)}
-          </span>
-            {own && (
-              m.delivery === 'error' ? (
-                <button
-                  type="button"
-                  className="ms-delivery error"
-                  title="Не отправлено — нажмите, чтобы повторить"
-                  aria-label="Повторить отправку"
-                  onClick={() => retryMessage(m)}
-                >
-                  <Icon name="retry" size={12} />
-                </button>
-              ) : m.delivery === 'sending' ? (
-                <span className="ms-delivery sending" title="Отправляется">
-                  <Icon name="clock" size={13} />
-                </span>
-              ) : m.delivery === 'read' ? (
-                <span className="ms-delivery read" title="Прочитано">
-                  <Icon name="check-double" size={15} />
-                </span>
-              ) : (
-                <span className="ms-delivery" title="Доставлено">
-                  <Icon name="check" size={14} />
-                </span>
-              )
-            )}
-          </span>
+          {reactions ? (
+            <div className="ms-bubble-foot">
+              <MessageReactions reactions={reactions} onToggle={(emoji) => void toggleDmReaction(m, emoji)} />
+              {meta}
+            </div>
+          ) : (
+            meta
+          )}
             </div>
             {/* При удалении сам пузырь дробится на кусочки-клоны и разлетается — их строит
                 playMessageDeletionAnimation в JS (оверлей поверх пузыря). Декоративных
                 частиц в разметке нет. */}
           </div>
-          {!isDeleted && (
-            <MessageReactions reactions={m.reactions} onToggle={(emoji) => void toggleDmReaction(m, emoji)} />
-          )}
         </div>
         {!own && !isDeleted && m.delivery !== 'sending' && m.delivery !== 'error' && (
           <button type="button" className="ms-message-more" aria-label="Действия сообщения" onClick={(event) => openMessageMenuFromButton(event, m)}>⋯</button>

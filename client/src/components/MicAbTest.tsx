@@ -5,10 +5,6 @@ import {
   type MicAbMode,
   type PreparedMicAb,
 } from '../lib/audio/micAbRecorder'
-import {
-  clickSuppressionV2ModeFromStorage,
-  setClickSuppressionV2Mode,
-} from '../lib/audio/clickSuppressor'
 
 const RECORDING_SECONDS = 15
 
@@ -29,7 +25,7 @@ type Phase = 'idle' | 'starting' | 'recording' | 'processing'
 type Choice = 'A' | 'B' | 'same'
 
 function modeLabel(mode: MicAbMode): string {
-  return mode === 'quiet-only' ? 'новый quiet-only' : 'текущий full'
+  return mode === 'guarded' ? 'с защитой тихой речи/пауз' : 'без защиты'
 }
 
 function gainDb(gain: number): string {
@@ -44,8 +40,6 @@ export default function MicAbTest({ deviceId, disabled, disabledReason }: Props)
   const [result, setResult] = useState<PlaybackResult | null>(null)
   const [choice, setChoice] = useState<Choice | null>(null)
   const [revealed, setRevealed] = useState(false)
-  const [activeMode, setActiveMode] = useState<MicAbMode>(() => clickSuppressionV2ModeFromStorage())
-  const [applyMessage, setApplyMessage] = useState('')
   const sessionRef = useRef<MicAbRecorder | null>(null)
   const finishingRef = useRef(false)
   const stopTimerRef = useRef<number | null>(null)
@@ -81,7 +75,6 @@ export default function MicAbTest({ deviceId, disabled, disabledReason }: Props)
       }
       setChoice(null)
       setRevealed(false)
-      setApplyMessage('')
       setResult(next)
       setPhase('idle')
     } catch (caught) {
@@ -98,7 +91,6 @@ export default function MicAbTest({ deviceId, disabled, disabledReason }: Props)
     setResult(null)
     setChoice(null)
     setRevealed(false)
-    setApplyMessage('')
     setPhase('starting')
     try {
       const session = await MicAbRecorder.start(deviceId)
@@ -135,15 +127,6 @@ export default function MicAbTest({ deviceId, disabled, disabledReason }: Props)
     setRevealed(true)
   }
 
-  const applyMode = (mode: MicAbMode) => {
-    if (!setClickSuppressionV2Mode(mode)) {
-      setApplyMessage('Не удалось сохранить режим в этом браузере.')
-      return
-    }
-    setActiveMode(mode)
-    setApplyMessage(`Режим ${modeLabel(mode)} включится в следующем тесте или звонке.`)
-  }
-
   useEffect(() => {
     return () => {
       clearTimers()
@@ -167,8 +150,8 @@ export default function MicAbTest({ deviceId, disabled, disabledReason }: Props)
     <div className="mic-test-diagnostics mic-ab-capture">
       <div className="mic-ab-head">
         <div>
-          <strong>Слепой A/B: full против quiet-only</strong>
-          <span>Один сырой вход, две параллельные ветки production v33</span>
+          <strong>Слепой A/B: с защитой и без</strong>
+          <span>Одна модель SmartNet, две ветки: с защитой тихой речи/пауз и без неё</span>
         </div>
         {phase === 'recording' && <strong className="mic-ab-countdown">{secondsLeft} с</strong>}
       </div>
@@ -178,10 +161,11 @@ export default function MicAbTest({ deviceId, disabled, disabledReason }: Props)
           <li>Сначала говорите чисто без щелчков.</li>
           <li>Продолжая говорить, кликайте мышью и печатайте.</li>
           <li>В конце замолчите и повторите мышь с клавиатурой в паузе.</li>
+          <li>Слушайте, не пропали ли тихие слова и не стало ли меньше кликов в паузах.</li>
         </ol>
       )}
 
-      {phase === 'starting' && <div className="settings-hint">Загружаю две независимые копии v33…</div>}
+      {phase === 'starting' && <div className="settings-hint">Загружаю две независимые копии SmartNet…</div>}
       {phase === 'recording' && (
         <div className="settings-hint">Запись идёт автоматически 15 секунд. Монитор микрофона выключен.</div>
       )}
@@ -236,28 +220,9 @@ export default function MicAbTest({ deviceId, disabled, disabledReason }: Props)
                 </span>
               )}
               <span>
-                Выравнивание уровня: full {gainDb(result.fullGain)}, quiet-only {gainDb(result.quietOnlyGain)}.
+                Выравнивание уровня: с защитой {gainDb(result.guardedGain)}, без защиты {gainDb(result.bareGain)}.
               </span>
-              <span>Сейчас для обычного микрофона выбран: {modeLabel(activeMode)}.</span>
-              <div className="mic-test-ab">
-                <button
-                  type="button"
-                  className="ghost-btn"
-                  disabled={activeMode === 'quiet-only'}
-                  onClick={() => applyMode('quiet-only')}
-                >
-                  Включить quiet-only
-                </button>
-                <button
-                  type="button"
-                  className="ghost-btn"
-                  disabled={activeMode === 'full'}
-                  onClick={() => applyMode('full')}
-                >
-                  Вернуть full
-                </button>
-              </div>
-              {applyMessage && <span>{applyMessage}</span>}
+              <span>Это диагностика текущего тракта; настройки она не меняет.</span>
             </div>
           )}
 

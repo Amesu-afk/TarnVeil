@@ -23,7 +23,11 @@ builds the helper and stages the DLLs, model and third-party notices. An existin
 verified ZIP can be supplied with `--archive=<path>`. Model files come from the
 existing `smartnet-assets` directory and must match the pinned hash.
 
-Normal Electron and Tauri packaging includes only `smartnet-v54-psa.onnx`.
+Normal Electron and Tauri packaging includes `smartnet-v54-clicks-v1.onnx`
+and the previous `smartnet-v54-psa.onnx`. The current model's native protocol
+also carries its three auxiliary logits so the existing pause protection sees
+the same speech evidence as the WASM worker. A helper without that capability
+is rejected during startup and the worker falls back to WASM.
 `--qa-v5` stages the frozen V5 candidate for an explicitly separate QA package;
 it does not change the Smart mode default or normal bundle resource allowlist.
 

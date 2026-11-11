@@ -21,9 +21,13 @@ type MarketingGoal =
   | 'registration_started'
   | 'windows_download'
   | 'android_download'
+  | 'guest_succeeded'
+  | 'registration_succeeded'
+  | 'login_succeeded'
+  | 'demo_opened'
 
 type YandexMetrika = {
-  (counterId: number, method: 'reachGoal', goal: MarketingGoal): void
+  (counterId: number, method: 'reachGoal', goal: MarketingGoal, params?: undefined, callback?: () => void): void
   (counterId: number, method: 'init', options: Record<string, unknown>): void
   (counterId: number, method: 'destruct'): void
   a?: unknown[][]
@@ -59,7 +63,7 @@ function ensureQueue(): YandexMetrika {
 }
 
 export function startMetrika(): void {
-  if (started || destroyed || !isPublicWebHost()) return
+  if (started || destroyed || !isPublicWebHost() || new URLSearchParams(window.location.search).get('analytics') === 'off') return
   started = true
 
   const ym = ensureQueue()
@@ -100,4 +104,25 @@ export function reachMarketingGoal(goal: MarketingGoal): void {
   if (!started) return
   const ym = (window as MetrikaWindow).ym
   if (typeof ym === 'function') ym(COUNTER_ID, 'reachGoal', goal)
+}
+
+// Finish the public conversion before App destroys the counter and renders private
+// content. Never send credentials, file names, user IDs or conversation contents.
+// A blocked analytics script must not prevent authentication.
+export function finishMarketingConversion(goal: 'guest_succeeded' | 'registration_succeeded' | 'login_succeeded'): Promise<void> {
+  if (!started) return Promise.resolve()
+  const ym = (window as MetrikaWindow).ym
+  if (typeof ym !== 'function') return Promise.resolve()
+  return new Promise(resolve => {
+    const timer = window.setTimeout(resolve, 600)
+    try {
+      ym(COUNTER_ID, 'reachGoal', goal, undefined, () => {
+        window.clearTimeout(timer)
+        resolve()
+      })
+    } catch {
+      window.clearTimeout(timer)
+      resolve()
+    }
+  })
 }

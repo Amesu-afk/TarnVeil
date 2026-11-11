@@ -4,6 +4,7 @@ import * as ort from 'onnxruntime-web/wasm'
 import { NativeSmartNetTransport, createNativeSmartNetSession } from './smartnetNativeRuntime'
 
 const sha='ddbd499da622d7017316407e7ab9fad310777b0338e7910c70ea3bfaa54b5b44'
+const clicksSha='622fcdf43682d3d6a2562360e76a85888e350d391112750ec8a16a9aaeb71d13'
 const channels: MessageChannel[]=[]
 afterEach(()=>{vi.useRealTimers();for(const c of channels){c.port1.close();c.port2.close()}channels.length=0})
 function reply(id:number,body:Uint8Array,status=0):Uint8Array{
@@ -71,5 +72,31 @@ describe('native SmartNet binary boundary',()=>{
   })
   it('uses the legacy browser path for unsupported checkpoints without opening a native session',async()=>{
     const s=setup();expect(await createNativeSmartNetSession(s.transport,'/smartnet-v33-rooms.onnx')).toBeNull();expect(s.requests).toHaveLength(0);s.transport.close()
+  })
+  it('loads the current model and carries all three speech logits through the native protocol',async()=>{
+    const s=setup((op,id)=>{
+      if(op===1)return reply(id,new TextEncoder().encode(JSON.stringify({sessionId:id,modelSha256:clicksSha,hiddenSize:512,auxiliaryOutputs:3,provider:'CPUExecutionProvider'})))
+      if(op===2)return reply(id,new Uint8Array(new Float32Array(1028+512+513+3).map((_,i)=>i/10000).buffer))
+      return undefined
+    })
+    const session=await createNativeSmartNetSession(s.transport,'/smartnet-v54-clicks-v1.onnx')
+    const input=feeds();input.hidden=new ort.Tensor('float32',new Float32Array(512).fill(.3),[1,1,512])
+    const result=await session!.run(input)
+    expect(new DataView(s.requests[0].buffer,s.requests[0].byteOffset).getUint32(12,true)).toBe(2)
+    expect(result.log_magnitude_out.data).toHaveLength(513)
+    expect(result.auxiliary_logits.dims).toEqual([1,1,3])
+    expect(Array.from(result.auxiliary_logits.data as Float32Array)).toEqual([2053,2054,2055].map(i=>Math.fround(i/10000)))
+    await session!.release();s.transport.close()
+  })
+  it('rejects a helper that cannot provide current model speech logits before running audio',async()=>{
+    const s=setup((op,id)=>op===1?reply(id,new TextEncoder().encode(JSON.stringify({sessionId:id,modelSha256:clicksSha,hiddenSize:512,provider:'CPUExecutionProvider'}))):undefined)
+    await expect(createNativeSmartNetSession(s.transport,'/smartnet-v54-clicks-v1.onnx')).rejects.toThrow('identity')
+    expect(s.requests).toHaveLength(1);s.transport.close()
+  })
+  it('rejects a truncated current model output instead of accepting missing speech logits',async()=>{
+    const s=setup((op,id)=>op===1?reply(id,new TextEncoder().encode(JSON.stringify({sessionId:id,modelSha256:clicksSha,hiddenSize:512,auxiliaryOutputs:3,provider:'CPUExecutionProvider'}))):op===2?reply(id,new Uint8Array((1028+512+513)*4)):undefined)
+    const session=await createNativeSmartNetSession(s.transport,'/smartnet-v54-clicks-v1.onnx')
+    const input=feeds();input.hidden=new ort.Tensor('float32',new Float32Array(512),[1,1,512])
+    await expect(session!.run(input)).rejects.toThrow('output size');s.transport.close()
   })
 })

@@ -6,6 +6,7 @@ const https = require('https')
 const path = require('path')
 const fs = require('fs')
 const { verifyTauriSignature } = require('./minisign.cjs')
+const { releaseAssetUrl, requireTrustedUpdateUrl } = require('./updateSource.cjs')
 const { safeEncrypt, safeDecrypt } = require('./safeStorage.cjs')
 const { registerSmartNetNative } = require('./smartnetNative.cjs')
 const { fileURLToPath } = require('node:url')
@@ -82,27 +83,12 @@ function safeNoiseMetadata(value) {
   }
 }
 
-// Единственный хост, с которого разрешено скачивать обновления (тот же PROD_API,
-// что и на клиенте). Даже подписанный манифест не может направить главный процесс
-// на сторонний хост и заставить его скачать и запустить произвольный exe.
-const UPDATE_HOST = 'tarnveil.ru'
-const DESKTOP_RELEASE_URL = new URL(`https://${UPDATE_HOST}/desktop-release.json`)
-const DESKTOP_RELEASE_SIGNATURE_URL = new URL(`https://${UPDATE_HOST}/desktop-release.json.sig`)
+// GitHub hosts the signed metadata and installers. Only this repository and its
+// own asset CDN redirects are trusted; the embedded signing key stays unchanged.
+const DESKTOP_RELEASE_URL = new URL(releaseAssetUrl('desktop-release.json'))
+const DESKTOP_RELEASE_SIGNATURE_URL = new URL(releaseAssetUrl('desktop-release.json.sig'))
 const MAX_RELEASE_METADATA_BYTES = 1024 * 1024
 let pendingElectronUpdate = null
-
-function requireTrustedUpdateUrl(value) {
-  let target
-  try {
-    target = value instanceof URL ? value : new URL(String(value))
-  } catch {
-    throw new Error('Invalid update URL')
-  }
-  if (target.protocol !== 'https:' || target.hostname.toLowerCase() !== UPDATE_HOST || (target.port && target.port !== '443')) {
-    throw new Error(`Updates are allowed only from ${UPDATE_HOST}`)
-  }
-  return target
-}
 
 function requireSha256(value) {
   const hash = typeof value === 'string' ? value.trim().toLowerCase() : ''
@@ -120,8 +106,8 @@ function isNewerVersion(candidate, installed) {
   return false
 }
 
-function fetchTrustedUpdateBuffer(targetValue, redirectsLeft = 3) {
-  const target = requireTrustedUpdateUrl(targetValue)
+function fetchTrustedUpdateBuffer(targetValue, redirectsLeft = 3, redirectedRequest = false) {
+  const target = requireTrustedUpdateUrl(targetValue, redirectedRequest)
   return new Promise((resolve, reject) => {
     const request = https.get(target, (response) => {
       const status = response.statusCode ?? 0
@@ -130,12 +116,12 @@ function fetchTrustedUpdateBuffer(targetValue, redirectsLeft = 3) {
         if (redirectsLeft <= 0) return reject(new Error('Too many update metadata redirects'))
         let redirected
         try {
-          redirected = requireTrustedUpdateUrl(new URL(response.headers.location, target))
+          redirected = requireTrustedUpdateUrl(new URL(response.headers.location, target), true)
         } catch (error) {
           reject(error)
           return
         }
-        fetchTrustedUpdateBuffer(redirected, redirectsLeft - 1).then(resolve, reject)
+        fetchTrustedUpdateBuffer(redirected, redirectsLeft - 1, true).then(resolve, reject)
         return
       }
       if (status !== 200) {
@@ -209,7 +195,7 @@ function downloadUpdate(target, installerPath, event, redirectsLeft = 3) {
         }
         let redirected
         try {
-          redirected = requireTrustedUpdateUrl(new URL(response.headers.location, target))
+          redirected = requireTrustedUpdateUrl(new URL(response.headers.location, target), true)
         } catch (error) {
           reject(error)
           return

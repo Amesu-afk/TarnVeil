@@ -6,6 +6,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
+import { parseUpdateDownloadUrl } from '../lib/updateSource'
 import { appOrigin } from '../lib/net/api'
 import { desktopApp, type DownloadProgress } from '../lib/platform/desktopBridge'
 import Modal from './ui/Modal'
@@ -42,13 +43,6 @@ interface DesktopUpdateContextValue {
 const DISMISSED_VERSION_KEY = 'tarnveil.desktopUpdate.dismissedVersion'
 const DesktopUpdateContext = createContext<DesktopUpdateContextValue | null>(null)
 
-// Манифест в dev берём с Vite-origin (страница dev-Electron открыта с 127.0.0.1:5173,
-// и public/ раздаётся оттуда же), в собранном приложении — с прод-домена: страница
-// открыта с file://, и origin никуда бы не указал.
-function manifestOrigin(): string {
-  return import.meta.env.DEV ? window.location.origin : appOrigin()
-}
-
 // «1.6.10» новее «1.6.9»: сравниваем по числовым частям, а не как строки
 function isNewerVersion(candidate: string, installed: string): boolean {
   const a = candidate.split('.').map((part) => Number.parseInt(part, 10) || 0)
@@ -58,20 +52,6 @@ function isNewerVersion(candidate: string, installed: string): boolean {
     if (diff !== 0) return diff > 0
   }
   return false
-}
-
-// Скачивание разрешено только с нашего домена — тот же принцип, что и у Android-манифеста
-// (плюс оболочка проверяет хост ещё раз на своей стороне).
-function parseDownloadUrl(value: unknown): string | null {
-  if (typeof value !== 'string' || !value.trim()) return null
-  let downloadUrl: URL
-  try {
-    downloadUrl = new URL(value, appOrigin())
-  } catch {
-    return null
-  }
-  if (downloadUrl.protocol !== 'https:' || downloadUrl.origin !== appOrigin()) return null
-  return downloadUrl.toString()
 }
 
 function parseRelease(value: unknown): DesktopRelease | null {
@@ -85,7 +65,7 @@ function parseRelease(value: unknown): DesktopRelease | null {
     ? candidate.notes.filter((note): note is string => typeof note === 'string' && Boolean(note.trim()))
     : []
 
-  const downloadUrl = parseDownloadUrl(candidate.downloadUrl)
+  const downloadUrl = parseUpdateDownloadUrl(candidate.downloadUrl)
   if (!downloadUrl) return null
   const sha256 = typeof candidate.sha256 === 'string' ? candidate.sha256.trim().toLowerCase() : ''
   // A legacy Electron installer is executable code. Refuse an unsigned-by-hash
@@ -152,7 +132,9 @@ export function DesktopUpdateProvider({ children }: { children: ReactNode }) {
 
       const [version, response] = await Promise.all([
         bridge.getVersion(),
-        fetch(`${manifestOrigin()}/desktop-release.json?t=${Date.now()}`, {
+        // Compatibility with old shells without native metadata verification.
+        // Current Electron and Tauri use their native GitHub updater above.
+        fetch(`${appOrigin()}/desktop-release.json?t=${Date.now()}`, {
           cache: 'no-store',
           headers: { Accept: 'application/json' },
         }),

@@ -56,6 +56,27 @@ export function formatDayLabel(iso: string): string {
   return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })
 }
 
+// Когда человек поставил реакцию — подпись в окне «кто поставил» (как в Telegram:
+// «today at 17:39», только по-русски). Сегодня/вчера — словами, дальше — дата с временем.
+export function formatReactionWhen(iso?: string | null, now = Date.now()): string {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (!Number.isFinite(d.getTime())) return ''
+  const time = formatTime(iso)
+  const today = new Date(now)
+  const yest = new Date(now)
+  yest.setDate(yest.getDate() - 1)
+  if (d.toDateString() === today.toDateString()) return `сегодня в ${time}`
+  if (d.toDateString() === yest.toDateString()) return `вчера в ${time}`
+  const includeYear = d.getFullYear() !== today.getFullYear()
+  const date = d.toLocaleDateString('ru-RU', {
+    day: 'numeric',
+    month: 'short',
+    ...(includeYear ? { year: 'numeric' as const } : {}),
+  })
+  return `${date} в ${time}`
+}
+
 // Размер файла: Б / КБ / МБ / ГБ.
 export function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} Б`

@@ -72,6 +72,21 @@ function vadThresholdToRms(percent: number): number {
   return (Math.max(0, Math.min(100, percent)) / 100) * 0.25
 }
 
+// Сколько ждать перед очередной попыткой восстановить звук. Обрыв часто длится
+// дольше трёх секунд — тоннель, переключение Wi-Fi/LTE, сон ноутбука, — поэтому
+// попыток восемь и пауза растёт: суммарно около полутора минут. За это время
+// сервер успевает вернуть участника в канал (VOICE_RECONNECT_GRACE_MS), а
+// человек не вылетает из звонка после первого же неудачного захода.
+const RECONNECT_DELAYS_MS = [3_000, 5_000, 8_000, 12_000, 15_000, 15_000, 15_000, 15_000]
+
+function reconnectDelay(attempt: number): number {
+  const base = RECONNECT_DELAYS_MS[Math.min(attempt, RECONNECT_DELAYS_MS.length - 1)]
+  // Первая попытка — ровно через три секунды: короткий провал лечится быстро и
+  // предсказуемо. Дальше пауза разбрасывается, чтобы после перезапуска сервера
+  // все клиенты не били в API синхронно.
+  return attempt === 0 ? base : Math.round(base * (0.8 + Math.random() * 0.4))
+}
+
 function useTarnMediaVoice(
   voiceChannelId: string | null,
   authToken: string,
@@ -300,6 +315,9 @@ function useTarnMediaVoice(
     let reconnectAttempts = 0
     let everConnected = false
     let successNotified = false
+    // Что пользователь потерял из-за обрыва и хочет вернуть сам. Ставится до
+    // transport.close(): он сбрасывает видеосостояние через onVideos([]).
+    let reconnectIntent: { camera: boolean } | null = null
     let wakeLock: WakeLockSentinel | null = null
 
     setMuted(false)
@@ -346,11 +364,12 @@ function useTarnMediaVoice(
 
     function scheduleReconnect(lastError: Error) {
       if (cancelled || reconnectTimer) return
-      reconnectAttempts += 1
-      if (reconnectAttempts > 5) {
+      if (reconnectAttempts >= RECONNECT_DELAYS_MS.length) {
         onConnectErrorRef.current?.(new Error(`Не удалось восстановить звонок TarnMedia: ${lastError.message}`))
         return
       }
+      const delay = reconnectDelay(reconnectAttempts)
+      reconnectAttempts += 1
       reconnectTimer = setTimeout(() => {
         void (async () => {
           reconnectTimer = null
@@ -363,7 +382,7 @@ function useTarnMediaVoice(
             scheduleReconnect(error instanceof Error ? error : new Error('Не удалось обновить медиа-сессию'))
           }
         })()
-      }, 3000)
+      }, delay)
     }
 
     async function startTransport(session: TarnMediaSession) {
@@ -419,6 +438,10 @@ function useTarnMediaVoice(
         },
         onDisconnected: (error) => {
           if (cancelled || transportRef.current !== transport) return
+          // Намерение вернуть камеру запоминаем до close(): он сбрасывает
+          // видеосостояние через onVideos([]), и после этого уже не отличить
+          // «была включена» от «пользователь её сам выключил».
+          reconnectIntent = { camera: cameraOnRef.current }
           setIsConnected(false)
           setPing(null)
           setQuality('lost')
@@ -466,7 +489,19 @@ function useTarnMediaVoice(
       })
       transportRef.current = transport
       try {
+        // Restore call controls before connect() starts capture or publishes local state.
+        if (everConnected) {
+          transport.setDeafened(deafenedRef.current)
+          await transport.setMuted(mutedRef.current)
+        }
         await transport.connect()
+        // Камеру после реконнекта возвращаем сами: getUserMedia не требует жеста.
+        // Демонстрацию экрана — нельзя, getDisplayMedia без свежего действия
+        // пользователя браузер отклонит, её человек включает заново сам.
+        if (reconnectIntent?.camera) {
+          reconnectIntent = null
+          await transport.setCameraEnabled(true, camIdRef.current).catch(() => {})
+        }
       } catch (error) {
         if (cancelled || transportRef.current !== transport) return
         transport.close()

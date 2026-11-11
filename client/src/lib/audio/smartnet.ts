@@ -262,15 +262,38 @@ export interface SmartNetOptions {
   // callers can still omit the profile for diagnostic comparisons with v54.
   quietProtection?: SmartNetQuietProtectionProfile
   pauseSuppression?: boolean
+  // Opt-in deeper pause floor. Omitted = the historical 18 dB profile.
+  pauseFloorDb?: number
+  pauseLowShelfDb?: number
+  pauseLowShelfHz?: number
+  pauseAfterFrames?: number
+}
+
+// QA flag for the confident deep-pause profile. Off in normal builds; a dev
+// console can set globalThis.__TARNVEIL_PAUSE_GATE_DEEP__ = true, and a build
+// can set VITE_PAUSE_GATE_DEEP=1 for an A/B. It stays off until the corpus
+// report and listening checks accept it.
+export function pauseGateDeepRequested(): boolean {
+  const fromBuild = typeof import.meta !== 'undefined'
+    && (import.meta as { env?: Record<string, unknown> }).env?.VITE_PAUSE_GATE_DEEP === '1'
+  const fromRuntime = (globalThis as { __TARNVEIL_PAUSE_GATE_DEEP__?: unknown })
+    .__TARNVEIL_PAUSE_GATE_DEEP__ === true
+  return fromBuild || fromRuntime
 }
 
 export function smartNetOptionsForAudioProcessing(
   processing: Pick<AudioProcessingOptions, 'noiseSuppression'>,
 ): SmartNetOptions {
+  if (processing.noiseSuppression !== 'smartnet') return {}
   // Quiet-speech protection is part of regular Smart mode, including old settings.
-  return processing.noiseSuppression === 'smartnet'
-    ? { quietProtection: 'protect12-bounded-v1', pauseSuppression: true }
-    : {}
+  const options: SmartNetOptions = { quietProtection: 'protect12-bounded-v1', pauseSuppression: true }
+  if (pauseGateDeepRequested()) {
+    options.pauseFloorDb = 30
+    options.pauseLowShelfDb = 6
+    options.pauseLowShelfHz = 500
+    options.pauseAfterFrames = 6
+  }
+  return options
 }
 
 export async function createSmartNetNode(ctx: BaseAudioContext, options: SmartNetOptions = {}): Promise<SmartNetNode | null> {
@@ -292,7 +315,13 @@ export async function createSmartNetNode(ctx: BaseAudioContext, options: SmartNe
       channelCount: 1,
       channelCountMode: 'explicit',
       channelInterpretation: 'speakers',
-      ...(options.pauseSuppression ? { processorOptions: { pauseSuppression: true } } : {}),
+      ...(options.pauseSuppression ? { processorOptions: {
+        pauseSuppression: true,
+        ...(options.pauseFloorDb !== undefined ? { pauseFloorDb: options.pauseFloorDb } : {}),
+        ...(options.pauseLowShelfDb !== undefined ? { pauseLowShelfDb: options.pauseLowShelfDb } : {}),
+        ...(options.pauseLowShelfHz !== undefined ? { pauseLowShelfHz: options.pauseLowShelfHz } : {}),
+        ...(options.pauseAfterFrames !== undefined ? { pauseAfterFrames: options.pauseAfterFrames } : {}),
+      } } : {}),
     })
     if (!await waitForWorkletReady(node, 5_000)) {
       node.disconnect()

@@ -1761,11 +1761,6 @@ button.ms-e2e:hover {
   border-color: var(--brand);
   background: color-mix(in srgb, var(--brand) 22%, var(--surface-2));
 }
-.ms-copy-action.copied {
-  border-color: color-mix(in srgb, var(--online) 55%, var(--line));
-  background: color-mix(in srgb, var(--online) 14%, var(--surface-2));
-  color: var(--online);
-}
 .ms-message-more {
   display: grid;
   place-items: center;
@@ -2311,10 +2306,11 @@ button.ms-e2e:hover {
 .ms-meta {
   display: contents;
 }
-/* Селектор с `> .ms-meta` перебивает `.ms-bubble.slim > span` — иначе общий отступ для
-   текста внутри обводки превратил бы коробку обратно в inline-block. */
-.ms-bubble.slim:has(> img) > .ms-meta,
-.ms-bubble.slim:has(> .ms-video) > .ms-meta {
+/* Селектор с `.ms-meta` перебивает `.ms-bubble.slim > span` — иначе общий отступ для
+   текста внутри обводки превратил бы коробку обратно в inline-block. Подвал с реакциями
+   кладёт мету на уровень глубже, поэтому селектор потомковый, а не дочерний. */
+.ms-bubble.slim:has(> img) .ms-meta,
+.ms-bubble.slim:has(> .ms-video) .ms-meta {
   position: absolute;
   right: 8px;
   bottom: 8px;
@@ -2328,17 +2324,17 @@ button.ms-e2e:hover {
 }
 /* Внутри плашки оба значка стоят в строке: ни абсолютных координат, ни отступов,
    которыми они разъезжались в обычном пузыре. */
-.ms-bubble.slim:has(> img) > .ms-meta .ms-time,
-.ms-bubble.slim:has(> .ms-video) > .ms-meta .ms-time,
-.ms-row.own .ms-bubble.slim:has(> img) > .ms-meta .ms-time,
-.ms-row.own .ms-bubble.slim:has(> .ms-video) > .ms-meta .ms-time {
+.ms-bubble.slim:has(> img) .ms-meta .ms-time,
+.ms-bubble.slim:has(> .ms-video) .ms-meta .ms-time,
+.ms-row.own .ms-bubble.slim:has(> img) .ms-meta .ms-time,
+.ms-row.own .ms-bubble.slim:has(> .ms-video) .ms-meta .ms-time {
   position: static;
   margin: 0;
   padding: 0;
   color: rgba(255, 255, 255, 0.92);
 }
-.ms-bubble.slim:has(> img) > .ms-meta .ms-delivery,
-.ms-bubble.slim:has(> .ms-video) > .ms-meta .ms-delivery {
+.ms-bubble.slim:has(> img) .ms-meta .ms-delivery,
+.ms-bubble.slim:has(> .ms-video) .ms-meta .ms-delivery {
   position: static;
   margin: 0;
 }
@@ -2507,6 +2503,13 @@ button.ms-e2e:hover {
   cursor: pointer;
   transition: border-color 0.12s, background 0.12s, transform 0.08s;
 }
+/* Плашка с аватарками: блок оставляем, но аватарку прижимаем к правому краю —
+   слева эмодзи дышит, справа стопка стоит почти вплотную к бортику. */
+.ms-reaction:has(.ms-reaction-people) {
+  justify-content: space-between;
+  padding-left: 9px;
+  padding-right: 3px;
+}
 .ms-reaction:hover {
   border-color: var(--brand);
   background: var(--surface-2);
@@ -2538,6 +2541,199 @@ button.ms-e2e:hover {
 .ms-reaction b {
   font-size: 11px;
   font-weight: 700;
+}
+
+/* --- Аватарки реакторов вместо цифры ---
+   В плашке реакции — не «сердечко и 1», а лица тех, кто поставил. Три штуки максимум:
+   десять физиономий растянули бы чип на полпузыря, остальные видны по правой кнопке. */
+.ms-reaction {
+  --reaction-ring: rgba(255, 255, 255, 0.32);
+}
+.ms-reaction-people {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+.ms-reaction-person {
+  display: inline-flex;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+}
+/* Чуть меньше перекрытия, чем «впритык»: при нескольких реакторах лица не
+   прячутся друг за друга и стопка слегка разъезжается вправо. */
+.ms-reaction-person + .ms-reaction-person {
+  margin-left: -5px;
+}
+.ms-reaction-person .ui-avatar {
+  box-shadow: 0 0 0 1.5px var(--reaction-ring);
+}
+/* Окно «кто поставил» — тот же вид, что у меню сообщения, но строками-людьми. */
+.ms-reaction-pop {
+  min-width: 258px;
+  max-width: 300px;
+  max-height: min(340px, 70vh);
+  overflow-y: auto;
+  gap: 0;
+}
+.ms-reaction-pop-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: var(--r-sm);
+}
+.ms-reaction-pop-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.ms-reaction-pop-name {
+  overflow: hidden;
+  color: var(--text-bright);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ms-reaction-pop-when {
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+.ms-reaction-pop-emoji {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  vertical-align: middle;
+}
+.ms-reaction-pop-empty {
+  padding: 8px 10px;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+
+/* --- Реакции внутри пузыря ---
+   Реакции — часть сообщения, а не отдельная плашка под ним: чипы стоят в подвале
+   пузыря слева, время и галочки уходят вправо от них. Отдельная строка под пузырём
+   читалась как ещё одно сообщение и визуально отрывалась от того, на что поставлена. */
+.ms-bubble-foot,
+.gdm-bubble-foot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+.ms-bubble-foot .ms-reactions,
+.gdm-bubble-foot .ms-reactions {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-top: 0;
+}
+.ms-bubble-foot .ms-time,
+.gdm-bubble-foot .gdm-time {
+  margin-left: auto;
+}
+.gdm-bubble-foot .gdm-time {
+  padding-left: 8px;
+}
+/* Чип на заливке пузыря не может брать цвет страницы: на тёмном фоне он проваливается,
+   на акцентном — спорит с ним. Полупрозрачный белый читается и там, и там. */
+.ms-bubble:not(.slim):not(.media-only):not(.emoji-only):not(.circle) .ms-reaction,
+.gdm-bubble:not(.slim):not(.media-only):not(.emoji-only) .ms-reaction {
+  border-color: rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--text-bright);
+}
+.ms-bubble:not(.slim):not(.media-only):not(.emoji-only):not(.circle) .ms-reaction:hover,
+.gdm-bubble:not(.slim):not(.media-only):not(.emoji-only) .ms-reaction:hover {
+  border-color: rgba(255, 255, 255, 0.34);
+  background: rgba(255, 255, 255, 0.14);
+}
+.ms-bubble:not(.slim):not(.media-only):not(.emoji-only):not(.circle) .ms-reaction.mine,
+.gdm-bubble:not(.slim):not(.media-only):not(.emoji-only) .ms-reaction.mine {
+  border-color: var(--brand);
+  background: var(--brand);
+  color: var(--brand-contrast);
+  /* Кольцо аватарок рисуем цветом заливки — иначе белая обводка светилась бы
+     поверх акцентной плашки. */
+  --reaction-ring: var(--brand);
+}
+.ms-row.own .ms-bubble:not(.slim):not(.media-only):not(.emoji-only):not(.circle) .ms-reaction,
+.gdm-row.own .gdm-bubble:not(.slim):not(.media-only):not(.emoji-only) .ms-reaction {
+  border-color: rgba(255, 255, 255, 0.2);
+  background: rgba(0, 0, 0, 0.1);
+  color: #fff;
+  --reaction-ring: rgba(255, 255, 255, 0.2);
+}
+.ms-row.own .ms-bubble:not(.slim):not(.media-only):not(.emoji-only):not(.circle) .ms-reaction:hover,
+.gdm-row.own .gdm-bubble:not(.slim):not(.media-only):not(.emoji-only) .ms-reaction:hover {
+  border-color: rgba(255, 255, 255, 0.36);
+  background: rgba(0, 0, 0, 0.18);
+}
+.ms-row.own .ms-bubble:not(.slim):not(.media-only):not(.emoji-only):not(.circle) .ms-reaction.mine,
+.gdm-row.own .gdm-bubble:not(.slim):not(.media-only):not(.emoji-only) .ms-reaction.mine {
+  /* Не белая «таблетка» поверх пузыря: своя реакция — тот же пузырь, только на тон
+     темнее, и читается как часть сообщения. */
+  border-color: rgba(255, 255, 255, 0.36);
+  background: rgba(0, 0, 0, 0.18);
+  color: #fff;
+  --reaction-ring: rgba(255, 255, 255, 0.24);
+}
+/* Пузырь из одних эмодзи — это inline-flex: подвал с реакциями должен занять свою
+   строку под эмодзи, а не встать с ними в ряд. */
+.ms-bubble.emoji-only:has(> .ms-bubble-foot),
+.gdm-bubble.emoji-only:has(> .gdm-bubble-foot) {
+  flex-wrap: wrap;
+}
+.ms-bubble.emoji-only > .ms-bubble-foot,
+.gdm-bubble.emoji-only > .gdm-bubble-foot {
+  flex: 1 0 100%;
+}
+/* У пузыря-обводки (фото/видео/карточка) подвал живёт внутри контура: картинка занимает
+   пузырь целиком, а реакции — полоска под ней. Время остаётся плашкой поверх снимка. */
+.ms-bubble.slim .ms-bubble-foot,
+.gdm-bubble.slim .gdm-bubble-foot {
+  padding: 5px 7px;
+}
+.ms-bubble.media-only .ms-bubble-foot,
+.gdm-bubble.media-only .gdm-bubble-foot {
+  padding: 0 6px 6px;
+}
+/* Когда подвал есть, время уже не «плашка поверх снимка»: пузырь стал выше на строку
+   реакций, и абсолютная плашка съехала бы с картинки прямо на чипы. В подвале время
+   встаёт справа в той же строке — как у обычного текстового пузыря. */
+.ms-bubble.slim:has(> .ms-bubble-foot) .ms-meta,
+.ms-bubble.media-only:has(> .ms-bubble-foot) .ms-meta,
+.ms-bubble.circle:has(> .ms-bubble-foot) .ms-meta {
+  position: static;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  margin-left: auto;
+}
+.ms-bubble.slim:has(> .ms-bubble-foot) .ms-meta .ms-time,
+.ms-bubble.media-only:has(> .ms-bubble-foot) .ms-time,
+.ms-bubble.circle:has(> .ms-bubble-foot) .ms-time {
+  position: static;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--text-muted);
+}
+.ms-bubble.media-only:has(> .ms-bubble-foot) .ms-delivery,
+.ms-bubble.circle:has(> .ms-bubble-foot) .ms-delivery {
+  position: static;
+  margin-left: 3px;
+}
+.ms-bubble.emoji-only .ms-bubble-foot .ms-time,
+.gdm-bubble.emoji-only .gdm-bubble-foot .gdm-time {
+  margin-left: auto;
+}
+.gdm-bubble-foot > svg {
+  margin-left: 2px;
+  vertical-align: middle;
 }
 
 /* --- Малые групповые диалоги --- */

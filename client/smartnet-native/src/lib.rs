@@ -20,6 +20,7 @@ pub const RUN: u32 = 2;
 pub const RELEASE: u32 = 3;
 pub const V54_SHA: &str = "37009b8639e3e1eb65d065b4b93e4053bf59485e8baed4e5afe50b4b8cdff5ce";
 pub const V5_SHA: &str = "ddbd499da622d7017316407e7ab9fad310777b0338e7910c70ea3bfaa54b5b44";
+pub const CLICKS_SHA: &str = "622fcdf43682d3d6a2562360e76a85888e350d391112750ec8a16a9aaeb71d13";
 pub const RUNTIME_SHA: &str = "18370c375f07357fa5874344a9d9ac17e6b6fe1eb18b1dd209d79483b4470257";
 static RUNTIME: OnceLock<Result<PathBuf, String>> = OnceLock::new();
 
@@ -44,6 +45,7 @@ pub struct ModelInfo {
     pub model_id: &'static str,
     pub model_sha256: &'static str,
     pub hidden_size: usize,
+    pub auxiliary_outputs: usize,
     pub provider: &'static str,
     pub input_names: [&'static str; 4],
 }
@@ -77,9 +79,10 @@ fn matches_shape(actual: &[i64], expected: &[i64], batch_axis: usize) -> bool {
 
 impl Engine {
     fn new(root: &Path, id: u32) -> Result<Self, String> {
-        let (name, sha, hidden_size) = match id {
-            0 => ("smartnet-v54-psa", V54_SHA, 512),
-            1 => ("smartnet-v5-candidate", V5_SHA, 513),
+        let (name, sha, hidden_size, auxiliary_outputs) = match id {
+            0 => ("smartnet-v54-psa", V54_SHA, 512, 0),
+            1 => ("smartnet-v5-candidate", V5_SHA, 513, 0),
+            2 => ("smartnet-v54-clicks-v1", CLICKS_SHA, 512, 3),
             _ => return Err("Unknown native model".into()),
         };
         let library = safe_file(root, "onnxruntime.dll")?;
@@ -117,6 +120,7 @@ impl Engine {
             model_id: name,
             model_sha256: sha,
             hidden_size,
+            auxiliary_outputs,
             provider: "CPUExecutionProvider",
             input_names: [
                 "spectrum",
@@ -150,6 +154,14 @@ impl Engine {
                 return Err("Native output missing".into());
             }
         }
+        if auxiliary_outputs != 0
+            && !session
+                .outputs()
+                .iter()
+                .any(|v| v.name() == "auxiliary_logits")
+        {
+            return Err("Native auxiliary output missing".into());
+        }
         Ok(Self {
             session,
             info,
@@ -178,7 +190,8 @@ impl Engine {
                 "previous_log_magnitude" => tensor_view(vec![1,513],&self.input[h..])?
             })
             .map_err(|e| e.to_string())?;
-        let mut out = Vec::with_capacity(4 * (1028 + hidden_size + 513));
+        let mut out =
+            Vec::with_capacity(4 * (1028 + hidden_size + 513 + self.info.auxiliary_outputs));
         for (name, size) in [
             ("enhanced", 1028),
             ("hidden_out", hidden_size),
@@ -189,6 +202,17 @@ impl Engine {
                 .map_err(|e| e.to_string())?;
             if data.len() != size || data.iter().any(|x| !x.is_finite()) {
                 return Err("Invalid native output".into());
+            }
+            for x in data {
+                out.extend_from_slice(&x.to_le_bytes());
+            }
+        }
+        if self.info.auxiliary_outputs != 0 {
+            let (_, data) = results["auxiliary_logits"]
+                .try_extract_tensor::<f32>()
+                .map_err(|e| e.to_string())?;
+            if data.len() != self.info.auxiliary_outputs || data.iter().any(|x| !x.is_finite()) {
+                return Err("Invalid native auxiliary output".into());
             }
             for x in data {
                 out.extend_from_slice(&x.to_le_bytes());

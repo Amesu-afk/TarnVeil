@@ -9,6 +9,7 @@
 const { createHash } = require('node:crypto')
 const { readFileSync, writeFileSync, statSync, existsSync } = require('node:fs')
 const { join } = require('node:path')
+const { source } = require('../electron/updateSource.cjs')
 
 const root = join(__dirname, '..')
 const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
@@ -24,17 +25,18 @@ const describe = (path, downloadUrl) =>
 
 const setup = describe(
   join(root, 'release', `TarnVeil-Setup-${version}.exe`),
-  'https://tarnveil.ru/download/tarnveil-setup.exe'
+  `https://${source.legacyHost}/download/tarnveil-setup.exe`
 )
 if (setup) {
   manifest.sha256 = setup.sha256
+  manifest.downloadUrl = setup.downloadUrl
   manifest.size = setup.size
   updated.push('setup')
 } else missing.push('setup (electron)')
 
 const portable = describe(
   join(root, 'release', `TarnVeil-${version}-portable.exe`),
-  'https://tarnveil.ru/download/tarnveil-portable.exe'
+  `https://${source.legacyHost}/download/tarnveil-portable.exe`
 )
 if (portable) {
   manifest.portable = portable
@@ -45,7 +47,7 @@ if (portable) {
 // application uses tauri-updater.json and the Ed25519 signature instead.
 const tauri = describe(
   join(root, 'src-tauri', 'target', 'release', 'bundle', 'nsis', `TarnVeil Tauri Beta_${version}_x64-setup.exe`),
-  'https://tarnveil.ru/download/tarnveil-tauri-setup.exe'
+  `https://${source.legacyHost}/download/tarnveil-tauri-setup.exe`
 )
 if (tauri) {
   manifest.tauri = tauri
@@ -60,6 +62,7 @@ if (missing.length > 0) {
 // source of version truth. It commonly contains the previous release before a
 // new installer exists, so validate artifacts first and then update it here.
 manifest.version = version
+manifest.updateSource = source.repository
 manifest.publishedAt = process.env.RELEASE_PUBLISHED_AT || new Date().toISOString().slice(0, 10)
 writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n')
 console.log(`desktop-release.json: sha256 обновлены для ${version}: ${updated.join(', ') || 'ничего'}`)

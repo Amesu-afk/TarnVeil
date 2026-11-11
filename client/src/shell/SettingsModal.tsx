@@ -41,6 +41,7 @@ import {
   configureVoiceLimiter,
   effectiveClickSuppression,
   effectiveOwnVoiceGate,
+  hasIntegratedNoiseFeatures,
   isNeuralMode,
   voiceLimiterNeeded,
 } from '../lib/audio/audioTuning'
@@ -1332,7 +1333,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                 {' '}Тонкая настройка работает на новом голосовом движке (TarnMedia).
                 {voiceCallActive ? ' Во время активного звонка тест отключён, чтобы не захватывать микрофон второй раз.' : ''}
               </div>
-              {IS_DESKTOP && !androidAudioPath && (
+              {IS_DESKTOP && !androidAudioPath && hasIntegratedNoiseFeatures(ap.noiseSuppression) && (
                 <MicAbTest
                   deviceId={voice.micId}
                   disabled={voiceCallActive || micTestOn}

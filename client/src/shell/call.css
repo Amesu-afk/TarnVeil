@@ -1970,11 +1970,7 @@ html.call-screen-open .page-right.open {
   flex: none;
   align-self: flex-end;
 }
-/* Реакции лежат в одной колонке с пузырём и утянули бы аватарку вниз за собой,
-   мимо хвостика. Поднимаем её ровно на высоту строки реакций. */
-.cs-chat-msg-row:has(.ms-reactions) .cs-chat-msg-av {
-  margin-bottom: calc(27px + 4px); /* пилюля + gap колонки */
-}
+/* Колонка сообщения: пузырь (вместе с подвалом реакций внутри него) и кнопка «⋯». */
 .cs-chat-msg-col {
   flex: 0 1 auto;
   min-width: 0;
@@ -1997,6 +1993,70 @@ html.call-screen-open .page-right.open {
 }
 .cs-chat-msg-foot > svg {
   color: var(--brand);
+}
+/* Реакции — часть пузыря: под текстом, слева, а время уходит вправо от них.
+   Раньше они висели отдельной пилюлей под пузырём и читались как второе сообщение. */
+.cs-chat-msg-bottom {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+.cs-chat-msg-bottom .ms-reactions {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-top: 0;
+}
+.cs-chat-msg-bottom .cs-chat-msg-foot {
+  float: none;
+  margin: 0 0 0 auto;
+}
+/* Чип на заливке пузыря: полупрозрачный белый читается и на сером, и на светлом пузыре. */
+.cs-chat-bubble:not(.slim):not(.media-only):not(.emoji-only):not(.circle) .ms-reaction {
+  border-color: rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--text-bright);
+}
+.cs-chat-bubble:not(.slim):not(.media-only):not(.emoji-only):not(.circle) .ms-reaction:hover {
+  border-color: rgba(255, 255, 255, 0.34);
+  background: rgba(255, 255, 255, 0.14);
+}
+.cs-chat-bubble:not(.slim):not(.media-only):not(.emoji-only):not(.circle) .ms-reaction.mine {
+  border-color: var(--brand);
+  background: var(--brand);
+  color: var(--brand-contrast);
+  --reaction-ring: var(--brand);
+}
+/* Пузырь из одних эмодзи — inline-flex: подвал с реакциями занимает свою строку. */
+.cs-chat-bubble.emoji-only:has(> .cs-chat-msg-bottom) {
+  flex-wrap: wrap;
+}
+.cs-chat-bubble.emoji-only > .cs-chat-msg-bottom {
+  flex: 1 0 100%;
+}
+/* У пузыря-обводки подвал живёт внутри контура; время остаётся плашкой поверх снимка. */
+.cs-chat-bubble.slim .cs-chat-msg-bottom {
+  padding: 5px 7px;
+}
+.cs-chat-bubble.media-only .cs-chat-msg-bottom {
+  padding: 0 6px 6px;
+}
+/* Подвал с реакциями удлиняет пузырь: плашка времени, прибитая к низу снимка,
+   села бы прямо на чипы. В подвале время снова встаёт в строку справа. */
+.cs-chat-bubble.slim:has(.cs-chat-msg-bottom) .cs-chat-msg-foot,
+.cs-chat-bubble.circle:has(.cs-chat-msg-bottom) .cs-chat-msg-foot {
+  position: static;
+  right: auto;
+  bottom: auto;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  margin: 0 0 0 auto;
+}
+.cs-chat-bubble.slim:has(.cs-chat-msg-bottom) .cs-chat-msg-time,
+.cs-chat-bubble.circle:has(.cs-chat-msg-bottom) .cs-chat-msg-time {
+  color: var(--text-muted);
 }
 .cs-chat-msg-time {
   font-size: 11px;
@@ -2196,11 +2256,6 @@ html.call-screen-open .page-right.open {
 .cs-chat-copy-action:hover {
   border-color: var(--brand);
   background: color-mix(in srgb, var(--brand) 22%, var(--surface-2));
-}
-.cs-chat-copy-action.copied {
-  border-color: color-mix(in srgb, var(--online) 55%, var(--line));
-  background: color-mix(in srgb, var(--online) 14%, var(--surface-2));
-  color: var(--online);
 }
 .cs-chat-bubble small,
 .cs-chat-bubble i {

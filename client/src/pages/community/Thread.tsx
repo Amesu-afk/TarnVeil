@@ -7,6 +7,7 @@ import MediaPicker, { type MediaTab } from '../../components/MediaPicker'
 import { Icon } from '../../components/ui/Icon'
 import MessageText from '../../components/chat/MessageText'
 import { cx } from '../../lib/ui'
+import { downloadFile } from '../../lib/download'
 import { api, fileUrl } from '../../lib/net/api'
 import { replaceMentionsWithIds } from '../../lib/mentions'
 import { downscaleImage } from '../../lib/image'
@@ -536,8 +537,19 @@ export default function Thread() {
                 onClick={() => window.open(fileUrl(p.attachmentUrl!), '_blank')}
               />
             ) : (
-              <a className="th-post-file" href={fileUrl(p.attachmentUrl)} target="_blank" rel="noreferrer">
-                <Icon name="link" size={16} /> {p.attachmentName || 'файл'}
+              <a
+                className="th-post-file"
+                href={fileUrl(p.attachmentUrl)}
+                download={p.attachmentName || 'файл'}
+                target="_blank"
+                rel="noreferrer"
+                title={`Скачать ${p.attachmentName || 'файл'}`}
+                onClick={(event) => {
+                  event.preventDefault()
+                  void downloadFile(fileUrl(p.attachmentUrl!), p.attachmentName || 'файл')
+                }}
+              >
+                <Icon name="download" size={16} /> {p.attachmentName || 'файл'}
               </a>
             ))}
           <div className="th-post-actions">

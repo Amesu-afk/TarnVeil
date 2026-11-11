@@ -15,8 +15,10 @@ if (!androidReleaseFile.exists()) {
     throw new GradleException("Missing client/public/android-release.json")
 }
 def androidRelease = new groovy.json.JsonSlurper().parse(androidReleaseFile)
+def updateSource = new groovy.json.JsonSlurper().parse(file("../../update-source.json"))
 
 android {
+    buildFeatures { buildConfig true }
     namespace = "ru.tarnveil.app"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
@@ -25,6 +27,11 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode androidRelease.versionCode as Integer
         versionName androidRelease.versionName as String
+        buildConfigField "String", "UPDATE_REPOSITORY", groovy.json.JsonOutput.toJson(updateSource.repository)
+        buildConfigField "String", "UPDATE_REPOSITORY_ID", groovy.json.JsonOutput.toJson(updateSource.repositoryId)
+        buildConfigField "String", "UPDATE_RELEASE_HOST", groovy.json.JsonOutput.toJson(updateSource.releaseHost)
+        buildConfigField "String", "UPDATE_ASSET_HOST", groovy.json.JsonOutput.toJson(updateSource.assetHost)
+        buildConfigField "String", "UPDATE_LEGACY_HOST", groovy.json.JsonOutput.toJson(updateSource.legacyHost)
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

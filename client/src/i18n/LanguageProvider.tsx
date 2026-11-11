@@ -33,6 +33,7 @@ const english = generatedEnglish as Record<string, string>
 const reviewedEnglish: Record<string, string> = {
   'Общение без лишнего шума': 'Stay connected, without the noise',
   'TarnVeil — мессенджер и сообщества': 'TarnVeil — Messenger and Communities',
+  'TarnVeil — чат и голосовые комнаты для друзей': 'TarnVeil — chat and voice rooms for friends',
   'TarnVeil — мессенджер для общения и сообществ': 'TarnVeil — messaging and communities in one place',
   'Личные и групповые сообщения, обсуждения, голосовые комнаты и видеозвонки в одном приложении.':
     'Direct and group messages, discussions, voice rooms, and video calls in one app.',
@@ -194,10 +195,15 @@ function browserPrefersRussian(): boolean {
 
 function readInitialLanguage(): AppLanguage {
   try {
+    const requested = new URLSearchParams(window.location.search).get('lang')
+    if (requested === 'ru' || requested === 'en') return requested
     const saved = localStorage.getItem(STORAGE_KEY)
     // An explicit choice outranks the browser: someone who switched to Russian on an
     // English system meant it, and must not be switched back on the next visit.
     if (saved === 'en' || saved === 'ru') return saved
+    // Keep the public landing language stable; explicit choices and signed-in UI win.
+    const landing = document.documentElement.dataset.publicLanguage
+    if (!localStorage.getItem('token') && (landing === 'ru' || landing === 'en')) return landing
   } catch {
     // Private mode without storage: fall through to the browser languages.
   }

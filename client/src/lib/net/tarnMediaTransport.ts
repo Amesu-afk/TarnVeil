@@ -311,7 +311,12 @@ interface PreparedDenoiser {
 }
 
 const CONNECT_TIMEOUT_MS = 15_000
-const DISCONNECTED_GRACE_MS = 5_000
+// Оборванный путь — это чаще всего смена сети, а не мёртвый собеседник. SFU
+// отвечает на застой перезапуском ICE, а клиент-ответчик возвращается в
+// connecting сам, как только применит offer с новыми credentials. Поэтому
+// состояние failed больше не приговор: и disconnected, и failed ждут одно и то
+// же окно, совпадающее с VOICE_RECONNECT_GRACE_MS на сервере.
+const DISCONNECTED_GRACE_MS = 15_000
 
 // Сторож акустической заводки. Когда динамик одного устройства попадает в микрофон
 // другого, контур замыкается через сеть и каждый круг громче предыдущего — вплоть
@@ -528,9 +533,16 @@ export class TarnMediaTransport {
     pc.onconnectionstatechange = () => this.handleConnectionState()
     pc.oniceconnectionstatechange = () => {
       if (pc.iceConnectionState !== 'failed') return
-      const error = new Error('TarnMedia: ICE-соединение не установлено')
-      if (this.connected) this.notifyDisconnected(error)
-      else this.rejectConnect(error)
+      // Неудача при установлении соединения — это отказ: ждать перезапуска ICE
+      // не от кого, сервер ещё ничего не предлагал.
+      if (!this.connected) {
+        this.rejectConnect(new Error('TarnMedia: ICE-соединение не установлено'))
+        return
+      }
+      // А вот у идущего звонка путь мог просто смениться. SFU перезапустит ICE,
+      // и ответчик вернётся в connecting; окончательное решение принимает сторож,
+      // чтобы один failed не завершал разговор.
+      this.startDisconnectWatchdog()
     }
 
     const connected = new Promise<void>((resolve, reject) => {
@@ -825,6 +837,11 @@ export class TarnMediaTransport {
     const stream = await navigator.mediaDevices.getUserMedia({ video: cameraConstraints(cameraId), audio: false })
     const track = stream.getVideoTracks()[0]
     if (!track) throw new Error('Камера не выдала видеодорожку')
+    if (this.publishSlotsInitialized && !this.cameraTransceiver) {
+      // Иначе камера захватывалась бы и молча никуда не уходила.
+      track.stop()
+      throw new Error('Сервер не предоставил слот камеры')
+    }
     const previous = this.cameraTrack
     this.cameraTrack = track
     track.onended = () => { void this.setCameraEnabled(false) }
@@ -857,6 +874,10 @@ export class TarnMediaTransport {
     }
 
     if (this.closedByClient) return
+    if (this.publishSlotsInitialized && !this.screenTransceiver) {
+      // Системный выбор источника уже был бы показан зря: публиковать экран некуда.
+      throw new Error('Сервер не предоставил слот демонстрации экрана')
+    }
     const normalized = normalizeScreenShareSettings(settings)
     const stream = await this.captureDisplay(normalized, revision)
     // A picker can outlive its settings dialog or the call itself. Never attach
@@ -1574,15 +1595,29 @@ export class TarnMediaTransport {
       case 'candidate': {
         const pc = this.pc
         if (!pc) return
-        await pc.addIceCandidate(message.data as RTCIceCandidateInit)
+        try {
+          await pc.addIceCandidate(message.data as RTCIceCandidateInit)
+        } catch (error) {
+          // Устаревший или задвоенный кандидат после перезапуска ICE не повод
+          // рвать звонок: рабочая пара уже описана в answer, а следующий
+          // кандидат применится штатно.
+          this.options.onError(asError(error, 'TarnMedia: не удалось применить ICE-кандидат'))
+        }
         return
       }
       case 'error': {
+        // SFU сообщает этим событием о сбое обработки одного сообщения (например,
+        // отклонённый кандидат). Это предупреждение, а не конец звонка: раньше
+        // единственная ошибка сигналинга закрывала работающий разговор.
         const detail = message.data as { message?: string }
-        throw new Error(detail?.message || 'TarnMedia отклонил сигнал')
+        this.options.onError(new Error(detail?.message || 'TarnMedia отклонил сигнал'))
+        return
       }
       default:
-        throw new Error(`TarnMedia прислал неизвестное событие ${message.event}`)
+        // Прямая совместимость: новое событие от более свежего SFU не должно
+        // завершать уже идущий звонок.
+        this.options.onError(new Error(`TarnMedia прислал неизвестное событие ${message.event}`))
+        return
     }
   }
 
@@ -1647,20 +1682,23 @@ export class TarnMediaTransport {
     const transceivers = pc.getTransceivers()
     // Порядок m-линий задаёт сервер (см. join в internal/sfu/server.go): микрофон,
     // камера, экран, звук экрана. Звук экрана идёт последним и может отсутствовать —
-    // тогда сервер старее клиента, и делиться звуком просто не с кем.
+    // тогда сервер старее клиента, и делиться звуком просто не с кем. Видеослотов
+    // тоже может оказаться меньше: звонок существует ради звука, поэтому публикуем
+    // то, что предложено, а не рвём соединение из-за нехватки камеры с экраном.
     const audio = transceivers.filter((item) => item.receiver.track.kind === 'audio')
     const video = transceivers.filter((item) => item.receiver.track.kind === 'video').slice(0, 2)
-    if (audio.length === 0 || video.length !== 2) throw new Error('TarnMedia не предоставил слоты микрофона, камеры и экрана')
+    if (audio.length === 0) throw new Error('TarnMedia не предоставил слот микрофона')
+    if (video.length < 2) this.options.onError(new Error('TarnMedia не предоставил слоты камеры и экрана'))
 
     this.microphoneTransceiver = audio[0]
-    this.cameraTransceiver = video[0]
-    this.screenTransceiver = video[1]
+    this.cameraTransceiver = video[0] ?? null
+    this.screenTransceiver = video[1] ?? null
     this.screenAudioTransceiver = audio[1] ?? null
     // Pion may reuse these transceivers when it later forwards another
     // participant's track. Keep the browser preference bidirectional: against
     // the initial server recvonly offer the answer is still sendonly, while a
     // later sendrecv offer can turn the same m-line into a real downlink.
-    for (const transceiver of [...audio, video[0], video[1]]) transceiver.direction = 'sendrecv'
+    for (const transceiver of [...audio, ...video]) transceiver.direction = 'sendrecv'
     await this.enqueueMicrophoneRestart(async () => {
       if (this.closedByClient) return
       // Use the same queue as capture replacement: an offer arriving while a
@@ -1668,8 +1706,8 @@ export class TarnMediaTransport {
       // at this point, never race its sender.replaceTrack call.
       await audio[0].sender.replaceTrack(this.microphoneTrack)
     })
-    await video[0].sender.replaceTrack(this.cameraTrack)
-    await video[1].sender.replaceTrack(this.screenTrack)
+    await this.cameraTransceiver?.sender.replaceTrack(this.cameraTrack)
+    await this.screenTransceiver?.sender.replaceTrack(this.screenTrack)
     await this.screenAudioTransceiver?.sender.replaceTrack(this.screenAudioTrack)
     this.publishSlotsInitialized = true
   }
@@ -2038,18 +2076,35 @@ export class TarnMediaTransport {
       }
       return
     }
-    if (state === 'disconnected') {
-      this.options.onStats({ ping: null, quality: 'lost' })
-      if (!this.disconnectTimer) {
-        this.disconnectTimer = setTimeout(() => {
-          this.notifyDisconnected(new Error('Связь с TarnMedia потеряна'))
-        }, DISCONNECTED_GRACE_MS)
-      }
+    if (state === 'disconnected' || state === 'failed') {
+      this.startDisconnectWatchdog()
       return
     }
-    if (state === 'failed' || state === 'closed') {
-      this.notifyDisconnected(new Error(`TarnMedia WebRTC: ${state}`))
+    if (state === 'closed') {
+      this.notifyDisconnected(new Error('TarnMedia WebRTC: closed'))
     }
+  }
+
+  // Оборванный путь не завершает звонок сам по себе: SFU пытается перезапустить
+  // ICE, а здесь лишь идёт окно ожидания. Та же логика нужна и обработчику
+  // iceConnectionState, иначе один failed обходил бы окно стороной.
+  private startDisconnectWatchdog() {
+    this.options.onStats({ ping: null, quality: 'lost' })
+    if (this.disconnectTimer) return
+    this.disconnectTimer = setTimeout(() => {
+      this.disconnectTimer = null
+      // Состояние могло восстановиться, пока шло окно: тогда звонок уже жив
+      // и закрывать его по устаревшему решению нельзя.
+      const current = this.pc?.connectionState
+      if (current === 'connected') return
+      const error = new Error(current === 'failed'
+        ? 'TarnMedia WebRTC: failed'
+        : 'Связь с TarnMedia потеряна')
+      // Если соединение так и не установилось, промис connect() должен
+      // завершиться отказом, а не висеть до таймаута.
+      if (this.connected) this.notifyDisconnected(error)
+      else this.rejectConnect(error)
+    }, DISCONNECTED_GRACE_MS)
   }
 
   private ensureMediaTimers() {

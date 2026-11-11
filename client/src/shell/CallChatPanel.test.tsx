@@ -243,6 +243,7 @@ describe('CallChatPanel (чат в звонке)', () => {
     fireEvent.click(link)
     fireEvent.click(screen.getByRole('button', { name: /Копировать ссылку/ }))
     await waitFor(() => expect(mockWriteText).toHaveBeenCalledWith('https://example.com/article'))
+    await waitFor(() => expect(container.querySelector('.cs-chat-copy-action')).toBeNull())
   })
 
   it('загружает заголовок страницы для карточки ссылки в материалах', async () => {
@@ -723,6 +724,9 @@ describe('CallChatPanel (чат в звонке)', () => {
         expect.any(Function)
       )
     )
+    // Реакция — часть пузыря, а не отдельная плашка под ним.
+    const bubble = screen.getByText('Сообщение с действиями').closest('.cs-chat-bubble') as HTMLElement
+    await waitFor(() => expect(bubble.querySelector('.ms-reactions')).toBeTruthy())
 
     fireEvent.click(screen.getByRole('button', { name: 'Действия сообщения' }))
     fireEvent.click(screen.getByRole('button', { name: 'Изменить' }))

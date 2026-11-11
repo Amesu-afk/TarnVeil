@@ -15,9 +15,10 @@ import {
 import { loginFormError, recoverFormError, registerFormError } from './loginForm'
 import { markRecoveryCodeSaved, markRecoveryCodeShown } from '../lib/crypto/recoveryCodeSaved'
 import { Capacitor } from '@capacitor/core'
-import { reachMarketingGoal } from '../lib/metrics'
+import { finishMarketingConversion, reachMarketingGoal, stopMetrika } from '../lib/metrics'
 import LanguageSwitcher from '../i18n/LanguageSwitcher'
 import { privacyPolicyPath, useLanguage } from '../i18n/LanguageProvider'
+import './loginMarketing.css'
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>
@@ -208,6 +209,9 @@ export default function Login({ onAuth }: Props) {
         mode === 'login'
           ? await api.login(username, password)
           : await api.register(username, password, displayName)
+      await finishMarketingConversion(mode === 'register' ? 'registration_succeeded' : 'login_succeeded')
+      // Recovery codes shown next are private too; stop recording before they exist.
+      stopMetrika()
       // Подготовить ключи E2EE лички ДО входа в приложение (пароль доступен только тут):
       // создаём пару при регистрации / расшифровываем приватный ключ при входе. Не критично —
       // если не выйдет, личка просто будет работать без сквозного шифрования.
@@ -332,6 +336,8 @@ export default function Login({ onAuth }: Props) {
       const data = await api.guest(guestPassword)
       await bootstrapWithPassword(data.token, data.user.id, guestPassword)
       setMediaToken(data.mediaToken)
+      await finishMarketingConversion('guest_succeeded')
+      stopMetrika()
       onAuth(data.token, data.user)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Что-то пошло не так')
@@ -412,10 +418,22 @@ export default function Login({ onAuth }: Props) {
         <section className="auth-intro" aria-labelledby="auth-intro-title">
           <img className="auth-intro-logo" src={logoUrl} alt="" width={92} height={92} />
           <p className="auth-eyebrow">Общение без лишнего шума</p>
-          <h1 id="auth-intro-title">TarnVeil — мессенджер для общения и сообществ</h1>
+          <h1 id="auth-intro-title">Чат и голосовые комнаты для вашей компании</h1>
           <p className="auth-intro-lead">
-            Личные и групповые сообщения, обсуждения, голосовые комнаты и видеозвонки в одном приложении.
+            Соберите друзей в TarnVeil: переписывайтесь, созванивайтесь и показывайте экран. В браузере, Windows и Android.
           </p>
+          <div className="auth-hero-actions">
+            <button type="button" className="primary" disabled={busy} onClick={() => {
+              reachMarketingGoal('guest_started')
+              void enterAsGuest()
+            }}>Попробовать без регистрации</button>
+            <a href={`${appOrigin()}/keyboard-noise-demo.html`} onClick={() => reachMarketingGoal('demo_opened')}>Послушать шумоподавление →</a>
+          </div>
+          <p className="auth-hero-note">Бесплатно · можно начать без установки</p>
+          <figure className="auth-preview">
+            <img src={`${appOrigin()}/product/voice-room.webp`} alt="Голосовая комната TarnVeil: участники, микрофон и демонстрация экрана" width={1200} height={750} />
+            <figcaption>Голосовая комната. На скриншоте — демонстрационные участники.</figcaption>
+          </figure>
           <ul className="auth-features">
             {AUTH_FEATURES.map(feature => (
               <li key={feature.path}>
@@ -452,7 +470,7 @@ export default function Login({ onAuth }: Props) {
         </div>
         {isInstalledApp ? <h1 className="logo">TarnVeil</h1> : <div className="logo">TarnVeil</div>}
         <p className="subtitle">
-          {mode === 'login' ? 'С возвращением!' : mode === 'register' ? 'Создай аккаунт' : 'Возврат доступа'}
+          {mode === 'login' ? 'Вход в аккаунт' : mode === 'register' ? 'Создай аккаунт' : 'Возврат доступа'}
         </p>
 
         {mode === 'recover' && (
@@ -474,7 +492,7 @@ export default function Login({ onAuth }: Props) {
           onChange={(e) => setUsername(e.target.value)}
           placeholder="например, alex"
           autoComplete="username"
-          autoFocus
+          autoFocus={isInstalledApp}
         />
 
         {mode === 'register' && (

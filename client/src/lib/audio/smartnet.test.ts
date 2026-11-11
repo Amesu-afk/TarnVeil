@@ -38,6 +38,22 @@ describe('SmartNet runtime liveness and cleanup', () => {
     expect(SMARTNET_MODEL).toBe('smartnet-v54-clicks-v1')
     expect(smartNetOptionsForAudioProcessing({ noiseSuppression: 'smartnet' })).toEqual({ quietProtection: 'protect12-bounded-v1', pauseSuppression: true })
   })
+  it('keeps the deep pause profile behind its QA flag', async () => {
+    const { smartNetOptionsForAudioProcessing } = await import('./smartnet')
+    const key = '__TARNVEIL_PAUSE_GATE_DEEP__'
+    const scope = globalThis as Record<string, unknown>
+    expect(smartNetOptionsForAudioProcessing({ noiseSuppression: 'smartnet' })).not.toHaveProperty('pauseFloorDb')
+    scope[key] = true
+    try {
+      expect(smartNetOptionsForAudioProcessing({ noiseSuppression: 'smartnet' })).toMatchObject({
+        quietProtection: 'protect12-bounded-v1', pauseSuppression: true,
+        pauseFloorDb: 30, pauseLowShelfDb: 6, pauseLowShelfHz: 500, pauseAfterFrames: 6,
+      })
+      expect(smartNetOptionsForAudioProcessing({ noiseSuppression: 'deep' })).toEqual({})
+    } finally {
+      delete scope[key]
+    }
+  })
   it('does not block node creation on the optional VAD worker', async () => {
     const { createSmartNetNode } = await import('./smartnet')
     const smart = await createSmartNetNode(context() as unknown as BaseAudioContext, { pauseSuppression: true })

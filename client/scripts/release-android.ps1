@@ -80,7 +80,7 @@ if ($Flavor -eq 'direct') {
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   Write-Host "Signed APK is ready: $apk"
-  Write-Host 'Publish it as /download/tarnveil.apk together with the updated public/android-release.json.'
+  Write-Host 'Prepare GitHub release assets with npm run release:github after building desktop packages.'
 } else {
   Write-Host "Signed store APK is ready: $apk"
   Write-Host 'Upload it to the app catalogue. Do NOT publish it as /download/tarnveil.apk and do not touch public/android-release.json.'

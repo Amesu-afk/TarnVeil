@@ -6,6 +6,9 @@ const publicRoot = path.join(clientRoot, 'public')
 const origin = 'https://tarnveil.ru'
 const pages = [
   { file: path.join(clientRoot, 'index.html'), url: '/' },
+  { file: path.join(publicRoot, 'en', 'index.html'), url: '/en/index.html' },
+  { file: path.join(publicRoot, 'microphone-help.html'), url: '/microphone-help.html' },
+  { file: path.join(publicRoot, 'voice-room-guide.html'), url: '/voice-room-guide.html' },
   { file: path.join(publicRoot, 'about.html'), url: '/about.html' },
   { file: path.join(publicRoot, 'web-messenger.html'), url: '/web-messenger.html' },
   { file: path.join(publicRoot, 'communities.html'), url: '/communities.html' },
@@ -18,11 +21,17 @@ const pages = [
   { file: path.join(publicRoot, 'for-teams.html'), url: '/for-teams.html' },
   { file: path.join(publicRoot, 'privacy.html'), url: '/privacy.html' },
   { file: path.join(publicRoot, 'en', 'privacy.html'), url: '/en/privacy.html' },
+  ...['about', 'web-messenger', 'communities', 'voice-and-video'].map(name => ({
+    file: path.join(publicRoot, 'en', `${name}.html`), url: `/en/${name}.html`,
+  })),
+  { file: path.join(clientRoot, 'check-audio.html'), url: '/check-audio.html' },
 ]
 
 const errors = []
 const titles = new Map()
 const canonicals = new Map()
+const descriptions = new Map()
+const alternates = new Map()
 
 function first(html, regex) {
   return html.match(regex)?.[1]?.trim() ?? ''
@@ -40,6 +49,25 @@ for (const page of pages) {
   if (!description) errors.push(`${relative}: нет meta description`)
   if (!canonical) errors.push(`${relative}: нет canonical`)
   if (!h1) errors.push(`${relative}: нет текстового <h1>`)
+  if ([...html.matchAll(/<h1(?:\s[^>]*)?>/gi)].length !== 1) errors.push(`${relative}: нужен ровно один <h1>`)
+  const robots = first(html, /<meta\s+name="robots"\s+content="([^"]+)"/i)
+  if (!robots || /\bnoindex\b/i.test(robots)) errors.push(`${relative}: публичная страница должна разрешать индексирование`)
+  const languages = new Map()
+  for (const match of html.matchAll(/<link\s+rel="alternate"\s+hreflang="([^"]+)"\s+href="([^"]+)"\s*\/?>/gi)) {
+    if (languages.has(match[1])) errors.push(`${relative}: повторяется hreflang ${match[1]}`)
+    languages.set(match[1], match[2])
+  }
+  alternates.set(`${origin}${page.url}`, languages)
+  for (const src of [...html.matchAll(/<img\b[^>]*\bsrc="(\/[^"?#]+)"/g)].map(match => match[1])) {
+    if (!fs.existsSync(path.join(publicRoot, src))) errors.push(`${relative}: отсутствует изображение ${src}`)
+  }
+  for (const href of [...html.matchAll(/<a\b[^>]*\bhref="(\/[^"?#]*\.html)(?:[?#][^"]*)?"/g)].map(match => match[1])) {
+    const target = href === '/check-audio.html' ? path.join(clientRoot, 'check-audio.html') : path.join(publicRoot, href)
+    if (!fs.existsSync(target)) errors.push(`${relative}: не найдена внутренняя страница ${href}`)
+  }
+  for (const data of html.matchAll(/<script\s+type="application\/ld\+json">([\s\S]*?)<\/script>/g)) {
+    try { JSON.parse(data[1]) } catch { errors.push(`${relative}: повреждена разметка JSON-LD`) }
+  }
   if (html.includes('\uFFFD')) errors.push(`${relative}: найден символ повреждённой кодировки`)
   if (page.file.startsWith(`${publicRoot}${path.sep}`) && !html.includes('<script defer src="/metrika.js"></script>')) {
     errors.push(`${relative}: не подключена Яндекс.Метрика`)
@@ -55,6 +83,11 @@ for (const page of pages) {
     if (previous) errors.push(`${relative}: title дублирует ${previous}`)
     else titles.set(title, relative)
   }
+  if (description) {
+    const previous = descriptions.get(description)
+    if (previous) errors.push(`${relative}: description дублирует ${previous}`)
+    else descriptions.set(description, relative)
+  }
   if (canonical) {
     const previous = canonicals.get(canonical)
     if (previous) errors.push(`${relative}: canonical дублирует ${previous}`)
@@ -62,8 +95,31 @@ for (const page of pages) {
   }
 }
 
+for (const [url, languages] of alternates) {
+  if (!languages.size) continue // Не объявляем несуществующий перевод.
+  if (![...languages.values()].includes(url)) errors.push(`${url}: нет ссылки hreflang на саму страницу`)
+  for (const [language, target] of languages) {
+    const reverse = alternates.get(target)
+    if (!reverse) errors.push(`${url}: hreflang ${language} ведёт на непроверяемую страницу ${target}`)
+    else if (![...reverse.values()].includes(url)) errors.push(`${url}: нет обратной hreflang-ссылки из ${target}`)
+    else for (const [code, sibling] of languages) {
+      if (reverse.get(code) !== sibling) errors.push(`${url}: hreflang ${code} расходится с ${target}`)
+    }
+  }
+}
+
+const robotsText = fs.readFileSync(path.join(publicRoot, 'robots.txt'), 'utf8')
+if (!robotsText.includes(`Sitemap: ${origin}/sitemap.xml`)) errors.push('robots.txt: отсутствует актуальный Sitemap')
+const deniedPrefixes = [...robotsText.matchAll(/^Disallow:\s*(\/\S*)/gm)].map(match => match[1])
+for (const page of pages) {
+  if (deniedPrefixes.some(prefix => page.url.startsWith(prefix))) errors.push(`robots.txt: публичная страница ${page.url} закрыта`)
+}
+
 const sitemap = fs.readFileSync(path.join(publicRoot, 'sitemap.xml'), 'utf8')
 const sitemapUrls = new Set([...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]))
+for (const url of sitemapUrls) {
+  if (!pages.some(page => `${origin}${page.url}` === url)) errors.push(`sitemap.xml: страница не проверяется: ${url}`)
+}
 for (const page of pages) {
   const expected = page.url === '/' ? `${origin}/` : `${origin}${page.url}`
   if (!sitemapUrls.has(expected)) errors.push(`sitemap.xml: нет ${expected}`)

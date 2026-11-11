@@ -229,6 +229,14 @@ function keepOrtWasmOutOfBundle(): Plugin {
 // base: './' — чтобы пути к ассетам работали и внутри Electron (file://) после сборки
 export default defineConfig({
   base: './',
+  build: {
+    rollupOptions: {
+      input: {
+        index: fileURLToPath(new URL('./index.html', import.meta.url)),
+        audioCheck: fileURLToPath(new URL('./check-audio.html', import.meta.url)),
+      },
+    },
+  },
   plugins: [
     keepOrtWasmOutOfBundle(),
     react(),
@@ -251,7 +259,9 @@ export default defineConfig({
     strictPort: true,
     watch: {
       // Rust rebuilds independently; Vite should not watch Cargo output/source files.
-      ignored: ['**/src-tauri/**']
+      // Атомарная замена файлов идёт через временную папку .<файл>.<pid>.tmpdir: вотчер
+      // успевал схватить исчезающий файл и ронял dev-сервер с EBUSY. Такие папки не смотрим.
+      ignored: ['**/src-tauri/**', '**/.*.tmpdir/**']
     }
   },
   test: {

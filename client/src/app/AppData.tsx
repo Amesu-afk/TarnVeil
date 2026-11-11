@@ -81,10 +81,21 @@ export interface DMReplyPreview {
   sender: PersonUser
 }
 
+export interface DMReactionActor {
+  id: string
+  username: string
+  displayName?: string | null
+  avatarUrl?: string | null
+  createdAt?: string | null
+}
+
 export interface DMReactionSummary {
   emoji: string
   count: number
   mine: boolean
+  // Кто поставил — для аватарок в плашке реакции и окна «кто reacted» по правой кнопке.
+  // Старые ответы сервера/форумные сводки могут не присылать список: тогда показываем число.
+  reactors?: DMReactionActor[]
 }
 
 // Что за строка в переписке: обычное сообщение или системная отметка о пропущенном

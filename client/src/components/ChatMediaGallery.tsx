@@ -6,6 +6,7 @@ import { fileUrl } from '../lib/net/api'
 import { loadLinkPreview } from '../lib/net/linkPreviewLoader'
 import { formatSize, isGifOnly } from '../lib/format'
 import { cx } from '../lib/ui'
+import { downloadFile } from '../lib/download'
 import VoiceMessage from './VoiceMessage'
 import { Icon } from './ui/Icon'
 
@@ -187,7 +188,18 @@ function FileMedia({ item }: { item: ChatMediaItem }) {
   if (resource.loading) return <div className="chat-media-loading-card">Расшифровка…</div>
   if (resource.failed || !resource.url) return <div className="chat-media-error-card">Не удалось открыть файл</div>
   return (
-    <a className="chat-media-file-card" href={resource.url} target="_blank" rel="noreferrer" download={item.fileKey ? item.attachmentName || true : undefined}>
+    <a
+      className="chat-media-file-card"
+      href={resource.url}
+      target="_blank"
+      rel="noreferrer"
+      download={item.attachmentName || 'файл'}
+      title={`Скачать ${item.attachmentName || 'файл'}`}
+      onClick={(event) => {
+        event.preventDefault()
+        void downloadFile(resource.url!, item.attachmentName || 'файл')
+      }}
+    >
       <span className="chat-media-file-icon"><Icon name="paperclip" size={20} /></span>
       <span className="chat-media-file-body">
         <b>{item.attachmentName || 'Файл'}</b>

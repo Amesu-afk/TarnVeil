@@ -1,10 +1,6 @@
 import captureWorkletUrl from './pcmCaptureWorklet.ts?worker&url'
 import { encodeMonoWav } from './noiseDataset'
-import {
-  createClickSuppressorNode,
-  installInputNoiseHints,
-} from './clickSuppressor'
-import { createSmartNetNode, type SmartNetNode } from './smartnet'
+import { createSmartNetNode, smartNetOptionsForAudioProcessing, type SmartNetNode } from './smartnet'
 import { waitForWorkletReady, workletBlobUrl } from './workletLoader'
 
 const CAPTURE_NODE = 'tarnveil-pcm-capture'
@@ -13,7 +9,7 @@ const COMMAND_TIMEOUT_MS = 2_000
 const WARMUP_MS = 700
 const registered = new WeakSet<BaseAudioContext>()
 
-export type MicAbMode = 'full' | 'quiet-only'
+export type MicAbMode = 'guarded' | 'bare'
 
 export interface MicAbInputEvent {
   kind: 'keyboard' | 'pointer'
@@ -23,8 +19,8 @@ export interface MicAbInputEvent {
 export interface MicAbRecording {
   sampleRate: number
   raw: Float32Array
-  full: Float32Array
-  quietOnly: Float32Array
+  guarded: Float32Array
+  bare: Float32Array
   inputEvents: MicAbInputEvent[]
 }
 
@@ -36,8 +32,8 @@ export interface PreparedMicAb {
   aMode: MicAbMode
   bMode: MicAbMode
   durationMs: number
-  fullGain: number
-  quietOnlyGain: number
+  guardedGain: number
+  bareGain: number
   eventsJson: string
 }
 
@@ -132,7 +128,7 @@ function recordingConstraints(deviceId: string): MediaTrackConstraints {
     sampleRate: { ideal: 48_000 },
     sampleSize: { ideal: 16 },
     // The control really is raw. Both A/B branches receive this exact track and
-    // apply the same production v33 after their respective click suppressor.
+    // apply the same shipped SmartNet checkpoint; only the pause/quiet guards differ.
     echoCancellation: false,
     noiseSuppression: false,
     autoGainControl: false,
@@ -150,13 +146,11 @@ export class MicAbRecorder {
     private readonly context: AudioContext,
     private readonly stream: MediaStream,
     private readonly source: MediaStreamAudioSourceNode,
-    private readonly fullClick: AudioWorkletNode,
-    private readonly quietClick: AudioWorkletNode,
-    private readonly fullSmart: SmartNetNode,
-    private readonly quietSmart: SmartNetNode,
+    private readonly guardedSmart: SmartNetNode,
+    private readonly bareSmart: SmartNetNode,
     private readonly rawTap: PcmTap,
-    private readonly fullTap: PcmTap,
-    private readonly quietTap: PcmTap,
+    private readonly guardedTap: PcmTap,
+    private readonly bareTap: PcmTap,
     private readonly silentSink: GainNode,
     private readonly disposers: Array<() => void>,
   ) {}
@@ -165,36 +159,28 @@ export class MicAbRecorder {
     const context = new AudioContext({ sampleRate: 48_000, latencyHint: 'interactive' })
     let stream: MediaStream | null = null
     let source: MediaStreamAudioSourceNode | null = null
-    let fullClick: AudioWorkletNode | null = null
-    let quietClick: AudioWorkletNode | null = null
-    let fullSmart: SmartNetNode | null = null
-    let quietSmart: SmartNetNode | null = null
+    let guardedSmart: SmartNetNode | null = null
+    let bareSmart: SmartNetNode | null = null
     let rawTap: PcmTap | null = null
-    let fullTap: PcmTap | null = null
-    let quietTap: PcmTap | null = null
+    let guardedTap: PcmTap | null = null
+    let bareTap: PcmTap | null = null
     let silentSink: GainNode | null = null
     const disposers: Array<() => void> = []
 
     try {
-      fullClick = await createClickSuppressorNode(
-        context,
-        'smartnet-v2',
-        { v2Mode: 'full' },
-      )
-      quietClick = await createClickSuppressorNode(
-        context,
-        'smartnet-v2',
-        { v2Mode: 'quiet-only' },
-      )
-      fullSmart = await createSmartNetNode(context)
-      quietSmart = await createSmartNetNode(context)
-      if (!fullClick || !quietClick || !fullSmart || !quietSmart) {
-        throw new Error('Не удалось поднять обе ветки production v33')
+      // Diagnostic A/B: same shipped checkpoint in both branches. The only
+      // difference is the production quiet/pause protection on the guarded side.
+      guardedSmart = await createSmartNetNode(context, smartNetOptionsForAudioProcessing({
+        noiseSuppression: 'smartnet',
+      }))
+      bareSmart = await createSmartNetNode(context)
+      if (!guardedSmart || !bareSmart) {
+        throw new Error('Не удалось поднять обе ветки SmartNet')
       }
 
       rawTap = await PcmTap.create(context)
-      fullTap = await PcmTap.create(context)
-      quietTap = await PcmTap.create(context)
+      guardedTap = await PcmTap.create(context)
+      bareTap = await PcmTap.create(context)
       stream = await navigator.mediaDevices.getUserMedia({
         audio: recordingConstraints(deviceId),
         video: false,
@@ -210,46 +196,37 @@ export class MicAbRecorder {
       source.connect(rawTap.node)
       rawTap.node.connect(silentSink)
 
-      fullClick.port.postMessage({ type: 'RESET' })
-      fullSmart.node.port.postMessage({ type: 'RESET' })
-      source.connect(fullClick)
-      fullClick.connect(fullSmart.node)
-      fullSmart.node.connect(fullTap.node)
-      fullTap.node.connect(silentSink)
+      guardedSmart.node.port.postMessage({ type: 'RESET' })
+      source.connect(guardedSmart.node)
+      guardedSmart.node.connect(guardedTap.node)
+      guardedTap.node.connect(silentSink)
 
-      quietClick.port.postMessage({ type: 'RESET' })
-      quietSmart.node.port.postMessage({ type: 'RESET' })
-      source.connect(quietClick)
-      quietClick.connect(quietSmart.node)
-      quietSmart.node.connect(quietTap.node)
-      quietTap.node.connect(silentSink)
-
-      disposers.push(installInputNoiseHints(fullClick))
-      disposers.push(installInputNoiseHints(quietClick))
+      bareSmart.node.port.postMessage({ type: 'RESET' })
+      source.connect(bareSmart.node)
+      bareSmart.node.connect(bareTap.node)
+      bareTap.node.connect(silentSink)
 
       const recorder = new MicAbRecorder(
         context,
         stream,
         source,
-        fullClick,
-        quietClick,
-        fullSmart,
-        quietSmart,
+        guardedSmart,
+        bareSmart,
         rawTap,
-        fullTap,
-        quietTap,
+        guardedTap,
+        bareTap,
         silentSink,
         disposers,
       )
-      disposers.push(fullSmart.onFailure((reason) => { recorder.runtimeFailure = `full: ${reason}` }))
-      disposers.push(quietSmart.onFailure((reason) => { recorder.runtimeFailure = `quiet-only: ${reason}` }))
+      disposers.push(guardedSmart.onFailure((reason) => { recorder.runtimeFailure = `guarded: ${reason}` }))
+      disposers.push(bareSmart.onFailure((reason) => { recorder.runtimeFailure = `bare: ${reason}` }))
 
       await context.resume()
       // Let both recurrent chains and their two-block jitter buffers reach a
       // steady state, then clear only the recorders. The actual A/B starts on the
       // same audio quantum without resetting the models back into passthrough.
       await new Promise<void>((resolve) => setTimeout(resolve, WARMUP_MS))
-      await Promise.all([rawTap.reset(), fullTap.reset(), quietTap.reset()])
+      await Promise.all([rawTap.reset(), guardedTap.reset(), bareTap.reset()])
       recorder.captureStartedAt = performance.now()
       if (typeof window !== 'undefined') {
         const recordInputEvent = (event: Event) => {
@@ -272,13 +249,11 @@ export class MicAbRecorder {
     } catch (error) {
       for (const dispose of disposers) dispose()
       source?.disconnect()
-      fullClick?.disconnect()
-      quietClick?.disconnect()
-      fullSmart?.dispose()
-      quietSmart?.dispose()
+      guardedSmart?.dispose()
+      bareSmart?.dispose()
       rawTap?.disconnect()
-      fullTap?.disconnect()
-      quietTap?.disconnect()
+      guardedTap?.disconnect()
+      bareTap?.disconnect()
       silentSink?.disconnect()
       stream?.getTracks().forEach((item) => item.stop())
       await context.close().catch(() => {})
@@ -289,13 +264,11 @@ export class MicAbRecorder {
   private async cleanup(): Promise<void> {
     for (const dispose of this.disposers.splice(0)) dispose()
     this.source.disconnect()
-    this.fullClick.disconnect()
-    this.quietClick.disconnect()
-    this.fullSmart.dispose()
-    this.quietSmart.dispose()
+    this.guardedSmart.dispose()
+    this.bareSmart.dispose()
     this.rawTap.disconnect()
-    this.fullTap.disconnect()
-    this.quietTap.disconnect()
+    this.guardedTap.disconnect()
+    this.bareTap.disconnect()
     this.silentSink.disconnect()
     this.stream.getTracks().forEach((item) => item.stop())
     await this.context.close().catch(() => {})
@@ -305,21 +278,21 @@ export class MicAbRecorder {
     if (this.stopped) throw new Error('A/B-запись уже остановлена')
     this.stopped = true
     try {
-      const [raw, full, quietOnly] = await Promise.all([
+      const [raw, guarded, bare] = await Promise.all([
         this.rawTap.stop(),
-        this.fullTap.stop(),
-        this.quietTap.stop(),
+        this.guardedTap.stop(),
+        this.bareTap.stop(),
       ])
       if (this.runtimeFailure) {
         throw new Error(`SmartNet сбросил обработку во время записи (${this.runtimeFailure})`)
       }
-      const length = Math.min(raw.length, full.length, quietOnly.length)
+      const length = Math.min(raw.length, guarded.length, bare.length)
       if (length < this.context.sampleRate * 2) throw new Error('A/B-запись получилась слишком короткой')
       return {
         sampleRate: this.context.sampleRate,
         raw: raw.slice(0, length),
-        full: full.slice(0, length),
-        quietOnly: quietOnly.slice(0, length),
+        guarded: guarded.slice(0, length),
+        bare: bare.slice(0, length),
         inputEvents: this.inputEvents.filter(
           (event) => event.atMs <= (length / this.context.sampleRate) * 1_000,
         ),
@@ -358,38 +331,38 @@ function applyGain(samples: Float32Array, gain: number): Float32Array {
 }
 
 export function levelMatchMicAb(
-  full: Float32Array,
-  quietOnly: Float32Array,
+  guarded: Float32Array,
+  bare: Float32Array,
   sampleRate: number,
-): { full: Float32Array; quietOnly: Float32Array; fullGain: number; quietOnlyGain: number } {
-  const length = Math.min(full.length, quietOnly.length)
+): { guarded: Float32Array; bare: Float32Array; guardedGain: number; bareGain: number } {
+  const length = Math.min(guarded.length, bare.length)
   const edge = Math.min(Math.round(sampleRate * 0.1), Math.floor(length / 4))
   const from = edge
   const to = Math.max(from + 1, length - edge)
-  const fullRms = rms(full, from, to)
-  const quietRms = rms(quietOnly, from, to)
-  const target = Math.sqrt(Math.max(fullRms, 1e-12) * Math.max(quietRms, 1e-12))
-  let fullGain = fullRms > 1e-8 ? target / fullRms : 1
-  let quietOnlyGain = quietRms > 1e-8 ? target / quietRms : 1
+  const guardedRms = rms(guarded, from, to)
+  const bareRms = rms(bare, from, to)
+  const target = Math.sqrt(Math.max(guardedRms, 1e-12) * Math.max(bareRms, 1e-12))
+  let guardedGain = guardedRms > 1e-8 ? target / guardedRms : 1
+  let bareGain = bareRms > 1e-8 ? target / bareRms : 1
   // Matching must remove loudness bias, not hide a broken branch by adding 20 dB.
-  fullGain = Math.max(0.5, Math.min(2, fullGain))
-  quietOnlyGain = Math.max(0.5, Math.min(2, quietOnlyGain))
+  guardedGain = Math.max(0.5, Math.min(2, guardedGain))
+  bareGain = Math.max(0.5, Math.min(2, bareGain))
   const loudest = Math.max(
-    peakAfterGain(full.subarray(0, length), fullGain),
-    peakAfterGain(quietOnly.subarray(0, length), quietOnlyGain),
+    peakAfterGain(guarded.subarray(0, length), guardedGain),
+    peakAfterGain(bare.subarray(0, length), bareGain),
   )
   const common = loudest > 0.98 ? 0.98 / loudest : 1
-  fullGain *= common
-  quietOnlyGain *= common
+  guardedGain *= common
+  bareGain *= common
   return {
-    full: applyGain(full.subarray(0, length), fullGain),
-    quietOnly: applyGain(quietOnly.subarray(0, length), quietOnlyGain),
-    fullGain,
-    quietOnlyGain,
+    guarded: applyGain(guarded.subarray(0, length), guardedGain),
+    bare: applyGain(bare.subarray(0, length), bareGain),
+    guardedGain,
+    bareGain,
   }
 }
 
-function secureQuietIsA(): boolean {
+function secureGuardedIsA(): boolean {
   try {
     const value = new Uint32Array(1)
     crypto.getRandomValues(value)
@@ -401,26 +374,26 @@ function secureQuietIsA(): boolean {
 
 export function prepareBlindMicAb(
   recording: MicAbRecording,
-  quietIsA = secureQuietIsA(),
+  guardedIsA = secureGuardedIsA(),
 ): PreparedMicAb {
   const matched = levelMatchMicAb(
-    recording.full,
-    recording.quietOnly,
+    recording.guarded,
+    recording.bare,
     recording.sampleRate,
   )
-  const a = quietIsA ? matched.quietOnly : matched.full
-  const b = quietIsA ? matched.full : matched.quietOnly
+  const a = guardedIsA ? matched.guarded : matched.bare
+  const b = guardedIsA ? matched.bare : matched.guarded
   const length = Math.min(recording.raw.length, a.length, b.length)
   return {
     sampleRate: recording.sampleRate,
     rawWav: encodeMonoWav(recording.raw.subarray(0, length), recording.sampleRate),
     aWav: encodeMonoWav(a.subarray(0, length), recording.sampleRate),
     bWav: encodeMonoWav(b.subarray(0, length), recording.sampleRate),
-    aMode: quietIsA ? 'quiet-only' : 'full',
-    bMode: quietIsA ? 'full' : 'quiet-only',
+    aMode: guardedIsA ? 'guarded' : 'bare',
+    bMode: guardedIsA ? 'bare' : 'guarded',
     durationMs: Math.round((length / recording.sampleRate) * 1_000),
-    fullGain: matched.fullGain,
-    quietOnlyGain: matched.quietOnlyGain,
+    guardedGain: matched.guardedGain,
+    bareGain: matched.bareGain,
     eventsJson: JSON.stringify({
       version: 1,
       sampleRate: recording.sampleRate,

@@ -79,7 +79,7 @@ export default function CallChatPanel({ peer, open }: Props) {
   const [activeSection, setActiveSection] = useState<CallChatSection>('chat')
   const [galleryTab, setGalleryTab] = useState<GalleryTab>('media')
   const [pinnedMsgs, setPinnedMsgs] = useState<DMMessage[]>([])
-  const [copyAction, setCopyAction] = useState<{ messageId: string; text: string; label: string; copied: boolean } | null>(null)
+  const [copyAction, setCopyAction] = useState<{ messageId: string; text: string; label: string } | null>(null)
   const [replyTo, setReplyTo] = useState<DMMessage | null>(null)
   const [editingMessage, setEditingMessage] = useState<DMMessage | null>(null)
   const [editingBusy, setEditingBusy] = useState(false)
@@ -863,13 +863,15 @@ export default function CallChatPanel({ peer, open }: Props) {
     }
     const value = link?.href || message.content
     const label = link ? 'Копировать ссылку' : 'Копировать текст'
-    setCopyAction({ messageId: message.id, text: value, label, copied: false })
+    setCopyAction({ messageId: message.id, text: value, label })
   }
 
   async function runCopyAction() {
-    if (!copyAction) return
-    const copied = await copyText(copyAction.text)
-    setCopyAction((current) => current ? { ...current, copied } : current)
+    const action = copyAction
+    if (!action) return
+    await copyText(action.text)
+    // Скопировали — подсказку сразу убираем: это разовое действие, а не режим.
+    setCopyAction((current) => (current && current.messageId === action.messageId && current.text === action.text ? null : current))
   }
 
   function showSection(section: CallChatSection) {
@@ -1076,6 +1078,37 @@ export default function CallChatPanel({ peer, open }: Props) {
           const stickerOnly = bare && isStickerOnly(message.content)
           const emojiOnly = bare && isEmojiOnly(message.content)
 
+          // Время, «изменено», закрепление и состояние отправки. Без реакций плашка
+          // прижата к правому краю последней строки текста (float). С реакциями она
+          // переезжает в общий подвал пузыря: реакции слева, время справа.
+          const foot = (
+            <div className="cs-chat-msg-foot">
+              {message.editedAt && !message.deletedAt && <small className="cs-chat-edited">изменено</small>}
+              {message.pinned && <Icon name="pin" size={11} />}
+              <span className="cs-chat-msg-time">{formatTime(message.createdAt)}</span>
+              {/* Состояние отправки своими же значками, что и в переписке: часы —
+                  уходит, галочка — доставлено, две — прочитано. Словами «отправка…»
+                  подпись растягивалась вдвое и не влезала плашкой поверх снимка. */}
+              {mine &&
+                (message.delivery === 'error' ? (
+                  <span className="cs-chat-msg-status error">ошибка</span>
+                ) : message.delivery === 'sending' ? (
+                  <span className="ms-delivery sending" title="Отправляется">
+                    <Icon name="clock" size={13} />
+                  </span>
+                ) : message.delivery === 'read' ? (
+                  <span className="ms-delivery read" title="Прочитано">
+                    <Icon name="check-double" size={15} />
+                  </span>
+                ) : (
+                  <span className="ms-delivery" title="Доставлено">
+                    <Icon name="check" size={14} />
+                  </span>
+                ))}
+            </div>
+          )
+          const reactions = !message.deletedAt && message.reactions?.length ? message.reactions : undefined
+
           return (
             <div
               className={cx('cs-chat-msg-row', mine && 'mine', message.pinned && 'pinned')}
@@ -1092,11 +1125,11 @@ export default function CallChatPanel({ peer, open }: Props) {
                 {copyAction?.messageId === message.id && (
                   <button
                     type="button"
-                    className={cx('cs-chat-copy-action', copyAction.copied && 'copied')}
+                    className="cs-chat-copy-action"
                     onClick={() => void runCopyAction()}
                   >
-                    <Icon name={copyAction.copied ? 'check' : 'copy'} size={14} />
-                    {copyAction.copied ? 'Скопировано' : copyAction.label}
+                    <Icon name="copy" size={14} />
+                    {copyAction.label}
                   </button>
                 )}
                 <div
@@ -1152,34 +1185,18 @@ export default function CallChatPanel({ peer, open }: Props) {
                       )}
                     </>
                   )}
-                  <div className="cs-chat-msg-foot">
-                    {message.editedAt && !message.deletedAt && <small className="cs-chat-edited">изменено</small>}
-                    {message.pinned && <Icon name="pin" size={11} />}
-                    <span className="cs-chat-msg-time">{formatTime(message.createdAt)}</span>
-                    {/* Состояние отправки своими же значками, что и в переписке: часы —
-                        уходит, галочка — доставлено, две — прочитано. Словами «отправка…»
-                        подпись растягивалась вдвое и не влезала плашкой поверх снимка. */}
-                    {mine &&
-                      (message.delivery === 'error' ? (
-                        <span className="cs-chat-msg-status error">ошибка</span>
-                      ) : message.delivery === 'sending' ? (
-                        <span className="ms-delivery sending" title="Отправляется">
-                          <Icon name="clock" size={13} />
-                        </span>
-                      ) : message.delivery === 'read' ? (
-                        <span className="ms-delivery read" title="Прочитано">
-                          <Icon name="check-double" size={15} />
-                        </span>
-                      ) : (
-                        <span className="ms-delivery" title="Доставлено">
-                          <Icon name="check" size={14} />
-                        </span>
-                      ))}
-                  </div>
+                  {reactions ? (
+                    <div className="cs-chat-msg-bottom">
+                      <MessageReactions
+                        reactions={reactions}
+                        onToggle={(emoji) => void toggleReaction(message, emoji)}
+                      />
+                      {foot}
+                    </div>
+                  ) : (
+                    foot
+                  )}
                 </div>
-                {!message.deletedAt && (
-                  <MessageReactions reactions={message.reactions} onToggle={(emoji) => void toggleReaction(message, emoji)} />
-                )}
               </div>
               {!message.deletedAt && message.delivery !== 'sending' && message.delivery !== 'error' && (
                 <button

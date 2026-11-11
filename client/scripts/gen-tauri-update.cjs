@@ -1,5 +1,6 @@
 const { readFileSync, writeFileSync, readdirSync, statSync } = require('node:fs')
 const { join } = require('node:path')
+const { source } = require('../electron/updateSource.cjs')
 
 const root = join(__dirname, '..')
 const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
@@ -28,12 +29,15 @@ if (!signature) throw new Error(`Updater signature is empty: ${signaturePath}`)
 
 const manifest = {
   version,
+  updateSource: source.repository,
   notes: release.notes.join('\n'),
   pub_date: release.pubDate,
   platforms: {
     'windows-x86_64': {
       signature,
-      url: 'https://tarnveil.ru/download/tarnveil-tauri-setup.exe',
+      // The website still serves old clients. GitHub staging rewrites and signs
+      // its own metadata separately, without breaking their trusted host.
+      url: `https://${source.legacyHost}/download/tarnveil-tauri-setup.exe`,
     },
   },
 }

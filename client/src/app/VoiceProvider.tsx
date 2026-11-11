@@ -457,6 +457,27 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     )
   }
 
+  // Возврат сокета после обрыва транспорта. Сервер держит членство в голосовой
+  // комнате VOICE_RECONNECT_GRACE_MS (voiceRecovery.ts) и ждёт, что новый сокет
+  // его заберёт; без повторного voice_join окно истекает и звонок в канале
+  // заканчивается, хотя медиа-соединение могло пережить обрыв. Личный звонок и
+  // пространственная комната сюда не входят — у них свои call_join/spatial_join.
+  useEffect(() => {
+    if (!socket || !voiceChannelId) return
+    if (voiceChannelId.startsWith('dmcall:') || voiceChannelId.startsWith('spatial:')) return
+    let disposed = false
+    const rejoin = () => {
+      socket.timeout(5000).emit('voice_join', voiceChannelId, (error: Error | null, result?: MediaJoinAck) => {
+        if (disposed || error || !result?.ok) return
+      })
+    }
+    socket.on('connect', rejoin)
+    return () => {
+      disposed = true
+      socket.off('connect', rejoin)
+    }
+  }, [socket, voiceChannelId])
+
   // --- звонки: сигналинг (приём) ---
   useEffect(() => {
     if (!socket) return

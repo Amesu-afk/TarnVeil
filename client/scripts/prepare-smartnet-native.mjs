@@ -38,7 +38,10 @@ try {
   const result=spawnSync('powershell.exe',['-NoProfile','-Command',extraction],{stdio:'inherit',windowsHide:true,env:{...process.env,TARNVEIL_NATIVE_ZIP:zip,TARNVEIL_NATIVE_ASSETS:assets}})
   if(result.status!==0||!await valid(join(assets,'onnxruntime.dll'),runtimeSha))throw Error('Native runtime extraction failed')
 }
-const models=[{id:'smartnet-v54-psa',source:join(root,'smartnet-assets','smartnet-v54-psa.onnx'),sha256:'37009b8639e3e1eb65d065b4b93e4053bf59485e8baed4e5afe50b4b8cdff5ce'}]
+const models=[
+  {id:'smartnet-v54-psa',source:join(root,'smartnet-assets','smartnet-v54-psa.onnx'),sha256:'37009b8639e3e1eb65d065b4b93e4053bf59485e8baed4e5afe50b4b8cdff5ce'},
+  {id:'smartnet-v54-clicks-v1',source:join(root,'smartnet-assets','smartnet-v54-clicks-v1.onnx'),sha256:'622fcdf43682d3d6a2562360e76a85888e350d391112750ec8a16a9aaeb71d13'},
+]
 if(process.argv.includes('--qa-v5'))models.push({id:'smartnet-v5-candidate',source:join(root,'..','output','playwright','smart-release-prep-2026-10-05','candidate.onnx'),sha256:'ddbd499da622d7017316407e7ab9fad310777b0338e7910c70ea3bfaa54b5b44'})
 else await unlink(join(assets,'smartnet-v5-candidate.onnx')).catch(e=>{if(e.code!=='ENOENT')throw e})
 for(const m of models){

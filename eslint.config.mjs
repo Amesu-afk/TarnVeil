@@ -50,6 +50,11 @@ export default tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.recommended,
 
+  {
+    files: ['client/marketing/**/*.js'],
+    languageOptions: { globals: globals.browser },
+  },
+
   // Правила, которым нужен тип: включаем ТОЛЬКО на своих исходниках (по чужим файлам
   // тайп-чекер ходить не должен — это и медленно, и бессмысленно). Полный
   // recommendedTypeChecked не берём: он тонет в no-unsafe-* на любом чужом any.

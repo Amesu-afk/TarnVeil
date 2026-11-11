@@ -12,7 +12,7 @@ import {
   registerPlugin,
   type PluginListenerHandle,
 } from '@capacitor/core'
-import { appOrigin } from '../lib/net/api'
+import { parseUpdateDownloadUrl } from '../lib/updateSource'
 import Modal from './ui/Modal'
 
 interface AndroidRelease {
@@ -37,6 +37,7 @@ interface DownloadProgress {
 }
 
 interface NativeAppUpdatePlugin {
+  getReleaseManifest(): Promise<{ manifest: unknown }>
   downloadAndInstall(options: { url: string; sha256: string }): Promise<void>
   addListener(
     eventName: 'downloadProgress',
@@ -69,13 +70,8 @@ function parseRelease(value: unknown): AndroidRelease | null {
   if (typeof candidate.versionName !== 'string' || !candidate.versionName.trim()) return null
   if (typeof candidate.downloadUrl !== 'string' || !candidate.downloadUrl.trim()) return null
 
-  let downloadUrl: URL
-  try {
-    downloadUrl = new URL(candidate.downloadUrl, appOrigin())
-  } catch {
-    return null
-  }
-  if (downloadUrl.protocol !== 'https:' || downloadUrl.origin !== appOrigin()) return null
+  const downloadUrl = parseUpdateDownloadUrl(candidate.downloadUrl)
+  if (!downloadUrl) return null
   const sha256 = typeof candidate.sha256 === 'string' ? candidate.sha256.trim().toLowerCase() : ''
   if (!/^[a-f0-9]{64}$/.test(sha256)) return null
 
@@ -83,7 +79,7 @@ function parseRelease(value: unknown): AndroidRelease | null {
     versionCode: Number(candidate.versionCode),
     versionName: candidate.versionName.trim(),
     publishedAt: typeof candidate.publishedAt === 'string' ? candidate.publishedAt : undefined,
-    downloadUrl: downloadUrl.toString(),
+    downloadUrl,
     sha256,
     notes: Array.isArray(candidate.notes)
       ? candidate.notes.filter((note): note is string => typeof note === 'string' && Boolean(note.trim()))
@@ -98,7 +94,7 @@ export function useAndroidUpdate(): AndroidUpdateContextValue {
 }
 
 export function AndroidUpdateProvider({ children }: { children: ReactNode }) {
-  // Самообновление есть только в APK с tarnveil.ru (флейвор `direct`). В сборке
+  // Самообновление есть только в APK direct (сайт или GitHub). В сборке
   // для каталогов приложений нативный плагин не зарегистрирован — обновление там
   // доставляет сам каталог, и предлагать скачать APK мимо него нельзя.
   const supported = Capacitor.getPlatform() === 'android' && Capacitor.isPluginAvailable('AppUpdate')
@@ -121,14 +117,10 @@ export function AndroidUpdateProvider({ children }: { children: ReactNode }) {
     try {
       const [appInfo, response] = await Promise.all([
         CapacitorApp.getInfo(),
-        fetch(`${appOrigin()}/android-release.json?t=${Date.now()}`, {
-          cache: 'no-store',
-          headers: { Accept: 'application/json' },
-        }),
+        // Native HTTP checks each redirect and avoids GitHub's browser CORS restriction.
+        AppUpdate.getReleaseManifest(),
       ])
-      if (!response.ok) throw new Error('Сервер обновлений временно недоступен')
-
-      const release = parseRelease(await response.json())
+      const release = parseRelease(response.manifest)
       const installedBuild = Number.parseInt(appInfo.build, 10)
       if (!release || !Number.isFinite(installedBuild)) throw new Error('Не удалось прочитать данные версии')
       if (!mountedRef.current) return 'error'

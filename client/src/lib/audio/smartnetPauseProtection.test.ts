@@ -108,3 +108,82 @@ describe('SmartNet frozen pause protection', () => {
     expect(output).toEqual(input)
   })
 })
+
+describe('SmartNet confident deep pause', () => {
+  const deepGate = (options: { floorDb?: number; afterFrames?: number; lowShelfDb?: number; lowShelfHz?: number } = {}) =>
+    new SmartNetPauseProtection(.5, false, true, true, {
+      floorDb: 30, lowShelfDb: 6, lowShelfHz: 500, afterFrames: 6, ...options,
+    })
+  const silence = (g: SmartNetPauseProtection, frames: number) => {
+    for (let i = 0; i < frames; i++) { g.observeVad(0, i); g.observeSmartNet(0, i) }
+  }
+  const constantBlock = (length: number, value = .02) => new Float32Array(length).fill(value)
+  const rms = (samples: Float32Array) => Math.sqrt(samples.reduce((sum, x) => sum + x * x, 0) / samples.length)
+
+  it('engages the deep floor only after six frames of agreement', () => {
+    const g = deepGate({ lowShelfDb: 0 })
+    for (let i = 0; i < 5; i++) { g.observeVad(0, i); g.observeSmartNet(0, i) }
+    expect(g.stats().deepSpans).toBe(0)
+    for (let i = 5; i < 60; i++) { g.observeVad(0, i); g.observeSmartNet(0, i) }
+    const input = constantBlock(10_000), output = new Float32Array(input.length)
+    g.render(input, output, 8_000)
+    expect(g.stats().deepSamples).toBeGreaterThan(8_000)
+    expect(output[output.length - 1]).toBeCloseTo(.02 * 10 ** (-30 / 20), 5)
+  })
+
+  it('stays at the proven 18 dB floor when VAD is unavailable', () => {
+    const g = deepGate({ lowShelfDb: 0 })
+    g.vadUnavailable('vad-timeout')
+    for (let i = 0; i < 30; i++) g.observeSmartNet(0, i)
+    const input = constantBlock(4_400), output = new Float32Array(input.length)
+    g.render(input, output, 9_000)
+    expect(g.stats().deepSamples).toBe(0)
+    expect(output[output.length - 1]).toBeCloseTo(.02 * g.floor, 6)
+  })
+
+  it('never deepens when the classifier says speech', () => {
+    const g = deepGate({ lowShelfDb: 0 })
+    for (let i = 0; i < 30; i++) { g.observeVad(.9, i); g.observeSmartNet(0, i) }
+    const output = new Float32Array(128)
+    g.render(constantBlock(128), output, 50_000)
+    expect(g.stats().deepSpans).toBe(0)
+    expect(g.stats().deepSamples).toBe(0)
+  })
+
+  it('releases the deep floor for a speech onset', () => {
+    const g = deepGate({ lowShelfDb: 6 })
+    silence(g, 30)
+    for (let i = 30; i < 44; i++) { g.observeVad(.9, i); g.observeSmartNet(.9, i) }
+    const input = constantBlock(2_000), output = new Float32Array(input.length)
+    g.render(input, output, 12_000)
+    // The classifier run starts its protected span at (33 - 3) * 480 - 512,
+    // and the deep release finishes inside the 5 ms speech lead-in.
+    const firstUnity = 13_888 - 12_000
+    for (let i = firstUnity; i < input.length; i++) expect(output[i]).toBe(input[i])
+  })
+
+  it('attenuates lows below the shelf more than the high band', () => {
+    const gateFor = (hz: number) => {
+      const g = deepGate({ lowShelfDb: 6, lowShelfHz: 500 })
+      for (let i = 0; i < 35; i++) g.observeVad(0, i)
+      for (let i = 0; i < 100; i++) g.observeSmartNet(0, i)
+      const input = new Float32Array(20_000)
+      for (let i = 0; i < input.length; i++) input[i] = .02 * Math.sin(2 * Math.PI * hz * i / 48_000)
+      const output = new Float32Array(input.length)
+      g.render(input, output, 10_000)
+      return { g, out: output.subarray(16_000) }
+    }
+    const low = gateFor(100), high = gateFor(4_000)
+    expect(low.g.stats().shelfSamples).toBeGreaterThan(0)
+    expect(rms(low.out)).toBeLessThan(rms(high.out) * .7)
+  })
+
+  it('keeps the deep stage off by default', () => {
+    const g = new SmartNetPauseProtection(.5, false, true, true)
+    silence(g, 30)
+    const input = constantBlock(4_400), output = new Float32Array(input.length)
+    g.render(input, output, 9_000)
+    expect(g.stats().deepSamples).toBeUndefined()
+    expect(output[output.length - 1]).toBeCloseTo(.02 * g.floor, 6)
+  })
+})
