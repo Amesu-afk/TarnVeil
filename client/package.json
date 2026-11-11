@@ -1,6 +1,6 @@
 {
   "name": "tarnveil-client",
-  "version": "4.0.2",
+  "version": "4.0.3",
   "description": "TarnVeil — мессенджер: сообщества, голосовые комнаты и личные сообщения",
   "author": "TarnVeil",
   "private": true,
@@ -13,7 +13,7 @@
     "dev:tauri": "tauri dev",
     "build": "vite build",
     "seo:check": "node scripts/check-seo.cjs",
-    "test": "vitest run && npm run test:electron",
+    "test": "vitest run && npm run test:electron && npm run test:release",
     "test:electron": "node --test \"electron/*.test.cjs\"",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit -p tsconfig.json",
@@ -30,6 +30,8 @@
     "release:desktop": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/release-desktop.ps1",
     "release:android": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/release-android.ps1 -Flavor direct",
     "release:android:store": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/release-android.ps1 -Flavor store",
+    "release:github": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/publish-github-release.ps1",
+    "test:release": "node --test scripts/prepare-github-release.test.cjs",
     "android:manifest": "node scripts/gen-android-hash.cjs",
     "cap:sync": "vite build && cap sync android",
     "cap:open": "vite build && cap sync android && cap open android"
@@ -54,6 +56,7 @@
     "files": [
       "dist/**",
       "electron/**",
+      "update-source.json",
       "!node_modules/**"
     ],
     "npmRebuild": false,
@@ -65,6 +68,7 @@
           "onnxruntime*.dll",
           "tarnveil-smartnet-native.exe",
           "smartnet-v54-psa.onnx",
+          "smartnet-v54-clicks-v1.onnx",
           "LICENSE",
           "ThirdPartyNotices.txt"
         ]

@@ -1,10 +1,11 @@
 {
-  "version": "4.0.1",
-  "notes": "На компьютере друзья показаны сеткой круглых аватаров с никами снизу. Кнопки сообщения и звонка появляются при наведении или выборе с клавиатуры.\nМеню действий с друзьями открывается целиком у краёв экрана.",
-  "pub_date": "2026-10-17T14:23:19.487Z",
+  "version": "4.0.3",
+  "updateSource": "Amesu-afk/TarnVeil",
+  "notes": "Обрыв связи больше не выбрасывает из голосового канала: место в комнате держится до 30 секунд, а клиент переподключается автоматически.\nЗвонки и голосовые комнаты переживают смену сети: медиасервер перезапускает ICE.\nВ реакциях видно, кто их поставил.\nУлучшена защита пауз и щелчков в «Умном» шумоподавлении.\nПереработан тест микрофона A/B в настройках.",
+  "pub_date": "2026-11-11T16:00:00.000Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSbE42b1dKeHljb01BcWVuZ1ltZ0dNQVJoUnhKMWpoUkdHdVdPaUgwZk8zRkZwelpRWVB2N29DWXJKcU8xWDQvN21tY1M5RktuTXBXSjdtaThCWTdjQWVNdmx6Y05ZWUFjPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzkyMjQ3MTU5CWZpbGU6VGFyblZlaWwgVGF1cmkgQmV0YV80LjAuMV94NjQtc2V0dXAuZXhlCndJREh3RDlmN0hwdXVXamlic0RyYWxDTlp2Uk9tQndOZGt5SklWRU90OFMxYy9kZ3lNTjZFOHo1YXRSVG1zUkNaSTVXMnJQVFRMSEowSmlSaTNIMUN3PT0K",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSbE42b1dKeHljb0VXSTJLZHR1c1JOSGVoQzQyaE5QU2U4YUs5VzBjMzNGTmtrNEtZQWhMOUtvbDJHVEJ6TFE3VW1FNFZ2QU5Yb3NXQU90Q0ZWZUhKZ2RBM3FUUllrb2dJPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzkzMDE0NjMzCWZpbGU6VGFyblZlaWwgVGF1cmkgQmV0YV80LjAuMl94NjQtc2V0dXAuZXhlCkpFMUYyL2lwV2dJNExiWkd3RkRCalhRbW1WTHJ2cnY1WTBmSlh5c0l6YmRlRnVjUmZpeFNaVEVjUWw0ZUQvMlpzNzYrdmlqbGY1RUl1dmgxWkxuUER3PT0K",
       "url": "https://tarnveil.ru/download/tarnveil-tauri-setup.exe"
     }
   }
