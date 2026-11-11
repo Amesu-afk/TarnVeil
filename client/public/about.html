@@ -2,6 +2,7 @@
 <html lang="ru">
   <head>
     <meta charset="UTF-8" />
+    <link rel="stylesheet" href="/product-pages.css" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content="Возможности TarnVeil (Тарнвейл): личные и групповые сообщения, сообщества, обсуждения, голосовые комнаты и видеозвонки. Веб-версия и приложения для Windows и Android." />
     <meta name="robots" content="index, follow, max-image-preview:large" />
@@ -139,12 +140,12 @@
             Чтобы убедиться, что файл не подменён, выполните в PowerShell в папке загрузок:
             <code>Get-FileHash tarnveil-tauri-setup.exe</code> — результат должен совпасть с суммой выше.
           </p>
-          <p class="checksum" id="android-cert">
+          <details class="technical-details"><summary>Сертификат приложения Android</summary><p class="checksum" id="android-cert">
             Сертификат подписи приложения для Android (<code>ru.tarnveil.app</code>, CN=TarnVeil, O=TarnVeil, C=RU) — один для APK с сайта и для каталогов приложений.<br />
             SHA-256: <code>9D:DD:78:DE:CE:53:40:5F:8C:ED:D9:0C:BA:26:B4:7F:98:20:56:5E:D4:C4:8B:F6:30:C9:A8:04:76:DC:ED:20</code><br />
             SHA-1: <code>25:07:10:B4:AD:FF:33:4C:FE:45:C1:FE:F5:36:88:D8:46:B0:D2:DB</code>
-          </p>
-        </section>
+          </p></details>
+        </section><figure class="product-preview"><img src="/product/voice-room.webp" alt="Голосовая комната TarnVeil" width="1200" height="750" loading="lazy" decoding="async" /><figcaption>Интерфейс TarnVeil с демонстрационными участниками.</figcaption></figure>
         <section class="features" aria-label="Возможности TarnVeil">
           <article class="feature"><h2><a href="/web-messenger.html">Личные и групповые сообщения →</a></h2><p>Общайтесь один на один или в группах, отправляйте изображения, файлы и голосовые сообщения, используйте ответы, реакции и закрепления.</p></article>
           <article class="feature"><h2><a href="/communities.html">Сообщества и обсуждения →</a></h2><p>Создавайте пространства по интересам, публикуйте обсуждения, назначайте роли, настраивайте правила и модерируйте участников.</p></article>
@@ -161,6 +162,14 @@
         <section class="platforms">
           <h2>TarnVeil работает на ваших устройствах</h2>
           <p>Веб-версия не требует установки. Для постоянного использования доступны отдельные приложения для Windows и Android.</p>
+        </section>
+        <section class="section">
+          <h2>С чего начать</h2>
+          <nav class="related" aria-label="Руководства">
+            <a href="/voice-room-guide.html">Создать голосовую комнату и пригласить друзей →</a>
+            <a href="/microphone-help.html">Браузер не видит микрофон: что проверить →</a>
+            <a href="/check-audio.html">Сравнить шумоподавление на своей записи →</a>
+          </nav>
         </section>
       </main>
       <footer><a href="/">Веб-версия</a><a href="/web-messenger.html">Веб-мессенджер</a><a href="/communities.html">Сообщества</a><a href="/voice-and-video.html">Звонки</a><a href="/keyboard-noise-demo.html">Шумодав</a><a href="/privacy.html">Политика конфиденциальности</a><span>© 2026 TarnVeil</span></footer>

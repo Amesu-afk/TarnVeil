@@ -8,6 +8,21 @@
   const TAG_URL = `https://mc.yandex.ru/metrika/tag.js?id=${COUNTER_ID}`
   const host = window.location.hostname
   if (host !== 'tarnveil.ru' && host !== 'www.tarnveil.ru') return
+  const query = new URLSearchParams(window.location.search)
+  // Explicitly exclude QA sessions and preserve the choice on internal links.
+  const analyticsOff = query.get('analytics') === 'off'
+  for (const link of document.querySelectorAll('a[href]')) {
+    const url = new URL(link.href, location.href)
+    if (analyticsOff && url.origin === location.origin) {
+      url.searchParams.set('analytics', 'off')
+      link.href = url.href
+    }
+  }
+  const publicGoals = new Set(['windows_download', 'android_download', 'demo_opened', 'demo_played', 'demo_compared', 'audio_check_started', 'audio_check_succeeded', 'demo_to_app', 'app_opened'])
+  window.tarnveilGoal = goal => {
+    if (!analyticsOff && publicGoals.has(goal) && typeof window.ym === 'function') window.ym(COUNTER_ID, 'reachGoal', goal)
+  }
+  if (analyticsOff) return
 
   if (!window.ym) {
     const queue = function (...args) {
@@ -27,7 +42,8 @@
 
   window.ym(COUNTER_ID, 'init', {
     ssr: true,
-    webvisor: true,
+    // A chosen file is local-only. Do not record its picker or result UI.
+    webvisor: window.location.pathname !== '/check-audio.html',
     clickmap: true,
     ecommerce: 'dataLayer',
     referrer: document.referrer,
@@ -54,4 +70,15 @@
   }
   document.addEventListener('click', onDownloadClick, true)
   document.addEventListener('auxclick', onDownloadClick, true)
+  document.addEventListener('click', event => {
+    const link = event.target instanceof Element ? event.target.closest('a[href]') : null
+    if (!link) return
+    const url = new URL(link.href, location.href)
+    if (url.origin !== location.origin) return
+    const goal = link.dataset.goal || (
+      /\/(keyboard-noise-demo|en\/remove-keyboard-noise)\.html$/.test(url.pathname) ? 'demo_opened' :
+      url.pathname === '/' && link.matches('.button, .open') ? 'app_opened' : null
+    )
+    if (goal) window.tarnveilGoal(goal)
+  }, true)
 })()

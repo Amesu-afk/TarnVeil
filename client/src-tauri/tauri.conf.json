@@ -33,6 +33,7 @@
       "../smartnet-native-assets/onnxruntime.dll": "smartnet-native/onnxruntime.dll",
       "../smartnet-native-assets/onnxruntime_providers_shared.dll": "smartnet-native/onnxruntime_providers_shared.dll",
       "../smartnet-native-assets/smartnet-v54-psa.onnx": "smartnet-native/smartnet-v54-psa.onnx",
+      "../smartnet-native-assets/smartnet-v54-clicks-v1.onnx": "smartnet-native/smartnet-v54-clicks-v1.onnx",
       "../smartnet-native-assets/LICENSE": "smartnet-native/LICENSE",
       "../smartnet-native-assets/ThirdPartyNotices.txt": "smartnet-native/ThirdPartyNotices.txt"
     },
@@ -51,7 +52,7 @@
   "plugins": {
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEEwOUMxQzI3MTZBQTM3NjUKUldSbE42b1dKeHljb0FzWE5SeWFFeE5QVFEwM2xsYzR6d0NKL1E5VzRyRmQ5cVZRRjZUYnhnRkEK",
-      "endpoints": ["https://tarnveil.ru/tauri-updater.json"],
+      "endpoints": ["https://github.com/Amesu-afk/TarnVeil/releases/latest/download/tauri-updater.json"],
       "windows": {
         "installMode": "passive"
       }

@@ -2,6 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <link rel="stylesheet" href="/product-pages.css" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content="What TarnVeil is: direct and group messages, communities, discussions, voice rooms and video calls. Works in the browser and as apps for Windows and Android." />
     <meta name="robots" content="index, follow, max-image-preview:large" />
@@ -129,12 +130,12 @@
             To check that the file has not been tampered with, run this in PowerShell in your downloads folder:
             <code>Get-FileHash tarnveil-tauri-setup.exe</code> — the result should match the sum above.
           </p>
-          <p class="checksum" id="android-cert">
+          <details class="technical-details"><summary>Android signing certificate</summary><p class="checksum" id="android-cert">
             Android app signing certificate (<code>ru.tarnveil.app</code>, CN=TarnVeil, O=TarnVeil, C=RU) — the same for the APK from this site and for app catalogues.<br />
             SHA-256: <code>9D:DD:78:DE:CE:53:40:5F:8C:ED:D9:0C:BA:26:B4:7F:98:20:56:5E:D4:C4:8B:F6:30:C9:A8:04:76:DC:ED:20</code><br />
             SHA-1: <code>25:07:10:B4:AD:FF:33:4C:FE:45:C1:FE:F5:36:88:D8:46:B0:D2:DB</code>
-          </p>
-        </section>
+          </p></details>
+        </section><figure class="product-preview"><img src="/product/voice-room.webp" alt="A TarnVeil voice room" width="1200" height="750" loading="lazy" decoding="async" /><figcaption>TarnVeil interface with demonstration participants.</figcaption></figure>
         <section class="features" aria-label="What TarnVeil can do">
           <article class="feature"><h2><a href="/en/web-messenger.html">Direct and group messages →</a></h2><p>Talk one to one or in groups, send images, files and voice messages, and use replies, reactions and pinned messages.</p></article>
           <article class="feature"><h2><a href="/en/communities.html">Communities and discussions →</a></h2><p>Build a space around a shared interest, start discussions, assign roles, set the rules and moderate the people in it.</p></article>

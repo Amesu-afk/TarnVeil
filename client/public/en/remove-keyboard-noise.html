@@ -115,17 +115,17 @@
       </header>
       <main>
         <section class="hero">
-          <p class="eyebrow">smartnet-v54-psa · audio demo</p>
+          <p class="eyebrow">Hear the difference</p>
           <h1>Keyboard clicks: before and after denoising</h1>
-          <p class="lead">This demo mixes a studio speech recording with separately recorded keyboard clicks. It was rendered offline with smartnet-v54-psa, the model in the open tarnveil-denoise package. Switch tracks during playback to compare the same syllable.</p>
-          <div class="actions"><a class="button" href="#demo">Listen</a><a class="button secondary" href="#how">How it works</a></div>
+          <p class="lead">Play the sample and switch tracks at the same moment. Listen to both keyboard clicks and speech: some clicks may remain and the voice may change. This is a prepared sample; you can also check your own file separately.</p>
+          <div class="actions"><a class="button" href="#demo">Listen</a><a class="button secondary" href="/check-audio.html?lang=en">Check your own file</a></div>
         </section>
         <section class="section" id="demo" aria-labelledby="demo-title">
-          <h2 id="demo-title">12 seconds, 54 marked onset windows</h2>
+          <h2 id="demo-title">Press ▶ and switch between Before and After</h2>
           <div class="ab" data-ab data-text-loading="Loading recording…" data-text-failed="Could not load recording" data-text-play="Play" data-text-pause="Pause">
             <div class="ab-tracks" role="group" aria-label="Track selection">
               <button type="button" class="ab-track" aria-pressed="true"><b>Unprocessed</b><span>Speech and keyboard mixture</span></button>
-              <button type="button" class="ab-track" aria-pressed="false"><b>Model v54</b><span>Same mixture, model only</span></button>
+              <button type="button" class="ab-track" aria-pressed="false"><b>After processing</b><span>Same mixture, model only</span></button>
               <button type="button" class="ab-track" aria-pressed="false"><b>Clean reference</b><span>Speech before any processing</span></button>
             </div>
             <div class="ab-controls">
@@ -137,11 +137,11 @@
             <audio preload="none" aria-label="Unprocessed"><source src="/demo/keyboard-v54-before.wav" type="audio/wav" /></audio>
             <audio preload="none" aria-label="Model v54"><source src="/demo/keyboard-v54-after.wav" type="audio/wav" /></audio>
             <audio preload="none" aria-label="Clean reference"><source src="/demo/keyboard-v54-reference.wav" type="audio/wav" /></audio>
-            <p class="ab-hint">Speech: M-AILABS ru_RU, hajdurova / strashnaya_minuta. Keyboard: a separate desk-microphone recording, mixed at −14.2 dB relative to the speech peak. Processing uses the package DSP and ONNX Runtime Node 1.29.0, without a transient suppressor or trusted key events. This is an offline rendering, not live browser inference or a recorded call. All tracks have the same gain; 544 samples of model delay were removed for comparison.</p>
+            <details class="technical-details"><summary>About this sample</summary><p class="ab-hint">Speech: M-AILABS ru_RU, hajdurova / strashnaya_minuta. Keyboard: a separate desk-microphone recording, mixed at −14.2 dB relative to the speech peak. Processing uses the package DSP and ONNX Runtime Node 1.29.0, without a transient suppressor or trusted key events. This is an offline rendering, not live browser inference or a recorded call. All tracks have the same gain; 544 samples of model delay were removed for comparison.</p></details>
           </div>
           <p><a href="/demo/keyboard-v54-metadata.json">Audio files, hashes and scores</a> · <a href="https://github.com/Amesu-afk/tarnveil-denoise/tree/main/bench">Benchmark method and source</a></p>
         </section>
-        <section class="section" aria-labelledby="numbers-title">
+        <details class="technical-details"><summary>Measurements, method and limitations</summary><section class="section" aria-labelledby="numbers-title">
           <h2 id="numbers-title">Measurements on this fixture</h2><p class="section-intro">These numbers describe this mixture only. Another room, microphone, speaker or keyboard can give different results.</p>
           <div class="metrics-scroll"><table class="metrics"><caption>Peak-residual suppression in dB, over marked onset windows. Higher is more suppression.</caption><thead><tr><th scope="col">Case</th><th scope="col">Median</th><th scope="col">10th percentile</th></tr></thead>
             <tbody><tr><th scope="row">Keyboard in pauses</th><td>48.3</td><td>19.2</td></tr><tr><th scope="row">Keyboard over speech</th><td>10.4</td><td>0.0</td></tr></tbody>
@@ -151,8 +151,8 @@
           <h2 id="how-title">How it works</h2><div class="card-grid"><article class="card"><h3>48 kHz mono audio</h3><p>The model consumes 480-sample blocks every 10 ms. In the live package, an AudioWorklet handles framing and a separate Worker runs inference.</p></article><article class="card"><h3>Two spectral grids</h3><p>The v54 model uses a 1024-point FFT with 10 ms hops and a finer 512-point grid with 5 ms hops. A short mask lookahead is included.</p></article><article class="card"><h3>Measured delay</h3><p>Model/DSP delay is 544 samples = 11.33 ms. The live AudioWorklet also starts with a 20 ms buffer; hardware, browser queues and the call add further delay.</p></article><article class="card"><h3>CPU and startup</h3><p>The weights are 32.6 MiB. Loading takes time; inference must keep up with 10 ms input hops. Current cross-device browser CPU performance is not established.</p></article></div>
         </section>
         <section class="section"><div class="note"><h2>Limits</h2><p>Clicks overlapping speech remain the difficult case. Speech can change, and this fixture is not a guarantee for your microphone. The package requires 48 kHz, does not separate speakers or cancel echo, and has no mobile performance certification. Browser echo cancellation is a separate capture setting.</p></div></section>
-        <section class="section" aria-labelledby="faq-title"><h2 id="faq-title">Questions</h2><div class="faq"><details><summary>Does this page process my microphone?</summary><p>No. This page plays three prerecorded WAV files. The open-source recorder example can process a chosen recording or your microphone locally.</p></details><details><summary>What does the live denoiser do with audio?</summary><p>The model runs locally in a browser Worker. The package does not upload audio; the host application controls whether the processed stream is sent to a call.</p></details><details><summary>Is the code open?</summary><p>The denoiser inference code and model weights are Apache-2.0. ONNX Runtime is MIT. Training code is not published. TarnVeil's messenger source remains closed.</p></details></div></section>
-        <section class="section"><h2>Try your own recording</h2><p class="section-intro">The GitHub repository includes a local microphone/file recorder. Install the compiled package with <code>npm install tarnveil-denoise</code>. No TarnVeil account is needed for that example.</p><div class="actions"><a class="button" href="https://github.com/Amesu-afk/tarnveil-denoise/tree/main/examples/vite-recorder">Run the recorder example</a><a class="button secondary" href="https://www.npmjs.com/package/tarnveil-denoise">npm package</a><a class="button secondary" href="/?source=en-keyboard-v54">Open TarnVeil</a></div></section>
+        </details><section class="section" aria-labelledby="faq-title"><h2 id="faq-title">Questions</h2><div class="faq"><details><summary>Does this page process my microphone?</summary><p>No. This page plays three prerecorded WAV files. The open-source recorder example can process a chosen recording or your microphone locally.</p></details><details><summary>What does the live denoiser do with audio?</summary><p>The model runs locally in a browser Worker. The package does not upload audio; the host application controls whether the processed stream is sent to a call.</p></details><details><summary>Is the code open?</summary><p>The denoiser inference code and model weights are Apache-2.0. ONNX Runtime is MIT. Training code is not published. TarnVeil's messenger source remains closed.</p></details></div></section>
+        <section class="section"><h2>Check your own recording</h2><p>Choose a short file with speech and keyboard clicks. Processing stays on your device, no account needed.</p><div class="actions"><a class="button" href="/check-audio.html?lang=en">Check your own file</a><a class="button secondary" data-goal="demo_to_app" href="/?source=en-keyboard-demo">Try TarnVeil</a></div><details class="technical-details"><summary>For developers</summary><p><a href="https://github.com/Amesu-afk/tarnveil-denoise/tree/main/examples/vite-recorder">Source and recorder example</a> · <a href="https://www.npmjs.com/package/tarnveil-denoise">npm</a>. The prepared sample uses smartnet-v54-psa; the file checker uses the current TarnVeil pipeline. Their results are not interchangeable.</p></details></section>
       </main>
       <footer class="site-footer"><div class="footer-links"><a href="/">Web app</a><a href="/keyboard-noise-demo.html" hreflang="ru" lang="ru">Русская версия</a><a href="/en/privacy.html">Privacy</a></div><span>© 2026 TarnVeil</span></footer>
     </div>

@@ -416,3 +416,20 @@ h3 { margin: 0 0 8px; font-size: 20px; line-height: 1.3; }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
 }
+
+/* Product evidence and progressive disclosure. */
+.product-preview { margin: 24px 0 36px; }
+.product-preview img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 14px; }
+.product-preview figcaption { color: var(--muted); font-size: 12px; margin-top: 8px; }
+.technical-details { margin: 20px 0; border: 1px solid var(--line); padding: 16px 20px; border-radius: 12px; }
+.technical-details > summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+.technical-details[open] > summary { margin-bottom: 18px; }
+.technical-details .section { margin-block: 24px; }
+.audio-check { max-width: 760px; }
+.audio-check input[type=file] { display: block; max-width: 100%; margin: 18px 0; }
+.audio-check audio { width: 100%; margin: 10px 0; }
+.audio-check button:disabled { opacity: .6; cursor: wait; }
+.audio-check [hidden] { display: none; }
+.audio-check label { font-weight: 600; }
+.audio-check .note { margin-block: 20px; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }

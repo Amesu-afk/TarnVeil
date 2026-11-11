@@ -52,8 +52,8 @@ set_env "$MEDIA_ENV" TARNMEDIA_CONTROL_SECRET "$CONTROL_SECRET"
 set_env "$MEDIA_ENV" TARNMEDIA_AUTH_URL http://127.0.0.1:3001/internal/tarnmedia/validate
 set_env "$MEDIA_ENV" TARNMEDIA_ALLOWED_ORIGINS "https://$DOMAIN,https://www.$DOMAIN,https://localhost,http://tauri.localhost,http://127.0.0.1:5173,http://localhost:5173"
 set_env "$MEDIA_ENV" TARNMEDIA_PUBLIC_IP "$PUBLIC_IP"
-set_env "$MEDIA_ENV" TARNMEDIA_UDP_MIN 50000
-set_env "$MEDIA_ENV" TARNMEDIA_UDP_MAX 50100
+set_env "$MEDIA_ENV" TARNMEDIA_UDP_MIN 42000
+set_env "$MEDIA_ENV" TARNMEDIA_UDP_MAX 42100
 set_env "$MEDIA_ENV" TARNMEDIA_MAX_PEERS_PER_ROOM 25
 chown root:tarnmedia "$MEDIA_ENV"
 chmod 640 "$MEDIA_ENV"
@@ -91,7 +91,18 @@ no-multicast-peers
 no-loopback-peers
 syslog
 EOF
-chmod 600 /etc/turnserver.conf
+# The Debian unit runs as turnserver. A root-only config is silently ignored by
+# coturn, which then starts with defaults instead of our authenticated TURN setup.
+chown root:turnserver /etc/turnserver.conf
+chmod 640 /etc/turnserver.conf
+runuser -u turnserver -- test -r /etc/turnserver.conf || fail "coturn cannot read its configuration"
+# Fail startup if a future deployment makes the config unreadable again.
+install -d -m 0755 /etc/systemd/system/coturn.service.d
+cat > /etc/systemd/system/coturn.service.d/10-require-config.conf <<'COTURN_UNIT'
+[Service]
+ExecStartPre=/usr/bin/test -r /etc/turnserver.conf
+COTURN_UNIT
+chmod 644 /etc/systemd/system/coturn.service.d/10-require-config.conf
 if [ -f /etc/default/coturn ]; then
   if grep -q '^TURNSERVER_ENABLED=' /etc/default/coturn; then
     sed -i 's/^TURNSERVER_ENABLED=.*/TURNSERVER_ENABLED=1/' /etc/default/coturn
@@ -107,7 +118,7 @@ caddy validate --config /etc/caddy/Caddyfile
 if command -v ufw >/dev/null 2>&1; then
   ufw allow 3478/tcp >/dev/null
   ufw allow 3478/udp >/dev/null
-  ufw allow 50000:50100/udp >/dev/null
+  ufw allow 42000:42100/udp >/dev/null
   ufw allow 51000:51999/udp >/dev/null
 fi
 

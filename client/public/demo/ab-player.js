@@ -33,6 +33,7 @@
   var current = 0
   var started = false
   var loading = false
+  var measuredPlay = false
 
   function applyVolume() {
     audios.forEach(function (audio, index) {
@@ -108,6 +109,10 @@
     })).then(function () {
       loading = false
       started = true
+      if (!measuredPlay) {
+        measuredPlay = true
+        window.tarnveilGoal?.('demo_played')
+      }
       showStatus('')
       setIcon(true)
       applyVolume()
@@ -138,6 +143,7 @@
 
   buttons.forEach(function (button, index) {
     button.addEventListener('click', function () {
+      if (current !== index && started) window.tarnveilGoal?.('demo_compared')
       current = index
       applyVolume()
       resync()

@@ -118,17 +118,17 @@
       </header>
       <main>
         <section class="hero">
-          <p class="eyebrow">smartnet-v54-psa · аудиодемо</p>
+          <p class="eyebrow">Послушайте разницу</p>
           <h1>Щелчки клавиатуры: до и после шумоподавления</h1>
-          <p class="lead">Это демо — смесь студийной речи и отдельно записанных щелчков клавиатуры. Запись обработана моделью smartnet-v54-psa из открытого пакета tarnveil-denoise. Переключайте дорожки во время воспроизведения, чтобы сравнить один и тот же слог.</p>
-          <div class="actions"><a class="button" href="#demo">Послушать</a><a class="button secondary" href="#how">Как это работает</a></div>
+          <p class="lead">Нажмите воспроизведение и переключайте дорожки на одном и том же фрагменте. Слушайте и клавиатуру, и голос: щелчки могут оставаться, а речь — меняться. Здесь заранее обработанный пример; свой файл можно проверить отдельно.</p>
+          <div class="actions"><a class="button" href="#demo">Послушать</a><a class="button secondary" href="/check-audio.html">Проверить свой файл</a></div>
         </section>
         <section class="section" id="demo" aria-labelledby="demo-title">
-          <h2 id="demo-title">12 секунд, 54 размеченных окна щелчков</h2>
+          <h2 id="demo-title">Нажмите ▶ и переключайте «До» и «После»</h2>
           <div class="ab" data-ab data-text-loading="Загружаем запись…" data-text-failed="Не удалось загрузить запись" data-text-play="Воспроизвести" data-text-pause="Пауза">
             <div class="ab-tracks" role="group" aria-label="Выбор дорожки">
-              <button type="button" class="ab-track" aria-pressed="true"><b>Без обработки</b><span>Смесь речи и клавиатуры</span></button>
-              <button type="button" class="ab-track" aria-pressed="false"><b>Модель v54</b><span>Та же смесь, только модель</span></button>
+              <button type="button" class="ab-track" aria-pressed="true"><b>До обработки</b><span>Смесь речи и клавиатуры</span></button>
+              <button type="button" class="ab-track" aria-pressed="false"><b>После обработки</b><span>Та же смесь, только модель</span></button>
               <button type="button" class="ab-track" aria-pressed="false"><b>Чистая речь</b><span>Речь до любой обработки</span></button>
             </div>
             <div class="ab-controls">
@@ -140,11 +140,11 @@
             <audio preload="none" aria-label="Без обработки"><source src="/demo/keyboard-v54-before.wav" type="audio/wav" /></audio>
             <audio preload="none" aria-label="Модель v54"><source src="/demo/keyboard-v54-after.wav" type="audio/wav" /></audio>
             <audio preload="none" aria-label="Чистая речь"><source src="/demo/keyboard-v54-reference.wav" type="audio/wav" /></audio>
-            <p class="ab-hint">Речь: M-AILABS ru_RU, hajdurova / strashnaya_minuta. Клавиатура записана отдельно на настольный микрофон и смешана на уровне −14,2 дБ относительно пика речи. Обработка: DSP пакета и ONNX Runtime Node 1.29.0, без отдельного подавителя ударов и событий нажатия клавиш. Это заранее обработанная запись, а не работа браузера в реальном времени и не запись звонка. Усиление дорожек одинаковое; для сравнения убрана задержка модели в 544 отсчёта.</p>
+            <details class="technical-details"><summary>Что за запись в примере</summary><p class="ab-hint">Речь: M-AILABS ru_RU, hajdurova / strashnaya_minuta. Клавиатура записана отдельно на настольный микрофон и смешана на уровне −14,2 дБ относительно пика речи. Обработка: DSP пакета и ONNX Runtime Node 1.29.0, без отдельного подавителя ударов и событий нажатия клавиш. Это заранее обработанная запись, а не работа браузера в реальном времени и не запись звонка. Усиление дорожек одинаковое; для сравнения убрана задержка модели в 544 отсчёта.</p></details>
           </div>
           <p><a href="/demo/keyboard-v54-metadata.json">Файлы, хеши и результаты</a> · <a href="https://github.com/Amesu-afk/tarnveil-denoise/tree/main/bench">Методика и исходники бенчмарка</a></p>
         </section>
-        <section class="section" aria-labelledby="numbers-title">
+        <details class="technical-details"><summary>Измерения, методика и ограничения</summary><section class="section" aria-labelledby="numbers-title">
           <h2 id="numbers-title">Измерения на этой смеси</h2><p class="section-intro">Цифры относятся только к этой смеси. Другой микрофон, голос, комната или клавиатура могут дать иной результат.</p>
           <div class="metrics-scroll"><table class="metrics"><caption>Подавление пика остатка в дБ по размеченным окнам. Больше — сильнее подавление.</caption><thead><tr><th scope="col">Условие</th><th scope="col">Медиана</th><th scope="col">10-й процентиль</th></tr></thead>
             <tbody><tr><th scope="row">Клавиатура в паузах</th><td>48,3</td><td>19,2</td></tr><tr><th scope="row">Клавиатура поверх речи</th><td>10,4</td><td>0,0</td></tr></tbody>
@@ -154,8 +154,8 @@
           <h2 id="how-title">Как это работает</h2><div class="card-grid"><article class="card"><h3>Моно, 48 кГц</h3><p>Модель получает блоки по 480 отсчётов каждые 10 мс. В работающем пакете AudioWorklet собирает кадры, а отдельный Worker выполняет модель.</p></article><article class="card"><h3>Две спектральные сетки</h3><p>У v54 есть FFT 1024 с шагом 10 мс и более мелкая сетка FFT 512 с шагом 5 мс. В тракт включён короткий просмотр следующей маски.</p></article><article class="card"><h3>Измеренная задержка</h3><p>Задержка модели/DSP — 544 отсчёта, то есть 11,33 мс. AudioWorklet также начинает с буфера 20 мс; устройство, очереди браузера и звонок добавляют свою задержку.</p></article><article class="card"><h3>Нагрузка и запуск</h3><p>Веса занимают 32,6 МиБ. Загрузка требует времени, а вычисления должны успевать за шагом 10 мс. Актуальная нагрузка в браузерах на разных устройствах пока не установлена.</p></article></div>
         </section>
         <section class="section"><div class="note"><h2>Ограничения</h2><p>Щелчки поверх речи остаются сложным случаем. Речь может меняться; эта смесь не гарантирует результат на вашем микрофоне. Пакет работает на 48 кГц, не разделяет говорящих и не убирает эхо. Производительность на телефонах не подтверждена. Браузерное эхоподавление — отдельная настройка захвата.</p></div></section>
-        <section class="section" aria-labelledby="faq-title"><h2 id="faq-title">Частые вопросы</h2><div class="faq"><details><summary>Эта страница обрабатывает мой микрофон?</summary><p>Нет. Страница воспроизводит три готовых WAV-файла. Пример в открытом репозитории умеет локально обрабатывать выбранную запись или микрофон.</p></details><details><summary>Куда работающий шумодав отправляет звук?</summary><p>Модель работает локально в Worker браузера. Сам пакет не загружает звук на сервер; передачей обработанного потока в звонок управляет приложение.</p></details><details><summary>Код открыт?</summary><p>Код обработки и веса модели опубликованы под Apache-2.0. ONNX Runtime — MIT. Код обучения не опубликован. Исходники самого мессенджера TarnVeil остаются закрытыми.</p></details></div></section>
-        <section class="section"><h2>Проверить свою запись</h2><p class="section-intro">В GitHub есть локальный пример записи микрофона и обработки файла. Готовый пакет опубликован в npm: <code>npm install tarnveil-denoise</code>. Для примера аккаунт TarnVeil не нужен.</p><div class="actions"><a class="button" href="https://github.com/Amesu-afk/tarnveil-denoise/tree/main/examples/vite-recorder">Запустить пример</a><a class="button secondary" href="https://www.npmjs.com/package/tarnveil-denoise">Пакет npm</a><a class="button secondary" href="/?source=ru-keyboard-v54">Открыть TarnVeil</a></div></section>
+        </details><section class="section" aria-labelledby="faq-title"><h2 id="faq-title">Частые вопросы</h2><div class="faq"><details><summary>Эта страница обрабатывает мой микрофон?</summary><p>Нет. Страница воспроизводит три готовых WAV-файла. Пример в открытом репозитории умеет локально обрабатывать выбранную запись или микрофон.</p></details><details><summary>Куда работающий шумодав отправляет звук?</summary><p>Модель работает локально в Worker браузера. Сам пакет не загружает звук на сервер; передачей обработанного потока в звонок управляет приложение.</p></details><details><summary>Код открыт?</summary><p>Код обработки и веса модели опубликованы под Apache-2.0. ONNX Runtime — MIT. Код обучения не опубликован. Исходники самого мессенджера TarnVeil остаются закрытыми.</p></details></div></section>
+        <section class="section"><h2>Попробуйте на своём аудиофайле</h2><p>Выберите короткую запись с голосом и клавиатурой. Обработка выполняется на вашем устройстве, аккаунт не нужен.</p><div class="actions"><a class="button" href="/check-audio.html">Проверить свой файл</a><a class="button secondary" data-goal="demo_to_app" href="/?source=keyboard-demo">Попробовать TarnVeil</a></div><details class="technical-details"><summary>Для разработчиков</summary><p>Открытый пакет и локальный пример: <a href="https://github.com/Amesu-afk/tarnveil-denoise/tree/main/examples/vite-recorder">исходники</a> · <a href="https://www.npmjs.com/package/tarnveil-denoise">npm</a>. Фиксированный пример выше использует модель smartnet-v54-psa; проверка своего файла — текущий тракт TarnVeil. Их результаты не следует отождествлять.</p></details></section>
       </main>
       <footer class="site-footer"><div class="footer-links"><a href="/">Веб-версия</a><a href="/about.html">О TarnVeil</a><a href="/privacy.html">Конфиденциальность</a></div><span>© 2026 TarnVeil</span></footer>
     </div>

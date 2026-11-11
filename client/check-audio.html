@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Проверить шумоподавление на своей записи — TarnVeil</title>
+  <meta name="description" content="Сравните голос и шум клавиатуры до и после обработки: выберите короткий аудиофайл. Обработка на вашем устройстве, без регистрации и отправки записи на сервер." />
+  <meta name="robots" content="index, follow, max-image-preview:large" />
+  <link rel="canonical" href="https://tarnveil.ru/check-audio.html" />
+  <link rel="icon" href="/favicon.ico" sizes="any" />
+  <link rel="stylesheet" href="/product-pages.css" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Послушайте шумоподавление на своей записи — TarnVeil" />
+  <meta property="og:description" content="Выберите короткий аудиофайл и сравните до и после. Обработка выполняется на устройстве." />
+  <meta property="og:url" content="https://tarnveil.ru/check-audio.html" />
+  <meta property="og:image" content="https://tarnveil.ru/og-cover.png" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"Проверка шумоподавления TarnVeil","url":"https://tarnveil.ru/check-audio.html","applicationCategory":"MultimediaApplication","operatingSystem":"Web","offers":{"@type":"Offer","price":"0","priceCurrency":"RUB"}}</script>
+  <script defer src="/metrika.js"></script>
+</head>
+<body>
+<div class="wrap audio-check">
+  <header class="site-header"><a class="brand" href="/"><img src="/logo-ghost.svg" alt="" />TarnVeil</a><nav class="site-nav" aria-label="Разделы сайта"><a href="/keyboard-noise-demo.html" data-en="Prepared sample">Готовый пример</a><a href="/?source=audio-check" data-goal="demo_to_app" data-en="Try TarnVeil">Попробовать TarnVeil</a></nav></header>
+  <main>
+    <section class="hero">
+      <p class="eyebrow" data-en="No account needed">Без регистрации</p>
+      <h1 data-en="Hear denoising on your own recording">Послушайте шумоподавление на своей записи</h1>
+      <p class="lead" data-en="Choose a short recording with your voice and keyboard clicks. Compare both versions at the same moment, including quiet words and the beginnings and ends of phrases.">Выберите короткую запись с голосом и клавиатурой. Сравните обе версии на одном фрагменте: обратите внимание на тихие слова, начала и окончания фраз.</p>
+    </section>
+    <section class="section">
+      <label for="audio-file" data-en="Audio file · 2–30 seconds · up to 16 MB">Аудиофайл · 2–30 секунд · до 16 МБ</label>
+      <input id="audio-file" type="file" accept="audio/*,.wav,.mp3,.m4a,.ogg,.webm,.opus,.flac" class="ym-disable-keys" />
+      <p data-en="The recording stays on your device. The model downloads only when you start processing (about 35 MB on first use). Keep this tab open until it finishes.">Запись остаётся на вашем устройстве. Модель загружается только после запуска обработки (около 35 МБ при первом использовании). Дождитесь завершения в этой вкладке.</p>
+      <div class="actions"><button class="button" id="process" type="button" data-en="Process recording">Обработать запись</button><button class="button secondary" id="cancel" type="button" hidden data-en="Cancel">Отмена</button></div>
+      <p id="audio-status" role="status" aria-live="polite"></p>
+      <progress id="audio-progress" max="1" value="0" hidden aria-label="Обработка"></progress>
+      <div id="result" hidden>
+        <h2 data-en="Compare the same moment">Сравните один и тот же фрагмент</h2>
+        <div class="actions" role="group" aria-label="Выбор дорожки"><button id="before" class="button" aria-pressed="true" data-en="Before">До обработки</button><button id="after" class="button secondary" aria-pressed="false" data-en="After">После обработки</button></div>
+        <audio id="result-player" controls preload="metadata" aria-label="Сравнение записи"></audio>
+        <p data-en="Switch during playback. Both tracks use the same gain; model delay is removed. If processing changes speech too much, keep the original.">Переключайте дорожки во время воспроизведения. Усиление одинаковое, задержка модели убрана. Если обработка слишком меняет голос, используйте исходную запись.</p>
+        <div class="actions"><a id="save-result" class="button secondary" download="tarnveil-processed.wav" data-en="Save processed WAV">Скачать обработанный WAV</a><a class="button" data-goal="demo_to_app" href="/?source=own-audio" data-en="Try TarnVeil with friends">Попробовать TarnVeil с друзьями</a></div>
+      </div>
+      <div class="note"><p data-en="This is a file comparison, not a call recording or a system microphone filter. Some clicks can remain, and speech can change. A call adds microphone settings, echo cancellation and real-time device limits.">Это сравнение файлов, а не запись звонка или системный фильтр микрофона. Часть щелчков может остаться, а речь — измениться. В звонке добавляются настройки захвата, эхоподавление и ограничения устройства в реальном времени.</p></div>
+      <details class="technical-details"><summary data-en="Processing details">Подробности обработки</summary><p data-en="Uses the current smartnet-v54-clicks-v1 model with bounded quiet-speech protection. Files are mixed to mono at 48 kHz and processed sequentially. The call-only pause gate and trusted keyboard events are not used. The prepared example uses the older standalone smartnet-v54-psa model; results are not interchangeable.">Используется текущая модель smartnet-v54-clicks-v1 с ограниченной защитой тихой речи. Файл сводится в моно на 48 кГц и обрабатывается последовательно. Шлюз пауз звонка и события клавиатуры здесь не используются. Готовый пример обработан отдельной моделью smartnet-v54-psa; результаты не следует отождествлять.</p></details>
+    </section>
+  </main>
+  <footer class="site-footer"><a href="/privacy.html" data-en="Privacy">Конфиденциальность</a><span>© 2026 TarnVeil</span></footer>
+</div>
+<script type="module" src="/marketing/audio-check.js"></script>
+</body>
+</html>
