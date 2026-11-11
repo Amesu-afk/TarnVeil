@@ -22,7 +22,8 @@ import {
 } from './mediaRooms'
 import { registerVoiceHandlers } from './voice'
 import { registerSpatialHandlers } from './spatial'
-import { cleanupCallsOnDisconnect, deliverPendingCall, endCallsBetween, registerCallHandlers } from './calls'
+import { cleanupCallsOnDisconnect, deliverPendingCall, endCallsBetween, registerCallHandlers, resumeCallsAfterReconnect } from './calls'
+import { holdVoiceForReconnect, resumeVoiceAfterReconnect } from './voiceRecovery'
 import { registerDirectMessageHandlers } from './directMessages'
 import { registerGroupDmHandlers } from './groupDirectMessages'
 
@@ -178,6 +179,12 @@ export function setupSocket(io: Server) {
 
     const ctx: SocketContext = { io, socket, user, displayName, on }
 
+    // Restore only the authenticated session's briefly interrupted call transport.
+    resumeCallsAfterReconnect(ctx)
+    // То же для голосового канала: членство и медиа-разрешение переезжают на новый
+    // сокет до того, как клиент успеет повторить voice_join.
+    resumeVoiceAfterReconnect(ctx)
+
     // Персональная комната — для личных событий (личка, заявки в друзья)
     socket.join(`user:${user.userId}`)
     // Комнаты сообществ — для событий сообщества (активность обсуждений, наказания,
@@ -206,14 +213,26 @@ export function setupSocket(io: Server) {
     registerVoiceHandlers(ctx)
     registerSpatialHandlers(ctx)
 
-    on('disconnect', () => {
+    on('disconnect', (reason: string) => {
+      console.info(JSON.stringify({
+        event: 'socket_disconnect',
+        timestamp: new Date().toISOString(),
+        userId: user.userId,
+        socketId: socket.id,
+        reason,
+        transport: socket.conn.transport.name,
+      }))
       leavePresence(ctx)
 
-      if (removeFromVoice(socket.id)) broadcastVoiceState(io)
+      // Обрыв транспорта (ping timeout / close / error) — это не выход из
+      // голосовой комнаты: членство и медиа-разрешение живут ещё
+      // VOICE_RECONNECT_GRACE_MS, чтобы та же сессия успела вернуться. Явный
+      // выход и выброс сервером по-прежнему убирают сокет сразу.
+      if (!holdVoiceForReconnect(ctx, reason) && removeFromVoice(socket.id)) broadcastVoiceState(io)
       for (const r of removeFromSpatial(socket.id)) {
         io.to(`spatialroom:${r}`).emit('spatial_left', { userId: user.userId })
       }
-      cleanupCallsOnDisconnect(ctx)
+      cleanupCallsOnDisconnect(ctx, reason)
 
       console.log(`❌ ${user.username} отключился`)
     })

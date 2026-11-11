@@ -22,6 +22,21 @@ interface CallState {
 }
 const activeCalls = new Map<string, CallState>()
 const pendingDepartures = new Map<string, Promise<void>>()
+const CALL_RECONNECT_GRACE_MS = 15_000
+interface PendingCallReconnect {
+  io: Server
+  call: CallState
+  socket: Socket
+  socketId: string
+  userId: string
+  username: string
+  token: unknown
+  sid?: string
+  sessionVersion?: number
+  supportsPersistentCalls: boolean
+  timer: NodeJS.Timeout
+}
+const pendingCallReconnects = new Map<string, PendingCallReconnect>()
 
 // Ожидающие звонки для тех, кто был офлайн в момент вызова (приложение закрыто).
 // Шлём push и держим входящее приглашение до ответа или таймаута. После таймаута
@@ -93,6 +108,11 @@ function clearCallInvite(call: CallState, inviteeId: string) {
 }
 
 function closeCall(io: Server, call: CallState, fromUserId: string, notify = true) {
+  for (const [socketId, pending] of pendingCallReconnects) {
+    if (pending.call !== call) continue
+    clearTimeout(pending.timer)
+    pendingCallReconnects.delete(socketId)
+  }
   for (const timer of call.inviteTimers.values()) clearTimeout(timer)
   for (const inviteeId of call.invites.keys()) {
     io.to(`user:${inviteeId}`).emit('call_canceled', { from: fromUserId, room: call.room })
@@ -674,6 +694,14 @@ export function endCallsBetween(io: Server, a: string, b: string): void {
     // Выводим из разговора того, кто заблокировал. Оставшиеся могут продолжать,
     // а повторный вход обязательно перепроверит актуальные блокировки.
     if (bothIn) {
+      // A transport-disconnected participant cannot be reached by the live-socket
+      // loop below. Remove any pending side now so it cannot resume into a blocked call.
+      for (const [pendingSocketId, pending] of pendingCallReconnects) {
+        if (pending.call !== call || pending.userId !== a) continue
+        clearTimeout(pending.timer)
+        pendingCallReconnects.delete(pendingSocketId)
+        handleParticipantLeft(io, pending.socket, call, pending.userId, pending.username)
+      }
       for (const socketId of Array.from(call.sockets)) {
         const socket = io.sockets.sockets.get(socketId)
         if (!socket || socket.data.user?.userId !== a) continue
@@ -695,9 +723,76 @@ export function endActiveCallsForSocket({ io, socket, user }: SocketContext) {
   }
 }
 
-export function cleanupCallsOnDisconnect({ io, socket, user }: SocketContext) {
+export function cleanupCallsOnDisconnect({ io, socket, user }: SocketContext, reason?: string) {
   for (const call of Array.from(activeCalls.values())) {
     if (!call.sockets.has(socket.id)) continue
+    if (reason === 'ping timeout' || reason === 'transport close' || reason === 'transport error') {
+      // Keep the SFU grant and participant until a same-session reconnect arrives or
+      // the short transport recovery window expires.
+      if (pendingCallReconnects.has(socket.id)) continue
+      const timer = setTimeout(() => {
+        const pending = pendingCallReconnects.get(socket.id)
+        if (!pending || pending.call !== call) return
+        pendingCallReconnects.delete(socket.id)
+        if (activeCalls.get(call.room) !== call || !call.sockets.has(socket.id)) return
+        console.info(JSON.stringify({ event: 'call_transport_recovery_expired', userId: user.userId, socketId: socket.id, room: call.room }))
+        handleParticipantLeft(io, socket, call, user.userId, user.username)
+      }, CALL_RECONNECT_GRACE_MS)
+      timer.unref?.()
+      pendingCallReconnects.set(socket.id, {
+        io, call, socket, socketId: socket.id, userId: user.userId, username: user.username,
+        token: socket.handshake.auth?.token,
+        sid: user.sid, sessionVersion: user.sessionVersion,
+        supportsPersistentCalls: socket.data.supportsPersistentCalls === true, timer,
+      })
+      console.info(JSON.stringify({ event: 'call_transport_interrupted', userId: user.userId, socketId: socket.id, room: call.room, reason, graceMs: CALL_RECONNECT_GRACE_MS }))
+      continue
+    }
+    const sameUserSocketRemains = Array.from(call.sockets).some(id =>
+      id !== socket.id && io.sockets.sockets.get(id)?.data.user?.userId === user.userId
+    )
+    const participantsAfterDisconnect = call.participants.size - (sameUserSocketRemains ? 0 : 1)
+    const supportsPersistentAfterDisconnect = Array.from(call.sockets).some(id =>
+      id !== socket.id && io.sockets.sockets.get(id)?.data.supportsPersistentCalls === true
+    )
+    console.info(JSON.stringify({
+      event: 'call_socket_disconnect_cleanup',
+      timestamp: new Date().toISOString(),
+      userId: user.userId,
+      socketId: socket.id,
+      room: call.room,
+      reason: reason ?? 'unknown',
+      participantsBefore: call.participants.size,
+      participantsAfterDisconnect: participantsAfterDisconnect,
+      socketsBefore: call.sockets.size,
+      invitesBefore: call.invites.size,
+      sameUserSocketRemains,
+      supportsPersistentCallsAfterDisconnect: supportsPersistentAfterDisconnect,
+      willCloseCall: !sameUserSocketRemains && (participantsAfterDisconnect === 0 ||
+        (participantsAfterDisconnect === 1 && !supportsPersistentAfterDisconnect)),
+    }))
     handleParticipantLeft(io, socket, call, user.userId, user.username)
+  }
+}
+
+// Called for an authenticated replacement socket. Only the exact device session can
+// inherit the old socket's call membership; other devices continue to follow normal call_join rules.
+export function resumeCallsAfterReconnect({ io, socket, user }: SocketContext): void {
+  for (const pending of Array.from(pendingCallReconnects.values())) {
+    if (pending.io !== io || pending.userId !== user.userId) continue
+    const sameSession = pending.sessionVersion === user.sessionVersion && (pending.sid && user.sid
+      ? pending.sid === user.sid
+      : typeof pending.token === 'string' && pending.token.length > 0 && pending.token === socket.handshake.auth?.token)
+    const anotherLiveSocket = Array.from(pending.call.sockets).some(id =>
+      id !== pending.socketId && io.sockets.sockets.get(id)?.data.user?.userId === user.userId
+    )
+    if (!sameSession || anotherLiveSocket || activeCalls.get(pending.call.room) !== pending.call || !pending.call.sockets.has(pending.socketId)) continue
+    clearTimeout(pending.timer)
+    pendingCallReconnects.delete(pending.socketId)
+    pending.call.sockets.delete(pending.socketId)
+    pending.call.sockets.add(socket.id)
+    socket.data.supportsPersistentCalls = pending.supportsPersistentCalls
+    void socket.join(`call:${pending.call.room}`)
+    console.info(JSON.stringify({ event: 'call_transport_recovered', userId: user.userId, oldSocketId: pending.socketId, socketId: socket.id, room: pending.call.room }))
   }
 }

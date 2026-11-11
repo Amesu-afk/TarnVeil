@@ -5,6 +5,7 @@ import { sanitizeAttachment, type Attachment } from '../lib/attachment'
 import { groupDmMessageInclude, groupDmMessageOutput } from '../lib/groupDmMessage'
 import { REACTION_EMOJIS, summarizeReactions } from '../lib/reactions'
 import { sendPushToUser } from '../lib/push'
+import { userCardSelect } from '../lib/userSelect'
 import type { MessageAck, ReactionAck, SocketContext } from './context'
 
 interface GroupDmSendPayload {
@@ -257,7 +258,7 @@ export function registerGroupDmHandlers({ io, user, displayName, on }: SocketCon
 
       const rows = await prisma.groupDmMessageReaction.findMany({
         where: { messageId },
-        select: { emoji: true, userId: true },
+        select: { emoji: true, userId: true, createdAt: true, user: { select: userCardSelect } },
         orderBy: { createdAt: 'asc' }
       })
       const hidden = await blocksWithinGroup(message.group.members.map((member) => member.userId))

@@ -141,7 +141,7 @@ export async function dmRoutes(app: FastifyInstance) {
         attachmentType: true,
         attachmentSize: true,
         reactions: {
-          select: { emoji: true, userId: true },
+          select: { emoji: true, userId: true, createdAt: true, user: { select: userCardSelect } },
           orderBy: { createdAt: 'asc' }
         },
         replyTo: { select: replyPreviewSelect },
@@ -257,7 +257,7 @@ export async function dmRoutes(app: FastifyInstance) {
         attachmentUrl: true,
         attachmentName: true,
         reactions: {
-          select: { emoji: true, userId: true },
+          select: { emoji: true, userId: true, createdAt: true, user: { select: userCardSelect } },
           orderBy: { createdAt: 'asc' }
         },
         replyTo: { select: replyPreviewSelect },

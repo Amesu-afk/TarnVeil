@@ -263,7 +263,7 @@ export function registerDirectMessageHandlers({ io, user, displayName, on }: Soc
 
       const rows = await prisma.directMessageReaction.findMany({
         where: { messageId },
-        select: { emoji: true, userId: true },
+        select: { emoji: true, userId: true, createdAt: true, user: { select: userCardSelect } },
         orderBy: { createdAt: 'asc' }
       })
       const forSender = summarizeReactions(rows, message.senderId)

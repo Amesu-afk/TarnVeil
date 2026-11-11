@@ -20,7 +20,7 @@ export const groupDmMessageInclude = {
     }
   },
   reactions: {
-    select: { emoji: true, userId: true },
+    select: { emoji: true, userId: true, createdAt: true, user: { select: userCardSelect } },
     orderBy: { createdAt: 'asc' as const }
   }
 } as const

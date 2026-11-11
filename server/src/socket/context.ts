@@ -1,5 +1,6 @@
 import type { Server, Socket } from 'socket.io'
 import type { TokenPayload } from '../lib/auth'
+import type { ReactionSummary } from '../lib/reactions'
 
 // Роль глобального администратора всегда берётся из БД в socket middleware, а не
 // из JWT. Это не позволяет старому или поддельному claim влиять на доступ.
@@ -33,6 +34,6 @@ export type MessageAck = (
 
 export type ReactionAck = (
   result:
-    | { ok: true; messageId: string; reactions: { emoji: string; count: number; mine: boolean }[] }
+    | { ok: true; messageId: string; reactions: ReactionSummary[] }
     | { ok: false; error: string }
 ) => void

@@ -12,7 +12,7 @@ describe('свод реакций', () => {
       { emoji: '👍', userId: 'b' },
       { emoji: '👍', userId: 'c' },
     ]
-    expect(summarizeReactions(rows, 'me')).toEqual([{ emoji: '👍', count: 3, mine: false }])
+    expect(summarizeReactions(rows, 'me')).toEqual([{ emoji: '👍', count: 3, mine: false, reactors: [] }])
   })
 
   it('помечает своей ту реакцию, где есть смотрящий', () => {
@@ -21,8 +21,8 @@ describe('свод реакций', () => {
       { emoji: '🔥', userId: 'me' },
     ]
     expect(summarizeReactions(rows, 'me')).toEqual([
-      { emoji: '👍', count: 1, mine: false },
-      { emoji: '🔥', count: 1, mine: true },
+      { emoji: '👍', count: 1, mine: false, reactors: [] },
+      { emoji: '🔥', count: 1, mine: true, reactors: [] },
     ])
   })
 
@@ -33,7 +33,7 @@ describe('свод реакций', () => {
       { emoji: '👍', userId: 'b' },
       { emoji: '👍', userId: 'me' },
     ]
-    expect(summarizeReactions(rows, 'me')).toEqual([{ emoji: '👍', count: 3, mine: true }])
+    expect(summarizeReactions(rows, 'me')).toEqual([{ emoji: '👍', count: 3, mine: true, reactors: [] }])
   })
 
   // Один и тот же список читают двое: отправитель и получатель видят одинаковые
@@ -66,5 +66,51 @@ describe('свод реакций', () => {
     const snapshot = JSON.parse(JSON.stringify(rows))
     summarizeReactions(rows, 'me')
     expect(rows).toEqual(snapshot)
+  })
+
+  it('отдаёт аватарки и время реакторов в порядке постановки', () => {
+    const rows = [
+      {
+        emoji: '❤️',
+        userId: 'a',
+        createdAt: new Date('2026-11-11T14:10:00.000Z'),
+        user: { id: 'a', username: 'vanya', displayName: 'Ваня', avatarUrl: '/uploads/a.png' }
+      },
+      {
+        emoji: '❤️',
+        userId: 'b',
+        createdAt: new Date('2026-11-11T14:12:00.000Z'),
+        user: { id: 'b', username: 'wife', displayName: null, avatarUrl: null }
+      }
+    ]
+    expect(summarizeReactions(rows, 'a')).toEqual([
+      {
+        emoji: '❤️',
+        count: 2,
+        mine: true,
+        reactors: [
+          {
+            id: 'a',
+            username: 'vanya',
+            displayName: 'Ваня',
+            avatarUrl: '/uploads/a.png',
+            createdAt: '2026-11-11T14:10:00.000Z'
+          },
+          {
+            id: 'b',
+            username: 'wife',
+            displayName: null,
+            avatarUrl: null,
+            createdAt: '2026-11-11T14:12:00.000Z'
+          }
+        ]
+      }
+    ])
+  })
+
+  it('без данных пользователя оставляет reactors пустым — форум и старые выборки', () => {
+    const summary = summarizeReactions([{ emoji: '👍', userId: 'a' }], 'me')
+    expect(summary[0].reactors).toEqual([])
+    expect(summary[0].count).toBe(1)
   })
 })
