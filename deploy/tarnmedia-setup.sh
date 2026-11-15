@@ -71,16 +71,21 @@ set_env "$SERVER_ENV" TARNMEDIA_CONTROL_SECRET "$CONTROL_SECRET"
 # достаточно, чтобы соединение с SFU шло напрямую — минуя и TURN, и его
 # relay-диапазон. Прямой путь переживает сети, где режут именно TURN.
 TURN_TLS_PORT=5349
-TURN_TLS_PEM=/etc/coturn-tls.pem
+TURN_TLS_CERT=/etc/coturn-tls.crt
+TURN_TLS_KEY=/etc/coturn-tls.key
 TURN_TLS_CONF=no-tls
 TURN_TLS_URL=""
 CERT_FILE=$(find /var/lib/caddy /root/.local/share/caddy -name "$DOMAIN.crt" -print -quit 2>/dev/null || true)
 if [ -n "$CERT_FILE" ] && [ -f "$CERT_FILE" ] && [ -f "${CERT_FILE%.crt}.key" ]; then
-  cat "${CERT_FILE%.crt}.key" "$CERT_FILE" > "$TURN_TLS_PEM"
-  chown root:turnserver "$TURN_TLS_PEM"
-  chmod 640 "$TURN_TLS_PEM"
+  # coturn 4.6 больше не понимает pem-file: сертификат и ключ ему нужны
+  # отдельными файлами (cert= и pkey=), иначе он молча остаётся без TLS.
+  cp "${CERT_FILE%.crt}.key" "$TURN_TLS_KEY"
+  cp "$CERT_FILE" "$TURN_TLS_CERT"
+  chown root:turnserver "$TURN_TLS_KEY" "$TURN_TLS_CERT"
+  chmod 640 "$TURN_TLS_KEY" "$TURN_TLS_CERT"
   TURN_TLS_CONF="tls-listening-port=$TURN_TLS_PORT
-pem-file=$TURN_TLS_PEM"
+cert=$TURN_TLS_CERT
+pkey=$TURN_TLS_KEY"
   TURN_TLS_URL="turns:$DOMAIN:$TURN_TLS_PORT?transport=tcp"
 else
   echo "!! Caddy certificate for $DOMAIN not found: TURN over TLS stays off" >&2
@@ -176,6 +181,17 @@ fi
 if command -v turnutils_stunclient >/dev/null 2>&1; then
   timeout 5 turnutils_stunclient 127.0.0.1 >/dev/null 2>&1 || fail "STUN на 127.0.0.1:3478 не отвечает"
   echo "-- coturn: STUN отвечает"
+fi
+# Настоящая аллокация по TLS — с временными credentials (та же схема, что у
+# клиента: логин = срок:userId, пароль = HMAC-SHA1(secret, логин)).
+if [ -n "$TURN_TLS_URL" ] && command -v turnutils_uclient >/dev/null 2>&1; then
+  TURN_USER="$(($(date +%s) + 600)):probe"
+  TURN_PASS=$(printf '%s' "$TURN_USER" | openssl dgst -sha1 -hmac "$TURN_SECRET" -binary | openssl base64)
+  if timeout 15 turnutils_uclient -u "$TURN_USER" -w "$TURN_PASS" -p "$TURN_TLS_PORT" -S 127.0.0.1 -y >/tmp/turn-tls-probe.log 2>&1; then
+    echo "-- coturn: TURN-аллокация по TLS ($TURN_TLS_PORT) проходит"
+  else
+    echo "!! TURN-аллокация по TLS не удалась — проверь /tmp/turn-tls-probe.log и $TURN_CONF_BACKUP" >&2
+  fi
 fi
 systemctl enable tarnmedia >/dev/null
 systemctl restart tarnmedia
