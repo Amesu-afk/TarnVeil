@@ -182,16 +182,13 @@ if command -v turnutils_stunclient >/dev/null 2>&1; then
   timeout 5 turnutils_stunclient 127.0.0.1 >/dev/null 2>&1 || fail "STUN на 127.0.0.1:3478 не отвечает"
   echo "-- coturn: STUN отвечает"
 fi
-# Настоящая аллокация по TLS — с временными credentials (та же схема, что у
-# клиента: логин = срок:userId, пароль = HMAC-SHA1(secret, логин)).
-if [ -n "$TURN_TLS_URL" ] && command -v turnutils_uclient >/dev/null 2>&1; then
-  TURN_USER="$(($(date +%s) + 600)):probe"
-  TURN_PASS=$(printf '%s' "$TURN_USER" | openssl dgst -sha1 -hmac "$TURN_SECRET" -binary | openssl base64)
-  if timeout 15 turnutils_uclient -u "$TURN_USER" -w "$TURN_PASS" -p "$TURN_TLS_PORT" -S 127.0.0.1 -y >/tmp/turn-tls-probe.log 2>&1; then
-    echo "-- coturn: TURN-аллокация по TLS ($TURN_TLS_PORT) проходит"
-  else
-    echo "!! TURN-аллокация по TLS не удалась — проверь /tmp/turn-tls-probe.log и $TURN_CONF_BACKUP" >&2
-  fi
+# Настоящая проверка TLS-канала: coturn должен принять рукопожатие с
+# сертификатом домена. (turnutils_uclient для этого не годится: его TLS-клиент
+# не проходит проверку coturn, хотя браузерный клиент проходит.)
+if [ -n "$TURN_TLS_URL" ] && command -v openssl >/dev/null 2>&1; then
+  timeout 10 openssl s_client -connect "127.0.0.1:$TURN_TLS_PORT" -servername "$DOMAIN" -brief </dev/null 2>/dev/null \
+    | grep -q 'Verification: OK' || fail "TLS на $TURN_TLS_PORT не проходит проверку сертификата — проверь $TURN_CONF_BACKUP"
+  echo "-- coturn: TLS на $TURN_TLS_PORT отвечает сертификатом $DOMAIN"
 fi
 systemctl enable tarnmedia >/dev/null
 systemctl restart tarnmedia
