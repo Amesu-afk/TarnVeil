@@ -2,11 +2,11 @@
   "version": "4.0.4",
   "publishedAt": "2026-11-15",
   "downloadUrl": "https://tarnveil.ru/download/tarnveil-setup.exe",
-  "sha256": "8336c8bd62e7db814b2a5eeb54eb86a57df938ce8da153019c4f8e075ef8460d",
+  "sha256": "f5ad23ea83d6cfdbf78c42d01e96672624b99fa4d71338e4ea9ef221f33bdb9e",
   "portable": {
     "downloadUrl": "https://tarnveil.ru/download/tarnveil-portable.exe",
-    "sha256": "704974f051711f82403a49043faafd4ad25f4fa2df5079d07b924bf584bec21d",
-    "size": 173718726
+    "sha256": "0268b97fb65d19bf202b01a106be48e3442e9b1a553d4938afc4b92d01b0d18d",
+    "size": 173719671
   },
   "notes": [
     "Поиск стал глобальным: по умолчанию ищем людей и открытые сообщества на всём сервере; тумблер в углу строки поиска возвращает поиск «среди своих».",
@@ -16,9 +16,9 @@
   ],
   "tauri": {
     "downloadUrl": "https://tarnveil.ru/download/tarnveil-tauri-setup.exe",
-    "sha256": "ed05235a50327dc405a8174e0c81cbc5a66bc5f09af9fd28be62997a1b2d3c47",
-    "size": 76764387
+    "sha256": "1ff70e035a6f18f3039086d99a025869120ddded46505b8e089fce54fa8f1c09",
+    "size": 76771068
   },
-  "size": 174025046,
+  "size": 174025983,
   "updateSource": "Amesu-afk/TarnVeil"
 }

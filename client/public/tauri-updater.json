@@ -1,11 +1,11 @@
 {
-  "version": "4.0.3",
+  "version": "4.0.4",
   "updateSource": "Amesu-afk/TarnVeil",
-  "notes": "Обрыв связи больше не выбрасывает из голосового канала: место в комнате держится до 30 секунд, а клиент переподключается автоматически.\nЗвонки и голосовые комнаты переживают смену сети: медиасервер перезапускает ICE.\nВ реакциях видно, кто их поставил.\nУлучшена защита пауз и щелчков в «Умном» шумоподавлении.\nПереработан тест микрофона A/B в настройках.",
-  "pub_date": "2026-11-11T16:00:00.000Z",
+  "notes": "Поиск стал глобальным: по умолчанию ищем людей и открытые сообщества на всём сервере; тумблер в углу строки поиска возвращает поиск «среди своих».\nЧужое открытое сообщество из поиска открывается в один клик — код приглашения не нужен.\nВладелец решает, кто найдёт сообщество: в настройках появился переключатель «Открытое сообщество» — выключите, и вход снова только по коду.\nГостевые аккаунты в поиске не светятся: закрепили аккаунт — и вас можно найти.",
+  "pub_date": "2026-11-15T16:00:00.000Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSbE42b1dKeHljb01ZR0kxbXdvdDRrSFNPNlJZR1k1bWRkV21vZnBZQzNBR3lZUXN1YkZyK0l1Um14YmJOSG9rTjhXdmtjSGVHN3JnUG15c1JjTG0zS01KS2t5WnNGd3dVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk0NDEzNTQ4CWZpbGU6VGFyblZlaWwgVGF1cmkgQmV0YV80LjAuM194NjQtc2V0dXAuZXhlCnFrRE5KV2lnNklpOVNNUkpxL1VuUG16ZXBVZ0pFQlNEVDdHVHhzcEwrTUdFdXpSWTN5eWJOazZsWVRuTWVESHJhMEYvUmJjUkxacUI1SWxRRVhsN0R3PT0K",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSbE42b1dKeHljb05nWVlWRzBXL2lZck1EUlhFT3FFWUJveis1YUo5WXpFcjAwRFc0ajcvbW1yQXU2WWlscHp5RjkyS0V0Mjk1bnVsclNhbVMweHpTVnF3UXZMUE1tTHdFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk0NzQyNzk3CWZpbGU6VGFyblZlaWwgVGF1cmkgQmV0YV80LjAuNF94NjQtc2V0dXAuZXhlCjhWb2VQTXBPeEVlMlF2THVKR2NmVGFMQ1VJdEwwSzRtUVl4Mm5XVmtmMDdFbEdveUZPanl2Um1FQ0xLSEtieWhhc1c1Q3hEclBQME5WRzBKYTVwSkF3PT0K",
       "url": "https://tarnveil.ru/download/tarnveil-tauri-setup.exe"
     }
   }
