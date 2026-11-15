@@ -292,7 +292,10 @@ for METRIKA_PAGE in \
   '/privacy.html' \
   '/en/privacy.html'; do
   METRIKA_HTML=$(curl -fsS "$SITE$METRIKA_PAGE" || true)
-  grep -Fq 'src="/metrika.js"' <<<"$METRIKA_HTML" || fail "на $METRIKA_PAGE не подключена Метрика"
+  # Страница, собранная vite как отдельный вход (check-audio.html), получает
+  # относительные пути — сгенерированный бандл там "/metrika.js", а статика
+  # из public/ сохраняет "/metrika.js". Проверяем оба вида.
+  grep -Eq 'src="(/|\./)metrika\.js"' <<<"$METRIKA_HTML" || fail "на $METRIKA_PAGE не подключена Метрика"
 done
 echo "-- Метрика: подключена на всех 17 публичных HTML-страницах"
 
