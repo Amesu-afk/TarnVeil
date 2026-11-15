@@ -74,10 +74,20 @@ function vadThresholdToRms(percent: number): number {
 
 // Сколько ждать перед очередной попыткой восстановить звук. Обрыв часто длится
 // дольше трёх секунд — тоннель, переключение Wi-Fi/LTE, сон ноутбука, — поэтому
-// попыток восемь и пауза растёт: суммарно около полутора минут. За это время
+// попыток десять и пауза растёт: суммарно около двух минут. За это время
 // сервер успевает вернуть участника в канал (VOICE_RECONNECT_GRACE_MS), а
 // человек не вылетает из звонка после первого же неудачного захода.
-const RECONNECT_DELAYS_MS = [3_000, 5_000, 8_000, 12_000, 15_000, 15_000, 15_000, 15_000]
+//
+// Первая пауза — две секунды: к этому моменту SFU уже попробовал перезапустить
+// ICE (tarnmedia: три попытки с интервалом в три секунды), и если путь не
+// вернулся, то быстрее вернуться новым соединением с новыми credentials.
+const RECONNECT_DELAYS_MS = [2_000, 5_000, 8_000, 12_000, 15_000, 15_000, 15_000, 15_000, 15_000, 15_000]
+
+// 403 на медиа-сессию — это не «сервер недоступен», а «участие в звонке отозвали».
+// Отличаем по статусу ответа, а не по тексту: текст сервера может меняться.
+function isForbidden(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && (error as { status?: unknown }).status === 403
+}
 
 function reconnectDelay(attempt: number): number {
   const base = RECONNECT_DELAYS_MS[Math.min(attempt, RECONNECT_DELAYS_MS.length - 1)]
@@ -97,7 +107,8 @@ function useTarnMediaVoice(
   camId?: string,
   onConnectSuccess?: () => void,
   onConnectError?: (err: Error) => void,
-  voiceTuning?: VoiceTuning
+  voiceTuning?: VoiceTuning,
+  onSessionForbidden?: (room: string) => Promise<boolean>
 ) {
   const ec = audioProcessing?.echoCancellation ?? true
   const ns = audioProcessing?.noiseSuppression ?? 'browser'
@@ -179,11 +190,13 @@ function useTarnMediaVoice(
   const pttKeyRef = useRef(pttKey)
   const onConnectSuccessRef = useRef(onConnectSuccess)
   const onConnectErrorRef = useRef(onConnectError)
+  const onSessionForbiddenRef = useRef(onSessionForbidden)
 
   useEffect(() => {
     onConnectSuccessRef.current = onConnectSuccess
     onConnectErrorRef.current = onConnectError
-  }, [onConnectSuccess, onConnectError])
+    onSessionForbiddenRef.current = onSessionForbidden
+  }, [onConnectSuccess, onConnectError, onSessionForbidden])
   useEffect(() => { mutedRef.current = muted }, [muted])
   useEffect(() => { deafenedRef.current = deafened }, [deafened])
   useEffect(() => { cameraOnRef.current = cameraOn }, [cameraOn])
@@ -362,6 +375,30 @@ function useTarnMediaVoice(
     document.addEventListener('pointerdown', resumeAudio)
     document.addEventListener('touchstart', resumeAudio)
 
+    // Вернуть участие в звонке: сервер снимает его, когда окно восстановления
+    // истекло, а сам звонок при этом остаётся жить. Без этого клиент списал бы
+    // разговор после десяти попыток, каждая из которых получала бы один и тот же
+    // отказ. Не чаще раза в восемь секунд — иначе попытки шли бы одна за другой.
+    let lastMembershipRestore = 0
+    async function restoreCallMembership(room: string): Promise<boolean> {
+      const restore = onSessionForbiddenRef.current
+      if (!restore) return false
+      const now = Date.now()
+      if (now - lastMembershipRestore < 8_000) return false
+      lastMembershipRestore = now
+      try {
+        return await restore(room)
+      } catch {
+        return false
+      }
+    }
+
+    async function fetchMediaSession(): Promise<TarnMediaSession> {
+      const fresh = await api.mediaSession(channelId, authToken) as TarnMediaSession
+      if (fresh.backend !== 'tarnmedia') throw new Error('Медиа-сервер сменился во время звонка')
+      return fresh
+    }
+
     function scheduleReconnect(lastError: Error) {
       if (cancelled || reconnectTimer) return
       if (reconnectAttempts >= RECONNECT_DELAYS_MS.length) {
@@ -375,11 +412,23 @@ function useTarnMediaVoice(
           reconnectTimer = null
           if (cancelled) return
           try {
-            const fresh = await api.mediaSession(channelId, authToken) as TarnMediaSession
-            if (fresh.backend !== 'tarnmedia') throw new Error('Медиа-сервер сменился во время звонка')
-            await startTransport(fresh)
+            await startTransport(await fetchMediaSession())
           } catch (error) {
-            scheduleReconnect(error instanceof Error ? error : new Error('Не удалось обновить медиа-сессию'))
+            const normalized = error instanceof Error ? error : new Error('Не удалось обновить медиа-сессию')
+            // Отказ по медиа-сессии означает, что участие в звонке сняли, а не то,
+            // что сервер недоступен. Звонок на сервере при этом может быть жив —
+            // вернёмся в него и попробуем ещё раз, прежде чем считать разговор
+            // потерянным.
+            if (isForbidden(normalized) && await restoreCallMembership(channelId)) {
+              try {
+                await startTransport(await fetchMediaSession())
+                return
+              } catch (retryError) {
+                scheduleReconnect(retryError instanceof Error ? retryError : new Error('Не удалось обновить медиа-сессию'))
+                return
+              }
+            }
+            scheduleReconnect(normalized)
           }
         })()
       }, delay)
@@ -647,7 +696,8 @@ export function useVoice(
   camId?: string,
   onConnectSuccess?: () => void,
   onConnectError?: (err: Error) => void,
-  voiceTuning?: VoiceTuning
+  voiceTuning?: VoiceTuning,
+  onSessionForbidden?: (room: string) => Promise<boolean>
 ) {
   const sessionKey = voiceChannelId ? `${voiceChannelId}\u0000${authToken}` : ''
   const [sessionState, setSessionState] = useState<{ key: string; session: TarnMediaSession } | null>(null)
@@ -683,6 +733,7 @@ export function useVoice(
     camId,
     onConnectSuccess,
     onConnectError,
-    voiceTuning
+    voiceTuning,
+    onSessionForbidden
   )
 }

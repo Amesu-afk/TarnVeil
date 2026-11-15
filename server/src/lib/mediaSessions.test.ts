@@ -59,4 +59,43 @@ describe('TarnMedia media sessions', () => {
     expect(() => createTarnMediaSession('room-1', user, { displayName: 'Alice', avatarUrl: null }))
       .toThrow(/TARNMEDIA_CONTROL_SECRET/)
   })
+
+  it('keeps STUN and TURN apart: credentials go only to TURN', () => {
+    process.env.TARNMEDIA_JWT_SECRET = 'test-secret-that-is-long-enough-for-hs256'
+    process.env.TARNMEDIA_CONTROL_SECRET = 'test-control-secret-that-is-long-enough-for-auth'
+    process.env.TARNMEDIA_PUBLIC_URL = 'ws://127.0.0.1:8088/v1/ws'
+    process.env.TARNMEDIA_TURN_URLS = 'stun:tarnveil.ru:3478,turn:tarnveil.ru:3478?transport=udp,turns:tarnveil.ru:5349?transport=tcp'
+    process.env.TARNMEDIA_TURN_SECRET = 'turn-secret-that-is-long-enough-for-tests'
+    process.env.NODE_ENV = 'test'
+    const user: ActiveUser = {
+      userId: 'user-1', username: 'alice', isGlobalAdmin: false, sessionVersion: 0, mustChangePassword: false, sessionId: null,
+      bannedAt: null, bannedUntil: null, bannedReason: null,
+    }
+    const session = createTarnMediaSession('room-1', user, { displayName: 'Alice', avatarUrl: null })
+    expect(session.iceServers).toHaveLength(2)
+    expect(session.iceServers[0].urls).toEqual([
+      'turn:tarnveil.ru:3478?transport=udp',
+      'turns:tarnveil.ru:5349?transport=tcp',
+    ])
+    expect(session.iceServers[0].username).toMatch(/^\d+:user-1$/)
+    // STUN только спрашивает публичный адрес: логинить его нечем.
+    expect(session.iceServers[1].urls).toEqual(['stun:tarnveil.ru:3478'])
+    expect(session.iceServers[1].username).toBeUndefined()
+    expect(session.iceServers[1].credential).toBeUndefined()
+  })
+
+  it('needs no shared secret when only STUN is configured', () => {
+    process.env.TARNMEDIA_JWT_SECRET = 'test-secret-that-is-long-enough-for-hs256'
+    process.env.TARNMEDIA_CONTROL_SECRET = 'test-control-secret-that-is-long-enough-for-auth'
+    process.env.TARNMEDIA_PUBLIC_URL = 'ws://127.0.0.1:8088/v1/ws'
+    process.env.TARNMEDIA_TURN_URLS = 'stun:tarnveil.ru:3478'
+    delete process.env.TARNMEDIA_TURN_SECRET
+    process.env.NODE_ENV = 'test'
+    const user: ActiveUser = {
+      userId: 'user-1', username: 'alice', isGlobalAdmin: false, sessionVersion: 0, mustChangePassword: false, sessionId: null,
+      bannedAt: null, bannedUntil: null, bannedReason: null,
+    }
+    const session = createTarnMediaSession('room-1', user, { displayName: 'Alice', avatarUrl: null })
+    expect(session.iceServers).toEqual([{ urls: ['stun:tarnveil.ru:3478'] }])
+  })
 })

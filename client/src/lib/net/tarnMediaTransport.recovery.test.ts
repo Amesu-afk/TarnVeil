@@ -103,7 +103,7 @@ describe('TarnMediaTransport: восстановление оборванног�
     internal.pc = fakePc({ connectionState: 'failed' })
 
     internal.handleConnectionState()
-    vi.advanceTimersByTime(14_000)
+    vi.advanceTimersByTime(9_000)
     expect(onDisconnected).not.toHaveBeenCalled()
     vi.advanceTimersByTime(1_000)
     expect(onDisconnected).toHaveBeenCalledTimes(1)
@@ -122,7 +122,7 @@ describe('TarnMediaTransport: восстановление оборванног�
     internal.pc = fakePc({ connectionState: 'disconnected' })
 
     internal.handleConnectionState()
-    vi.advanceTimersByTime(15_000)
+    vi.advanceTimersByTime(10_000)
     expect(reject).toHaveBeenCalledTimes(1)
     expect(onDisconnected).not.toHaveBeenCalled()
     transport.close()

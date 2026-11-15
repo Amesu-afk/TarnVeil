@@ -6,7 +6,7 @@ import { sendPushToUser, hasPushTarget } from '../lib/push'
 import { recordMissedCall } from '../lib/missedCall'
 import { grantCallAccess, revokeCallAccess, revokeCallRoom } from '../lib/callGrants'
 import { deleteMediaRoom, removeUserFromMediaRoom } from '../lib/mediaAdmin'
-import type { SocketContext } from './context'
+import type { SocketContext, SocketUser } from './context'
 import { hasForeground, isConnected } from './presence'
 import { broadcastVoiceState, ejectUserFromVoiceAndSpatial, removeFromSpatial, removeFromVoice } from './mediaRooms'
 
@@ -295,6 +295,43 @@ export function registerCallHandlers({ io, socket, user, displayName, on }: Sock
     reply({ ok: true, room: call.room, groupId: call.groupId, peer, waiting: call.participants.size === 1 })
   }
   on('call_join', joinExistingCall)
+
+  // Вернуться в звонок после обрыва транспорта. Клиент знает, что разговор ещё
+  // продолжается (у него открыт интерфейс звонка), а сервер к этому моменту мог
+  // уже снять участие — истекло окно восстановления, и уборка отозвала грант на
+  // медиа-комнату. Здесь участие и грант возвращаются, и клиент может продолжить.
+  //
+  // В отличие от call_join запрос НЕ вытесняет другие сокеты того же человека:
+  // возврат после обрыва не должен выбивать звонок с другого устройства.
+  const resumeCall = async (payload?: { room?: string }, ack?: unknown) => {
+    const reply = (value: unknown) => { if (typeof ack === 'function') (ack as (value: unknown) => void)(value) }
+    const room = payload?.room
+    const call = room ? activeCalls.get(room) : undefined
+    if (!call || !socket.connected || !(await canJoinCall(call, user.userId))) {
+      return reply({ ok: false, reason: 'unavailable' })
+    }
+    if (Array.from(activeCalls.values()).some(c => c !== call && c.participants.has(user.userId))) {
+      return reply({ ok: false, reason: 'already_in_call' })
+    }
+    // Выселение из медиа-комнаты должно завершиться до нового входа: иначе
+    // удаление может выбить того, кто только что вернулся.
+    await pendingDepartures.get(`${call.room}::${user.userId}`)
+    if (activeCalls.get(call.room) !== call) return reply({ ok: false, reason: 'unavailable' })
+    call.participants.add(user.userId)
+    grantCallAccess(call.room, user.userId)
+    // Старый сокет намеренно остаётся в call.sockets: когда он отомрёт по
+    // таймауту, removeCallSocket увидит, что у пользователя есть ещё один сокет
+    // в звонке, и не снимет участие с медиа-грантом.
+    call.sockets.add(socket.id)
+    void socket.join(`call:${call.room}`)
+    // У собеседника звонок в этот момент ждёт вернувшегося: сообщаем, что он
+    // снова на связи, иначе статус «ждём» остался бы висеть до конца разговора.
+    socket.to(`call:${call.room}`).emit('call_accepted', { from: user.userId, room: call.room })
+    notifyCallsChanged(io, call)
+    console.info(JSON.stringify({ event: 'call_membership_resumed', userId: user.userId, socketId: socket.id, room: call.room }))
+    reply({ ok: true, room: call.room })
+  }
+  on('call_resume', resumeCall)
 
   // Звонок всему групповому чату. В отличие от пары, комната создаётся СРАЗУ и
   // приглашения уходят всем участникам одновременно: кто взял трубку — тот и вошёл.
@@ -775,14 +812,24 @@ export function cleanupCallsOnDisconnect({ io, socket, user }: SocketContext, re
   }
 }
 
+// Тот же самый клиент вернулся: та же сессия (sid) и та же версия сессии.
+// У токенов, выпущенных до появления сессий, sid нет — тогда сравнивается токен.
+function sameCallSession(
+  stored: { sid?: string; sessionVersion?: number; token?: unknown },
+  socket: Socket,
+  user: SocketUser
+): boolean {
+  if ((stored.sessionVersion ?? 0) !== (user.sessionVersion ?? 0)) return false
+  if (stored.sid && user.sid) return stored.sid === user.sid
+  return typeof stored.token === 'string' && stored.token.length > 0 && stored.token === socket.handshake.auth?.token
+}
+
 // Called for an authenticated replacement socket. Only the exact device session can
 // inherit the old socket's call membership; other devices continue to follow normal call_join rules.
 export function resumeCallsAfterReconnect({ io, socket, user }: SocketContext): void {
   for (const pending of Array.from(pendingCallReconnects.values())) {
     if (pending.io !== io || pending.userId !== user.userId) continue
-    const sameSession = pending.sessionVersion === user.sessionVersion && (pending.sid && user.sid
-      ? pending.sid === user.sid
-      : typeof pending.token === 'string' && pending.token.length > 0 && pending.token === socket.handshake.auth?.token)
+    const sameSession = sameCallSession(pending, socket, user)
     const anotherLiveSocket = Array.from(pending.call.sockets).some(id =>
       id !== pending.socketId && io.sockets.sockets.get(id)?.data.user?.userId === user.userId
     )
@@ -795,4 +842,21 @@ export function resumeCallsAfterReconnect({ io, socket, user }: SocketContext): 
     void socket.join(`call:${pending.call.room}`)
     console.info(JSON.stringify({ event: 'call_transport_recovered', userId: user.userId, oldSocketId: pending.socketId, socketId: socket.id, room: pending.call.room }))
   }
+
+  // Клиент может вернуться РАНЬШЕ, чем сервер заметил обрыв. Смена сетевого
+  // интерфейса рвёт транспорт на устройстве мгновенно, а сервер узнаёт об этом
+  // только по своему ping-таймауту — через десятки секунд. Тогда старый сокет ещё
+  // живой в реестре, участник ещё в звонке, но НОВЫЙ сокет среди сокетов звонка
+  // отсутствует: у человека нет ни членства, ни доступа к медиа. А когда старый
+  // сокет наконец отомрёт по таймауту, уборка выкинет из звонка того, кто на связи.
+  //
+  // Поэтому членство возвращает сам клиент (call_resume): только он знает, что
+  // разговор ещё продолжается. Сервер со своей стороны узнать этого не может —
+  // для него «переподключился тот же человек» и «открыли вторую вкладку» выглядят
+  // одинаково, а разница между ними принципиальна: во втором случае выбивать
+  // звонок из первой вкладки нельзя.
+  //
+  // Возвращено членство — не значит «участник ушёл»: старый сокет остаётся в
+  // call.sockets, и когда он отомрёт по таймауту, removeCallSocket увидит, что
+  // у пользователя есть ещё один сокет в звонке, и не снимет участие с грантом.
 }

@@ -143,4 +143,76 @@ describe('call socket transport recovery', () => {
     expect(resumed.rooms.has(`call:${room}`)).toBe(false)
     expect(mocks.revokeCallAccess).toHaveBeenCalledWith(room, alice)
   })
+
+  it('keeps the participant when the client returned before the server noticed the break', async () => {
+    const { callee, room, bob, calleeToken } = await activePair()
+    // Клиент вернулся раньше сервера и попросил вернуть членство в звонок.
+    const resumed = fakeSocket('callee-new', bob, calleeToken)
+    registerCallHandlers(context(resumed, bob, 'Bob', calleeToken))
+    let result: unknown
+    await resumed.events.get('call_resume')!({ room }, (value: unknown) => { result = value })
+    expect(result).toEqual({ ok: true, room })
+    expect(resumed.rooms.has(`call:${room}`)).toBe(true)
+    expect(mocks.grantCallAccess).toHaveBeenCalledWith(room, bob)
+
+    // Поздний таймаут старого сокета не должен выкинуть из звонка того, кто на связи.
+    mocks.revokeCallAccess.mockClear()
+    mocks.removeUserFromMediaRoom.mockClear()
+    sockets.delete(callee.id)
+    cleanupCallsOnDisconnect(context(callee, bob, 'Bob', calleeToken), 'ping timeout')
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(mocks.revokeCallAccess).not.toHaveBeenCalledWith(room, bob)
+    expect(mocks.removeUserFromMediaRoom).not.toHaveBeenCalled()
+  })
+
+  it('returns the participant to a call that lost him after the grace window', async () => {
+    const { callee, room, bob, calleeToken } = await activePair()
+    sockets.delete(callee.id)
+    cleanupCallsOnDisconnect(context(callee, bob, 'Bob', calleeToken), 'transport close')
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(mocks.revokeCallAccess).toHaveBeenCalledWith(room, bob)
+
+    const resumed = fakeSocket('callee-new', bob, calleeToken)
+    registerCallHandlers(context(resumed, bob, 'Bob', calleeToken))
+    let result: unknown
+    await resumed.events.get('call_resume')!({ room }, (value: unknown) => { result = value })
+    expect(result).toEqual({ ok: true, room })
+    // Грант на медиа-комнату возвращён — медиа-сессия снова выдаётся.
+    expect(mocks.grantCallAccess).toHaveBeenCalledWith(room, bob)
+  })
+
+  it('returns to a call that is waiting for the participant', async () => {
+    const { caller, room, bob, calleeToken } = await activePair()
+    // Собеседник вышел: звонок остался ждать — вернуться в него можно.
+    caller.events.get('call_end')!({ room })
+    const resumed = fakeSocket('callee-new', bob, calleeToken)
+    registerCallHandlers(context(resumed, bob, 'Bob', calleeToken))
+    let result: unknown
+    await resumed.events.get('call_resume')!({ room }, (value: unknown) => { result = value })
+    expect(result).toEqual({ ok: true, room })
+  })
+
+  it('does not resurrect a call that was closed', async () => {
+    const { caller, callee, room, bob, calleeToken } = await activePair()
+    // Звонок закрыт: ушли оба.
+    caller.events.get('call_end')!({ room })
+    callee.events.get('call_end')!({ room })
+    const resumed = fakeSocket('callee-new', bob, calleeToken)
+    registerCallHandlers(context(resumed, bob, 'Bob', calleeToken))
+    let result: unknown
+    await resumed.events.get('call_resume')!({ room }, (value: unknown) => { result = value })
+    expect(result).toEqual({ ok: false, reason: 'unavailable' })
+  })
+
+  it('does not let a blocked participant back into the call', async () => {
+    const { room, bob, calleeToken } = await activePair()
+    mocks.blockedAmong.mockResolvedValue(new Set([bob]))
+    mocks.grantCallAccess.mockClear()
+    const resumed = fakeSocket('callee-new', bob, calleeToken)
+    registerCallHandlers(context(resumed, bob, 'Bob', calleeToken))
+    let result: unknown
+    await resumed.events.get('call_resume')!({ room }, (value: unknown) => { result = value })
+    expect(result).toEqual({ ok: false, reason: 'unavailable' })
+    expect(mocks.grantCallAccess).not.toHaveBeenCalledWith(room, bob)
+  })
 })

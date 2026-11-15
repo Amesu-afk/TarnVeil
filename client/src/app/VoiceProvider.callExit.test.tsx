@@ -7,12 +7,23 @@ import { playCallEnd } from '../lib/sounds'
 import CallJoinBanner from '../components/chat/CallJoinBanner'
 
 const socket = vi.hoisted(() => {
-  const handlers = new Map<string, (...args: never[]) => void>()
+  // socket.io держит несколько подписчиков на одно событие, и последний не
+  // затирает предыдущих: так и в моке — иначе тест не увидит ни одного из
+  // обработчиков, кроме подключённого последним.
+  const handlers = new Map<string, Set<(...args: never[]) => void>>()
   const result = {
     connected: true,
     handlers,
-    on: vi.fn((event: string, handler: (...args: never[]) => void) => handlers.set(event, handler)),
-    off: vi.fn((event: string) => handlers.delete(event)),
+    on: vi.fn((event: string, handler: (...args: never[]) => void) => {
+      const listeners = handlers.get(event) ?? new Set<(...args: never[]) => void>()
+      listeners.add(handler)
+      handlers.set(event, listeners)
+    }),
+    off: vi.fn((event: string, handler?: (...args: never[]) => void) => {
+      // socket.io снимает конкретный подписчик, а не все сразу.
+      if (handler) handlers.get(event)?.delete(handler)
+      else handlers.delete(event)
+    }),
     emit: vi.fn((event: string, ...args: unknown[]) => {
       if (event === 'call_accept') {
         (args[1] as (error: null, result: { ok: boolean }) => void)(null, { ok: true })
@@ -59,7 +70,9 @@ function Controls() {
 }
 
 function receive(event: string, payload: object = {}) {
-  act(() => socket.handlers.get(event)?.(payload as never))
+  act(() => {
+    for (const handler of socket.handlers.get(event) ?? []) handler(payload as never)
+  })
 }
 
 function startActiveCall() {
@@ -103,6 +116,13 @@ describe('отклик при завершении звонка', () => {
     expect(screen.getByTestId('call-status').textContent).toBe('active')
   })
 
+  it('возвращает членство в звонке при переподключении сокета', () => {
+    startActiveCall()
+    socket.emit.mockClear()
+    receive('connect')
+    expect(socket.emit).toHaveBeenCalledWith('call_resume', { room: 'dmcall:test' })
+  })
+
   it('показывает доступный звонок и входит только после подтверждения сервера', () => {
     const listCall = socket.emit.mock.calls.find(([event]) => event === 'call_list')!
     act(() => {
@@ -138,7 +158,9 @@ describe('отклик при завершении звонка', () => {
     startActiveCall()
     // Серверный отбой приходит ещё до React-рендера локального завершения.
     socket.emit.mockImplementationOnce(() => {
-      socket.handlers.get('call_ended')?.({ room: 'dmcall:test' } as never)
+      for (const handler of socket.handlers.get('call_ended') ?? []) {
+        handler({ room: 'dmcall:test' } as never)
+      }
     })
     fireEvent.click(screen.getByRole('button', { name: 'Отбой' }))
 

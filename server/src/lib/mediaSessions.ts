@@ -42,7 +42,14 @@ export function createTarnMediaSession(room: string, user: ActiveUser, profile: 
   }
 }
 
-function createClientIceServers(userId: string) {
+interface ClientIceServer {
+  urls: string[]
+  username?: string
+  credential?: string
+  credentialType?: 'password'
+}
+
+function createClientIceServers(userId: string): ClientIceServer[] {
   const urls = (process.env.TARNMEDIA_TURN_URLS ?? '')
     .split(',')
     .map((value) => value.trim())
@@ -52,17 +59,35 @@ function createClientIceServers(userId: string) {
     throw new Error('TARNMEDIA_TURN_URLS contains an invalid ICE server URL')
   }
 
-  const secret = process.env.TARNMEDIA_TURN_SECRET?.trim() ?? ''
-  if (secret.length < 32) {
-    throw new Error('TARNMEDIA_TURN_SECRET must contain at least 32 characters when TURN is enabled')
+  // STUN и TURN — разные роли, и в списке они должны быть раздельными.
+  //
+  // STUN спрашивает у клиента его публичный адрес. Это всё, что нужно, чтобы
+  // соединение с SFU шло НАПРЯМУЮ (адрес SFU известен клиенту), минуя relay.
+  // Прямой путь не зависит ни от TURN-протокола, ни от диапазона relay-портов
+  // — а значит, он переживает сети, где режут именно TURN.
+  //
+  // TURN ещё и проксирует медиа, когда прямой путь невозможен. Логин и пароль
+  // нужны только ему; STUN-серверу креденшелы не требуются, и отдельная запись
+  // не даёт браузеру пытаться авторизоваться там, где авторизации нет.
+  const turnUrls = urls.filter((value) => /^turns?:/i.test(value))
+  const stunUrls = urls.filter((value) => /^stuns?:/i.test(value))
+
+  const servers: ClientIceServer[] = []
+  if (turnUrls.length > 0) {
+    const secret = process.env.TARNMEDIA_TURN_SECRET?.trim() ?? ''
+    if (secret.length < 32) {
+      throw new Error('TARNMEDIA_TURN_SECRET must contain at least 32 characters when TURN is enabled')
+    }
+    // coturn REST credentials: the expiry timestamp is part of the username and
+    // the password is HMAC-SHA1(shared-secret, username). Nothing permanent is
+    // exposed to the client, and an intercepted credential expires automatically.
+    const expiresAt = Math.floor(Date.now() / 1000) + 60 * 60
+    const username = `${expiresAt}:${userId}`
+    const credential = createHmac('sha1', secret).update(username).digest('base64')
+    servers.push({ urls: turnUrls, username, credential, credentialType: 'password' })
   }
-  // coturn REST credentials: the expiry timestamp is part of the username and
-  // the password is HMAC-SHA1(shared-secret, username). Nothing permanent is
-  // exposed to the client, and an intercepted credential expires automatically.
-  const expiresAt = Math.floor(Date.now() / 1000) + 60 * 60
-  const username = `${expiresAt}:${userId}`
-  const credential = createHmac('sha1', secret).update(username).digest('base64')
-  return [{ urls, username, credential, credentialType: 'password' as const }]
+  if (stunUrls.length > 0) servers.push({ urls: stunUrls })
+  return servers
 }
 
 function validSignalingURL(value: string): boolean {

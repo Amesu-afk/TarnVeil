@@ -119,4 +119,51 @@ describe('useVoice reconnect', () => {
     expect(transportState.instances[1].setDeafened).not.toHaveBeenCalled()
     expect(transportState.instances[1].setMuted).not.toHaveBeenCalled()
   })
+
+  it('returns to the call when the media session is refused', async () => {
+    const restore = vi.fn(async () => true)
+    const view = renderHook(() => useVoice(
+      'room-a', 'qa', undefined, undefined, undefined, undefined, undefined, undefined, undefined, restore,
+    ))
+    await waitFor(() => expect(transportState.instances).toHaveLength(1))
+    await waitFor(() => expect(view.result.current.isConnected).toBe(true))
+    const first = transportState.instances[0]
+
+    // Сервер снял участие в звонке: медиа-сессия отказана.
+    transportState.mediaSession.mockRejectedValueOnce(
+      Object.assign(new Error('Нет доступа к этому звонку'), { status: 403 }),
+    )
+    act(() => first.options.onDisconnected(new Error('network lost')))
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 3100))
+    })
+
+    await waitFor(() => expect(restore).toHaveBeenCalledWith('room-a'))
+    await waitFor(() => expect(transportState.instances).toHaveLength(2))
+    await waitFor(() => expect(view.result.current.isConnected).toBe(true))
+  })
+
+  it('gives up on the call when the membership cannot be restored', async () => {
+    vi.useFakeTimers()
+    const restore = vi.fn(async () => false)
+    const onConnectError = vi.fn()
+    const view = renderHook(() => useVoice(
+      'room-a', 'qa', undefined, undefined, undefined, undefined, undefined, onConnectError, undefined, restore,
+    ))
+    await act(async () => { await vi.advanceTimersByTimeAsync(10) })
+    expect(transportState.instances).toHaveLength(1)
+    expect(view.result.current.isConnected).toBe(true)
+    const first = transportState.instances[0]
+
+    transportState.mediaSession.mockRejectedValue(
+      Object.assign(new Error('Нет доступа к этому звонку'), { status: 403 }),
+    )
+    act(() => first.options.onDisconnected(new Error('network lost')))
+    await act(async () => { await vi.advanceTimersByTimeAsync(200_000) })
+
+    // Разговор не восстановился — клиент честно сообщает об этом, а не молчит.
+    expect(restore).toHaveBeenCalled()
+    expect(onConnectError).toHaveBeenCalled()
+    expect(view.result.current.isConnected).toBe(false)
+  })
 })

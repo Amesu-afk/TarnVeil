@@ -382,6 +382,55 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     }
   }, [voiceChannelId, hangUp, leave])
 
+  // Вернуть участие в звонке после обрыва транспорта. Сервер снимает участие,
+  // когда окно восстановления истекло, а звонок при этом остаётся жить: у
+  // собеседника статус «ждём», разговор не завершён. Запрос call_resume
+  // возвращает и членство, и доступ к медиа-комнате. Голосовым каналам и
+  // пространственным комнатам это не нужно: там своё членство.
+  const restoreCallMembership = useCallback(async (room: string) => {
+    if (!socket || !room.startsWith('dmcall:')) return false
+    if (!socket.connected) {
+      const reconnected = await new Promise<boolean>((resolve) => {
+        const timer = setTimeout(() => {
+          socket.off('connect', onConnect)
+          resolve(false)
+        }, 10_000)
+        const onConnect = () => {
+          clearTimeout(timer)
+          resolve(true)
+        }
+        socket.on('connect', onConnect)
+      })
+      if (!reconnected) return false
+    }
+    return new Promise<boolean>((resolve) => {
+      let settled = false
+      const timer = setTimeout(() => {
+        if (settled) return
+        settled = true
+        resolve(false)
+      }, 5_000)
+      socket.timeout(5_000).emit('call_resume', { room }, (error: Error | null, result?: { ok?: boolean }) => {
+        clearTimeout(timer)
+        if (settled) return
+        settled = true
+        resolve(!error && result?.ok === true)
+      })
+    })
+  }, [socket])
+
+  // Тот же возврат, но по событию подключения сокета. Смена сетевого интерфейса
+  // рвёт транспорт на устройстве мгновенно, а сервер узнаёт об этом только по
+  // своему ping-таймауту — через десятки секунд. Без этого запроса новый сокет
+  // остался бы без членства, и поздний таймаут старого сокета выкинул бы из
+  // звонка того, кто уже на связи.
+  useEffect(() => {
+    if (!socket || !voiceChannelId || !voiceChannelId.startsWith('dmcall:')) return
+    const resume = () => { socket.emit('call_resume', { room: voiceChannelId }) }
+    socket.on('connect', resume)
+    return () => { socket.off('connect', resume) }
+  }, [socket, voiceChannelId])
+
   const v = useVoice(
     voiceChannelId,
     token,
@@ -391,7 +440,8 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     camId || undefined,
     undefined,
     onConnectError,
-    voiceTuning
+    voiceTuning,
+    restoreCallMembership
   )
   const setVoiceAudioContainer = v.setAudioContainer
   const setAudioContainer = useCallback((node: HTMLDivElement | null) => {

@@ -84,6 +84,9 @@ export interface TarnMediaVideo {
 export interface TarnMediaStats {
   ping: number | null
   quality: TarnMediaConnectionQuality
+  // Какой путь выбрал ICE: 'srflx/udp', 'relay/tcp' и так далее. По нему видно,
+  // что именно режет сеть — прямой путь не проходит, а relay работает, или наоборот.
+  path?: string
 }
 
 export interface TarnMediaTransportOptions {
@@ -312,11 +315,18 @@ interface PreparedDenoiser {
 
 const CONNECT_TIMEOUT_MS = 15_000
 // Оборванный путь — это чаще всего смена сети, а не мёртвый собеседник. SFU
-// отвечает на застой перезапуском ICE, а клиент-ответчик возвращается в
-// connecting сам, как только применит offer с новыми credentials. Поэтому
-// состояние failed больше не приговор: и disconnected, и failed ждут одно и то
-// же окно, совпадающее с VOICE_RECONNECT_GRACE_MS на сервере.
-const DISCONNECTED_GRACE_MS = 15_000
+// отвечает на застой перезапуском ICE (три попытки с интервалом в три секунды),
+// а клиент-ответчик возвращается в connecting сам, как только применит offer с
+// новыми credentials. Поэтому состояние failed больше не приговор: и
+// disconnected, и failed ждут одно и то же окно.
+//
+// Окно держим короче, чем весь перебор рестартов на стороне SFU: пока SFU ещё
+// пробует, клиент просто ждёт, а если путь не вернулся — возвращается сам, с
+// новыми credentials и новой TURN-аллокацией. Вместе с первой задержкой
+// переподключения (2 с) это укладывается в серверное окно восстановления звонка
+// (CALL_RECONNECT_GRACE_MS, 15 с): клиент возвращается, пока сервер ещё помнит
+// об участнике.
+const DISCONNECTED_GRACE_MS = 10_000
 
 // Сторож акустической заводки. Когда динамик одного устройства попадает в микрофон
 // другого, контур замыкается через сеть и каждый круг громче предыдущего — вплоть
@@ -479,6 +489,9 @@ export class TarnMediaTransport {
   private lastLocalLevel = 0
   private previousPackets: { received: number; lost: number } | null = null
   private pingSamples: number[] = []
+  // Путь, выбранный ICE ('srflx/udp', 'relay/tcp'): попадает в сообщение об
+  // обрыве, чтобы по жалобе было видно, чем именно шло соединение.
+  private reportedPath = ''
   private lastSpeaking = new Set<string>()
   private speakingUntil = new Map<string, number>()
   // Свой порог обводки на каждого говорящего: тихий микрофон и громкий одинаково
@@ -2098,8 +2111,8 @@ export class TarnMediaTransport {
       const current = this.pc?.connectionState
       if (current === 'connected') return
       const error = new Error(current === 'failed'
-        ? 'TarnMedia WebRTC: failed'
-        : 'Связь с TarnMedia потеряна')
+        ? `TarnMedia WebRTC: failed${this.reportedPath ? ` (путь ${this.reportedPath})` : ''}`
+        : `Связь с TarnMedia потеряна${this.reportedPath ? ` (путь ${this.reportedPath})` : ''}`)
       // Если соединение так и не установилось, промис connect() должен
       // завершиться отказом, а не висеть до таймаута.
       if (this.connected) this.notifyDisconnected(error)
@@ -2126,6 +2139,8 @@ export class TarnMediaTransport {
       let rtt: number | null = null
       let received = 0
       let lost = 0
+      let selectedLocalId = ''
+      let selectedRemoteId = ''
       report.forEach((stat) => {
         const value = stat as RTCStats & {
           type: string
@@ -2135,6 +2150,8 @@ export class TarnMediaTransport {
           currentRoundTripTime?: number
           packetsReceived?: number
           packetsLost?: number
+          localCandidateId?: string
+          remoteCandidateId?: string
         }
         if (
           value.type === 'candidate-pair'
@@ -2142,11 +2159,31 @@ export class TarnMediaTransport {
           && value.state === 'succeeded'
           && typeof value.currentRoundTripTime === 'number'
         ) rtt = value.currentRoundTripTime * 1000
+        if (value.type === 'candidate-pair' && (value.nominated || value.selected)) {
+          selectedLocalId = value.localCandidateId ?? selectedLocalId
+          selectedRemoteId = value.remoteCandidateId ?? selectedRemoteId
+        }
         if (value.type === 'inbound-rtp') {
           received += value.packetsReceived ?? 0
           lost += Math.max(0, value.packetsLost ?? 0)
         }
       })
+
+      // Путь, который выбрал ICE: тип локального кандидата и транспорт. Relay
+      // означает, что соединение идёт через TURN; srflx или host — напрямую
+      // с SFU. Разница между ними и есть ответ на вопрос «что режет сеть».
+      let path = ''
+      if (selectedLocalId) {
+        report.forEach((stat) => {
+          const value = stat as RTCStats & { type: string; id?: string; candidateType?: string; protocol?: string }
+          if (value.type !== 'local-candidate' || value.id !== selectedLocalId) return
+          path = `${value.candidateType ?? 'unknown'}/${value.protocol ?? 'unknown'}`
+        })
+      }
+      if (path && path !== this.reportedPath) {
+        this.reportedPath = path
+        console.info(`TarnMedia: выбран путь ${path}`)
+      }
 
       if (rtt !== null) {
         this.pingSamples.push(rtt)
@@ -2171,7 +2208,7 @@ export class TarnMediaTransport {
           : ping < 250 && lossRate < 0.05
             ? 'good'
             : 'poor'
-      this.options.onStats({ ping, quality })
+      this.options.onStats({ ping, quality, path: path || undefined })
     } catch {
       // Statistics are optional; a failed sample must not interrupt the call.
     }
