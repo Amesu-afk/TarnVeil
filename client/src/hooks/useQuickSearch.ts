@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData } from '../app/AppData'
-import { api } from '../lib/net/api'
+import { api, type GlobalServerHit, type GlobalUserHit } from '../lib/net/api'
 import { useDebouncedValue } from './useDebouncedValue'
 
 export interface ContentHit {
@@ -13,26 +13,38 @@ export interface ContentHit {
   text: string
 }
 
+// Область поиска. 'mine' — как раньше: друзья, диалоги, свои сообщества (локальная
+// фильтрация) + посты и обсуждения своих сообществ (GET /search). 'global' — весь
+// сервер: люди (в т.ч. не в друзьях) и ОТКРЫТЫЕ сообщества, где тебя ещё нет (GET /search/global).
+export type SearchScope = 'mine' | 'global'
+
 // Общая логика квик-свитчера Ctrl+K — раньше вычислялась инлайново и одинаково в TopNav.tsx
 // (десктоп) и MobileHome.tsx (мобильный поиск), теперь общий хук, чтобы третья категория
 // (контент с сервера) не плодила третью копию одного и того же кода.
-export function useQuickSearch(sq: string) {
+export function useQuickSearch(sq: string, scope: SearchScope = 'mine') {
   const { token } = useAppCtx()
   const { friends, conversations, servers, nameOf } = useAppData()
   const [contentHits, setContentHits] = useState<ContentHit[]>([])
+  const [globalUsers, setGlobalUsers] = useState<GlobalUserHit[]>([])
+  const [globalServers, setGlobalServers] = useState<GlobalServerHit[]>([])
 
-  const peopleHits = sq ? friends.filter((f) => nameOf(f).toLowerCase().includes(sq)).slice(0, 5) : []
-  const convoHits = sq
-    ? conversations
-        .filter((c) => nameOf(c.user).toLowerCase().includes(sq) && !peopleHits.some((p) => p.id === c.user.id))
-        .slice(0, 4)
-    : []
-  const serverHits = sq ? servers.filter((s) => s.name.toLowerCase().includes(sq)).slice(0, 5) : []
+  // Свои сущности фильтруются локально и только в режиме «свои» — в глобальном
+  // режиме люди и сообщества приходят с сервера.
+  const peopleHits = scope === 'mine' && sq ? friends.filter((f) => nameOf(f).toLowerCase().includes(sq)).slice(0, 5) : []
+  const convoHits =
+    scope === 'mine' && sq
+      ? conversations
+          .filter((c) => nameOf(c.user).toLowerCase().includes(sq) && !peopleHits.some((p) => p.id === c.user.id))
+          .slice(0, 4)
+      : []
+  const serverHits = scope === 'mine' && sq ? servers.filter((s) => s.name.toLowerCase().includes(sq)).slice(0, 5) : []
 
-  // Только сетевой запрос дебаунсим — локальная фильтрация выше и так мгновенная
+  // Только сетевые запросы дебаунсим — локальная фильтрация выше и так мгновенная
   const debounced = useDebouncedValue(sq, 300)
+
+  // Контент ищется только внутри СВОИХ сообществ — смысл есть только в режиме «свои».
   useEffect(() => {
-    if (debounced.length < 2) {
+    if (scope !== 'mine' || debounced.length < 2) {
       setContentHits([])
       return
     }
@@ -48,9 +60,37 @@ export function useQuickSearch(sq: string) {
     return () => {
       cancelled = true
     }
-  }, [debounced, token])
+  }, [scope, debounced, token])
 
-  const hasHits = peopleHits.length + convoHits.length + serverHits.length + contentHits.length > 0
+  // Глобальные люди и открытые сообщества. Друзья сервером НЕ исключаются — карточка
+  // профиля сама знает статус; свои сообщества исключаются на сервере (notIn).
+  useEffect(() => {
+    if (scope !== 'global' || debounced.length < 2) {
+      setGlobalUsers([])
+      setGlobalServers([])
+      return
+    }
+    let cancelled = false
+    api
+      .searchGlobal(debounced, token)
+      .then((r) => {
+        if (cancelled) return
+        setGlobalUsers(r.users ?? [])
+        setGlobalServers(r.servers ?? [])
+      })
+      .catch(() => {
+        if (cancelled) return
+        setGlobalUsers([])
+        setGlobalServers([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [scope, debounced, token])
 
-  return { peopleHits, convoHits, serverHits, contentHits, hasHits }
+  const hasHits =
+    peopleHits.length + convoHits.length + serverHits.length + contentHits.length + globalUsers.length + globalServers.length >
+    0
+
+  return { peopleHits, convoHits, serverHits, contentHits, globalUsers, globalServers, hasHits }
 }

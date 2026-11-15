@@ -37,10 +37,31 @@ export interface Server {
   bannerFit?: 'contain' | 'cover' | 'stretch'
   ownerId: string
   onboardingEnabled?: boolean
+  // Открытое сообщество: видно в глобальном поиске и вступает в один клик
+  // (см. POST /servers/:id/join). Выключается в настройках сообщества.
+  isDiscoverable?: boolean
   rules?: string | null
   channels: Channel[]
   categories?: Category[]
   members: Membership[]
+}
+
+// Находка глобального поиска: человек, которого нет в друзьях (карточка профиля
+// сама разберётся, друг ли он). Поля — как userCardSelect на сервере.
+export interface GlobalUserHit {
+  id: string
+  username: string
+  displayName?: string | null
+  avatarUrl?: string | null
+}
+
+// Находка глобального поиска: ОТКРЫТОЕ сообщество, где пользователь ещё не участник.
+export interface GlobalServerHit {
+  id: string
+  name: string
+  description?: string | null
+  avatarUrl?: string | null
+  memberCount: number
 }
 
 // Официальное сообщество платформы для экрана первого входа: карточка со составом
@@ -373,6 +394,10 @@ export const api = {
 
   searchContent: (q: string, token: string) => request(`/search?q=${encodeURIComponent(q)}`, {}, token),
 
+  // Глобальный поиск: люди и открытые сообщества всего сервера (GET /search/global)
+  searchGlobal: (q: string, token: string) =>
+    request(`/search/global?q=${encodeURIComponent(q)}`, {}, token) as Promise<{ users: GlobalUserHit[]; servers: GlobalServerHit[] }>,
+
   changeBio: (bio: string, token: string) =>
     request('/auth/bio', { method: 'POST', body: JSON.stringify({ bio }) }, token),
 
@@ -397,6 +422,11 @@ export const api = {
   joinByCode: (code: string, token: string) =>
     request(`/invites/${code}/join`, { method: 'POST', body: JSON.stringify({}) }, token),
 
+  // Вступить в ОТКРЫТОЕ сообщество в один клик (из глобального поиска). Закрытое
+  // вернёт 403 — у него вход только по коду (joinByCode).
+  joinOpenServer: (serverId: string, token: string) =>
+    request(`/servers/${serverId}/join`, { method: 'POST', body: JSON.stringify({}) }, token) as Promise<{ server: Server }>,
+
   // --- Экран первого входа ---
   // Официальное сообщество и приветственный чат; community: null — админ ничего не отметил
   welcome: (token: string) => request('/welcome', {}, token) as Promise<{ community: WelcomeCommunity | null }>,
@@ -417,7 +447,7 @@ export const api = {
   deleteServer: (serverId: string, token: string) =>
     request(`/servers/${serverId}`, { method: 'DELETE' }, token),
 
-  updateServer: (serverId: string, data: { name?: string; description?: string | null; avatarUrl?: string | null; bannerUrl?: string | null; bannerFit?: 'contain' | 'cover' | 'stretch'; onboardingEnabled?: boolean; rules?: string | null }, token: string) =>
+  updateServer: (serverId: string, data: { name?: string; description?: string | null; avatarUrl?: string | null; bannerUrl?: string | null; bannerFit?: 'contain' | 'cover' | 'stretch'; onboardingEnabled?: boolean; isDiscoverable?: boolean; rules?: string | null }, token: string) =>
     request(`/servers/${serverId}`, { method: 'PATCH', body: JSON.stringify(data) }, token),
   transferServerOwner: (serverId: string, newOwnerId: string, token: string) =>
     request(`/servers/${serverId}/transfer-owner`, { method: 'POST', body: JSON.stringify({ newOwnerId }) }, token),

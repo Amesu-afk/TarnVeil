@@ -1,8 +1,8 @@
 import type { FastifyInstance } from 'fastify'
-import type { Prisma } from '@prisma/client'
+import { Prisma } from '@prisma/client'
 import { prisma } from '../lib/prisma'
 import { isAdmin } from '../lib/auth'
-import { canManageServer } from '../lib/perms'
+import { canManageServer, isUserBanned } from '../lib/perms'
 import { emitToServer, ejectUserFromServer, joinUserToServer } from '../lib/realtime'
 import { deleteMediaRoom } from '../lib/mediaAdmin'
 import { requireActiveUser } from '../lib/requireActiveUser'
@@ -35,6 +35,7 @@ export async function communityRoutes(app: FastifyInstance) {
           ownerId: true,
           rules: true,
           onboardingEnabled: true,
+          isDiscoverable: true,
           categories: {
             orderBy: { position: 'asc' }
           },
@@ -59,6 +60,7 @@ export async function communityRoutes(app: FastifyInstance) {
           ownerId: s.ownerId,
           rules: s.rules,
           onboardingEnabled: s.onboardingEnabled,
+          isDiscoverable: s.isDiscoverable,
           categories: s.categories,
           channels: s.channels,
           members: s.memberships.map((m) => ({ ...m.user, role: m.user.id === s.ownerId ? 'owner' : m.role, rulesAccepted: m.rulesAccepted }))
@@ -81,6 +83,7 @@ export async function communityRoutes(app: FastifyInstance) {
             ownerId: true,
             rules: true,
             onboardingEnabled: true,
+            isDiscoverable: true,
             categories: {
               orderBy: { position: 'asc' }
             },
@@ -112,6 +115,7 @@ export async function communityRoutes(app: FastifyInstance) {
           ownerId: m.server.ownerId,
           rules: m.server.rules,
           onboardingEnabled: m.server.onboardingEnabled,
+          isDiscoverable: m.server.isDiscoverable,
           categories: m.server.categories,
           channels: isMod ? m.server.channels : m.server.channels.filter(c => !c.isPrivate),
           members: m.server.memberships.map((mm) => ({
@@ -149,6 +153,7 @@ export async function communityRoutes(app: FastifyInstance) {
         bannerFit: true,
         rules: true,
         onboardingEnabled: true,
+        isDiscoverable: true,
         categories: true,
         channels: { select: channelCardSelect }
       }
@@ -187,13 +192,14 @@ export async function communityRoutes(app: FastifyInstance) {
     const user = await requireActiveUser(request, reply)
     if (!user) return
     const { serverId } = request.params as { serverId: string }
-    const { name, description, avatarUrl, bannerUrl, bannerFit, onboardingEnabled, rules } = (request.body ?? {}) as {
+    const { name, description, avatarUrl, bannerUrl, bannerFit, onboardingEnabled, isDiscoverable, rules } = (request.body ?? {}) as {
       name?: string
       description?: string | null
       avatarUrl?: string | null
       bannerUrl?: string | null
       bannerFit?: string
       onboardingEnabled?: boolean
+      isDiscoverable?: boolean
       rules?: string | null
     }
 
@@ -231,6 +237,9 @@ export async function communityRoutes(app: FastifyInstance) {
       updateData.bannerFit = bannerFit
     }
     if (typeof onboardingEnabled === 'boolean') updateData.onboardingEnabled = onboardingEnabled
+    // Открытость (глобальный поиск + вступление без кода) — тоже настройка сообщества:
+    // закрыть его можно в один клик, открыть обратно — тоже.
+    if (typeof isDiscoverable === 'boolean') updateData.isDiscoverable = isDiscoverable
     // В схеме rules — String с умолчанием "", а не String?. «Убрать правила» приходит
     // как null, и без приведения к пустой строке Prisma падала бы уже в рантайме:
     // под `any` эта несостыковка не была видна вообще.
@@ -240,12 +249,66 @@ export async function communityRoutes(app: FastifyInstance) {
       const updated = await prisma.server.update({
         where: { id: serverId },
         data: updateData,
-        select: { id: true, name: true, description: true, avatarUrl: true, bannerUrl: true, bannerFit: true, onboardingEnabled: true, rules: true }
+        select: { id: true, name: true, description: true, avatarUrl: true, bannerUrl: true, bannerFit: true, onboardingEnabled: true, isDiscoverable: true, rules: true }
       })
       emitToServer(serverId, 'server_updated', { serverId, ...updated })
       return reply.send({ server: updated })
     }
     return reply.send({ ok: true })
+  })
+
+  // Вступить в ОТКРЫТОЕ сообщество (isDiscoverable) в один клик, без кода приглашения —
+  // путь из глобального поиска. Закрытые сюда не пускаем: у них вход только по коду
+  // (POST /invites/:code/join). Ответ — тот же payload полного сервера, что у инвайта,
+  // чтобы клиент после reloadServers сразу открывал сообщество.
+  app.post('/servers/:serverId/join', async (request, reply) => {
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
+
+    const { serverId } = request.params as { serverId: string }
+    const server = await prisma.server.findUnique({
+      where: { id: serverId },
+      select: { id: true, isDiscoverable: true }
+    })
+    if (!server) return reply.code(404).send({ error: 'Сообщество не найдено' })
+    if (!server.isDiscoverable)
+      return reply.code(403).send({ error: 'Это закрытое сообщество — вход по коду приглашения' })
+
+    const banCheck = await isUserBanned(user.userId, serverId)
+    if (banCheck.banned) return reply.code(403).send({ error: 'Вы забанены в этом сообществе' })
+
+    const existingMember = await prisma.membership.findUnique({
+      where: { userId_serverId: { userId: user.userId, serverId } }
+    })
+    if (!existingMember) {
+      try {
+        await prisma.membership.create({ data: { userId: user.userId, serverId } })
+      } catch (err) {
+        // P2002 (@@unique([userId, serverId])) — параллельный повторный клик ОДНОГО И ТОГО ЖЕ
+        // пользователя. Он и так уже вступает — идемпотентный успех (как в инвайте).
+        if (!(err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002')) throw err
+      }
+    }
+    // И уже участнику тоже: повтор безвреден, а сокет, пропустивший вход, так догонит комнату.
+    joinUserToServer(user.userId, serverId)
+
+    const full = await prisma.server.findUnique({
+      where: { id: serverId },
+      select: {
+        id: true,
+        name: true,
+        description: true,
+        avatarUrl: true,
+        bannerUrl: true,
+        bannerFit: true,
+        rules: true,
+        onboardingEnabled: true,
+        isDiscoverable: true,
+        categories: true,
+        channels: { select: channelCardSelect, orderBy: { createdAt: 'asc' } }
+      }
+    })
+    return reply.send({ server: full })
   })
 
   // Передача прав владельца

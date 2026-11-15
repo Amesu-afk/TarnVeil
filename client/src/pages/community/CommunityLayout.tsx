@@ -45,6 +45,7 @@ export default function CommunityLayout({ settingsOnlyFor, onSettingsClose }: { 
   const [editBannerUrl, setEditBannerUrl] = useState<string | null>(null)
   const [editBannerFit, setEditBannerFit] = useState<ImageFitMode>('contain')
   const [editOnboardingEnabled, setEditOnboardingEnabled] = useState(false)
+  const [editIsDiscoverable, setEditIsDiscoverable] = useState(true)
   const [editRules, setEditRules] = useState('')
   const [settingsTab, setSettingsTab] = useState<'general' | 'onboarding'>('general')
   const [isUpdating, setIsUpdating] = useState(false)
@@ -143,6 +144,7 @@ export default function CommunityLayout({ settingsOnlyFor, onSettingsClose }: { 
       setEditBannerUrl(community.bannerUrl || null)
       setEditBannerFit(community.bannerFit || 'contain')
       setEditOnboardingEnabled(community.onboardingEnabled || false)
+      setEditIsDiscoverable(community.isDiscoverable !== false)
       setEditRules(community.rules || '')
       setMediaCrop(null)
       setMediaSourceFiles({})
@@ -245,6 +247,7 @@ export default function CommunityLayout({ settingsOnlyFor, onSettingsClose }: { 
         bannerUrl: editBannerUrl,
         bannerFit: editBannerFit,
         onboardingEnabled: editOnboardingEnabled,
+        isDiscoverable: editIsDiscoverable,
         rules: editRules
       }, token)
       await reloadServers()
@@ -333,6 +336,7 @@ export default function CommunityLayout({ settingsOnlyFor, onSettingsClose }: { 
     setEditBannerUrl(activeCommunity.bannerUrl || null)
     setEditBannerFit(activeCommunity.bannerFit || 'contain')
     setEditOnboardingEnabled(activeCommunity.onboardingEnabled || false)
+    setEditIsDiscoverable(activeCommunity.isDiscoverable !== false)
     setEditRules(activeCommunity.rules || '')
     setMediaCrop(null)
     setMediaSourceFiles({})
@@ -502,6 +506,18 @@ export default function CommunityLayout({ settingsOnlyFor, onSettingsClose }: { 
                 </label>
                 <textarea id="community-description" className="cmu-set-textarea" value={editDescription} onChange={e => setEditDescription(e.target.value)} maxLength={200} rows={3} placeholder="Расскажите, для кого это сообщество и что здесь происходит" />
               </div>
+              {/* Открытость: то же поле isDiscoverable, что сервер видит в /search/global.
+                  По умолчанию включено — сообщество ищется глобально и вступает в один клик;
+                  снял галочку — снова закрытое, вход только по коду приглашения. */}
+              <label className="cmu-onboarding-card">
+                <span className="cmu-onboarding-icon"><Icon name="search" size={22} /></span>
+                <span className="cmu-onboarding-copy">
+                  <b>Открытое сообщество</b>
+                  <span>Видно в глобальном поиске; вступают в один клик, без кода приглашения.</span>
+                </span>
+                <input type="checkbox" checked={editIsDiscoverable} onChange={e => setEditIsDiscoverable(e.target.checked)} />
+                <i />
+              </label>
             </div>
           ) : (
             <div className="cmu-settings-pane">

@@ -16,7 +16,10 @@ import ThemePicker from './ThemePicker'
 import { useSettingsModal } from './SettingsModalProvider'
 import GuestLogoutConfirm from '../components/GuestLogoutConfirm'
 import { NotificationsList, useNotifCount } from './Notifications'
-import { useQuickSearch } from '../hooks/useQuickSearch'
+import { useQuickSearch, type SearchScope } from '../hooks/useQuickSearch'
+import { useUserProfile } from '../components/ui/UserProfile'
+import type { GlobalServerHit } from '../lib/net/api'
+import CommunityJoinModal from '../components/search/CommunityJoinModal'
 import LanguageSwitcher from '../i18n/LanguageSwitcher'
 import { communityHubPath } from '../lib/communityNavigation'
 
@@ -57,9 +60,14 @@ export default function TopNav() {
   const [searchOpen, setSearchOpen] = useState(false)
   const searchWrap = useRef<HTMLDivElement>(null)
   const searchInput = useRef<HTMLInputElement>(null)
-  // Длинный плейсхолдер помещается только на широком поле (≥1340px, где поля и kbd
-  // «Ctrl K» хватает с запасом); ниже поле сжимается — показываем короткий «Поиск».
-  const [wideSearch, setWideSearch] = useState(() => window.matchMedia('(min-width: 1340px)').matches)
+  // Область поиска: «глобально» — весь сервер (по умолчанию), «свои» — друзья, диалоги,
+  // свои сообщества и посты. Переключается тумблером в углу строки поиска.
+  const [scope, setScope] = useState<SearchScope>('global')
+  const { openUserProfile } = useUserProfile()
+  // Карточка открытого сообщества из глобальной выдачи (превью + вступление в один клик)
+  const [joinTarget, setJoinTarget] = useState<GlobalServerHit | null>(null)
+  // Плейсхолдер теперь всегда короткий («Поиск»), прежняя адаптация под ширину
+  // поля (≥1340px) не нужна — убрал вместе с matchMedia-слушателем.
 
   // Закрытие меню «Создать» по клику вне него
   useEffect(() => {
@@ -131,18 +139,10 @@ export default function TopNav() {
     return () => document.removeEventListener('mousedown', onDoc)
   }, [searchOpen])
 
-  // Длина плейсхолдера поиска зависит от ширины (короткий на сжатом поле)
-  useEffect(() => {
-    const mq = window.matchMedia('(min-width: 1340px)')
-    const onChange = (e: MediaQueryListEvent) => setWideSearch(e.matches)
-    mq.addEventListener('change', onChange)
-    return () => mq.removeEventListener('change', onChange)
-  }, [])
-
-  // Люди/диалоги/сообщества — по уже загруженным данным; contentHits — реальный запрос
-  // к серверу (посты форума + обсуждения), см. useQuickSearch.
+  // Люди/диалоги/сообщества — по уже загруженным данным; contentHits и глобальная выдача —
+  // реальные запросы к серверу, см. useQuickSearch.
   const sq = search.trim().toLowerCase()
-  const { peopleHits, convoHits, serverHits, contentHits, hasHits } = useQuickSearch(sq)
+  const { peopleHits, convoHits, serverHits, contentHits, globalUsers, globalServers, hasHits } = useQuickSearch(sq, scope)
   function goSearch(path: string) {
     setSearchOpen(false)
     setSearch('')
@@ -235,9 +235,9 @@ export default function TopNav() {
             setSearchOpen(true)
           }}
           onFocus={() => setSearchOpen(true)}
-          placeholder={wideSearch ? 'Поиск по людям и сообществам' : 'Поиск'}
+          placeholder="Поиск"
         />
-        {search ? (
+        {search && (
           <button
             className="topnav-search-x"
             onClick={() => {
@@ -248,60 +248,130 @@ export default function TopNav() {
           >
             <Icon name="close" size={16} />
           </button>
-        ) : (
-          <kbd>Ctrl K</kbd>
         )}
+        {/* Тумблер области поиска — в углу поля, один клик: «Глобально» ↔ «Свои».
+            По умолчанию глобальный: поиск в первую очередь для чужих людей и сообществ,
+            «свои» и так видны в списках слева. */}
+        <button
+          type="button"
+          className="search-scope-toggle"
+          onClick={() => setScope((s) => (s === 'global' ? 'mine' : 'global'))}
+          title={scope === 'global' ? 'Сейчас: весь сервер. Нажмите — искать среди своих' : 'Сейчас: среди своих. Нажмите — искать на всём сервере'}
+          aria-label={scope === 'global' ? 'Область поиска: глобально' : 'Область поиска: свои'}
+        >
+          <Icon name={scope === 'global' ? 'globe' : 'friends'} size={14} />
+          <span>{scope === 'global' ? 'Глобально' : 'Свои'}</span>
+        </button>
 
-        {searchOpen && sq && (
+        {searchOpen && (
           <div className="search-menu">
-            {!hasHits && <div className="search-empty">Ничего не найдено по «{search.trim()}»</div>}
-            {peopleHits.length > 0 && (
-              <div className="search-group">
-                <div className="search-group-title">Люди</div>
-                {peopleHits.map((f) => (
-                  <button className="search-item" key={f.id} onClick={() => goSearch(`/messages/${f.id}`)}>
-                    <Avatar name={nameOf(f)} url={f.avatarUrl} size={30} />
-                    <span>{nameOf(f)}</span>
-                  </button>
-                ))}
+            {!sq ? (
+              <div className="search-empty">
+                {scope === 'mine' ? 'Друзья, диалоги, сообщества и посты — среди своих' : 'Люди и открытые сообщества всего сервера'}
               </div>
-            )}
-            {convoHits.length > 0 && (
-              <div className="search-group">
-                <div className="search-group-title">Диалоги</div>
-                {convoHits.map((c) => (
-                  <button className="search-item" key={c.user.id} onClick={() => goSearch(`/messages/${c.user.id}`)}>
-                    <Avatar name={nameOf(c.user)} url={c.user.avatarUrl} size={30} />
-                    <span>{nameOf(c.user)}</span>
-                  </button>
-                ))}
+            ) : !hasHits ? (
+              <div className="search-empty">
+                Ничего не найдено по «{search.trim()}»
+                {scope === 'global' && <span className="search-empty-sub">Возможно, сообщество закрытое — его можно найти только по коду приглашения</span>}
               </div>
-            )}
-            {serverHits.length > 0 && (
-              <div className="search-group">
-                <div className="search-group-title">Сообщества</div>
-                {serverHits.map((s) => (
-                  <button className="search-item" key={s.id} onClick={() => goSearch(communityHubPath(s.id))}>
-                    <Avatar name={s.name} size={30} />
-                    <span>{s.name}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-            {contentHits.length > 0 && (
-              <div className="search-group">
-                <div className="search-group-title">Текстовые каналы</div>
-                {contentHits.map((h) => (
-                  <button
-                    className="search-item"
-                    key={`${h.kind}-${h.id}`}
-                    onClick={() => goSearch(`/communities/${h.serverId}/discussions/${h.discussionId}`)}
-                  >
-                    <Avatar name={h.serverName} size={30} />
-                    <span>{h.text}</span>
-                  </button>
-                ))}
-              </div>
+            ) : (
+              <>
+                {scope === 'mine' && (
+                  <>
+                    {peopleHits.length > 0 && (
+                      <div className="search-group">
+                        <div className="search-group-title">Люди</div>
+                        {peopleHits.map((f) => (
+                          <button className="search-item" key={f.id} onClick={() => goSearch(`/messages/${f.id}`)}>
+                            <Avatar name={nameOf(f)} url={f.avatarUrl} size={30} />
+                            <span>{nameOf(f)}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {convoHits.length > 0 && (
+                      <div className="search-group">
+                        <div className="search-group-title">Диалоги</div>
+                        {convoHits.map((c) => (
+                          <button className="search-item" key={c.user.id} onClick={() => goSearch(`/messages/${c.user.id}`)}>
+                            <Avatar name={nameOf(c.user)} url={c.user.avatarUrl} size={30} />
+                            <span>{nameOf(c.user)}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {serverHits.length > 0 && (
+                      <div className="search-group">
+                        <div className="search-group-title">Сообщества</div>
+                        {serverHits.map((s) => (
+                          <button className="search-item" key={s.id} onClick={() => goSearch(communityHubPath(s.id))}>
+                            <Avatar name={s.name} size={30} />
+                            <span>{s.name}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {contentHits.length > 0 && (
+                      <div className="search-group">
+                        <div className="search-group-title">Текстовые каналы</div>
+                        {contentHits.map((h) => (
+                          <button
+                            className="search-item"
+                            key={`${h.kind}-${h.id}`}
+                            onClick={() => goSearch(`/communities/${h.serverId}/discussions/${h.discussionId}`)}
+                          >
+                            <Avatar name={h.serverName} size={30} />
+                            <span>{h.text}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                )}
+                {scope === 'global' && (
+                  <>
+                    {globalUsers.length > 0 && (
+                      <div className="search-group">
+                        <div className="search-group-title">Люди</div>
+                        {globalUsers.map((u) => (
+                          <button
+                            className="search-item"
+                            key={u.id}
+                            onClick={() => {
+                              // Карточка профиля поверх страницы — выпадашка под ней не нужна
+                              setSearchOpen(false)
+                              openUserProfile(u)
+                            }}
+                          >
+                            <Avatar name={nameOf(u)} url={u.avatarUrl} size={30} />
+                            <span className="search-item-name">{nameOf(u)}</span>
+                            <small className="search-item-sub">@{u.username}</small>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {globalServers.length > 0 && (
+                      <div className="search-group">
+                        <div className="search-group-title">Сообщества</div>
+                        {globalServers.map((s) => (
+                          <button
+                            className="search-item"
+                            key={s.id}
+                            onClick={() => {
+                              setSearchOpen(false)
+                              setJoinTarget(s)
+                            }}
+                          >
+                            <Avatar name={s.name} url={s.avatarUrl} size={30} />
+                            <span className="search-item-name">{s.name}</span>
+                            <small className="search-item-sub">{s.memberCount > 0 ? `${s.memberCount} уч.` : 'открытое'}</small>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                )}
+              </>
             )}
           </div>
         )}
@@ -478,6 +548,7 @@ export default function TopNav() {
     {settingsModal}
     {guestLogoutOpen && <GuestLogoutConfirm onConfirm={onLogout} onClose={() => setGuestLogoutOpen(false)} />}
     <CreateFlows flow={createFlow} onClose={() => setCreateFlow(null)} />
+    {joinTarget && <CommunityJoinModal community={joinTarget} onClose={() => setJoinTarget(null)} />}
     </>
   )
 }

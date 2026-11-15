@@ -16,7 +16,10 @@ import ConversationPreview from '../../components/chat/ConversationPreview'
 import { useAppCtx } from '../../app/AppContext'
 import { useAppData, type Conversation, type PersonUser, useLastSeenLabel } from '../../app/AppData'
 import { useVoiceCtx } from '../../app/VoiceProvider'
-import { useQuickSearch } from '../../hooks/useQuickSearch'
+import { useQuickSearch, type SearchScope } from '../../hooks/useQuickSearch'
+import { useUserProfile } from '../../components/ui/UserProfile'
+import type { GlobalServerHit } from '../../lib/net/api'
+import CommunityJoinModal from '../../components/search/CommunityJoinModal'
 import './mobile-ui.css'
 import './home.mobile.css'
 
@@ -113,10 +116,14 @@ export default function MobileHome() {
   const recentConvos = conversations.slice(0, 3)
   const onlineFriends = friends.filter((f) => online.has(f.id)).slice(0, 2)
 
-  // Люди/диалоги/сообщества — по уже загруженным данным; contentHits — реальный запрос
-  // к серверу (посты форума + обсуждения), см. useQuickSearch (общий с десктопным TopNav).
+  // Люди/диалоги/сообщества — по уже загруженным данным; contentHits и глобальная выдача —
+  // реальные запросы к серверу, см. useQuickSearch (общий с десктопным TopNav).
   const sq = searchQ.trim().toLowerCase()
-  const { peopleHits, convoHits, serverHits, contentHits, hasHits } = useQuickSearch(sq)
+  // По умолчанию «глобально» — как на десктопе; переключается тумблером в углу поля
+  const [scope, setScope] = useState<SearchScope>('global')
+  const [joinTarget, setJoinTarget] = useState<GlobalServerHit | null>(null)
+  const { openUserProfile } = useUserProfile()
+  const { peopleHits, convoHits, serverHits, contentHits, globalUsers, globalServers, hasHits } = useQuickSearch(sq, scope)
   function goSearch(path: string) {
     setSearchOpen(false)
     setSearchQ('')
@@ -367,80 +374,139 @@ export default function MobileHome() {
                   <Icon name="close" size={16} />
                 </button>
               )}
+              {/* Тумблер области поиска — в углу поля, один клик: «Глобально» ↔ «Свои».
+                  По умолчанию глобальный, как на десктопе. */}
+              <button
+                type="button"
+                className="m-search-scope-toggle"
+                onClick={() => setScope((s) => (s === 'global' ? 'mine' : 'global'))}
+                title={scope === 'global' ? 'Сейчас: весь сервер. Нажмите — искать среди своих' : 'Сейчас: среди своих. Нажмите — искать на всём сервере'}
+                aria-label={scope === 'global' ? 'Область поиска: глобально' : 'Область поиска: свои'}
+              >
+                <Icon name={scope === 'global' ? 'globe' : 'friends'} size={14} />
+                <span>{scope === 'global' ? 'Глобально' : 'Свои'}</span>
+              </button>
             </div>
 
             {!sq ? (
-              <div className="m-search-hint">Введите имя пользователя или название сообщества</div>
+              <div className="m-search-hint">
+                {scope === 'mine' ? 'Друзья, диалоги, сообщества и посты — среди своих' : 'Люди и открытые сообщества всего сервера'}
+              </div>
             ) : !hasHits ? (
-              <div className="m-search-hint">Ничего не найдено по «{searchQ.trim()}»</div>
+              <div className="m-search-hint">
+                Ничего не найдено по «{searchQ.trim()}»
+                {scope === 'global' && <span className="m-search-hint-sub">Закрытые сообщества ищутся только по коду приглашения</span>}
+              </div>
             ) : (
               <div className="nt-list">
-                {peopleHits.length > 0 && (
+                {scope === 'mine' && (
                   <>
-                    <div className="nt-group-title">
-                      <Icon name="friends" size={14} /> Люди
-                    </div>
-                    {peopleHits.map((f) => (
-                      <button className="nt-item nt-item-btn" key={f.id} onClick={() => goSearch(`/messages/${f.id}`)}>
-                        <Avatar name={nameOf(f)} url={f.avatarUrl} size={40} online={online.has(f.id)} />
-                        <div className="nt-item-body">
-                          <div className="nt-item-name">{nameOf(f)}</div>
+                    {peopleHits.length > 0 && (
+                      <>
+                        <div className="nt-group-title">
+                          <Icon name="friends" size={14} /> Люди
                         </div>
-                      </button>
-                    ))}
+                        {peopleHits.map((f) => (
+                          <button className="nt-item nt-item-btn" key={f.id} onClick={() => goSearch(`/messages/${f.id}`)}>
+                            <Avatar name={nameOf(f)} url={f.avatarUrl} size={40} online={online.has(f.id)} />
+                            <div className="nt-item-body">
+                              <div className="nt-item-name">{nameOf(f)}</div>
+                            </div>
+                          </button>
+                        ))}
+                      </>
+                    )}
+                    {convoHits.length > 0 && (
+                      <>
+                        <div className="nt-group-title">
+                          <Icon name="chat" size={14} /> Диалоги
+                        </div>
+                        {convoHits.map((c) => (
+                          <button className="nt-item nt-item-btn" key={c.user.id} onClick={() => goSearch(`/messages/${c.user.id}`)}>
+                            <Avatar name={nameOf(c.user)} url={c.user.avatarUrl} size={40} online={online.has(c.user.id)} />
+                            <div className="nt-item-body">
+                              <div className="nt-item-name">{nameOf(c.user)}</div>
+                              <div className="nt-item-sub">
+                                <ConversationPreview convo={c} />
+                              </div>
+                            </div>
+                          </button>
+                        ))}
+                      </>
+                    )}
+                    {serverHits.length > 0 && (
+                      <>
+                        <div className="nt-group-title">
+                          <Icon name="communities" size={14} /> Сообщества
+                        </div>
+                        {serverHits.map((s) => (
+                          <button className="nt-item nt-item-btn" key={s.id} onClick={() => goSearch(`/communities/${s.id}`)}>
+                            <Avatar name={s.name} size={40} />
+                            <div className="nt-item-body">
+                              <div className="nt-item-name">{s.name}</div>
+                            </div>
+                          </button>
+                        ))}
+                      </>
+                    )}
+                    {contentHits.length > 0 && (
+                      <>
+                        <div className="nt-group-title">
+                          <Icon name="chat" size={14} /> Текстовые каналы
+                        </div>
+                        {contentHits.map((h) => (
+                          <button
+                            className="nt-item nt-item-btn"
+                            key={`${h.kind}-${h.id}`}
+                            onClick={() => goSearch(`/communities/${h.serverId}/discussions/${h.discussionId}`)}
+                          >
+                            <Avatar name={h.serverName} size={40} />
+                            <div className="nt-item-body">
+                              <div className="nt-item-name">{h.text}</div>
+                              <div className="nt-item-sub">{h.serverName}</div>
+                            </div>
+                          </button>
+                        ))}
+                      </>
+                    )}
                   </>
                 )}
-                {convoHits.length > 0 && (
+                {scope === 'global' && (
                   <>
-                    <div className="nt-group-title">
-                      <Icon name="chat" size={14} /> Диалоги
-                    </div>
-                    {convoHits.map((c) => (
-                      <button className="nt-item nt-item-btn" key={c.user.id} onClick={() => goSearch(`/messages/${c.user.id}`)}>
-                        <Avatar name={nameOf(c.user)} url={c.user.avatarUrl} size={40} online={online.has(c.user.id)} />
-                        <div className="nt-item-body">
-                          <div className="nt-item-name">{nameOf(c.user)}</div>
-                          <div className="nt-item-sub">
-                            <ConversationPreview convo={c} />
-                          </div>
+                    {globalUsers.length > 0 && (
+                      <>
+                        <div className="nt-group-title">
+                          <Icon name="friends" size={14} /> Люди
                         </div>
-                      </button>
-                    ))}
-                  </>
-                )}
-                {serverHits.length > 0 && (
-                  <>
-                    <div className="nt-group-title">
-                      <Icon name="communities" size={14} /> Сообщества
-                    </div>
-                    {serverHits.map((s) => (
-                      <button className="nt-item nt-item-btn" key={s.id} onClick={() => goSearch(`/communities/${s.id}`)}>
-                        <Avatar name={s.name} size={40} />
-                        <div className="nt-item-body">
-                          <div className="nt-item-name">{s.name}</div>
+                        {globalUsers.map((u) => (
+                          <button className="nt-item nt-item-btn" key={u.id} onClick={() => openUserProfile(u)}>
+                            <Avatar name={nameOf(u)} url={u.avatarUrl} size={40} />
+                            <div className="nt-item-body">
+                              <div className="nt-item-name">{nameOf(u)}</div>
+                              <div className="nt-item-sub">@{u.username}</div>
+                            </div>
+                          </button>
+                        ))}
+                      </>
+                    )}
+                    {globalServers.length > 0 && (
+                      <>
+                        <div className="nt-group-title">
+                          <Icon name="communities" size={14} /> Сообщества
                         </div>
-                      </button>
-                    ))}
-                  </>
-                )}
-                {contentHits.length > 0 && (
-                  <>
-                    <div className="nt-group-title">
-                      <Icon name="chat" size={14} /> Текстовые каналы
-                    </div>
-                    {contentHits.map((h) => (
-                      <button
-                        className="nt-item nt-item-btn"
-                        key={`${h.kind}-${h.id}`}
-                        onClick={() => goSearch(`/communities/${h.serverId}/discussions/${h.discussionId}`)}
-                      >
-                        <Avatar name={h.serverName} size={40} />
-                        <div className="nt-item-body">
-                          <div className="nt-item-name">{h.text}</div>
-                          <div className="nt-item-sub">{h.serverName}</div>
-                        </div>
-                      </button>
-                    ))}
+                        {globalServers.map((s) => (
+                          <button className="nt-item nt-item-btn" key={s.id} onClick={() => setJoinTarget(s)}>
+                            <Avatar name={s.name} url={s.avatarUrl} size={40} />
+                            <div className="nt-item-body">
+                              <div className="nt-item-name">{s.name}</div>
+                              <div className="nt-item-sub">
+                                {s.memberCount > 0 ? `${s.memberCount} ${plural(s.memberCount, 'участник', 'участника', 'участников')}` : 'открытое сообщество'}
+                              </div>
+                            </div>
+                          </button>
+                        ))}
+                      </>
+                    )}
                   </>
                 )}
               </div>
@@ -448,6 +514,8 @@ export default function MobileHome() {
           </div>
         </div>
       )}
+
+      {joinTarget && <CommunityJoinModal community={joinTarget} onClose={() => setJoinTarget(null)} />}
 
       {notifOpen && (
         <div className="m-sheet-overlay" onClick={() => setNotifOpen(false)}>

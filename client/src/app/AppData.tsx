@@ -181,6 +181,7 @@ export interface Community {
   bannerFit?: 'contain' | 'cover' | 'stretch'
   ownerId: string
   onboardingEnabled?: boolean
+  isDiscoverable?: boolean
   rules?: string | null
   channels: { id: string; name: string; type: string; categoryId?: string | null; isPrivate?: boolean }[]
   categories?: { id: string; name: string; position?: number }[]

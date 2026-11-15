@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import { prisma } from '../lib/prisma'
 import { isAdmin } from '../lib/auth'
 import { requireActiveUser } from '../lib/requireActiveUser'
+import { userCardSelect } from '../lib/userSelect'
 import { canAccessDiscussion } from './discussions'
 
 const MIN_QUERY_LEN = 2
@@ -89,5 +90,72 @@ export async function searchRoutes(app: FastifyInstance) {
       .slice(0, RESULTS_TOTAL)
 
     return reply.send({ results })
+  })
+
+  // Глобальный поиск: ЛЮДИ и ОТКРЫТЫЕ сообщества (isDiscoverable), которых нет «своих».
+  // Люди: не сам просящий, не гостевой аккаунт и не тот, кто сейчас под глобальным баном —
+  // друзья НЕ исключаются: карточка профиля сама знает статус и предложит «Написать».
+  // Сообщества: только открытые и только те, где просящий ещё не участник; закрытые
+  // (isDiscoverable=false) в выдачу не попадают вовсе — их находят только по коду.
+  app.get('/search/global', async (request, reply) => {
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
+    const q = ((request.query as { q?: string }).q ?? '').trim().slice(0, 200)
+    if (q.length < MIN_QUERY_LEN) return reply.send({ users: [], servers: [] })
+
+    const now = new Date()
+    const variants = caseVariants(q)
+    // Логин ищем по usernameLower (он всегда в нижнем регистре, а запрос приводим
+    // JS-овым toLowerCase — кириллицу он фолдит честно). Ник, название и описание
+    // отдельных колонок в нижнем регистре не имеют: содержит-сравнение БД на
+    // C-локали фолдит только ASCII, поэтому ищем по паре типовых вариантов регистра —
+    // тот же приём, что и в контентном поиске выше.
+    const [users, joined] = await Promise.all([
+      prisma.user.findMany({
+        where: {
+          id: { not: user.userId },
+          isGuest: false,
+          AND: [
+            { OR: [{ bannedAt: null }, { bannedUntil: { lte: now } }] },
+            {
+              OR: [
+                { usernameLower: { contains: q.toLowerCase() } },
+                ...variants.map((v) => ({ displayName: { contains: v } }))
+              ]
+            }
+          ]
+        },
+        orderBy: { username: 'asc' },
+        take: RESULTS_PER_TYPE,
+        select: userCardSelect
+      }),
+      prisma.membership.findMany({ where: { userId: user.userId }, select: { serverId: true } })
+    ])
+    const joinedIds = joined.map((m) => m.serverId)
+
+    const openServers = await prisma.server.findMany({
+      where: {
+        isDiscoverable: true,
+        id: { notIn: joinedIds },
+        OR: [
+          ...variants.map((v) => ({ name: { contains: v } })),
+          ...variants.map((v) => ({ description: { contains: v } }))
+        ]
+      },
+      orderBy: { name: 'asc' },
+      take: RESULTS_PER_TYPE,
+      select: { id: true, name: true, description: true, avatarUrl: true, _count: { select: { memberships: true } } }
+    })
+
+    return reply.send({
+      users: users.map((u) => ({ id: u.id, username: u.username, displayName: u.displayName, avatarUrl: u.avatarUrl })),
+      servers: openServers.map((s) => ({
+        id: s.id,
+        name: s.name,
+        description: s.description,
+        avatarUrl: s.avatarUrl,
+        memberCount: s._count.memberships
+      }))
+    })
   })
 }

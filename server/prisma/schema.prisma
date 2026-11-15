@@ -238,6 +238,11 @@ model Server {
   // (админка → «Сообщества»). Приветственный чат новичка — закреплённое обсуждение
   // такого сообщества (см. routes/welcome.ts).
   isOfficial        Boolean  @default(false)
+  // Открытое сообщество: видно в глобальном поиске (GET /search/global) и вступает в
+  // один клик (POST /servers/:id/join), без кода приглашения. По умолчанию включено;
+  // владелец/админ выключает в настройках сообщества — тогда оно снова приватное
+  // («закрытое»): в поиске не светится и вход только по коду (как раньше).
+  isDiscoverable    Boolean  @default(true)
   createdAt         DateTime @default(now())
 
   owner       User         @relation("ServerOwner", fields: [ownerId], references: [id])

@@ -499,6 +499,76 @@ button:is(
   z-index: 60;
   animation: cmIn 0.14s ease;
 }
+
+/* Тумблер области поиска в углу строки: пилюля с иконкой и текущим режимом,
+   клик переключает «Глобально» ↔ «Свои» */
+.search-scope-toggle {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  padding: 5px 9px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background 0.14s, color 0.14s;
+}
+.search-scope-toggle:hover {
+  background: var(--surface-3, var(--surface-2));
+  color: var(--text-bright);
+}
+.search-empty-sub {
+  display: block;
+  margin-top: 4px;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+.search-item-name {
+  flex: 1;
+  min-width: 0;
+}
+.search-item-sub {
+  flex-shrink: 0;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+/* Карточка открытого сообщества из глобального поиска (CommunityJoinModal) */
+.community-join-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) 0;
+}
+.community-join-name {
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  color: var(--text-bright);
+}
+.community-join-meta {
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.community-join-desc {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--text-base);
+  white-space: pre-wrap;
+}
+.community-join-error {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+  color: var(--danger);
+  font-size: var(--fs-sm);
+}
 .search-empty {
   padding: var(--sp-4) var(--sp-3);
   text-align: center;
@@ -547,16 +617,6 @@ button:is(
 }
 .topnav-search input::placeholder {
   color: var(--text-muted);
-}
-.topnav-search kbd {
-  flex: none;
-  font-family: inherit;
-  font-size: 11px;
-  color: var(--text-muted);
-  background: var(--surface-2);
-  border: 1px solid var(--line);
-  border-radius: var(--r-xs);
-  padding: 2px 6px;
 }
 
 /* ===== Действия справа ===== */
@@ -3357,7 +3417,7 @@ button:is(
 
 /* ===== Адаптив топбара: компактный профиль, пока полная панель не помещается =====
    На планшетах панель не влезала по ширине (горизонтальный overflow → профиль/
-   уведомления уезжали). Прогрессивно ужимаем поиск, прячем подписи и kbd. */
+   уведомления уезжали). Прогрессивно ужимаем поиск и прячем подписи. */
 @media (max-width: 1500px) {
   .topnav {
     gap: var(--sp-3);
@@ -3372,9 +3432,6 @@ button:is(
     min-width: 0;
     max-width: none;
     margin-left: 0;
-  }
-  .topnav-search kbd {
-    display: none;
   }
   .user-chip-name,
   .user-chip-arrow {

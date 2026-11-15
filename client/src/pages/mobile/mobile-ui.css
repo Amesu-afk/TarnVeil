@@ -29,6 +29,30 @@
   flex: none;
   color: var(--text-muted);
 }
+/* Тумблер области поиска в углу поля: пилюля «Глобально» ↔ «Свои» */
+.m-search-scope-toggle {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background 0.14s, color 0.14s;
+}
+.m-search-scope-toggle:active {
+  background: var(--surface-3, var(--surface-2));
+  color: var(--text-bright);
+}
+.m-search-hint-sub {
+  display: block;
+  margin-top: 4px;
+  font-size: var(--fs-xs);
+}
 .m-search-hint {
   padding: var(--sp-6) var(--sp-4);
   text-align: center;

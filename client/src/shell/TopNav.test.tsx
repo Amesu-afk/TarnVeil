@@ -28,7 +28,12 @@ vi.mock('../app/AppData', () => ({
   }),
 }))
 vi.mock('../hooks/useQuickSearch', () => ({
-  useQuickSearch: () => ({ peopleHits: [], convoHits: [], serverHits: [], contentHits: [], hasHits: false }),
+  useQuickSearch: () => ({ peopleHits: [], convoHits: [], serverHits: [], contentHits: [], globalUsers: [], globalServers: [], hasHits: false }),
+}))
+// TopNav открывает карточку профиля из глобального поиска — провайдер снаружи не монтируем,
+// хук подменяем пустой реализацией.
+vi.mock('../components/ui/UserProfile', () => ({
+  useUserProfile: () => ({ openUserProfile: vi.fn() }),
 }))
 vi.mock('./Notifications', () => ({ NotificationsList: () => null, useNotifCount: () => 0 }))
 vi.mock('./CreateMenu', () => ({ default: () => null }))
@@ -37,7 +42,9 @@ vi.mock('./ThemePicker', () => ({ default: () => null }))
 vi.mock('./SettingsModal', () => ({ default: () => null }))
 vi.mock('../components/GuestLogoutConfirm', () => ({ default: () => null }))
 vi.mock('../lib/net/api', () => ({ fileUrl: (u: string) => u }))
-vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => false } }))
+// registerPlugin нужен импорт-цепочке UserProfile → VoiceProvider → useVoice (нативный
+// звук звонка), который раньше в TopNav не попадал, а теперь профиль reachable.
+vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => false }, registerPlugin: () => ({}) }))
 
 function show(path = '/') {
   return render(
@@ -104,6 +111,18 @@ describe('верхняя панель: значок непрочитанного
     unread.dms = { u1: 1 }
     show()
     expect(document.querySelectorAll('.topnav-nav .nav-item-badge')).toHaveLength(1)
+  })
+
+  it('тумблер области поиска: по умолчанию «Глобально», клик переключает на «Свои»', () => {
+    show()
+    const toggle = screen.getByRole('button', { name: 'Область поиска: глобально' })
+    expect(toggle.textContent).toContain('Глобально')
+    fireEvent.click(toggle)
+    const flipped = screen.getByRole('button', { name: 'Область поиска: свои' })
+    expect(flipped.textContent).toContain('Свои')
+    // И обратно
+    fireEvent.click(flipped)
+    expect(screen.getByRole('button', { name: 'Область поиска: глобально' }).textContent).toContain('Глобально')
   })
 
   it('новое в обсуждениях зажигает «Сообщества», а не «Сообщения»', () => {
