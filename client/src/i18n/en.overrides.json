@@ -115,8 +115,10 @@
   "Шумоподавление стало одним выбором — Выкл, Обычное, Умное или Сильное. Раньше галочки можно было включить сразу вдвоём, и голос звучал глуше, чем нужно: теперь нейросеть заменяет обычное шумоподавление, а не работает поверх него.": "Noise suppression is now a single choice — Off, Normal, Smart or Strong. The two checkboxes used to be enabled at the same time, which made voices sound duller than they should: the neural network now replaces ordinary noise suppression instead of running on top of it.",
   "PNG, JPG или WebP · до": "PNG, JPG or WebP · up to",
   "TarnMedia: выбран путь {0}": "TarnMedia: selected path {0}",
-  "В режимах активации голосом и рации первые слова не срезаются.": "In voice-activated and push-to-talk modes, the first words are no longer clipped.",
-  "Если подключиться так и не удалось, причина видна в плашке звонка, а не в системном окне.": "If the connection still fails, the reason appears in the call bar instead of a system dialog.",
-  "Соединение по умолчанию ищет прямой путь через STUN и оставляет резервный TURN, включая TURN поверх TLS.": "By default the connection tries a direct path over STUN and keeps a fallback TURN, including TURN over TLS.",
-  "Участник, который взял трубку, больше не теряется при переговорировке медиасервера.": "The participant who answered the call is no longer lost during media server renegotiation."
+  "В режимах «активация голосом» и «рация» первые слова не срезаются.": "In voice-activated and push-to-talk modes, the first words are no longer clipped.",
+  "Если подключиться так и не удалось, причина показывается в плашке звонка, а не системным окном.": "If the connection still fails, the reason appears in the call bar instead of a system dialog.",
+  "Звонок больше не сбрасывается из-за одиночного сбоя сети в самом начале: приложение сначала пробует восстановить соединение само и только потом сообщает об ошибке.": "The call is no longer dropped by a single network failure at the very start: the app first tries to restore the connection itself and only then reports an error.",
+  "Короткие переключения сети не показывают ложное «Связь потеряна»: статус меняется, только если связь действительно не вернулась.": "Brief network switches no longer show a false \"Connection lost\": the status changes only if the connection really did not return.",
+  "Соединение сначала ищет прямой путь через STUN, а резервный TURN — включая TURN поверх TLS — остаётся на случай, если прямой не проходит.": "The connection first looks for a direct path over STUN, and a fallback TURN — including TURN over TLS — remains for when the direct path does not work.",
+  "Участник, который взял трубку, больше не теряется при пересогласовании соединения с медиасервером.": "The participant who answered the call is no longer lost during media server renegotiation."
 }
