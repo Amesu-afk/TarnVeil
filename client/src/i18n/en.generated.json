@@ -1995,7 +1995,6 @@
   "TarnMedia: выбран путь {0}": "TarnMedia: selected path {0}",
   "TarnMedia: не удалось применить ICE-кандидат": "TarnMedia: failed to apply an ICE candidate",
   "TarnMedia: приложение готово к постепенному переходу звонков на собственный WebRTC-сервер.": "TarnMedia: the application is ready for the gradual transition of calls to its own WebRTC server.",
-  "TarnMedia: ICE-соединение не установлено": "TarnMedia: ICE connection not established",
   "TarnVeil — мессенджер для общения и сообществ": "TarnVeil — messenger for communication and communities",
   "Tauri теперь использует подписанные обновления с обязательной проверкой Ed25519.": "Tauri now uses signed updates with mandatory Ed25519 verification.",
   "Translator API недоступен": "Translator API not available",

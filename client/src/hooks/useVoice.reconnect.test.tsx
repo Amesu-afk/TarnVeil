@@ -15,6 +15,7 @@ const transportState = vi.hoisted(() => ({
     setCameraEnabled: ReturnType<typeof vi.fn>
   }>,
   mediaSession: vi.fn(),
+  failConnectTimes: 0,
 }))
 
 vi.mock('../lib/net/api', () => ({ api: { mediaSession: transportState.mediaSession } }))
@@ -28,6 +29,10 @@ vi.mock('../lib/net/tarnMediaTransport', () => ({
     }
     connect = vi.fn(async () => {
       this.calls.push('connect')
+      if (transportState.failConnectTimes > 0) {
+        transportState.failConnectTimes -= 1
+        throw new Error('TarnMedia: ICE-соединение не установлено')
+      }
       this.options.onConnected()
     })
     close = vi.fn()
@@ -46,6 +51,7 @@ beforeEach(() => {
   transportState.instances = []
   transportState.mediaSession.mockReset()
   transportState.mediaSession.mockResolvedValue(session)
+  transportState.failConnectTimes = 0
   localStorage.clear()
 })
 afterEach(() => {
@@ -164,6 +170,43 @@ describe('useVoice reconnect', () => {
     // Разговор не восстановился — клиент честно сообщает об этом, а не молчит.
     expect(restore).toHaveBeenCalled()
     expect(onConnectError).toHaveBeenCalled()
+    expect(view.result.current.isConnected).toBe(false)
+  })
+
+  it('переживает одиночный ICE-отказ до первого подключения и возвращается в звонок', async () => {
+    vi.useFakeTimers()
+    transportState.failConnectTimes = 1
+    const onConnectError = vi.fn()
+    const view = renderHook(() => useVoice(
+      'room-a', 'qa', undefined, undefined, undefined, undefined, undefined, onConnectError,
+    ))
+    await act(async () => { await vi.advanceTimersByTimeAsync(10) })
+    expect(transportState.instances).toHaveLength(1)
+    expect(view.result.current.isConnected).toBe(false)
+    expect(onConnectError).not.toHaveBeenCalled()
+
+    // Раньше здесь звонок завершался: everConnected === false, reconnect не
+    // планировался. Теперь первый early-fail получает короткий бюджет повторов.
+    await act(async () => { await vi.advanceTimersByTimeAsync(2_500) })
+    expect(transportState.instances).toHaveLength(2)
+    expect(view.result.current.isConnected).toBe(true)
+    expect(onConnectError).not.toHaveBeenCalled()
+  })
+
+  it('сообщает об ошибке после исчерпания бюджета ранних повторов', async () => {
+    vi.useFakeTimers()
+    transportState.failConnectTimes = 3
+    const onConnectError = vi.fn()
+    const view = renderHook(() => useVoice(
+      'room-a', 'qa', undefined, undefined, undefined, undefined, undefined, onConnectError,
+    ))
+    await act(async () => { await vi.advanceTimersByTimeAsync(10) })
+    expect(transportState.instances).toHaveLength(1)
+
+    // Два повтора разрешены, третий отказ считается окончательным.
+    await act(async () => { await vi.advanceTimersByTimeAsync(9_000) })
+    expect(transportState.instances).toHaveLength(3)
+    expect(onConnectError).toHaveBeenCalledTimes(1)
     expect(view.result.current.isConnected).toBe(false)
   })
 })

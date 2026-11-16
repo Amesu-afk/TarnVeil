@@ -83,6 +83,16 @@ function vadThresholdToRms(percent: number): number {
 // вернулся, то быстрее вернуться новым соединением с новыми credentials.
 const RECONNECT_DELAYS_MS = [2_000, 5_000, 8_000, 12_000, 15_000, 15_000, 15_000, 15_000, 15_000, 15_000]
 
+// Ранний отказ (до первого onConnected) раньше был приговором: everConnected
+// ещё false, значит scheduleReconnect не вызывался вовсе, а onConnectError
+// показывал alert и вешал трубку. Между тем SFU перезапускает ICE через 3 с
+// и может отложить попытку на время переговорировки, так что одиночный failed
+// на старте — обычный transient. Даём ему короткий бюджет повторов; явная
+// ошибка сессии (403, неподдерживаемый бэкенд) всё равно всплывёт через
+// onConnectError, когда исчерпается общий бюджет scheduleReconnect, а не
+// мгновенным alert'ом.
+const MAX_EARLY_CONNECT_RETRIES = 2
+
 // 403 на медиа-сессию — это не «сервер недоступен», а «участие в звонке отозвали».
 // Отличаем по статусу ответа, а не по тексту: текст сервера может меняться.
 function isForbidden(error: unknown): boolean {
@@ -91,8 +101,10 @@ function isForbidden(error: unknown): boolean {
 
 function reconnectDelay(attempt: number): number {
   const base = RECONNECT_DELAYS_MS[Math.min(attempt, RECONNECT_DELAYS_MS.length - 1)]
-  // Первая попытка — ровно через три секунды: короткий провал лечится быстро и
-  // предсказуемо. Дальше пауза разбрасывается, чтобы после перезапуска сервера
+  // Первая попытка — ровно через две секунды (RECONNECT_DELAYS_MS[0]): короткий
+  // провал лечится быстро и предсказуемо, а сумма 8 с окна transports + 2 с этой
+  // паузы + время нового connect укладывается в CALL_RECONNECT_GRACE_MS (15 с).
+  // Дальше пауза разбрасывается, чтобы после перезапуска сервера
   // все клиенты не били в API синхронно.
   return attempt === 0 ? base : Math.round(base * (0.8 + Math.random() * 0.4))
 }
@@ -328,6 +340,7 @@ function useTarnMediaVoice(
     let reconnectAttempts = 0
     let everConnected = false
     let successNotified = false
+    let earlyConnectFailures = 0
     // Что пользователь потерял из-за обрыва и хочет вернуть сам. Ставится до
     // transport.close(): он сбрасывает видеосостояние через onVideos([]).
     let reconnectIntent: { camera: boolean } | null = null
@@ -474,6 +487,7 @@ function useTarnMediaVoice(
           if (cancelled || transportRef.current !== transport) return
           everConnected = true
           reconnectAttempts = 0
+          earlyConnectFailures = 0
           setIsConnected(true)
           setQuality('excellent')
           if (!successNotified) {
@@ -556,8 +570,17 @@ function useTarnMediaVoice(
         transport.close()
         transportRef.current = null
         const normalized = error instanceof Error ? error : new Error('Неизвестная ошибка TarnMedia')
-        if (everConnected) scheduleReconnect(normalized)
-        else onConnectErrorRef.current?.(normalized)
+        // Один ранний сбой пути больше не завершает звонок. Повторяем через
+        // общий scheduleReconnect (свежий mediaSession = новые credentials и
+        // новая TURN-аллокация), но с ограниченным бюджетом до первого успеха.
+        if (!everConnected) {
+          if (earlyConnectFailures >= MAX_EARLY_CONNECT_RETRIES) {
+            onConnectErrorRef.current?.(normalized)
+            return
+          }
+          earlyConnectFailures += 1
+        }
+        scheduleReconnect(normalized)
       }
     }
 

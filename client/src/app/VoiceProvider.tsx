@@ -372,7 +372,6 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   }, [socket, callPeer, callGroupId, callStatus, voiceChannelId, endCallLocal])
 
   const onConnectError = useCallback((err: Error) => {
-    alert(err.message)
     if (voiceChannelId) {
       if (voiceChannelId.startsWith('dmcall:')) {
         hangUp()
@@ -380,6 +379,10 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         leave()
       }
     }
+    // Вместо нативного alert (блокирует UI в Electron/Tauri и выглядит как
+    // системный сбой): причина остаётся в плашке звонка. Ставим после уборки —
+    // endCallLocal мог подставить «Звонок завершён», а ошибка важнее.
+    setCallNote(err.message)
   }, [voiceChannelId, hangUp, leave])
 
   // Вернуть участие в звонке после обрыва транспорта. Сервер снимает участие,
@@ -717,7 +720,9 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   // Заметка о звонке («отклонён»/«не в сети») гаснет сама
   useEffect(() => {
     if (!callNote) return
-    const t = setTimeout(() => setCallNote(''), callNote === 'Звонок завершён' ? 1800 : 4000)
+    // Причина обрыва звонка должна задержаться дольше обычной заметки: её
+    // успевают прочитать, даже если сообщение появилось в фоновой вкладке.
+    const t = setTimeout(() => setCallNote(''), callNote === 'Звонок завершён' ? 1800 : 8000)
     return () => clearTimeout(t)
   }, [callNote])
 

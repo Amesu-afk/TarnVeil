@@ -320,13 +320,20 @@ const CONNECT_TIMEOUT_MS = 15_000
 // новыми credentials. Поэтому состояние failed больше не приговор: и
 // disconnected, и failed ждут одно и то же окно.
 //
-// Окно держим короче, чем весь перебор рестартов на стороне SFU: пока SFU ещё
-// пробует, клиент просто ждёт, а если путь не вернулся — возвращается сам, с
-// новыми credentials и новой TURN-аллокацией. Вместе с первой задержкой
-// переподключения (2 с) это укладывается в серверное окно восстановления звонка
-// (CALL_RECONNECT_GRACE_MS, 15 с): клиент возвращается, пока сервер ещё помнит
-// об участнике.
-const DISCONNECTED_GRACE_MS = 10_000
+// Окно держим короче, чем весь перебор рестартов на стороне SFU (3 попытки ×
+// 3 с = 9 с): пока SFU ещё пробует, клиент просто ждёт, а если путь не вернулся
+// — возвращается сам, с новыми credentials и новой TURN-аллокацией. Вместе с
+// первой задержкой переподключения (2 с) и временем нового connect (≈2 с) это
+// укладывается в серверное окно восстановления звонка (CALL_RECONNECT_GRACE_MS,
+// 15 с) с запасом в несколько секунд: клиент возвращается, пока сервер ещё
+// помнит об участнике.
+const DISCONNECTED_GRACE_MS = 8_000
+
+// Короткий разрыв при начальной выборке ICE-пути — обычное дело, особенно когда
+// клиент собирает host, srflx и relay одновременно. Показывать «Связь потеряна»
+// сразу нечестно: путь часто оживает за доли секунды, а пользователь успевает
+// увидеть ложный обрыв в самом начале разговора.
+const LOST_QUALITY_DELAY_MS = 1_500
 
 // Сторож акустической заводки. Когда динамик одного устройства попадает в микрофон
 // другого, контур замыкается через сеть и каждый круг громче предыдущего — вплоть
@@ -483,9 +490,18 @@ export class TarnMediaTransport {
   private connectReject: ((error: Error) => void) | null = null
   private connectTimer: ReturnType<typeof setTimeout> | null = null
   private disconnectTimer: ReturnType<typeof setTimeout> | null = null
+  // «Связь потеряна» показываем только после LOST_QUALITY_DELAY_MS, чтобы
+  // субсекундный disconnected при старте не мигал ложной тревогой в UI.
+  private lostQualityTimer: ReturnType<typeof setTimeout> | null = null
+  private lostQualityReported = false
   private statsTimer: ReturnType<typeof setInterval> | null = null
   private speakingTimer: ReturnType<typeof setInterval> | null = null
   private localLevelTimer: ReturnType<typeof setInterval> | null = null
+  // Медиа-состояние повторяем периодически: SFU держит микрофон закрытым до
+  // первого `state`, а гейт VAD/PTT может открыться позже авторизации. Если
+  // один кадр `state` потерян, без повтора паблишер останется навсегда тихим,
+  // и watchdog SFU это не заметит (такая тишина легитимна по дизайну).
+  private stateTimer: ReturnType<typeof setInterval> | null = null
   private lastLocalLevel = 0
   private previousPackets: { received: number; lost: number } | null = null
   private pingSamples: number[] = []
@@ -544,19 +560,7 @@ export class TarnMediaTransport {
     }
     pc.ontrack = (event) => this.handleRemoteTrack(event)
     pc.onconnectionstatechange = () => this.handleConnectionState()
-    pc.oniceconnectionstatechange = () => {
-      if (pc.iceConnectionState !== 'failed') return
-      // Неудача при установлении соединения — это отказ: ждать перезапуска ICE
-      // не от кого, сервер ещё ничего не предлагал.
-      if (!this.connected) {
-        this.rejectConnect(new Error('TarnMedia: ICE-соединение не установлено'))
-        return
-      }
-      // А вот у идущего звонка путь мог просто смениться. SFU перезапустит ICE,
-      // и ответчик вернётся в connecting; окончательное решение принимает сторож,
-      // чтобы один failed не завершал разговор.
-      this.startDisconnectWatchdog()
-    }
+    pc.oniceconnectionstatechange = () => this.handleIceConnectionState()
 
     const connected = new Promise<void>((resolve, reject) => {
       this.connectResolve = resolve
@@ -1566,6 +1570,10 @@ export class TarnMediaTransport {
         this.selfParticipantId = data.participantId
         this.authenticated = true
         this.sendMediaState()
+        // Запускаем опрос уровня уже здесь, а не в onConnected: в режиме VAD
+        // гейт открывается по уровню микрофона, а дорожка захвачена ещё до
+        // создания WebSocket. Так первые слова не пропадают, пока ждём ICE.
+        this.ensureMediaTimers()
         return
       }
       case 'participants': {
@@ -2076,11 +2084,31 @@ export class TarnMediaTransport {
     this.ws.send(JSON.stringify({ event, data }))
   }
 
+  // Раньше до первого connected здесь был мгновенный rejectConnect: мол,
+  // «перезапуска ICE не от кого». Это не так — SFU перезапускает ICE через
+  // 3 с и может отложить попытку, пока идёт переговорировка. Один failed на
+  // старте живёт по тем же правилам, что и failed во время звонка: сторож
+  // даёт пути вернуться, а connect() отклоняется только если путь не вернулся
+  // за окно. Иначе клиент закрывался раньше, чем сервер успевал предложить
+  // перезапуск, — стратегии двух сторон расходились.
+  private handleIceConnectionState() {
+    if (this.pc?.iceConnectionState !== 'failed') return
+    this.startDisconnectWatchdog()
+  }
+
   private handleConnectionState() {
     const state = this.pc?.connectionState
     if (state === 'connected') {
       if (this.disconnectTimer) clearTimeout(this.disconnectTimer)
       this.disconnectTimer = null
+      if (this.lostQualityTimer) clearTimeout(this.lostQualityTimer)
+      this.lostQualityTimer = null
+      // Если «Связь потеряна» уже дошла до UI, снимаем её сразу, а не ждём
+      // очередного замера статистики (раз в 2 с).
+      if (this.lostQualityReported) {
+        this.lostQualityReported = false
+        this.options.onStats({ ping: null, quality: 'unknown' })
+      }
       if (!this.connected) {
         this.connected = true
         this.resolveConnect()
@@ -2102,8 +2130,18 @@ export class TarnMediaTransport {
   // ICE, а здесь лишь идёт окно ожидания. Та же логика нужна и обработчику
   // iceConnectionState, иначе один failed обходил бы окно стороной.
   private startDisconnectWatchdog() {
-    this.options.onStats({ ping: null, quality: 'lost' })
     if (this.disconnectTimer) return
+    // Гистерезис: короткий disconnected не должен мигать «Связь потеряна».
+    // Сторож всё равно работает — через окно он завершит разговор, если путь
+    // действительно не вернулся.
+    if (!this.lostQualityTimer && !this.lostQualityReported) {
+      this.lostQualityTimer = setTimeout(() => {
+        this.lostQualityTimer = null
+        if (this.pc?.connectionState === 'connected') return
+        this.lostQualityReported = true
+        this.options.onStats({ ping: null, quality: 'lost' })
+      }, LOST_QUALITY_DELAY_MS)
+    }
     this.disconnectTimer = setTimeout(() => {
       this.disconnectTimer = null
       // Состояние могло восстановиться, пока шло окно: тогда звонок уже жив
@@ -2123,6 +2161,7 @@ export class TarnMediaTransport {
   private ensureMediaTimers() {
     if (!this.statsTimer) this.statsTimer = setInterval(() => { void this.collectStats() }, 2000)
     if (!this.speakingTimer) this.speakingTimer = setInterval(() => { void this.collectSpeaking() }, 120)
+    if (!this.stateTimer) this.stateTimer = setInterval(() => this.sendMediaState(), 2000)
     // Уровень микрофона опрашиваем чаще, чем обводку: при 100 мс гейт активации голосом
     // открывался с задержкой до десятой доли секунды и срезал начало первого слова.
     if (!this.localLevelTimer) this.localLevelTimer = setInterval(() => this.collectLocalLevel(), 25)
@@ -2500,15 +2539,20 @@ export class TarnMediaTransport {
   private clearTimers() {
     if (this.connectTimer) clearTimeout(this.connectTimer)
     if (this.disconnectTimer) clearTimeout(this.disconnectTimer)
+    if (this.lostQualityTimer) clearTimeout(this.lostQualityTimer)
     if (this.statsTimer) clearInterval(this.statsTimer)
     if (this.speakingTimer) clearInterval(this.speakingTimer)
     if (this.localLevelTimer) clearInterval(this.localLevelTimer)
+    if (this.stateTimer) clearInterval(this.stateTimer)
     if (this.feedbackTimer) clearInterval(this.feedbackTimer)
     this.connectTimer = null
     this.disconnectTimer = null
+    this.lostQualityTimer = null
+    this.lostQualityReported = false
     this.statsTimer = null
     this.speakingTimer = null
     this.localLevelTimer = null
+    this.stateTimer = null
     this.lastLocalLevel = 0
     this.feedbackTimer = null
   }

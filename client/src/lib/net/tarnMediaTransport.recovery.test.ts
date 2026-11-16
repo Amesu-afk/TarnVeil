@@ -44,6 +44,7 @@ type Internals = {
   connected: boolean
   connectReject: ((error: Error) => void) | null
   handleConnectionState(): void
+  handleIceConnectionState(): void
   handleSignalMessage(raw: unknown): Promise<void>
   initializePublishSlots(): Promise<void>
 }
@@ -82,14 +83,40 @@ describe('TarnMediaTransport: восстановление оборванног�
     internal.pc = fakePc({ connectionState: 'disconnected' })
 
     internal.handleConnectionState()
+    // Потеря связи не показывается мгновенно: короткий разрыв при выборке
+    // ICE-пути часто оживает сам, и мигать «Связь потеряна» нечестно.
+    expect(onStats).not.toHaveBeenCalledWith({ ping: null, quality: 'lost' })
+    vi.advanceTimersByTime(1_500)
     expect(onStats).toHaveBeenCalledWith({ ping: null, quality: 'lost' })
     expect(onDisconnected).not.toHaveBeenCalled()
 
     // Путь ожил раньше окна — решение о разрыве не должно догнать звонок.
     internal.pc = fakePc({ connectionState: 'connected' })
     internal.handleConnectionState()
+    expect(onStats).toHaveBeenCalledWith({ ping: null, quality: 'unknown' })
     vi.advanceTimersByTime(60_000)
     expect(onDisconnected).not.toHaveBeenCalled()
+    transport.close()
+    vi.clearAllTimers()
+  })
+
+  it('субсекундный disconnected не мигает «Связь потеряна»', () => {
+    vi.useFakeTimers()
+    const onStats = vi.fn()
+    const transport = new TarnMediaTransport(session, createOptions({ onStats }))
+    const internal = internals(transport)
+    internal.connected = true
+    internal.pc = fakePc({ connectionState: 'disconnected' })
+
+    internal.handleConnectionState()
+    vi.advanceTimersByTime(1_400)
+    expect(onStats).not.toHaveBeenCalledWith(expect.objectContaining({ quality: 'lost' }))
+
+    internal.pc = fakePc({ connectionState: 'connected' })
+    internal.handleConnectionState()
+    vi.advanceTimersByTime(60_000)
+    expect(onStats).not.toHaveBeenCalledWith(expect.objectContaining({ quality: 'lost' }))
+    expect(onStats).not.toHaveBeenCalledWith(expect.objectContaining({ quality: 'unknown' }))
     transport.close()
     vi.clearAllTimers()
   })
@@ -103,10 +130,33 @@ describe('TarnMediaTransport: восстановление оборванног�
     internal.pc = fakePc({ connectionState: 'failed' })
 
     internal.handleConnectionState()
-    vi.advanceTimersByTime(9_000)
+    vi.advanceTimersByTime(7_000)
     expect(onDisconnected).not.toHaveBeenCalled()
     vi.advanceTimersByTime(1_000)
     expect(onDisconnected).toHaveBeenCalledTimes(1)
+    transport.close()
+    vi.clearAllTimers()
+  })
+
+  it('ранний ICE failed не завершает connect() сразу, а ждёт окно восстановления', () => {
+    vi.useFakeTimers()
+    const onDisconnected = vi.fn()
+    const reject = vi.fn()
+    const transport = new TarnMediaTransport(session, createOptions({ onDisconnected }))
+    const internal = internals(transport)
+    internal.connected = false
+    internal.connectReject = reject
+    internal.pc = fakePc({ connectionState: 'failed', iceConnectionState: 'failed' })
+
+    // Раньше здесь был мгновенный reject — клиент закрывался раньше, чем SFU
+    // успевал предложить ICE-restart (3 с + отложки из-за переговорировки).
+    internal.handleIceConnectionState()
+    expect(reject).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(7_000)
+    expect(reject).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1_000)
+    expect(reject).toHaveBeenCalledTimes(1)
+    expect(onDisconnected).not.toHaveBeenCalled()
     transport.close()
     vi.clearAllTimers()
   })
@@ -122,7 +172,7 @@ describe('TarnMediaTransport: восстановление оборванног�
     internal.pc = fakePc({ connectionState: 'disconnected' })
 
     internal.handleConnectionState()
-    vi.advanceTimersByTime(10_000)
+    vi.advanceTimersByTime(8_000)
     expect(reject).toHaveBeenCalledTimes(1)
     expect(onDisconnected).not.toHaveBeenCalled()
     transport.close()
