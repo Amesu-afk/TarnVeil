@@ -1,6 +1,6 @@
 // Candidate profiles remain opt-in until complete call acceptance passes.
 // Bounded profile accepted on stored physical takes; faint keyboard remains.
-import { Fft } from './gtcrnDsp'
+import { Fft } from './fft'
 
 const BINS = 257, FRAME = 512, LENGTH = 2 * BINS * 2
 const clip = (x: number) => Math.min(1, Math.max(0, x))

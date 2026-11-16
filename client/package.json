@@ -22,7 +22,6 @@
     "icon:win": "node assets/make-ico.mjs",
     "dfn3:assets": "node scripts/fetch-dfn3-assets.mjs",
     "gtcrn:assets": "node scripts/fetch-gtcrn-assets.mjs",
-    "gtcrn:benchmark": "node scripts/benchmark-smart-audio.mjs",
     "native:prepare": "node scripts/prepare-smartnet-native.mjs",
     "dist:win": "npm run native:prepare && vite build && npm run icon:win && electron-builder --win && node scripts/gen-desktop-hashes.cjs",
     "dist:tauri": "tauri build && node scripts/gen-tauri-update.cjs && node scripts/gen-desktop-hashes.cjs",

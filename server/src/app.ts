@@ -215,13 +215,14 @@ export async function buildApp() {
     immutable: true
   })
 
-  // Ассеты тестового шумодава GTCRN: модель 0,5 МБ + рантайм onnxruntime ~13 МБ.
+  // Рантайм onnxruntime для нейрошумодава, ~13 МБ. Имя префикса историческое: каскад
+  // GTCRN удалён, но по /gtcrn/ort/ его загружают SmartNet и страница проверки аудио.
   // Та же схема, что у dfn3/: папка вне git, preCompressed отдаёт .br принимающим
   // brotli (рантайм жмётся вчетверо), пути неизменны → кэш навсегда.
-  const GTCRN_DIR = join(process.cwd(), 'gtcrn')
-  if (!existsSync(GTCRN_DIR)) mkdirSync(GTCRN_DIR, { recursive: true })
+  const ORT_DIR = join(process.cwd(), 'gtcrn')
+  if (!existsSync(ORT_DIR)) mkdirSync(ORT_DIR, { recursive: true })
   fastify.register(fastifyStatic, {
-    root: GTCRN_DIR,
+    root: ORT_DIR,
     prefix: '/gtcrn/',
     decorateReply: false,
     preCompressed: true,

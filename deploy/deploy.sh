@@ -40,19 +40,14 @@ echo "== Деплой коммита $COMMIT на $SITE =="
 # Рантайм onnxruntime намеренно не лежит в Git и не входит в установщики. Без него
 # «Умное» шумоподавление молча откатится на браузерное, поэтому релиз не должен
 # продолжаться с пустой папкой ассетов.
-GTCRN_ASSETS="$ROOT/client/gtcrn-assets"
+# Папка исторически называется gtcrn-assets, но теперь содержит только рантайм
+# onnxruntime: каскад GTCRN удалён, SmartNet берёт отсюда /gtcrn/ort/.
+ORT_ASSETS="$ROOT/client/gtcrn-assets"
 for asset in \
-  gtcrn_simple.onnx \
-  gtcrn_simple.onnx.br \
-  nearfield_refiner.onnx \
-  nearfield_refiner.onnx.br \
-  rnnoise.mjs \
-  rnnoise.wasm \
-  rnnoise.wasm.br \
   ort/ort-wasm-simd-threaded.mjs \
   ort/ort-wasm-simd-threaded.wasm \
   ort/ort-wasm-simd-threaded.wasm.br; do
-  [ -f "$GTCRN_ASSETS/$asset" ] || fail "нет $GTCRN_ASSETS/$asset; запусти npm --prefix client run gtcrn:assets"
+  [ -f "$ORT_ASSETS/$asset" ] || fail "нет $ORT_ASSETS/$asset; запусти npm --prefix client run gtcrn:assets"
 done
 
 # Наша модель — тоже вне git, и она ЕДИНСТВЕННОЕ, чем работает режим по умолчанию.
@@ -105,7 +100,8 @@ git -C "$GIT_ROOT" ls-tree -r --name-only "$DEPLOY_COMMIT" | ssh -i "$SSH_KEY" "
 if [ "$SERVER_ONLY" = 0 ]; then
 scp -i "$SSH_KEY" "$MEDIA_BINARY" "$HOST:/tmp/tarnmedia.new"
 # Ассеты живут вне git archive, но являются обязательной частью этого релиза.
-tar -cf - -C "$GTCRN_ASSETS" . | ssh -i "$SSH_KEY" "$HOST" "mkdir -p $APP/server/gtcrn && tar xf - -C $APP/server/gtcrn"
+# Рантайм onnxruntime — единственное, что осталось от прежней папки GTCRN.
+tar -cf - -C "$ORT_ASSETS" ort | ssh -i "$SSH_KEY" "$HOST" "mkdir -p $APP/server/gtcrn && tar xf - -C $APP/server/gtcrn"
 # Только текущий чекпоинт: в папке лежат все прежние (177 МБ), на сервере нужен один.
 tar -cf - -C "$SMARTNET_ASSETS" "$SMARTNET_MODEL.onnx" "$SMARTNET_VAD_MODEL.onnx" | ssh -i "$SSH_KEY" "$HOST" "mkdir -p $APP/server/smartnet && tar xf - -C $APP/server/smartnet"
 fi
@@ -310,16 +306,12 @@ for DFN_ASSET in \
   echo "-- DeepFilter: $DFN_ASSET (200)"
 done
 
-for GTCRN_ASSET in \
-  '/gtcrn/gtcrn_simple.onnx' \
-  '/gtcrn/nearfield_refiner.onnx' \
-  '/gtcrn/rnnoise.mjs' \
-  '/gtcrn/rnnoise.wasm' \
+for ORT_ASSET in \
   '/gtcrn/ort/ort-wasm-simd-threaded.mjs' \
   '/gtcrn/ort/ort-wasm-simd-threaded.wasm'; do
-  GTCRN_CODE=$(curl -fsSI -o /dev/null -w '%{http_code}' "$SITE$GTCRN_ASSET" || true)
-  [ "$GTCRN_CODE" = 200 ] || fail "GTCRN asset $GTCRN_ASSET returned $GTCRN_CODE, expected 200"
-  echo "-- GTCRN: $GTCRN_ASSET (200)"
+  ORT_CODE=$(curl -fsSI -o /dev/null -w '%{http_code}' "$SITE$ORT_ASSET" || true)
+  [ "$ORT_CODE" = 200 ] || fail "onnxruntime asset $ORT_ASSET returned $ORT_CODE, expected 200"
+  echo "-- onnxruntime: $ORT_ASSET (200)"
 done
 
 for SMARTNET_ASSET in "$SMARTNET_MODEL.onnx" "$SMARTNET_VAD_MODEL.onnx"; do

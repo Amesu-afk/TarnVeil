@@ -39,9 +39,9 @@ function dfn3DevAssets(): Plugin {
   }
 }
 
-// Ассеты тестового шумодава GTCRN (модель + рантайм onnxruntime): та же схема, что и
-// у dfn3 — вне git, в проде раздаёт сервер префиксом /gtcrn/.
-// Качаются скриптом: npm --prefix client run gtcrn:assets
+// Рантайм onnxruntime для нейрошумодава: та же схема, что и у dfn3 — вне git, в проде
+// раздаёт сервер префиксом /gtcrn/. Имя префикса историческое: каскад GTCRN удалён.
+// Качается скриптом: npm --prefix client run gtcrn:assets
 function gtcrnDevAssets(): Plugin {
   const root = fileURLToPath(new URL('./gtcrn-assets', import.meta.url))
   return {
@@ -208,7 +208,7 @@ function localNoiseDataset(): Plugin {
 //
 // Оба таких места в рантайме — запасные пути «если wasmPaths не задан»: одно под
 // `locateFile ? ... : ...`, второе под `!wasmPaths && ...`. Мы задаём wasmPaths всегда
-// (gtcrnWorker.ts), поэтому они недостижимы. Отвязываем их от import.meta.url: выражение
+// (smartnetWorker.ts и smartnetVadWorker.ts), поэтому они недостижимы. Отвязываем их от import.meta.url: выражение
 // остаётся честным URL, но перестаёт совпадать с шаблоном ассетов Vite, и файл берётся
 // оттуда, откуда и задумано, — со своего сервера по /gtcrn/ort/.
 function keepOrtWasmOutOfBundle(): Plugin {

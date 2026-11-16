@@ -21,7 +21,7 @@ import * as ort from 'onnxruntime-web/wasm'
 import { readWav, writeWav } from './wav.mjs'
 import { parseSmartNetOfflineArgs } from './smartnet-offline-options.mjs'
 
-// Обычного снятия типов мало: в `gtcrnDsp.ts` есть параметр-свойство
+// Обычного снятия типов мало: в `fft.ts` есть параметр-свойство
 // (`constructor(private readonly size: number)`), а его Node умеет только с
 // преобразованием. Флаг задаётся при СТАРТЕ процесса, поэтому проще перезапустить
 // себя с ним, чем требовать его от каждого, кто зовёт этот прогон.
@@ -43,7 +43,7 @@ const PROTECTION = resolve(CLIENT, 'src', 'lib', 'audio', 'smartnetQuietProtecti
 const ASSETS = resolve(CLIENT, 'smartnet-assets')
 
 // Node снимает типы сам, но расширения ему нужны, а исходники клиента пишут импорты
-// по-браузерному («./gtcrnDsp»). Дописываем `.ts` только там, где обычное разрешение
+// по-браузерному («./fft»). Дописываем `.ts` только там, где обычное разрешение
 // уже не нашло файл: это позволяет грузить БОЕВЫЕ исходники вместо их копий, ради
 // чего весь этот прогон и существует.
 registerHooks({

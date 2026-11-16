@@ -4,7 +4,7 @@
 // FFT, a periodic 960-sample Hann window and a 480-sample (10 ms) hop. Keep
 // those values here as part of the model contract: changing any one of them
 // makes a valid ONNX model sound wrong even though inference still succeeds.
-import { Fft } from './gtcrnDsp'
+import { Fft } from './fft'
 
 export const SMARTNET_RATE = 48_000
 export const SMARTNET_FRAME = 1024
