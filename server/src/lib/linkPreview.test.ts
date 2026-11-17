@@ -88,21 +88,24 @@ describe('fetchLinkPreview', () => {
   })
 
   it('falls back safely when Reddit oEmbed is invalid or points its thumbnail at a private host', async () => {
-    responses.push({ contentType: 'application/json', body: 'invalid json' }, { status: 403 }, { body: '<title>Actual post</title><meta property="og:image" content="/post.jpg">' })
+    // oEmbed, blocked embed page, blocked archive, then the ordinary page.
+    responses.push({ contentType: 'application/json', body: 'invalid json' }, { status: 403 }, { status: 403 }, { body: '<title>Actual post</title><meta property="og:image" content="/post.jpg">' })
     expect(await fetchLinkPreview('https://www.reddit.com/r/test/comments/abc/post/')).toMatchObject({ title: 'Actual post', image: 'https://www.reddit.com/post.jpg' })
     responses.push({ contentType: 'application/json', body: JSON.stringify({ title: 'Post', thumbnail_url: 'http://127.0.0.1/internal.png' }) }, { body: '' })
     lookupMock.mockImplementation(async hostname => [{ address: hostname === '127.0.0.1' ? '127.0.0.1' : '8.8.8.8', family: 4 }])
     expect(await fetchLinkPreview('https://www.reddit.com/r/test/comments/def/post/')).toMatchObject({ title: 'Post', image: undefined })
   })
 
-  it('enriches a title-only Reddit card with the official audio/video player and poster', async () => {
+  it('keeps the official Reddit player but drops its blocked external-preview poster', async () => {
     responses.push(
       { contentType: 'application/json', body: JSON.stringify({ title: 'How the 10x Vibe Coding Speedup is Going', html: '<iframe src="https://unsafe.example/embed"></iframe>' }) },
-      { body: '<shreddit-player src="https://v.redd.it/clip/HLSPlaylist.m3u8" poster="https://external-preview.redd.it/post.png?width=640&amp;format=pjpg"><script>ignored()</script></shreddit-player>' }
+      { body: '<shreddit-player src="https://v.redd.it/clip/HLSPlaylist.m3u8" poster="https://external-preview.redd.it/post.png?width=640&amp;format=pjpg" preview="https://v.redd.it/clip/CMAF_96.mp4"><script>ignored()</script></shreddit-player>' }
     )
     expect(await fetchLinkPreview('https://www.reddit.com/r/vibecoding/comments/1wwpfd9/how_the_10x_vibe_coding_speedup_is_going/')).toEqual({
       title: 'How the 10x Vibe Coding Speedup is Going', site: 'Reddit · r/vibecoding',
-      image: 'https://external-preview.redd.it/post.png?width=640&format=pjpg',
+      image: undefined,
+      video: 'https://v.redd.it/clip/CMAF_96.mp4',
+      videoType: 'video/mp4',
       embed: 'https://www.redditmedia.com/mediaembed/1wwpfd9'
     })
     expect(requestMock.mock.calls[1][0].path).toBe('/r/vibecoding/comments/1wwpfd9/how_the_10x_vibe_coding_speedup_is_going/?embed=true')
@@ -359,7 +362,7 @@ describe('fetchLinkPreview', () => {
   })
 
   it('reads only a bounded prefix of large pages without losing their head metadata', async () => {
-    responses.push({ size: 900_000, body: '<title>Large page</title><meta property="og:image" content="/cover.jpg">' + ' '.repeat(600_000) + '<meta property="og:title" content="Past the limit">' })
+    responses.push({ size: 3_000_000, body: '<title>Large page</title><meta property="og:image" content="/cover.jpg">' + ' '.repeat(2_200_000) + '<meta property="og:title" content="Past the limit">' })
     expect(await fetchLinkPreview('https://example.com/large')).toMatchObject({ title: 'Large page', image: 'https://example.com/cover.jpg' })
     expect(streams[0].destroyed).toBe(true)
   })

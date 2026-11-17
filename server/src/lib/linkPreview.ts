@@ -527,6 +527,62 @@ function redditVideoPreview(player: string): string | undefined {
   }
 }
 
+function redditArchiveImage(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  try {
+    const image = new URL(value)
+    return /^(?:i|preview|cf\.preview)\.redd\.it$/i.test(image.hostname) ? image.toString() : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function redditArchiveMedia(record: Record<string, unknown>): { image?: string; video?: string } {
+  let image = redditArchiveImage(record.url) ?? redditArchiveImage(record.url_overridden_by_dest)
+  if (!image) {
+    const preview = record.preview as { images?: Array<{ source?: { url?: unknown } }> } | undefined
+    image = redditArchiveImage(preview?.images?.[0]?.source?.url)
+  }
+  if (!image && record.media_metadata && typeof record.media_metadata === 'object') {
+    // Gallery posts keep their renditions in media_metadata keyed by media id.
+    for (const item of Object.values(record.media_metadata as Record<string, unknown>)) {
+      const media = item as { s?: { u?: unknown; gif?: unknown }; p?: Array<{ u?: unknown }> }
+      image = redditArchiveImage(media.s?.gif) ?? redditArchiveImage(media.s?.u) ?? redditArchiveImage(media.p?.[media.p.length - 1]?.u)
+      if (image) break
+    }
+  }
+  for (const key of ['secure_media', 'media']) {
+    const media = record[key] as { reddit_video?: { scrubber_media_url?: unknown; fallback_url?: unknown } } | undefined
+    const video = media?.reddit_video?.scrubber_media_url ?? media?.reddit_video?.fallback_url
+    if (typeof video === 'string' && /\.mp4(?:[?#]|$)/i.test(video)) return { image, video }
+  }
+  return { image }
+}
+
+async function redditArchivePreview(
+  post: NonNullable<ReturnType<typeof redditPost>>,
+  deadline: number
+): Promise<Pick<LinkPreviewData, 'title' | 'image' | 'video' | 'videoType' | 'embed'>> {
+  // Reddit blocks its embed page from some datacenter IPs. The public archive
+  // mirrors the same public post metadata and remains reachable from there.
+  const endpoint = new URL('https://arctic-shift.photon-reddit.com/api/posts/ids')
+  endpoint.searchParams.set('ids', post.id)
+  const response = await fetchPreview(endpoint, deadline, MAX_REDIRECTS, DEFAULT_USER_AGENT, 'json')
+  if (response.kind !== 'json') return {}
+  const parsed: unknown = JSON.parse(response.html)
+  const records = parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+    ? (parsed as { data?: unknown }).data
+    : undefined
+  const record = Array.isArray(records) && records[0] && typeof records[0] === 'object'
+    ? records[0] as Record<string, unknown>
+    : undefined
+  if (!record) return {}
+  const title = metadataText(record.title)
+  const media = redditArchiveMedia(record)
+  const embed = media.video ? `https://www.redditmedia.com/mediaembed/${post.id}` : undefined
+  return { title, image: media.image, video: media.video, videoType: media.video ? 'video/mp4' : undefined, embed }
+}
+
 async function redditPreview(post: NonNullable<ReturnType<typeof redditPost>>, deadline: number): Promise<LinkPreviewData | undefined> {
   // oEmbed omits video and sometimes even the thumbnail. Reddit's official
   // public embed page exposes the media without requiring a logged-in session.
@@ -549,6 +605,7 @@ async function redditPreview(post: NonNullable<ReturnType<typeof redditPost>>, d
       }
     } catch { /* The embed page can still supply the media. */ }
   }
+  const pageBlocked = page.status === 'rejected'
   let embed: string | undefined
   let previewVideo: string | undefined
   if (page.status === 'fulfilled' && page.value.kind === 'html') {
@@ -568,16 +625,27 @@ async function redditPreview(post: NonNullable<ReturnType<typeof redditPost>>, d
       ?? metaContent(html, 'og:image')
       ?? contentMedia(html).image
   }
-  const image = await publicMediaUrl(thumbnail, embedPage, deadline)
-  const video = embed ? await publicMediaUrl(previewVideo, embedPage, deadline) : undefined
-  if (!title && !image && !embed) return undefined
+  let image = await publicMediaUrl(thumbnail, embedPage, deadline)
+  let archive: Pick<LinkPreviewData, 'title' | 'image' | 'video' | 'videoType' | 'embed'> = {}
+  if (!image && !embed && pageBlocked && Date.now() < deadline) {
+    try {
+      archive = await redditArchivePreview(post, Math.min(deadline, Date.now() + 2000))
+    } catch { /* The text card still works without the archive. */ }
+  }
+  image ??= await publicMediaUrl(archive.image, embedPage, deadline)
+  const resolvedEmbed = embed ?? archive.embed
+  const video = resolvedEmbed
+    ? await publicMediaUrl(previewVideo ?? archive.video, embedPage, deadline)
+    : undefined
+  const resolvedTitle = title ?? archive.title
+  if (!resolvedTitle && !image && !resolvedEmbed) return undefined
   return {
-    title: title?.slice(0, 300),
+    title: resolvedTitle?.slice(0, 300),
     site: `Reddit · r/${post.subreddit}`.slice(0, 100),
     image,
     video,
     videoType: video ? 'video/mp4' : undefined,
-    embed
+    embed: resolvedEmbed
   }
 }
 

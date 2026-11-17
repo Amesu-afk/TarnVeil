@@ -99,6 +99,45 @@ describe('link preview extraction', () => {
     expect(preview.image).toBeUndefined()
   })
 
+  it('falls back to the public Reddit archive when the embed page is blocked', async () => {
+    state.respond = (host, path) => {
+      if (path.startsWith('/oembed')) return { body: JSON.stringify({ title: 'Archived image post' }), contentType: 'application/json' }
+      if (host === 'embed.reddit.com') return { body: "You've been blocked by network security.", status: 403, contentType: 'text/plain' }
+      if (host === 'arctic-shift.photon-reddit.com') return {
+        body: JSON.stringify({ data: [{ title: 'Archived image post', url: 'https://i.redd.it/qvimf3iww52i1.jpeg', post_hint: 'image' }] }),
+        contentType: 'application/json'
+      }
+      throw new Error(`Unexpected request ${host}${path}`)
+    }
+
+    await expect(fetchLinkPreview(redditUrl)).resolves.toMatchObject({
+      title: 'Archived image post',
+      image: 'https://i.redd.it/qvimf3iww52i1.jpeg'
+    })
+  })
+
+  it('takes a video and its preview clip from the archive when the embed is blocked', async () => {
+    state.respond = (host, path) => {
+      if (path.startsWith('/oembed')) return { body: JSON.stringify({ title: 'Archived video' }), contentType: 'application/json' }
+      if (host === 'embed.reddit.com') return { body: "You've been blocked by network security.", status: 403, contentType: 'text/plain' }
+      if (host === 'arctic-shift.photon-reddit.com') return {
+        body: JSON.stringify({
+          data: [{
+            title: 'Archived video',
+            url: 'https://v.redd.it/id',
+            secure_media: { reddit_video: { scrubber_media_url: 'https://v.redd.it/id/CMAF_96.mp4' } }
+          }]
+        }),
+        contentType: 'application/json'
+      }
+      throw new Error(`Unexpected request ${host}${path}`)
+    }
+
+    const preview = await fetchLinkPreview(redditVideoUrl)
+    expect(preview.embed).toBe('https://www.redditmedia.com/mediaembed/1xykni2')
+    expect(preview.video).toBe('https://v.redd.it/id/CMAF_96.mp4')
+  })
+
   it('reads metadata from a page whose head is larger than the old 512 KiB limit', async () => {
     const body = `<html><head>${' '.repeat(600 * 1024)}<meta property="og:image" content="https://cdn.example.com/large.jpg"><title>Large page</title></head><body>content</body></html>`
     state.respond = () => ({ body, headers: { 'content-length': String(Buffer.byteLength(body)) } })

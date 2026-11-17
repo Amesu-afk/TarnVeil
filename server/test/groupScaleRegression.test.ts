@@ -26,6 +26,7 @@ describe('group and room scale regressions', () => {
 
   beforeAll(async () => {
     vi.stubEnv('TARNMEDIA_JWT_SECRET', 'test-tarnmedia-jwt-secret-long-enough-for-hs256')
+    vi.stubEnv('TARNMEDIA_CONTROL_SECRET', 'test-tarnmedia-control-secret-long-enough-for-hs256')
     vi.stubEnv('TARNMEDIA_PUBLIC_URL', 'ws://127.0.0.1:8088/v1/ws')
     app = await makeApp(); await app.listen({ port: 0, host: '127.0.0.1' })
     url = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`
