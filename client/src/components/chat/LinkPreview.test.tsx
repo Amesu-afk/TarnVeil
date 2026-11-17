@@ -27,6 +27,26 @@ describe('link previews in messages', () => {
     expect(Number.parseFloat(media.style.aspectRatio)).toBeCloseTo(16 / 9)
   })
 
+  it('paints the short Reddit clip before the official player starts and falls back to the poster', async () => {
+    getPreview.mockResolvedValue({
+      title: 'Reddit video',
+      image: 'https://preview.redd.it/post.png',
+      video: 'https://v.redd.it/abc/CMAF_96.mp4',
+      videoType: 'video/mp4',
+      embed: 'https://www.redditmedia.com/mediaembed/abc'
+    })
+    const { container } = render(<LinkPreview url="https://www.reddit.com/r/test/comments/abc/post/" token="token" />)
+    await screen.findByRole('button', { name: 'Воспроизвести видео' })
+    const clip = container.querySelector<HTMLVideoElement>('.lp-embed-poster')!
+    expect(clip.tagName).toBe('VIDEO')
+    expect(clip.getAttribute('src')).toBe('https://v.redd.it/abc/CMAF_96.mp4')
+    expect(clip.muted).toBe(true)
+    fireEvent.error(clip)
+    const poster = container.querySelector<HTMLImageElement>('.lp-embed-poster')!
+    expect(poster.tagName).toBe('IMG')
+    expect(poster.getAttribute('src')).toBe('https://preview.redd.it/post.png')
+  })
+
   it('uses a side thumbnail for summary cards and releases its space when the image fails', async () => {
     getPreview.mockResolvedValue({ title: 'Pat & Mat', description: 'Two neighbours', image: 'https://cdn.example.com/collage.png', imageLayout: 'thumbnail' })
     const { container } = render(<LinkPreview url="https://example.com/topic" token="token" />)

@@ -47,7 +47,8 @@ export function cspDirectives(): Record<string, string[]> {
     // data: — иконки и снимки кадров; blob: — расшифрованные вложения E2EE;
     // https: — картинки превью ссылок, которые ведут на произвольные сайты.
     imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
-    mediaSrc: ["'self'", 'data:', 'blob:', ...GIF_HOSTS],
+    // v.redd.it hosts the short silent clip used as the Reddit player poster.
+    mediaSrc: ["'self'", 'data:', 'blob:', ...GIF_HOSTS, 'https://v.redd.it', 'https://packaged-media.redd.it'],
     fontSrc: ["'self'", 'data:'],
 
     // ws:/wss: — Socket.IO и сигналинг TarnMedia. Адрес SFU задаётся конфигурацией

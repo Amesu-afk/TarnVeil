@@ -5,12 +5,14 @@ export default function ChatImage({
   src,
   alt = 'Изображение',
   className,
-  referrerPolicy
+  referrerPolicy,
+  onError
 }: {
   src: string
   alt?: string
   className?: string
   referrerPolicy?: HTMLAttributeReferrerPolicy
+  onError?: () => void
 }) {
   const [open, setOpen] = useState(false)
 
@@ -30,7 +32,7 @@ export default function ChatImage({
 
   return (
     <>
-      <img src={src} alt={alt} loading="lazy" className={className} referrerPolicy={referrerPolicy} onClick={openViewer} />
+      <img src={src} alt={alt} loading="lazy" className={className} referrerPolicy={referrerPolicy} onClick={openViewer} onError={onError} />
       {open
         ? createPortal(
             <div
