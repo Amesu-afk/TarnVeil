@@ -134,7 +134,8 @@ TarnMedia, два headless Chrome: alice публикует canvas 1280×720 с 
 - выключение кодирования `f` у alice: через ~2 с bob на `h`; включение обратно:
   через 8 с снова `f`;
 - SSRC у bob не меняется через все переключения, `packetsLost = 0`;
-- `tarnmedia_simulcast_switches_total` растёт естественно: 1 → 2 → 3 → 4;
+- `tarnmedia_simulcast_switches_total` растёт на каждом переходе, включая
+  выравнивание на `h` после порядка проб;
 - Chrome в этом прогоне **не прислал ни одного REMB** (`tarnmedia_remb_received_total = 0`):
   рост и деградация шли по receiver reports и тишине слоя. Это подтверждает,
   что REMB-only вариант на практике не поднимает слой;
