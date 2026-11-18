@@ -53,6 +53,7 @@ export async function memberRoutes(app: FastifyInstance) {
     if (!user) return
     const { serverId } = request.params as { serverId: string }
     const { memberIds } = (request.body ?? {}) as { memberIds: string[] }
+    if (!Array.isArray(memberIds)) return reply.code(400).send({ error: 'Некорректный список участников' })
 
     const server = await prisma.server.findUnique({
       where: { id: serverId },
@@ -62,7 +63,15 @@ export async function memberRoutes(app: FastifyInstance) {
     if (!(await canManageServer(user, serverId))) return reply.code(403).send({ error: 'Только администратор может добавлять участников' })
 
     const existing = new Set(server.memberships.map(m => m.userId))
-    const toAdd = Array.from(new Set(memberIds)).filter(id => typeof id === 'string' && !existing.has(id))
+    // Потолок за один запрос: иначе один вызов createMany на 10k строк.
+    const requested = Array.from(new Set(memberIds))
+      .filter((id): id is string => typeof id === 'string' && id.length > 0 && !existing.has(id))
+      .slice(0, 100)
+    // Несуществующий id раньше доходил до FK и превращался в 500.
+    const known = requested.length > 0
+      ? new Set((await prisma.user.findMany({ where: { id: { in: requested } }, select: { id: true } })).map(u => u.id))
+      : new Set<string>()
+    const toAdd = requested.filter(id => known.has(id))
 
     if (toAdd.length > 0) {
       await prisma.membership.createMany({
@@ -126,15 +135,22 @@ export async function memberRoutes(app: FastifyInstance) {
     if (!user) return
     const { serverId, userId } = request.params as { serverId: string; userId: string }
     const { reason, duration } = (request.body ?? {}) as { reason?: string; duration?: number }
+    // duration в минутах. Раньше строка/отрицательное число давали NaN-дату,
+    // и мут либо не ставился, либо вёл себя непредсказуемо.
+    const minutes = duration === undefined ? 0 : duration
+    if (!Number.isInteger(minutes) || minutes < 0 || minutes > 365 * 24 * 60)
+      return reply.code(400).send({ error: 'Некорректная длительность мута' })
+    if (typeof reason === 'string' && reason.length > 500)
+      return reply.code(400).send({ error: 'Причина слишком длинная' })
     const actorRole = isAdmin(user) ? 'owner' : await serverRole(user.userId, serverId)
     if (!actorRole) return reply.code(403).send({ error: 'Вы не участник сообщества' })
     const targetRole = await serverRole(userId, serverId)
     if (!targetRole) return reply.code(400).send({ error: 'Пользователь не участник сообщества' })
     if (!canPunish(actorRole, targetRole)) return reply.code(403).send({ error: 'Нельзя замутить участника с более высокой или равной ролью' })
-    const expiresAt = duration ? new Date(Date.now() + duration * 60 * 1000) : null
+    const expiresAt = minutes ? new Date(Date.now() + minutes * 60 * 1000) : null
     await prisma.punishment.create({ data: { serverId, userId, moderatorId: user.userId, type: 'mute', reason: reason || '', expiresAt } })
     const target = await prisma.user.findUnique({ where: { id: userId } })
-    await logAudit(serverId, user.userId, user.username, 'mute', 'user', userId, target?.username, `Reason: ${reason || 'None'}, Duration: ${duration || 'Forever'}`)
+    await logAudit(serverId, user.userId, user.username, 'mute', 'user', userId, target?.username, `Reason: ${reason || 'None'}, Duration: ${minutes || 'Forever'}`)
     emitToServer(serverId, 'member_punished', { serverId, userId, type: 'mute', expiresAt })
     return reply.send({ ok: true })
   })
@@ -162,18 +178,23 @@ export async function memberRoutes(app: FastifyInstance) {
     if (!user) return
     const { serverId, userId } = request.params as { serverId: string; userId: string }
     const { reason, duration } = (request.body ?? {}) as { reason?: string; duration?: number }
+    const minutes = duration === undefined ? 0 : duration
+    if (!Number.isInteger(minutes) || minutes < 0 || minutes > 365 * 24 * 60)
+      return reply.code(400).send({ error: 'Некорректная длительность бана' })
+    if (typeof reason === 'string' && reason.length > 500)
+      return reply.code(400).send({ error: 'Причина слишком длинная' })
     const actorRole = isAdmin(user) ? 'owner' : await serverRole(user.userId, serverId)
     if (!actorRole) return reply.code(403).send({ error: 'Вы не участник сообщества' })
     const targetRole = await serverRole(userId, serverId)
     if (!targetRole) return reply.code(400).send({ error: 'Пользователь не участник сообщества' })
     if (!canPunish(actorRole, targetRole)) return reply.code(403).send({ error: 'Нельзя забанить участника с более высокой или равной ролью' })
-    const expiresAt = duration ? new Date(Date.now() + duration * 60 * 1000) : null
+    const expiresAt = minutes ? new Date(Date.now() + minutes * 60 * 1000) : null
     await prisma.$transaction([
       prisma.punishment.create({ data: { serverId, userId, moderatorId: user.userId, type: 'ban', reason: reason || '', expiresAt } }),
       prisma.membership.delete({ where: { userId_serverId: { userId, serverId } } })
     ])
     const target = await prisma.user.findUnique({ where: { id: userId } })
-    await logAudit(serverId, user.userId, user.username, 'ban', 'user', userId, target?.username, `Reason: ${reason || 'None'}, Duration: ${duration || 'Forever'}`)
+    await logAudit(serverId, user.userId, user.username, 'ban', 'user', userId, target?.username, `Reason: ${reason || 'None'}, Duration: ${minutes || 'Forever'}`)
 
     await evictMember(userId, target?.username, serverId, await serverChannelIds(serverId))
 

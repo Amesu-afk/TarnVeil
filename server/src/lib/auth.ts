@@ -1,6 +1,6 @@
 import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
-import { createHmac, timingSafeEqual } from 'crypto'
+import { createHmac, randomBytes, scrypt, timingSafeEqual } from 'crypto'
 
 // Секрет для подписи токенов берём из .env (см. JWT_SECRET).
 // В продакшне он ОБЯЗАТЕЛЕН: без него токены подписывались бы предсказуемым дефолтом,
@@ -20,14 +20,63 @@ export function isAdmin(user: { isGlobalAdmin: boolean } | null | undefined): bo
   return !!user?.isGlobalAdmin
 }
 
+// Пароли хэшируются scrypt из node:crypto: он считается в libuv threadpool, а не
+// на основном потоке, поэтому даже поток логинов не останавливает сокеты и API.
+// Старые bcrypt-хэши продолжают проверяться и заменяются на scrypt при успешном
+// входе (см. /auth/login), так что формат мигрирует без сброса паролей.
+const SCRYPT_PREFIX = 'scrypt$'
+const SCRYPT_N = 16_384
+const SCRYPT_R = 8
+const SCRYPT_P = 1
+const SCRYPT_KEYLEN = 64
+const SCRYPT_MAXMEM = 64 * 1024 * 1024
+
+function scryptKey(password: string, salt: Buffer, n: number, r: number, p: number, keylen: number): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    scrypt(password, salt, keylen, { N: n, r, p, maxmem: SCRYPT_MAXMEM }, (error, key) => {
+      if (error) reject(error)
+      else resolve(key)
+    })
+  })
+}
+
 // Превращаем пароль в безопасный хэш (в базе храним только хэш, не сам пароль)
-export function hashPassword(plain: string): Promise<string> {
-  return bcrypt.hash(plain, 10)
+export async function hashPassword(plain: string): Promise<string> {
+  const salt = randomBytes(16)
+  const key = await scryptKey(plain, salt, SCRYPT_N, SCRYPT_R, SCRYPT_P, SCRYPT_KEYLEN)
+  return `${SCRYPT_PREFIX}${SCRYPT_N}$${SCRYPT_R}$${SCRYPT_P}$${salt.toString('base64')}$${key.toString('base64')}`
+}
+
+// Старый bcrypt-хэш стоит пересчитать: после успешного входа сервер делает это сам.
+export function passwordNeedsRehash(hash: string): boolean {
+  return !hash.startsWith(SCRYPT_PREFIX)
 }
 
 // Проверяем, что введённый пароль соответствует хэшу из базы
-export function verifyPassword(plain: string, hash: string): Promise<boolean> {
-  return bcrypt.compare(plain, hash)
+export async function verifyPassword(plain: string, hash: string): Promise<boolean> {
+  if (hash.startsWith(SCRYPT_PREFIX)) {
+    const parts = hash.slice(SCRYPT_PREFIX.length).split('$')
+    if (parts.length !== 5) return false
+    const [nRaw, rRaw, pRaw, saltB64, keyB64] = parts
+    const n = Number(nRaw)
+    const r = Number(rRaw)
+    const p = Number(pRaw)
+    // Границы защищают от подсунутого хэша с N=2^30, который занял бы память процесса.
+    if (!Number.isInteger(n) || n < 1024 || n > 1_048_576) return false
+    if (!Number.isInteger(r) || r < 1 || r > 32) return false
+    if (!Number.isInteger(p) || p < 1 || p > 16) return false
+    const salt = Buffer.from(saltB64, 'base64')
+    const expected = Buffer.from(keyB64, 'base64')
+    if (salt.length < 8 || expected.length < 16) return false
+    const key = await scryptKey(plain, salt, n, r, p, expected.length)
+    return key.length === expected.length && timingSafeEqual(key, expected)
+  }
+  // Хэши, выпущенные до перехода на scrypt. compare не бросает на мусоре — вернёт false.
+  try {
+    return await bcrypt.compare(plain, hash)
+  } catch {
+    return false
+  }
 }
 
 export interface TokenPayload {

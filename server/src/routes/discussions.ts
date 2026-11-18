@@ -15,6 +15,12 @@ import { discussionPage, InvalidDiscussionPageQuery } from '../lib/discussionPag
 // Поля вложения поста — общий select, чтобы не дублировать
 const POST_ATTACH = { attachmentUrl: true, attachmentName: true, attachmentType: true, attachmentSize: true }
 
+// Потолок текста поста: как сообщение в личке, но с запасом для длинных разборов.
+// Заодно ограничивает работу парсера упоминаний и размер пушей.
+const MAX_POST_LENGTH = 20_000
+// Один пост не должен рассылать неограниченное число персональных пушей.
+const MAX_MENTIONS_PER_POST = 50
+
 
 // Доступ к форуму сервера: членство в сервере или роль администратора + проверка онбординга.
 // На уровне модуля (не внутри discussionsRoutes) — переиспользуется из search.ts для той же
@@ -213,7 +219,7 @@ export async function discussionsRoutes(app: FastifyInstance) {
   })
 
   // Добавить пост (ответ). parentId — ответ на конкретный пост
-  app.post('/discussions/:id/posts', async (request, reply) => {
+  app.post('/discussions/:id/posts', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (request, reply) => {
     const user = await requireActiveUser(request, reply)
     if (!user) return
     const { id } = request.params as { id: string }
@@ -221,6 +227,9 @@ export async function discussionsRoutes(app: FastifyInstance) {
     const content = (body.content || '').trim()
     const attachment = sanitizeAttachment(body.attachment, user.userId)
     if (!content && !attachment) return reply.code(400).send({ error: 'Пустой пост' })
+    // Пост — такая же пользовательская запись, как сообщение в личке, но раньше
+    // ограничивался только bodyLimit Fastify (1 МиБ). Держим разумный потолок.
+    if (content.length > MAX_POST_LENGTH) return reply.code(400).send({ error: 'Пост слишком длинный' })
 
     const disc = await prisma.discussion.findUnique({ where: { id }, select: { serverId: true, title: true } })
     if (!disc) return reply.code(404).send({ error: 'Не найдено' })
@@ -259,11 +268,16 @@ export async function discussionsRoutes(app: FastifyInstance) {
       authorId: user.userId
     })
 
-    // Упоминания: парсим <@userId> и шлём персональное уведомление каждому
+    // Упоминания: парсим <@userId> и шлём персональное уведомление каждому.
+    // Список ограничен: иначе один пост с сотней упоминаний превращается в
+    // усилитель пушей и запросов к базе.
     const mentionRe = /<@([a-zA-Z0-9_-]+)>/g
     const mentionedIds = new Set<string>()
     let mentionMatch: RegExpExecArray | null
-    while ((mentionMatch = mentionRe.exec(content)) !== null) mentionedIds.add(mentionMatch[1])
+    while ((mentionMatch = mentionRe.exec(content)) !== null) {
+      if (mentionedIds.size >= MAX_MENTIONS_PER_POST) break
+      mentionedIds.add(mentionMatch[1])
+    }
     if (mentionedIds.size > 0) {
       const validMembers = await prisma.membership.findMany({
         where: { serverId: disc.serverId, userId: { in: [...mentionedIds] } },
@@ -362,11 +376,12 @@ export async function discussionsRoutes(app: FastifyInstance) {
   // Реакции и дочерние ответы уходят каскадом (onDelete: Cascade в схеме на parent и reactions).
   // Правка своего поста. Модератор может пост УДАЛИТЬ, но не переписать: чужие слова
   // за подписью автора менять нельзя никому, поэтому здесь только сам автор.
-  app.patch('/posts/:id', async (request, reply) => {
+  app.patch('/posts/:id', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (request, reply) => {
     const user = await requireActiveUser(request, reply)
     if (!user) return
     const { id } = request.params as { id: string }
     const content = ((request.body as { content?: string })?.content || '').trim()
+    if (content.length > MAX_POST_LENGTH) return reply.code(400).send({ error: 'Пост слишком длинный' })
 
     const post = await prisma.post.findUnique({
       where: { id },

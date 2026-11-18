@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { FastifyInstance } from 'fastify'
-import { authHeader, closeApp, makeApp, registerUser, type TestUser } from './helpers'
+import { authHeader, closeApp, makeApp, prisma, registerUser, type TestUser } from './helpers'
 
 describe('приглашения в сообщество', () => {
   let app: FastifyInstance
@@ -38,15 +38,16 @@ describe('приглашения в сообщество', () => {
   })
 
   it('истёкшее приглашение отклоняется', async () => {
-    // expiresIn — секунды от текущего момента; отрицательное значение даёт "истекло в прошлом"
-    // без прямого похода в Prisma — так же, как реальный клиент создаёт длинную/короткую ссылку.
     const inviteRes = await app.inject({
       method: 'POST',
       url: `/servers/${serverId}/invites`,
       headers: authHeader(owner),
-      payload: { expiresIn: -10 }
+      payload: { expiresIn: 60 }
     })
     const { code } = inviteRes.json() as { code: string }
+    // Сдвигаем срок в прошлое напрямую: отрицательный expiresIn теперь отклоняется
+    // валидацией, а не создаёт «уже истёкшее» приглашение.
+    await prisma.invite.update({ where: { code }, data: { expiresAt: new Date(Date.now() - 10_000) } })
 
     const joinRes = await app.inject({
       method: 'POST',
@@ -54,6 +55,19 @@ describe('приглашения в сообщество', () => {
       headers: authHeader(userA)
     })
     expect(joinRes.statusCode).toBe(403)
+  })
+
+  it('отклоняет отрицательные и дробные параметры приглашения', async () => {
+    for (const payload of [{ expiresIn: -10 }, { maxUses: -5 }, { maxUses: 1.5 }]) {
+      const res = await app.inject({
+        method: 'POST',
+        url: `/servers/${serverId}/invites`,
+        headers: authHeader(owner),
+        payload
+      })
+      expect(res.statusCode).toBe(400)
+    }
+    expect(await prisma.invite.count({ where: { serverId, maxUses: { lt: 0 } } })).toBe(0)
   })
 
   it('приглашение с maxUses:1 пропускает первого и отклоняет второго', async () => {

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { isAdmin } from './auth'
+import bcrypt from 'bcryptjs'
+import { hashPassword, isAdmin, passwordNeedsRehash, verifyPassword } from './auth'
 
 const originalAdminUsers = process.env.ADMIN_USERS
 
@@ -13,5 +14,30 @@ describe('global administrator role', () => {
     process.env.ADMIN_USERS = 'legacy-admin'
     expect(isAdmin({ isGlobalAdmin: false })).toBe(false)
     expect(isAdmin({ isGlobalAdmin: true })).toBe(true)
+  })
+})
+
+describe('password hashing', () => {
+  it('hashes with scrypt and verifies the password', async () => {
+    const hash = await hashPassword('correct horse battery staple')
+    expect(hash.startsWith('scrypt$')).toBe(true)
+    expect(passwordNeedsRehash(hash)).toBe(false)
+    await expect(verifyPassword('correct horse battery staple', hash)).resolves.toBe(true)
+    await expect(verifyPassword('wrong password', hash)).resolves.toBe(false)
+  })
+
+  // Старые аккаунты не должны потерять вход после перехода: bcrypt-хэши проверяются
+  // тем же verifyPassword и помечаются к пересчёту при следующем входе.
+  it('still verifies legacy bcrypt hashes and marks them for rehash', async () => {
+    const legacy = await bcrypt.hash('old-password', 4)
+    expect(passwordNeedsRehash(legacy)).toBe(true)
+    await expect(verifyPassword('old-password', legacy)).resolves.toBe(true)
+    await expect(verifyPassword('other-password', legacy)).resolves.toBe(false)
+  })
+
+  it('rejects a tampered or oversized scrypt header instead of hanging', async () => {
+    await expect(verifyPassword('x', 'scrypt$1073741824$8$1$c2FsdA==$a2V5')).resolves.toBe(false)
+    await expect(verifyPassword('x', 'scrypt$16384$8$1$bad')).resolves.toBe(false)
+    await expect(verifyPassword('x', 'not-a-hash')).resolves.toBe(false)
   })
 })

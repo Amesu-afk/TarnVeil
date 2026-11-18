@@ -13,20 +13,29 @@ class InviteExhaustedError extends Error {}
 
 export async function inviteRoutes(app: FastifyInstance) {
   // Создать приглашение в сервер (только участник) — возвращает короткий код
-  app.post('/servers/:serverId/invites', async (request, reply) => {
+  app.post('/servers/:serverId/invites', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
     const user = await requireActiveUser(request, reply)
     if (!user) return
 
     const { serverId } = request.params as { serverId: string }
     const { maxUses, expiresIn } = (request.body ?? {}) as { maxUses?: number, expiresIn?: number }
+    // Отрицательные/дробные значения раньше проходили в Prisma: maxUses: -5
+    // превращался в 0 («бессрочный»), expiresIn: -1 — в уже протухший инвайт.
+    const uses = maxUses === undefined ? 0 : maxUses
+    if (!Number.isInteger(uses) || uses < 0 || uses > 10_000)
+      return reply.code(400).send({ error: 'Некорректное число использований' })
+    const expires = expiresIn === undefined ? 0 : expiresIn
+    if (!Number.isInteger(expires) || expires < 0 || expires > 365 * 24 * 60 * 60)
+      return reply.code(400).send({ error: 'Некорректный срок действия' })
+
     const member = await prisma.membership.findUnique({
       where: { userId_serverId: { userId: user.userId, serverId } }
     })
     if (!member && !isAdmin(user)) return reply.code(403).send({ error: 'Ты не участник этого сервера' })
 
     const code = randomBytes(6).toString('base64url').slice(0, 8)
-    const expiresAt = expiresIn ? new Date(Date.now() + expiresIn * 1000) : null
-    await prisma.invite.create({ data: { code, serverId, createdBy: user.userId, maxUses: maxUses || 0, expiresAt } })
+    const expiresAt = expires ? new Date(Date.now() + expires * 1000) : null
+    await prisma.invite.create({ data: { code, serverId, createdBy: user.userId, maxUses: uses, expiresAt } })
     return reply.code(201).send({ code })
   })
 

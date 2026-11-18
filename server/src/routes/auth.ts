@@ -4,6 +4,7 @@ import { prisma } from '../lib/prisma'
 import {
   hashPassword,
   verifyPassword,
+  passwordNeedsRehash,
   signToken,
   isAdmin,
   usernameError,
@@ -321,6 +322,17 @@ export async function authRoutes(app: FastifyInstance) {
     }
     // Забаненному вход закрыт (с причиной/сроком)
     if (banActive(user)) return reply.code(403).send({ error: banMessage(user), code: 'banned' })
+
+    // Старый bcrypt-хэш заменяем на scrypt после успешного входа: scrypt считается
+    // в threadpool и не держит основной поток. Обновление с CAS по прежнему хэшу,
+    // чтобы параллельная смена пароля не была затёрта старым значением.
+    if (passwordNeedsRehash(user.passwordHash)) {
+      const upgraded = await hashPassword(password)
+      void prisma.user.updateMany({
+        where: { id: user.id, passwordHash: user.passwordHash },
+        data: { passwordHash: upgraded }
+      }).catch(() => {})
+    }
 
     const sid = await createSession(request, user.id)
     // Не ждём: оповещение о входе не должно задерживать сам вход (внутри свой try/catch).

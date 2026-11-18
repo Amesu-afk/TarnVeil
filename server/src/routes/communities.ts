@@ -129,7 +129,7 @@ export async function communityRoutes(app: FastifyInstance) {
   })
 
   // Создать сообщество с текстовым каналом «Общий чат» и членством владельца.
-  app.post('/servers', async (request, reply) => {
+  app.post('/servers', { config: { rateLimit: { max: 5, timeWindow: '10 minutes' } } }, async (request, reply) => {
     const user = await requireActiveUser(request, reply)
     if (!user) return
 
@@ -139,7 +139,7 @@ export async function communityRoutes(app: FastifyInstance) {
 
     const server = await prisma.server.create({
       data: {
-        name: trimmed,
+        name: trimmed.slice(0, 80),
         ownerId: user.userId,
         discussions: { create: [{ title: 'Общий чат', authorId: user.userId }] },
         memberships: { create: [{ userId: user.userId }] }
@@ -216,9 +216,13 @@ export async function communityRoutes(app: FastifyInstance) {
     const updateData: Prisma.ServerUpdateInput = {}
     if (typeof name === 'string') {
       const trimmed = name.trim()
-      if (trimmed.length >= 2) updateData.name = trimmed
+      if (trimmed.length >= 2) updateData.name = trimmed.slice(0, 80)
     }
-    if (description !== undefined) updateData.description = description
+    if (description !== undefined) {
+      if (description !== null && (typeof description !== 'string' || description.length > 1000))
+        return reply.code(400).send({ error: 'Описание слишком длинное' })
+      updateData.description = description
+    }
     // Картинки: null — убрать; неизменённое значение — оставить; новый url — только
     // с подписью загрузки (?u= из ответа /upload), чужой файл поставить нельзя.
     if (avatarUrl !== undefined) {
@@ -243,7 +247,11 @@ export async function communityRoutes(app: FastifyInstance) {
     // В схеме rules — String с умолчанием "", а не String?. «Убрать правила» приходит
     // как null, и без приведения к пустой строке Prisma падала бы уже в рантайме:
     // под `any` эта несостыковка не была видна вообще.
-    if (rules !== undefined) updateData.rules = rules ?? ''
+    if (rules !== undefined) {
+      if (rules !== null && (typeof rules !== 'string' || rules.length > 20_000))
+        return reply.code(400).send({ error: 'Правила слишком длинные' })
+      updateData.rules = rules ?? ''
+    }
 
     if (Object.keys(updateData).length > 0) {
       const updated = await prisma.server.update({
