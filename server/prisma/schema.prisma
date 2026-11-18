@@ -307,6 +307,8 @@ model Message {
 
   // История канала и подсчёт непрочитанного: фильтр по channelId + порядок/диапазон по createdAt
   @@index([channelId, createdAt])
+  // Удаление аккаунта и админ-удаление идут через deleteMany по authorId.
+  @@index([authorId])
   @@index([attachmentUrl])
 }
 

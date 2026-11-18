@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify'
-import type { Prisma } from '@prisma/client'
+import { Prisma } from '@prisma/client'
 import { prisma } from '../lib/prisma'
 import { emitToUser } from '../lib/realtime'
 import { requireActiveUser } from '../lib/requireActiveUser'
@@ -47,30 +47,37 @@ export async function groupDmRoutes(app: FastifyInstance) {
       }
     })
 
-    const groups = await Promise.all(
-      memberships.map(async (membership) => {
-        const group = membership.group
-        const last = group.messages[0] ?? null
-        const unreadCount = await prisma.groupDmMessage.count({
-          where: {
-            groupId: group.id,
-            senderId: blockedIds.length > 0 ? { not: user.userId, notIn: blockedIds } : { not: user.userId },
-            createdAt: { gt: membership.lastReadAt }
-          }
-        })
-        return {
-          id: group.id,
-          name: group.name,
-          avatarUrl: group.avatarUrl,
-          ownerId: group.ownerId,
-          createdAt: group.createdAt,
-          updatedAt: group.updatedAt,
-          members: group.members.map((member) => member.user),
-          unreadCount,
-          lastMessage: last ? groupDmMessageOutput(last, user.userId) : null
-        }
-      })
-    )
+    // Один агрегирующий запрос вместо COUNT на каждую группу: раньше открытие
+    // сайдбара делало N+1 запросов (по одному на каждый групповой чат).
+    const blockedFilter = blockedIds.length > 0
+      ? Prisma.sql`AND m."senderId" NOT IN (${Prisma.join(blockedIds)})`
+      : Prisma.empty
+    const unreadRows = await prisma.$queryRaw<{ groupId: string; count: bigint }[]>`
+      SELECT m."groupId" AS "groupId", count(*) AS count
+      FROM "GroupDmMessage" m
+      JOIN "GroupDmMember" me ON me."groupId" = m."groupId" AND me."userId" = ${user.userId}
+      WHERE m."createdAt" > me."lastReadAt"
+        AND m."senderId" <> ${user.userId}
+        ${blockedFilter}
+      GROUP BY m."groupId"
+    `
+    const unreadByGroup = new Map(unreadRows.map((row) => [row.groupId, Number(row.count)]))
+
+    const groups = memberships.map((membership) => {
+      const group = membership.group
+      const last = group.messages[0] ?? null
+      return {
+        id: group.id,
+        name: group.name,
+        avatarUrl: group.avatarUrl,
+        ownerId: group.ownerId,
+        createdAt: group.createdAt,
+        updatedAt: group.updatedAt,
+        members: group.members.map((member) => member.user),
+        unreadCount: unreadByGroup.get(group.id) ?? 0,
+        lastMessage: last ? groupDmMessageOutput(last, user.userId) : null
+      }
+    })
     groups.sort((a, b) => +new Date(b.updatedAt) - +new Date(a.updatedAt))
     return reply.send({ groups })
   })
