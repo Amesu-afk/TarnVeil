@@ -13,6 +13,45 @@ import { canAccessDiscussion } from '../routes/discussions'
 // несколько ссылок, доступ достаточен хотя бы по одной.
 const REF_LIMIT = 20
 
+// Разрешение на файл запрашивается на КАЖДУЮ картинку в чате, а внутри — до восьми
+// запросов к БД. Кэш на короткий срок убирает эту лавину: положительный ответ живёт
+// минуту, отрицательный — десять секунд (чтобы только что добавленный участник не
+// ждал минуту). Смена сессии/бан меняют ключ токена, поэтому доступ отзывается сразу.
+const ACL_TTL_MS = 60_000
+const ACL_DENY_TTL_MS = 10_000
+const ACL_MAX_ENTRIES = 10_000
+const aclCache = new Map<string, { allow: boolean; expiresAt: number }>()
+const aclInflight = new Map<string, Promise<boolean>>()
+
+function remember<T extends { expiresAt: number }>(map: Map<string, T>, key: string, value: T, max: number): void {
+  map.delete(key)
+  map.set(key, value)
+  if (map.size > max) map.delete(map.keys().next().value as string)
+}
+
+async function canViewUploadCached(user: { id: string; isGlobalAdmin: boolean }, filename: string): Promise<boolean> {
+  const key = `${user.id}:${filename}`
+  const hit = aclCache.get(key)
+  if (hit && hit.expiresAt > Date.now()) return hit.allow
+  const inflight = aclInflight.get(key)
+  if (inflight) return inflight
+  const pending = resolveUploadAccess(user, filename)
+    .then(({ allow, cacheable }) => {
+      // Отрицательный ответ тоже кэшируем: он опирается на реальные ссылки в БД.
+      // «Виден всем, пока не прикреплён» — не кэшируем вовсе.
+      if (cacheable || !allow) {
+        remember(aclCache, key, {
+          allow,
+          expiresAt: Date.now() + (allow ? ACL_TTL_MS : ACL_DENY_TTL_MS)
+        }, ACL_MAX_ENTRIES)
+      }
+      return allow
+    })
+    .finally(() => { aclInflight.delete(key) })
+  aclInflight.set(key, pending)
+  return pending
+}
+
 // Может ли пользователь смотреть файл. Правила по типу ссылки на файл в БД:
 //  - вложение лички        → только отправитель и получатель
 //  - вложение группового ЛС → только участники группы
@@ -21,7 +60,17 @@ const REF_LIMIT = 20
 //  - аватарки/баннеры и ещё не прикреплённые файлы (только что загруженные,
 //    сироты до фоновой уборки) → любой вошедший
 export async function canViewUpload(user: { id: string; isGlobalAdmin: boolean }, filename: string): Promise<boolean> {
-  if (isAdmin(user)) return true
+  return (await resolveUploadAccess(user, filename)).allow
+}
+
+// cacheable=false — ответ «пока ни к чему не прикреплён, значит виден всем».
+// Он меняется в ту же секунду, как файл прикрепляют к личке, поэтому кэшировать
+// его нельзя: иначе посторонний ещё минуту видел бы чужое вложение.
+async function resolveUploadAccess(
+  user: { id: string; isGlobalAdmin: boolean },
+  filename: string
+): Promise<{ allow: boolean; cacheable: boolean }> {
+  if (isAdmin(user)) return { allow: true, cacheable: true }
   const url = `/uploads/${filename}`
   let referenced = false
 
@@ -32,7 +81,7 @@ export async function canViewUpload(user: { id: string; isGlobalAdmin: boolean }
   })
   if (dms.length > 0) {
     referenced = true
-    if (dms.some((m) => m.senderId === user.id || m.recipientId === user.id)) return true
+    if (dms.some((m) => m.senderId === user.id || m.recipientId === user.id)) return { allow: true, cacheable: true }
   }
 
   const groupMessages = await prisma.groupDmMessage.findMany({
@@ -46,7 +95,7 @@ export async function canViewUpload(user: { id: string; isGlobalAdmin: boolean }
       where: { userId: user.id, groupId: { in: groupMessages.map((m) => m.groupId) } },
       select: { id: true }
     })
-    if (member) return true
+    if (member) return { allow: true, cacheable: true }
   }
 
   const channelMessages = await prisma.message.findMany({
@@ -60,7 +109,7 @@ export async function canViewUpload(user: { id: string; isGlobalAdmin: boolean }
       where: { userId: user.id, serverId: { in: channelMessages.map((m) => m.channel.serverId) } },
       select: { id: true }
     })
-    if (membership) return true
+    if (membership) return { allow: true, cacheable: true }
   }
 
   const posts = await prisma.post.findMany({
@@ -71,7 +120,7 @@ export async function canViewUpload(user: { id: string; isGlobalAdmin: boolean }
   if (posts.length > 0) {
     referenced = true
     for (const serverId of new Set(posts.map((p) => p.discussion.serverId))) {
-      if (await canAccessDiscussion(user.id, serverId, false)) return true
+      if (await canAccessDiscussion(user.id, serverId, false)) return { allow: true, cacheable: true }
     }
   }
 
@@ -85,11 +134,11 @@ export async function canViewUpload(user: { id: string; isGlobalAdmin: boolean }
     prisma.server.findFirst({ where: { OR: [{ avatarUrl: url }, { bannerUrl: url }] }, select: { id: true } }),
     prisma.groupDm.findFirst({ where: { avatarUrl: url }, select: { id: true } })
   ])
-  if (userAvatar || serverArt || groupAvatar) return true
+  if (userAvatar || serverArt || groupAvatar) return { allow: true, cacheable: true }
 
   // Ни одной ссылки в БД: свежезагруженный (ещё не прикреплённый) файл или сирота
   // до фоновой уборки. Имена случайные и никому, кроме загрузившего, не известны.
-  return !referenced
+  return { allow: !referenced, cacheable: false }
 }
 
 // onRequest-хук для статики /uploads/: проверяет медиа-токен (?t=), актуальность
@@ -132,7 +181,7 @@ export async function uploadsGuard(request: FastifyRequest, reply: FastifyReply)
     return
   }
 
-  if (!(await canViewUpload(user, filename))) {
+  if (!(await canViewUploadCached(user, filename))) {
     reply.code(403).send({ error: 'Нет доступа к файлу' })
   }
 }

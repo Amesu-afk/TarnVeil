@@ -47,6 +47,37 @@ function presenceUser(entry: OnlineEntry): PresenceUser {
   }
 }
 
+// Полный список онлайна нужен только новому сокету и изредка — старым клиентам,
+// которые ещё не умеют presence_delta. Всем остальным шлём дельту: при 10k онлайн
+// полный массив на каждый connect/disconnect — это O(онлайн × сокеты) трафика.
+type PresenceDelta = {
+  added?: Array<{ id: string } & PresenceUser>
+  removed?: string[]
+  updated?: Array<{ id: string } & PresenceUser>
+}
+
+let snapshotTimer: NodeJS.Timeout | null = null
+let lastSnapshotAt = 0
+const SNAPSHOT_MIN_INTERVAL_MS = 30_000
+
+function scheduleSnapshot(io: Server) {
+  if (snapshotTimer) return
+  const wait = Math.max(0, SNAPSHOT_MIN_INTERVAL_MS - (Date.now() - lastSnapshotAt))
+  snapshotTimer = setTimeout(() => {
+    snapshotTimer = null
+    lastSnapshotAt = Date.now()
+    io.emit('presence', presenceList())
+  }, wait)
+  snapshotTimer.unref()
+}
+
+function emitPresenceDelta(io: Server, delta: PresenceDelta) {
+  io.emit('presence_delta', delta)
+  // Совместимость со старыми сборками: они знают только полный presence,
+  // поэтому он всё равно уходит, но не чаще раза в 30 секунд.
+  scheduleSnapshot(io)
+}
+
 export function presenceList() {
   const result = new Map<string, PresenceUser>()
   for (const [id, entry] of online) {
@@ -91,7 +122,7 @@ function schedulePresenceOffline(io: Server, userId: string, user: PresenceUser)
     // Отдельное событие сохраняет обратную совместимость: старые клиенты продолжат
     // читать массив presence, новые сразу получат точное серверное время выхода.
     io.emit('presence_last_seen', { id: userId, lastSeenAt: lastSeenAt.toISOString() })
-    io.emit('presence', presenceList())
+    emitPresenceDelta(io, { removed: [userId] })
   }, PRESENCE_OFFLINE_GRACE_MS)
   timer.unref()
   presenceOfflineTimers.set(userId, { timer, user })
@@ -124,6 +155,7 @@ export function enterPresence({ io, socket, user, displayName }: SocketContext) 
   // Новое активное устройство отменяет отложенный переход в офлайн.
   cancelPresenceOffline(user.userId)
   const entry = online.get(user.userId)
+  const wasOnline = !!entry
   if (entry) entry.count++
   else
     online.set(user.userId, {
@@ -138,7 +170,12 @@ export function enterPresence({ io, socket, user, displayName }: SocketContext) 
   // Даже если процесс аварийно перезапустится и disconnect не успеет записаться,
   // в БД останется хотя бы время последнего успешного активного подключения.
   touchLastSeen(user.userId)
-  io.emit('presence', presenceList())
+  // Новому сокету сразу нужен полный список, остальным — только факт появления.
+  socket.emit('presence', presenceList())
+  if (!wasOnline) {
+    const current = online.get(user.userId)
+    if (current) emitPresenceDelta(io, { added: [{ id: user.userId, ...presenceUser(current) }] })
+  }
 }
 
 export function leavePresence({ io, socket, user }: SocketContext) {
@@ -156,7 +193,9 @@ export function leavePresence({ io, socket, user }: SocketContext) {
   if (wasPresent && !isConnected(user.userId) && userForPresence) {
     schedulePresenceOffline(io, user.userId, userForPresence)
   }
-  io.emit('presence', presenceList())
+  // Пока идёт grace-период, пользователь продолжает числиться онлайн — дельту
+  // removed отправит таймер. Полный снимок нужен только старым клиентам.
+  scheduleSnapshot(io)
 }
 
 // onResume вызывается, когда приложение вернулось из фона: звонки досылают туда
@@ -191,7 +230,8 @@ export function registerPresenceHandlers(ctx: SocketContext, { onResume }: { onR
       socket.data.statusText = status
       const e = online.get(user.userId)
       if (e) e.statusText = status
-      io.emit('presence', presenceList())
+      const current = online.get(user.userId)
+      if (current) emitPresenceDelta(io, { updated: [{ id: user.userId, ...presenceUser(current) }] })
       ack?.({ ok: true, statusText: status })
     } catch {
       ack?.({ ok: false, error: 'Не удалось сохранить статус' })

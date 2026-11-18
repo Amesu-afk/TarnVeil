@@ -11,7 +11,7 @@ import { api } from '../../lib/net/api'
 import { formatEventWhen, plural } from '../../lib/format'
 import { useAppCtx } from '../../app/AppContext'
 import { useAppData, type Community } from '../../app/AppData'
-import { useVoiceCtx } from '../../app/VoiceProvider'
+import { useVoiceCtx, useVoiceLive } from '../../app/VoiceProvider'
 import type { CallParticipant, CallVideo } from '../../hooks/useVoice'
 import CmSection from './CmSection'
 import SpatialRoom from './SpatialRoom'
@@ -218,6 +218,7 @@ export default function Voice() {
   const { token, user } = useAppCtx()
   const data = useAppData()
   const voice = useVoiceCtx()
+  const live = useVoiceLive()
   const { openUserProfile } = useUserProfile()
   const isOwner = community.ownerId === user.id
   const myRole = community.members.find((m) => m.id === user.id)?.role
@@ -571,7 +572,7 @@ export default function Voice() {
                             name: participant.name || (profile ? data.nameOf(profile) : participant.username) || 'Участник',
                             profile,
                             isOwner: profile?.id === community.ownerId,
-                            speaking: voice.speaking.has(participant.username),
+                            speaking: live.speaking.has(participant.username),
                             micMuted: participant.isLocal ? voice.muted || !!voice.micError : participant.micMuted,
                             mutedLocally: !participant.isLocal && voice.mutedUsers.has(participant.username),
                             screen: sharedScreens.find((video) => video.identity === participant.username || video.identity === participant.identity),

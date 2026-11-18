@@ -5,12 +5,14 @@ import { Icon } from '../components/ui/Icon'
 import { cx } from '../lib/ui'
 import { useAppData } from '../app/AppData'
 import { useVoiceCtx } from '../app/VoiceProvider'
+import { useCallDuration } from '../hooks/useCallDuration'
 import { formatDuration } from '../lib/format'
 
 
 // Плавающая плашка звонка (как голос-бар, но для звонка другу/группе) + заметка о звонке.
 export default function CallBar() {
   const v = useVoiceCtx()
+  const seconds = useCallDuration(v.callStartedAt)
   const { nameOf, friends } = useAppData()
   const [addOpen, setAddOpen] = useState(false)
 
@@ -32,7 +34,7 @@ export default function CallBar() {
 
   const isGroup = v.participants.length > 2
   const title = isGroup ? `Групповой звонок · ${v.participants.length}` : nameOf(v.callPeer)
-  const status = v.callStatus === 'outgoing' ? 'Звоним…' : v.callStatus === 'waiting' ? 'Ожидаем участников…' : formatDuration(v.callSeconds)
+  const status = v.callStatus === 'outgoing' ? 'Звоним…' : v.callStatus === 'waiting' ? 'Ожидаем участников…' : formatDuration(seconds)
   const inCall = new Set(v.participants.map((p) => p.username))
   const addable = friends.filter((f) => !inCall.has(f.username))
 

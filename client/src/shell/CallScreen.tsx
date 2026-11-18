@@ -9,7 +9,8 @@ import { formatDuration } from '../lib/format'
 import ConversationPreview from '../components/chat/ConversationPreview'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData, type PersonUser, useLastSeenLabel } from '../app/AppData'
-import { useVoiceCtx } from '../app/VoiceProvider'
+import { useVoiceCtx, useVoiceLive } from '../app/VoiceProvider'
+import { useCallDuration } from '../hooks/useCallDuration'
 import { isMobileAudioPath } from '../lib/platform/mobileAudio'
 import { useIsMobile, useMediaQuery } from '../hooks/useIsMobile'
 import { maxUserVolume } from '../lib/audio/audioTuning'
@@ -213,6 +214,8 @@ const GRID_FOCUS = '__grid__'
 
 export default function CallScreen() {
   const v = useVoiceCtx()
+  const live = useVoiceLive()
+  const callSeconds = useCallDuration(v.callStartedAt)
   const { user } = useAppCtx()
   const data = useAppData()
   const lastSeenLabel = useLastSeenLabel()
@@ -298,9 +301,9 @@ export default function CallScreen() {
   // когда все замолчали. Считаем по username — ключи плиток совпадают с identity.
   useEffect(() => {
     // Свой голос не считаем: плашка показывает собеседника, а не превью себя.
-    const speaker = v.participants.find((p) => !p.isLocal && p.username && v.speaking.has(p.username))
+    const speaker = v.participants.find((p) => !p.isLocal && p.username && live.speaking.has(p.username))
     if (speaker) setLastSpeakerKey(speaker.identity)
-  }, [v.speaking, v.participants])
+  }, [live.speaking, v.participants])
 
   if (!v.callPeer || !v.callExpanded) return null
   const peer = v.callPeer
@@ -308,7 +311,7 @@ export default function CallScreen() {
   const accepted = v.callStatus === 'active' || waiting
   const active = accepted && v.isConnected
   const callStatusLabel = active ? (waiting ? 'Ожидаем участников…' : 'Созвон идёт') : accepted
-    ? (v.quality === 'lost' ? 'Переподключаемся…' : 'Подключаемся…')
+    ? (live.quality === 'lost' ? 'Переподключаемся…' : 'Подключаемся…')
     : 'Звоним…'
   // Групповой звонок: шапка, подпись и возврат ведут в ГРУППУ, а не к позвонившему.
   // Чат внутри звонка при этом недоступен — он пишет в личку, а здесь личка не та.
@@ -317,7 +320,7 @@ export default function CallScreen() {
   const headAvatar = callGroup ? callGroup.avatarUrl ?? null : peer.avatarUrl
   const backPath = callGroup ? `/messages/group/${callGroup.id}` : `/messages/${peer.id}`
 
-  const quality = v.isConnected || v.quality === 'lost' ? v.quality : null
+  const quality = v.isConnected || live.quality === 'lost' ? live.quality : null
   const q = qualityInfo(quality)
   const goodLink = q.cls === 'good' ? 'Связь хорошая' : q.cls === 'bad'
     ? (quality === 'lost' ? 'Связь потеряна' : 'Связь слабая')
@@ -450,7 +453,7 @@ export default function CallScreen() {
   // запасным вариантом, когда в звонке больше никого.
   const speakerCandidates = strippedTiles.filter((t) => !t.isLocal)
   const speakerTile =
-    speakerCandidates.find((t) => t.username && v.speaking.has(t.username)) ??
+    speakerCandidates.find((t) => t.username && live.speaking.has(t.username)) ??
     speakerCandidates.find((t) => t.key === lastSpeakerKey) ??
     speakerCandidates[0] ??
     strippedTiles[0] ??
@@ -547,7 +550,7 @@ export default function CallScreen() {
           // Тап отмечает участника выбранным всегда — даже когда разворачивать нечего
           // (камера выключена). Иначе нажатие выглядит сломанным: ничего не происходит.
           focusKey === t.key && 'selected',
-          t.username && v.speaking.has(t.username) && 'speaking'
+          t.username && live.speaking.has(t.username) && 'speaking'
         )}
         onClick={() => toggleFocus(t.key, big)}
         onKeyDown={(event) => {
@@ -881,7 +884,7 @@ export default function CallScreen() {
                 <span className="cs-badge">{callLabel}</span>
               </div>
               <span className="cs-mhead-time">
-                {callStatusLabel} {active ? `• ${formatDuration(v.callSeconds)}` : ''}
+                {callStatusLabel} {active ? `• ${formatDuration(callSeconds)}` : ''}
               </span>
             </div>
           </div>
@@ -986,7 +989,7 @@ export default function CallScreen() {
         <Icon name="signal" size={22} className={cx('cs-q-ic', q.cls)} />
         <div className="cs-q-info">
           <div className={cx('cs-q-label', q.cls)}>{active ? q.label : '—'}</div>
-          <div className="cs-q-sub">{v.ping != null ? `Пинг: ${v.ping} мс` : 'Измеряем…'}</div>
+          <div className="cs-q-sub">{live.ping != null ? `Пинг: ${live.ping} мс` : 'Измеряем…'}</div>
         </div>
       </div>
       <div className="cs-tip">
@@ -1032,7 +1035,7 @@ export default function CallScreen() {
               <span className="cs-badge">{callLabel}</span>
             </div>
             <div className="cs-chead-sub">
-              {callStatusLabel} <span className="cs-dotsep">•</span> {active ? formatDuration(v.callSeconds) : ''}
+              {callStatusLabel} <span className="cs-dotsep">•</span> {active ? formatDuration(callSeconds) : ''}
               <Icon name="signal" size={15} className={cx('cs-chead-signal', q.cls)} />
             </div>
           </div>

@@ -6,7 +6,7 @@ import UserAudioMenu, { type UserAudioMenuState } from '../../components/ui/User
 import { useUserProfile } from '../../components/ui/UserProfile'
 import { cx } from '../../lib/ui'
 import { useAppCtx } from '../../app/AppContext'
-import { useVoiceCtx } from '../../app/VoiceProvider'
+import { useVoiceCtx, useVoiceLive } from '../../app/VoiceProvider'
 import { tierOfDistance, HEAR_NEAR, HEAR_FAR, type SpatialPeer, type ProximityTier } from '../../hooks/useSpatial'
 import { DeskArt, SofaArt, SpeakersArt, LibraryArt } from './spatialDecor'
 
@@ -26,6 +26,7 @@ const LANDMARKS: { label: string; x: number; y: number }[] = [
 export default function SpatialRoom() {
   const { user } = useAppCtx()
   const voice = useVoiceCtx()
+  const live = useVoiceLive()
   const { openUserProfile } = useUserProfile()
   const { spatial } = voice
   const floorRef = useRef<HTMLDivElement>(null)
@@ -108,7 +109,7 @@ export default function SpatialRoom() {
 
   function avatarNode(p: SpatialPeer, d: number) {
     const tier = tierOfDistance(d)
-    const speaking = voice.speaking.has(p.username)
+    const speaking = live.speaking.has(p.username)
     const opacity = tier === 'near' ? 1 : tier === 'mid' ? 0.78 : 0.52
     return (
       <div
@@ -209,7 +210,7 @@ export default function SpatialRoom() {
               {ranked.map((r) => avatarNode(r.peer, r.d))}
 
               <div
-                className={cx('sp-actor', 'me', voice.speaking.has(user.username) && 'speaking', voice.muted && 'muted')}
+                className={cx('sp-actor', 'me', live.speaking.has(user.username) && 'speaking', voice.muted && 'muted')}
                 style={{ left: `${spatial.myPos.x * 100}%`, top: `${spatial.myPos.y * 100}%` }}
                 title="Вы"
                 role="button"

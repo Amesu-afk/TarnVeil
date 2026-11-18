@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   useVoice,
   DEFAULT_VOICE_TUNING,
@@ -70,15 +70,12 @@ interface VoiceCtxValue {
   // false — тумблер включён, но узел на этом устройстве не поднялся.
   clickSuppressor: boolean | null
   participants: CallParticipant[]
-  speaking: Set<string>
   // видео / демонстрация экрана / качество
   cameraOn: boolean
   toggleCamera: () => void
   screenOn: boolean
   toggleScreen: () => void
   videos: CallVideo[]
-  ping: number | null
-  quality: VoiceConnectionQuality | null
   isConnected: boolean
   // громкость по собеседнику + локальный мьют («заглушить для меня»)
   volumes: Record<string, number>
@@ -105,7 +102,9 @@ interface VoiceCtxValue {
   callStatus: CallStatus
   incomingCall: IncomingCall | null
   callNote: string
-  callSeconds: number
+  // Момент начала активного разговора (мс). Длительность считает сам UI через
+  // useCallDuration: секундный тик не должен перерисовывать всё дерево голоса.
+  callStartedAt: number | null
   callExpanded: boolean
   // Чат внутри звонка. Живёт здесь, а не в CallScreen: открыть его просят и снаружи —
   // плашка сообщения от собеседника ведёт именно сюда, а не в обычную переписку.
@@ -128,6 +127,23 @@ const Ctx = createContext<VoiceCtxValue | null>(null)
 export function useVoiceCtx(): VoiceCtxValue {
   const v = useContext(Ctx)
   if (!v) throw new Error('useVoiceCtx использован вне <VoiceProvider>')
+  return v
+}
+
+// Высокочастотная часть голосового состояния: «кто говорит», пинг и качество.
+// Живёт отдельно, потому что иначе каждое слово в звонке перерисовывало и открытую
+// переписку, и список диалогов — им эти данные не нужны.
+export interface VoiceLiveValue {
+  speaking: Set<string>
+  ping: number | null
+  quality: VoiceConnectionQuality | null
+}
+
+const LiveCtx = createContext<VoiceLiveValue | null>(null)
+
+export function useVoiceLive(): VoiceLiveValue {
+  const v = useContext(LiveCtx)
+  if (!v) throw new Error('useVoiceLive использован вне <VoiceProvider>')
   return v
 }
 
@@ -272,7 +288,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const joinAttempt = useRef(0)
   const [availableCalls, setAvailableCalls] = useState<AvailableCall[]>([])
   const [joiningCallRoom, setJoiningCallRoom] = useState<string | null>(null)
-  const [callSeconds, setCallSeconds] = useState(0)
+  const [callStartedAt, setCallStartedAt] = useState<number | null>(null)
   const [callExpanded, setCallExpanded] = useState(true)
   const [callChatOpen, setCallChatOpen] = useState(false)
   const [screenShareSettings, setScreenShareSettings] = useState(readScreenShareSettings)
@@ -726,14 +742,14 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     return () => clearTimeout(t)
   }, [callNote])
 
-  // Таймер длительности активного разговора
+  // Начало отсчёта длительности. Тикает только тот компонент, который показывает
+  // время (CallBar/CallScreen), а не весь VoiceProvider.
   useEffect(() => {
     if (callStatus !== 'active' && callStatus !== 'waiting') {
-      setCallSeconds(0)
+      setCallStartedAt(null)
       return
     }
-    const t = setInterval(() => setCallSeconds((s) => s + 1), 1000)
-    return () => clearInterval(t)
+    setCallStartedAt((previous) => previous ?? Date.now())
   }, [callStatus])
 
   // --- звонки: действия ---
@@ -891,7 +907,6 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     noiseSuppressor: v.noiseSuppressor,
     clickSuppressor: v.clickSuppressor,
     participants,
-    speaking: v.speaking,
     cameraOn: v.cameraOn,
     toggleCamera: () => { void v.toggleCamera() },
     screenOn: v.screenOn,
@@ -903,8 +918,6 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       }
     },
     videos: v.videos,
-    ping: v.ping,
-    quality: v.quality,
     isConnected: v.isConnected,
     volumes: v.volumes,
     setUserVolume: v.setUserVolume,
@@ -924,7 +937,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     callStatus,
     incomingCall,
     callNote,
-    callSeconds,
+    callStartedAt,
     callExpanded,
     setCallExpanded,
     callChatOpen,
@@ -941,9 +954,15 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     joinCall,
   }
 
+  const live = useMemo<VoiceLiveValue>(
+    () => ({ speaking: v.speaking, ping: v.ping, quality: v.quality }),
+    [v.speaking, v.ping, v.quality]
+  )
+
   return (
-    <Ctx.Provider value={value}>
-      {children}
+    <LiveCtx.Provider value={live}>
+      <Ctx.Provider value={value}>
+        {children}
       {screenShareRequest && screenShareRequest.roomId === voiceChannelId && v.isConnected && !v.screenOn && (
         <ScreenShareSettingsModal
           initialSettings={screenShareSettings}
@@ -968,6 +987,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         style={{ position: 'absolute', width: 0, height: 0, overflow: 'hidden' }}
         aria-hidden
       />
-    </Ctx.Provider>
+      </Ctx.Provider>
+    </LiveCtx.Provider>
   )
 }

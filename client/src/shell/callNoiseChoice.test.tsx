@@ -38,7 +38,7 @@ const mockVoice = {
   screenOn: false,
   deafened: false,
   micError: false,
-  callSeconds: 120,
+  callStartedAt: Date.now() - 120_000,
   ping: 15,
   volumes: {},
   speaking: new Set<string>(),
@@ -107,6 +107,7 @@ vi.mock('../app/VoiceProvider', async () => {
       const [callChatOpen, setCallChatOpen] = useState(false)
       return { ...mockVoice, callChatOpen, setCallChatOpen }
     },
+    useVoiceLive: () => ({ speaking: mockVoice.speaking, ping: mockVoice.ping, quality: mockVoice.quality }),
   }
 })
 
