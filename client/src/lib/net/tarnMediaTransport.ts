@@ -251,6 +251,43 @@ export const VOICE_BITRATE = 64000
 export const CAMERA_BITRATE = 1_200_000
 export const CAMERA_MAX_FRAMERATE = 30
 
+// Simulcast layer budgets match TARNMEDIA_SIMULCAST_LAYERS defaults on the SFU.
+// A layer switch is only useful if both sides agree on what each RID costs.
+const SIMULCAST_BITRATES = { q: 150_000, h: 400_000, f: CAMERA_BITRATE } as const
+
+interface SimulcastLimit {
+  bitrate: number
+  framerate: number
+}
+
+const CAMERA_SIMULCAST_LIMITS: Record<string, SimulcastLimit> = {
+  q: { bitrate: SIMULCAST_BITRATES.q, framerate: CAMERA_MAX_FRAMERATE },
+  h: { bitrate: SIMULCAST_BITRATES.h, framerate: CAMERA_MAX_FRAMERATE },
+  f: { bitrate: SIMULCAST_BITRATES.f, framerate: CAMERA_MAX_FRAMERATE },
+}
+
+function cameraSimulcastEncodings(): RTCRtpEncodingParameters[] {
+  return [
+    { rid: 'q', scaleResolutionDownBy: 4, maxBitrate: SIMULCAST_BITRATES.q, maxFramerate: CAMERA_MAX_FRAMERATE },
+    { rid: 'h', scaleResolutionDownBy: 2, maxBitrate: SIMULCAST_BITRATES.h, maxFramerate: CAMERA_MAX_FRAMERATE },
+    { rid: 'f', scaleResolutionDownBy: 1, maxBitrate: SIMULCAST_BITRATES.f, maxFramerate: CAMERA_MAX_FRAMERATE },
+  ]
+}
+
+// Screen content keeps two layers: text is already readable on the middle one,
+// and a third encoding would cost the sharer's uplink for very little.
+function screenSimulcastEncodings(maxBitrate: number, frameRate: number): RTCRtpEncodingParameters[] {
+  return [
+    {
+      rid: 'h',
+      scaleResolutionDownBy: 2,
+      maxBitrate: Math.min(SIMULCAST_BITRATES.h, Math.max(1, Math.round(maxBitrate / 2))),
+      maxFramerate: frameRate,
+    },
+    { rid: 'f', scaleResolutionDownBy: 1, maxBitrate, maxFramerate: frameRate },
+  ]
+}
+
 // Просим и обратную сторону: maxaveragebitrate — предел для встречного потока,
 // useinbandfec — восстановление потерянных пакетов (слышно на плохой сети),
 // stereo=0 — голосу вторая дорожка не нужна, зато полоса вся достаётся моно.
@@ -434,6 +471,11 @@ export class TarnMediaTransport {
   // тогда идёт без звука, как раньше, а не падает.
   private screenAudioTransceiver: RTCRtpTransceiver | null = null
   private publishSlotsInitialized = false
+  // New-protocol publisher: the client offers its own media slots with
+  // sendEncodings, and the SFU answers after ICE gathering. publishAnswered
+  // gates downstream offers so the two offers never cross on one transport.
+  private publishMode = false
+  private publishAnswered = false
   private muted = false
   // Restart requests may overlap while DeepFilter/WASM or a device prompt is
   // pending. Every request gets a revision and runs through this queue so an
@@ -580,7 +622,13 @@ export class TarnMediaTransport {
 
     const ws = new WebSocket(this.session.url)
     this.ws = ws
-    ws.onopen = () => this.send('authenticate', { token: this.session.token })
+    ws.onopen = () => this.send('authenticate', {
+      token: this.session.token,
+      // The server ignores these fields when it predates the publish-offer
+      // protocol, and then the legacy offer/answer path below is used.
+      publish: true,
+      simulcast: !this.options.androidAudioPath,
+    })
     ws.onmessage = (event) => {
       this.messageChain = this.messageChain
         .then(() => this.handleSignalMessage(event.data))
@@ -1575,7 +1623,12 @@ export class TarnMediaTransport {
     const message = JSON.parse(raw) as SignalEnvelope
     switch (message.event) {
       case 'authenticated': {
-        const data = message.data as { participantId?: string; protocolVersion?: number }
+        const data = message.data as {
+          participantId?: string
+          protocolVersion?: number
+          publish?: boolean
+          simulcast?: boolean
+        }
         if (!data?.participantId || data.protocolVersion !== 1) throw new Error('TarnMedia вернул несовместимый ответ авторизации')
         this.selfParticipantId = data.participantId
         this.authenticated = true
@@ -1584,6 +1637,11 @@ export class TarnMediaTransport {
         // гейт открывается по уровню микрофона, а дорожка захвачена ещё до
         // создания WebSocket. Так первые слова не пропадают, пока ждём ICE.
         this.ensureMediaTimers()
+        // The server advertises the publish-offer handshake. Older servers do
+        // not, and the first offer from them is handled below as before.
+        if (data.publish === true) {
+          await this.startPublishNegotiation(data.simulcast === true)
+        }
         return
       }
       case 'participants': {
@@ -1623,6 +1681,9 @@ export class TarnMediaTransport {
       case 'offer':
         await this.acceptOffer(message.data as RTCSessionDescriptionInit)
         return
+      case 'publish_answer':
+        await this.acceptPublishAnswer(message.data as RTCSessionDescriptionInit)
+        return
       case 'candidate': {
         const pc = this.pc
         if (!pc) return
@@ -1656,6 +1717,12 @@ export class TarnMediaTransport {
     const pc = this.pc
     if (!pc) throw new Error('PeerConnection TarnMedia не создан')
     if (offer.type !== 'offer' || !offer.sdp) throw new Error('TarnMedia прислал некорректный WebRTC offer')
+    if (this.publishMode && !this.publishAnswered) {
+      // The SFU must not offer downstream media before answering our publish
+      // offer; accepting it here would move the transport out of the state the
+      // pending publish_offer was created in.
+      throw new Error('TarnMedia прислал downstream-offer до завершения публикации')
+    }
     await pc.setRemoteDescription({ ...offer, sdp: preferMicrophonePacketDuration(offer.sdp, this.voicePacketDuration) })
     this.reconcileAssignedTracks()
     await this.initializePublishSlots()
@@ -1670,6 +1737,94 @@ export class TarnMediaTransport {
     await this.applyCameraEncoding()
   }
 
+  // createPublishSlots makes this client the offerer for its own media. The SFU
+  // answers after gathering, and only then sends its downstream offer. This is
+  // the only direction in which Chrome actually emits simulcast: the SFU cannot
+  // add RID layers to a recvonly offer (see docs/sfu-simulcast.md, Spike 0).
+  private async startPublishNegotiation(supportedSimulcast: boolean): Promise<void> {
+    const pc = this.pc
+    if (!pc || this.publishMode || this.publishSlotsInitialized || this.closedByClient) return
+    this.publishMode = true
+    // Android WebView does not reliably encode three layers; a single layer is
+    // still negotiated through this handshake so the server path stays uniform.
+    const simulcast = supportedSimulcast && !this.options.androidAudioPath
+
+    this.microphoneTransceiver = pc.addTransceiver('audio', { direction: 'sendonly' })
+    this.cameraTransceiver = this.addPublishVideoTransceiver('camera', simulcast)
+    this.screenTransceiver = this.addPublishVideoTransceiver('screen', simulcast)
+    this.screenAudioTransceiver = pc.addTransceiver('audio', { direction: 'sendonly' })
+
+    await this.enqueueMicrophoneRestart(async () => {
+      if (this.closedByClient) return
+      await this.microphoneTransceiver?.sender.replaceTrack(this.microphoneTrack)
+    })
+    await this.cameraTransceiver?.sender.replaceTrack(this.cameraTrack)
+    await this.screenTransceiver?.sender.replaceTrack(this.screenTrack)
+    await this.screenAudioTransceiver?.sender.replaceTrack(this.screenAudioTrack)
+    this.publishSlotsInitialized = true
+
+    const offer = await pc.createOffer()
+    await pc.setLocalDescription(offer)
+    const midToSource: Record<string, string> = {}
+    const slots: Array<[RTCRtpTransceiver | null, string]> = [
+      [this.microphoneTransceiver, 'microphone'],
+      [this.cameraTransceiver, 'camera'],
+      [this.screenTransceiver, 'screen'],
+      [this.screenAudioTransceiver, 'screenAudio'],
+    ]
+    for (const [transceiver, source] of slots) {
+      if (transceiver?.mid) midToSource[transceiver.mid] = source
+    }
+    this.send('publish_offer', { sdp: pc.localDescription, midToSource })
+  }
+
+  private addPublishVideoTransceiver(
+    source: TarnMediaVideoSource,
+    simulcast: boolean,
+  ): RTCRtpTransceiver {
+    const pc = this.pc
+    if (!pc) throw new Error('PeerConnection TarnMedia не создан')
+    if (simulcast) {
+      const encodings = source === 'camera'
+        ? cameraSimulcastEncodings()
+        : screenSimulcastEncodings(screenShareMaxBitrate(this.screenSettings), this.screenSettings.frameRate)
+      try {
+        return pc.addTransceiver('video', { direction: 'sendonly', sendEncodings: encodings })
+      } catch {
+        // An environment without sendEncodings still publishes one layer: the
+        // call matters more than the layer choice.
+      }
+    }
+    return pc.addTransceiver('video', { direction: 'sendonly' })
+  }
+
+  private async acceptPublishAnswer(answer: RTCSessionDescriptionInit): Promise<void> {
+    const pc = this.pc
+    if (!pc) throw new Error('PeerConnection TarnMedia не создан')
+    if (answer.type !== 'answer' || !answer.sdp) throw new Error('TarnMedia прислал некорректный publish answer')
+    // The SFU answer is the remote preference for our own encoder: apply the
+    // same voice tuning the legacy answer path applied, to the microphone m-line.
+    let sdp = preferMicrophonePacketDuration(answer.sdp, this.voicePacketDuration)
+    sdp = preferVoiceQuality(sdp)
+    await pc.setRemoteDescription({ ...answer, sdp })
+    this.publishAnswered = true
+    // Keep the slots bidirectional in preference: the SFU may reuse an m-line
+    // for a downlink later, exactly as in the legacy path. The next server
+    // offer then gets a sendrecv answer instead of sendonly.
+    for (const transceiver of [
+      this.microphoneTransceiver,
+      this.cameraTransceiver,
+      this.screenTransceiver,
+      this.screenAudioTransceiver,
+    ]) {
+      if (transceiver) transceiver.direction = 'sendrecv'
+    }
+    await this.applyVoiceBitrate()
+    await this.applyScreenEncoding()
+    await this.applyCameraEncoding()
+    this.sendMediaState()
+  }
+
   private async applyCameraEncoding(): Promise<void> {
     const sender = this.cameraTransceiver?.sender
     if (!sender || !this.cameraTrack) return
@@ -1677,8 +1832,9 @@ export class TarnMediaTransport {
       const params = sender.getParameters()
       if (!params.encodings?.length) params.encodings = [{}]
       for (const encoding of params.encodings) {
-        encoding.maxBitrate = CAMERA_BITRATE
-        encoding.maxFramerate = CAMERA_MAX_FRAMERATE
+        const limit = this.publishMode && encoding.rid ? CAMERA_SIMULCAST_LIMITS[encoding.rid] : undefined
+        encoding.maxBitrate = limit?.bitrate ?? CAMERA_BITRATE
+        encoding.maxFramerate = limit?.framerate ?? CAMERA_MAX_FRAMERATE
       }
       await sender.setParameters(params)
     } catch {
@@ -1692,8 +1848,14 @@ export class TarnMediaTransport {
     try {
       const params = sender.getParameters()
       if (!params.encodings?.length) params.encodings = [{}]
+      const maxBitrate = screenShareMaxBitrate(this.screenSettings)
       for (const encoding of params.encodings) {
-        encoding.maxBitrate = screenShareMaxBitrate(this.screenSettings)
+        // The middle screen layer stays readable in text while costing half the
+        // uplink of the full one.
+        const middle = this.publishMode && encoding.rid === 'h'
+        encoding.maxBitrate = middle
+          ? Math.min(SIMULCAST_BITRATES.h, Math.max(1, Math.round(maxBitrate / 2)))
+          : maxBitrate
         encoding.maxFramerate = this.screenSettings.frameRate
       }
       await sender.setParameters(params)
