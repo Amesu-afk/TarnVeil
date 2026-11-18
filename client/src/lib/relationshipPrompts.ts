@@ -19,8 +19,10 @@ export function removeFriendPrompt(name: string): string {
   return `Удалить ${name} из друзей? Вся переписка будет стёрта безвозвратно — и у вас, и у собеседника.`
 }
 
-export function clearConversationPrompt(name: string): string {
-  return `Удалить всю переписку с ${name}? Она будет стёрта безвозвратно — и у вас, и у собеседника.`
+export function clearConversationPrompt(name: string, secret = false): string {
+  return secret
+    ? `Удалить секретную переписку с ${name}? Она будет стёрта безвозвратно — и у вас, и у собеседника. Обычный чат останется.`
+    : `Удалить обычную переписку с ${name}? Она будет стёрта безвозвратно — и у вас, и у собеседника. Секретный чат останется.`
 }
 
 export function blockUserPrompt(name: string): string {
@@ -34,8 +36,8 @@ export function confirmRemoveFriend(name: string): boolean {
   return window.confirm(removeFriendPrompt(name))
 }
 
-export function confirmClearConversation(name: string): boolean {
-  return window.confirm(clearConversationPrompt(name))
+export function confirmClearConversation(name: string, secret = false): boolean {
+  return window.confirm(clearConversationPrompt(name, secret))
 }
 
 export function confirmBlockUser(name: string): boolean {

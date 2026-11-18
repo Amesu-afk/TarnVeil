@@ -10,9 +10,10 @@ import TopNav from './TopNav'
 
 const unread: {
   dms: Record<string, number>
+  secret: Record<string, number>
   groups: Record<string, number>
   servers: Record<string, number>
-} = { dms: {}, groups: {}, servers: {} }
+} = { dms: {}, secret: {}, groups: {}, servers: {} }
 
 vi.mock('../app/AppContext', () => ({
   useAppCtx: () => ({ user: { id: 'me', username: 'me', displayName: null, avatarUrl: null }, onLogout: vi.fn() }),
@@ -23,6 +24,7 @@ vi.mock('../app/AppData', () => ({
     setStatus: vi.fn(),
     nameOf: (u: { username: string }) => u.username,
     unreadDms: unread.dms,
+    unreadSecretDms: unread.secret,
     unreadGroupDms: unread.groups,
     unreadByServer: unread.servers,
   }),
@@ -67,6 +69,7 @@ beforeEach(() => {
 
 afterEach(() => {
   unread.dms = {}
+  unread.secret = {}
   unread.groups = {}
   unread.servers = {}
   cleanup()

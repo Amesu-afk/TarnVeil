@@ -44,7 +44,12 @@ const appData = {
   reloadGroupDms: vi.fn(),
   notifyGroupDmTyping: vi.fn(),
 }
-vi.mock('../app/AppData', () => ({ useAppData: () => appData }))
+vi.mock('../app/AppData', () => ({
+  useAppData: () => appData,
+  useAppActions: () => appData,
+  useGroups: () => ({ groupDms: appData.groupDms, unreadGroupDms: {}, reloadGroupDms: appData.reloadGroupDms }),
+  usePresence: () => appData,
+}))
 const userProfileCtx = { openUserProfile: vi.fn() }
 vi.mock('../components/ui/UserProfile', () => ({
   useUserProfile: () => userProfileCtx,

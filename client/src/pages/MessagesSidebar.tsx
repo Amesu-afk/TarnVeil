@@ -40,7 +40,7 @@ export default function MessagesSidebar() {
   const voice = useVoiceCtx()
   const { openUserProfile } = useUserProfile()
   const {
-    conversations, unreadDms, groupDms, unreadGroupDms,
+    conversations, unreadDms, unreadSecretDms, groupDms, unreadGroupDms,
     friends, online, nameOf, favorites, toggleFavorite,
   } = useAppData()
 
@@ -58,10 +58,17 @@ export default function MessagesSidebar() {
   const [newQ, setNewQ] = useState('')
 
   // «Убрать из списка» — локально, история на сервере остаётся: прячем диалог, пока в
-  // нём не появится сообщение свежее момента скрытия.
+  // нём не появится сообщение свежее момента скрытия. Ключ теперь включает поток
+  // (dm:main:id / dm:secret:id); старые записи по одному id переносим в обычный чат,
+  // иначе скрытые когда-то диалоги всплыли бы обратно после обновления.
   const [hidden, setHidden] = useState<Record<string, string>>(() => {
     try {
-      return JSON.parse(localStorage.getItem('hiddenConvos') || '{}')
+      const stored = JSON.parse(localStorage.getItem('hiddenConvos') || '{}') as Record<string, string>
+      const migrated: Record<string, string> = {}
+      for (const [key, value] of Object.entries(stored)) {
+        migrated[key.startsWith('dm:') || key.startsWith('group:') ? key : `dm:main:${key}`] = value
+      }
+      return migrated
     } catch {
       return {}
     }
@@ -75,16 +82,30 @@ export default function MessagesSidebar() {
   }
 
   const query = q.trim().toLocaleLowerCase('ru-RU')
-  const unreadTotal = conversations.filter((c) => unreadDms[c.user.id]).length
+  // Секретный поток — отдельная строка списка, поэтому и ключ, и путь, и счётчик
+  // непрочитанного у него свои.
+  const rowKey = (row: Row) => (row.kind === 'dm' ? `dm:${row.convo.thread}:${row.id}` : `group:${row.id}`)
+  const rowUnread = (row: Row) =>
+    row.kind === 'dm'
+      ? (row.convo.thread === 'secret' ? unreadSecretDms[row.id] : unreadDms[row.id])
+      : unreadGroupDms[row.id]
+  const rowPath = (row: Row) =>
+    row.kind === 'dm'
+      ? `/messages/${row.id}${row.convo.thread === 'secret' ? '?thread=secret' : ''}`
+      : `/messages/group/${row.id}`
+  const unreadTotal = conversations.filter((c) =>
+    c.thread === 'secret' ? unreadSecretDms[c.user.id] : unreadDms[c.user.id]
+  ).length
     + Object.keys(unreadGroupDms).length
 
   const rows = useMemo<Row[]>(() => {
     const out: Row[] = []
     for (const convo of conversations) {
-      const hiddenAt = hidden[convo.user.id]
+      const key = `dm:${convo.thread}:${convo.user.id}`
+      const hiddenAt = hidden[key]
       if (hiddenAt && new Date(convo.lastAt).getTime() <= new Date(hiddenAt).getTime()) continue
       if (query && !nameOf(convo.user).toLocaleLowerCase('ru-RU').includes(query)) continue
-      if (tab === 'unread' && !unreadDms[convo.user.id]) continue
+      if (tab === 'unread' && !(convo.thread === 'secret' ? unreadSecretDms[convo.user.id] : unreadDms[convo.user.id])) continue
       if (tab === 'groups') continue
       out.push({ kind: 'dm', id: convo.user.id, at: convo.lastAt, convo })
     }
@@ -94,17 +115,19 @@ export default function MessagesSidebar() {
       out.push({ kind: 'group', id: group.id, at: group.lastMessage?.createdAt || group.updatedAt, group })
     }
     return out.sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime())
-  }, [conversations, groupDms, hidden, query, tab, unreadDms, unreadGroupDms, nameOf])
+  }, [conversations, groupDms, hidden, query, tab, unreadDms, unreadSecretDms, unreadGroupDms, nameOf])
 
   const visible = expanded ? rows : rows.slice(0, SHOWN_AT_FIRST)
   const newFriends = friends.filter((f) => !newQ.trim() || nameOf(f).toLowerCase().includes(newQ.trim().toLowerCase()))
 
   function isActive(row: Row): boolean {
-    return location.pathname === (row.kind === 'dm' ? `/messages/${row.id}` : `/messages/group/${row.id}`)
+    if (row.kind !== 'dm') return location.pathname === `/messages/group/${row.id}`
+    const secret = new URLSearchParams(location.search).get('thread') === 'secret'
+    return location.pathname === `/messages/${row.id}` && secret === (row.convo.thread === 'secret')
   }
 
   function open(row: Row) {
-    void nav(row.kind === 'dm' ? `/messages/${row.id}` : `/messages/group/${row.id}`)
+    void nav(rowPath(row))
   }
 
   function preview(row: Row) {
@@ -121,17 +144,18 @@ export default function MessagesSidebar() {
   }
 
   function renderRow(row: Row) {
-    const unread = row.kind === 'dm' ? unreadDms[row.id] : unreadGroupDms[row.id]
+    const unread = rowUnread(row)
     const name = row.kind === 'dm' ? nameOf(row.convo.user) : row.group.name
+    const key = rowKey(row)
     return (
-      <div className={cx('ms-row', isActive(row) && 'active', !!unread && 'unread')} key={`${row.kind}:${row.id}`}>
+      <div className={cx('ms-row', isActive(row) && 'active', !!unread && 'unread')} key={key}>
         <button
           type="button"
           className="ms-row-main"
           onClick={() => open(row)}
           onContextMenu={(event) => {
             event.preventDefault()
-            setMenuFor((current) => (current === `${row.kind}:${row.id}` ? null : `${row.kind}:${row.id}`))
+            setMenuFor((current) => (current === key ? null : key))
           }}
         >
           <Avatar
@@ -143,6 +167,9 @@ export default function MessagesSidebar() {
           <span className="ms-row-body">
             <span className="ms-row-top">
               <span className="ms-row-name">{name}</span>
+              {row.kind === 'dm' && row.convo.thread === 'secret' && (
+                <Icon name="lock" size={12} className="ms-row-lock" />
+              )}
               {row.kind === 'dm' && favorites.has(row.id) && <Icon name="star" size={12} className="ms-row-star" />}
               <span className="ms-row-time">{convoTime(row.at)}</span>
             </span>
@@ -155,22 +182,33 @@ export default function MessagesSidebar() {
 
         <button
           type="button"
-          className={cx('ms-row-more', menuFor === `${row.kind}:${row.id}` && 'active')}
+          className={cx('ms-row-more', menuFor === key && 'active')}
           title="Ещё"
           aria-label={`Действия: ${name}`}
           aria-haspopup="menu"
-          aria-expanded={menuFor === `${row.kind}:${row.id}`}
-          onClick={() => setMenuFor((current) => (current === `${row.kind}:${row.id}` ? null : `${row.kind}:${row.id}`))}
+          aria-expanded={menuFor === key}
+          onClick={() => setMenuFor((current) => (current === key ? null : key))}
         >
           <Icon name="dots" size={16} />
         </button>
 
-        {menuFor === `${row.kind}:${row.id}` && (
+        {menuFor === key && (
           <>
             <div className="ms-header-menu-backdrop" onClick={() => setMenuFor(null)} />
             <div className="ms-header-menu ms-row-menu" role="menu" aria-label={`Действия: ${name}`}>
               {row.kind === 'dm' ? (
                 <>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuFor(null)
+                      void nav(row.convo.thread === 'secret' ? `/messages/${row.id}` : `/messages/${row.id}?thread=secret`)
+                    }}
+                  >
+                    <Icon name={row.convo.thread === 'secret' ? 'chat' : 'lock'} size={16} />{' '}
+                    {row.convo.thread === 'secret' ? 'Обычный чат' : 'Секретный чат'}
+                  </button>
                   <button type="button" role="menuitem" onClick={() => { openUserProfile(row.convo.user); setMenuFor(null) }}>
                     <Icon name="friends" size={16} /> Открыть профиль
                   </button>
@@ -185,7 +223,7 @@ export default function MessagesSidebar() {
                     type="button"
                     role="menuitem"
                     className="ms-header-menu-danger"
-                    onClick={() => { hideConvo(row.id); setMenuFor(null) }}
+                    onClick={() => { hideConvo(key); setMenuFor(null) }}
                   >
                     <Icon name="trash" size={16} /> Убрать из списка
                   </button>

@@ -12,7 +12,7 @@
 | Реальное время | Socket.IO (WebSocket) + TarnMedia (свой WebRTC SFU для голоса/видео) |
 | База данных | PostgreSQL 16 + Prisma |
 | Уведомления | Firebase Cloud Messaging |
-| E2EE | AES-256-GCM для личных сообщений |
+| Шифрование | AES-256-GCM at-rest для обычных чатов; E2EE (ECDH P-256 → AES-GCM) для секретных чатов |
 
 ## Структура
 

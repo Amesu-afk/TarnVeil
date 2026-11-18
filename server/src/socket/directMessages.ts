@@ -6,6 +6,7 @@ import { decryptDM, encryptDM } from '../lib/dmCrypto'
 import { sanitizeAttachment, type Attachment } from '../lib/attachment'
 import { REACTION_EMOJIS, summarizeReactions } from '../lib/reactions'
 import { userCardSelect, userWithLastSeenSelect } from '../lib/userSelect'
+import { parseDmThread, type DmThread } from '../lib/dmThread'
 import type { MessageAck, ReactionAck, SocketContext } from './context'
 
 interface DmSendPayload {
@@ -13,6 +14,7 @@ interface DmSendPayload {
   replyToId?: string
   recipientId?: string
   content?: string
+  thread?: string
   attachment?: Attachment
 }
 
@@ -59,6 +61,7 @@ function dmMessageOutput(message: DmMessageWithRelations) {
     replyTo: deliveredReply,
     content: deliveredContent,
     kind: message.kind,
+    thread: message.thread,
     createdAt: message.createdAt,
     editedAt: message.editedAt,
     deletedAt: message.deletedAt,
@@ -81,6 +84,7 @@ export function registerDirectMessageHandlers({ io, user, displayName, on }: Soc
     try {
       const content = (payload?.content ?? '').trim()
       const recipientId = payload?.recipientId
+      const thread: DmThread = parseDmThread(payload?.thread)
       const attachment = sanitizeAttachment(payload?.attachment, user.userId)
       const clientId = typeof payload?.clientId === 'string' ? payload.clientId.trim() : ''
       const replyToId = typeof payload?.replyToId === 'string' ? payload.replyToId.trim() : ''
@@ -91,6 +95,9 @@ export function registerDirectMessageHandlers({ io, user, displayName, on }: Soc
       // и серверный at-rest к нему НЕ применяем (хранить и слать как есть — клиент расшифрует).
       const isE2E = content.startsWith('e2e:')
       const maxLen = isE2E ? 8000 : 2000
+      // Секретный поток существует только как E2EE: открытый текст туда не пускаем,
+      // иначе один старый/чужой клиент тихо превратит «секретный» чат в облачный.
+      if (thread === 'secret' && !isE2E) return fail('Секретный чат требует сквозного шифрования')
       // Пустой текст допустим, если есть вложение
       if ((!content && !attachment) || !recipientId || content.length > maxLen || recipientId === user.userId)
         return fail('Некорректное сообщение')
@@ -103,15 +110,17 @@ export function registerDirectMessageHandlers({ io, user, displayName, on }: Soc
             include: dmMessageInclude
           })
         : null
-      if (existing && existing.recipientId !== recipientId) return fail('Идентификатор сообщения уже использован')
+      if (existing && (existing.recipientId !== recipientId || existing.thread !== thread))
+        return fail('Идентификатор сообщения уже использован')
 
       if (!existing && replyToId) {
         const original = await prisma.directMessage.findUnique({
           where: { id: replyToId },
-          select: { senderId: true, recipientId: true }
+          select: { senderId: true, recipientId: true, thread: true }
         })
         const sameConversation =
           original &&
+          original.thread === thread &&
           ((original.senderId === user.userId && original.recipientId === recipientId) ||
             (original.senderId === recipientId && original.recipientId === user.userId))
         if (!sameConversation) return fail('Исходное сообщение не найдено в этой переписке')
@@ -126,6 +135,7 @@ export function registerDirectMessageHandlers({ io, user, displayName, on }: Soc
             replyToId: replyToId || null,
             senderId: user.userId,
             recipientId,
+            thread,
             content: isE2E ? content : encryptDM(content), // E2E-блоб храним как есть; иначе at-rest
             attachmentUrl: attachment?.url ?? null,
             attachmentName: attachment?.name ?? null,
@@ -146,14 +156,18 @@ export function registerDirectMessageHandlers({ io, user, displayName, on }: Soc
           recipientId,
           {
             title: displayName,
-            // E2E-текст серверу недоступен — шлём обезличенное уведомление (без содержимого)
-            body: isE2E ? '🔒 Новое сообщение' : content || '📎 Вложение',
+            // E2E-текст серверу недоступен, а секретный чат не отдаёт содержимое
+            // даже в push — шлём обезличенное уведомление.
+            body: isE2E || thread === 'secret' ? '🔒 Новое сообщение' : content || '📎 Вложение',
             data: {
               type: 'dm',
               fromUserId: user.userId,
               messageId: message.id,
+              thread,
               encrypted: isE2E ? '1' : '0',
-              content: isE2E ? content : '',
+              // Шифроблоб отдаём только обычному потоку: быстрый ответ из шторки
+              // пока не умеет возвращать thread и иначе попал бы не в тот чат.
+              content: isE2E && thread === 'main' ? content : '',
               hasAttachment: attachment ? '1' : '0'
             }
           },
@@ -180,6 +194,7 @@ export function registerDirectMessageHandlers({ io, user, displayName, on }: Soc
       if (!current) return fail('Сообщение не найдено')
       if (current.senderId !== user.userId) return fail('Можно изменять только свои сообщения')
       if (current.deletedAt) return fail('Удалённое сообщение нельзя изменить')
+      if (current.thread === 'secret' && !isE2E) return fail('Секретный чат требует сквозного шифрования')
 
       const message = await prisma.directMessage.update({
         where: { id: messageId },
@@ -278,9 +293,13 @@ export function registerDirectMessageHandlers({ io, user, displayName, on }: Soc
   })
 
   // «Печатает…» в личке (эфемерно, ничего не храним).
-  on('dm_typing', async (p?: { toUserId?: string }) => {
+  on('dm_typing', async (p?: { toUserId?: string; thread?: string }) => {
     const toUserId = p?.toUserId
     if (!toUserId || !(await canContact(user.userId, toUserId))) return
-    io.to(`user:${toUserId}`).emit('dm_typing', { fromUserId: user.userId, name: displayName })
+    io.to(`user:${toUserId}`).emit('dm_typing', {
+      fromUserId: user.userId,
+      name: displayName,
+      thread: parseDmThread(p?.thread)
+    })
   })
 }

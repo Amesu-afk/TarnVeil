@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import Avatar from '../../components/ui/Avatar'
 import ExpandableAvatar from '../../components/ui/ExpandableAvatar'
@@ -53,7 +53,7 @@ export default function MobileHome() {
   const nav = useNavigate()
   const { user, token } = useAppCtx()
   const voice = useVoiceCtx()
-  const { conversations, unreadDms, online, nameOf, friends, servers, statusOf } = useAppData()
+  const { conversations, unreadDms, unreadSecretDms, online, nameOf, friends, servers, statusOf } = useAppData()
   const lastSeenLabel = useLastSeenLabel()
 
   const [events, setEvents] = useState<UpcomingEvent[]>([])
@@ -73,23 +73,33 @@ export default function MobileHome() {
   const notifCount = useNotifCount()
 
   const [discussions, setDiscussions] = useState<RecentDiscussion[]>([])
+  // Тот же приём, что на десктопе: reconnect пересоздаёт массив сообществ,
+  // но запросы нужны только при реальной смене состава/названий.
+  const serverCardsKey = useMemo(
+    () => JSON.stringify(servers.map((s) => [s.id, s.name])),
+    [servers]
+  )
+  const serverCards = useMemo(
+    () => JSON.parse(serverCardsKey) as Array<[string, string]>,
+    [serverCardsKey]
+  )
   useEffect(() => {
-    if (servers.length === 0) {
+    if (serverCards.length === 0) {
       setDiscussions([])
       return
     }
     let cancelled = false
     void Promise.all(
-      servers.map((s) =>
+      serverCards.map(([serverId, serverName]) =>
         api
-          .listDiscussions(s.id, token)
+          .listDiscussions(serverId, token)
           .then((d) =>
             (
               d.discussions as Array<{ id: string; title: string; posts: number; updatedAt: string; pinned: boolean }>
             ).map((x) => ({
               id: x.id,
-              serverId: s.id,
-              serverName: s.name,
+              serverId,
+              serverName,
               title: x.title,
               posts: x.posts,
               updatedAt: x.updatedAt,
@@ -104,15 +114,25 @@ export default function MobileHome() {
         .flat()
         .sort((a, b) => +new Date(b.updatedAt) - +new Date(a.updatedAt))
         .slice(0, 4)
-      setDiscussions(all)
+      setDiscussions((prev) => {
+        const same = prev.length === all.length && prev.every((item, index) =>
+          item.id === all[index].id &&
+          item.updatedAt === all[index].updatedAt &&
+          item.posts === all[index].posts &&
+          item.title === all[index].title
+        )
+        return same ? prev : all
+      })
     })
     return () => {
       cancelled = true
     }
-  }, [servers, token])
+  }, [serverCards, token])
 
   const meName = user.displayName || user.username
-  const totalUnread = Object.values(unreadDms).reduce((a, b) => a + b, 0)
+  const totalUnread =
+    Object.values(unreadDms).reduce((a, b) => a + b, 0) +
+    Object.values(unreadSecretDms).reduce((a, b) => a + b, 0)
   const recentConvos = conversations.slice(0, 3)
   const onlineFriends = friends.filter((f) => online.has(f.id)).slice(0, 2)
 
@@ -153,14 +173,21 @@ export default function MobileHome() {
 
   function renderConvo(c: Conversation) {
     const id = c.user.id
-    const unread = unreadDms[id]
+    const unread = c.thread === 'secret' ? unreadSecretDms[id] : unreadDms[id]
     const on = online.has(id)
     return (
-      <button className={cx('m-convo', !!unread && 'unread')} key={id} onClick={() => nav(`/messages/${id}`)}>
+      <button
+        className={cx('m-convo', !!unread && 'unread')}
+        key={`${c.thread}:${id}`}
+        onClick={() => nav(`/messages/${id}${c.thread === 'secret' ? '?thread=secret' : ''}`)}
+      >
         <Avatar name={nameOf(c.user)} url={c.user.avatarUrl} size={46} online={on} />
         <div className="m-convo-body">
           <div className="m-convo-top">
-            <span className="m-convo-name">{nameOf(c.user)}</span>
+            <span className="m-convo-name">
+              {nameOf(c.user)}
+              {c.thread === 'secret' && <span title="Секретный чат"> 🔒</span>}
+            </span>
             {unread ? <span className="m-new-badge">новое</span> : null}
             <span className="m-convo-time">{convoTime(c.lastAt)}</span>
           </div>

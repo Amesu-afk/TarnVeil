@@ -685,15 +685,16 @@ export const api = {
 
   // --- Личные сообщения ---
   listConversations: (token: string) => request('/dm', {}, token),
-  deleteDmConversation: (userId: string, token: string) =>
-    request(`/dm/${userId}`, { method: 'DELETE' }, token),
-  getDmMessages: (userId: string, token: string, before?: string, limit = 50) => {
-    const params = new URLSearchParams({ limit: String(limit) })
+  deleteDmConversation: (userId: string, token: string, thread?: 'main' | 'secret') =>
+    request(`/dm/${userId}${thread ? `?thread=${thread}` : ''}`, { method: 'DELETE' }, token),
+  getDmMessages: (userId: string, token: string, before?: string, limit = 50, thread: 'main' | 'secret' = 'main') => {
+    const params = new URLSearchParams({ limit: String(limit), thread })
     if (before) params.set('before', before)
     return request(`/dm/${userId}/messages?${params}`, {}, token)
   },
   getCommonServers: (userId: string, token: string) => request(`/dm/${userId}/common-servers`, {}, token),
-  getPinnedDms: (userId: string, token: string) => request(`/dm/${userId}/pinned`, {}, token),
+  getPinnedDms: (userId: string, token: string, thread: 'main' | 'secret' = 'main') =>
+    request(`/dm/${userId}/pinned?thread=${thread}`, {}, token),
   togglePinDm: (messageId: string, token: string) =>
     request(`/dm/messages/${messageId}/pin`, { method: 'POST', body: JSON.stringify({}) }, token),
 
@@ -777,6 +778,6 @@ export const api = {
 
   // --- Непрочитанное ---
   getUnread: (token: string) => request('/unread', {}, token),
-  markRead: (kind: 'dm' | 'discussion', refId: string, token: string) =>
+  markRead: (kind: 'dm' | 'dm_secret' | 'discussion', refId: string, token: string) =>
     request('/read', { method: 'POST', body: JSON.stringify({ kind, refId }) }, token)
 }

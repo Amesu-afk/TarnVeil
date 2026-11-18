@@ -11,7 +11,7 @@ import {
 import type { Socket } from 'socket.io-client'
 import { api } from '../lib/net/api'
 import { connectSocket, disconnectSocket } from '../lib/net/socket'
-import { activate as e2eeActivate, configure as e2eeConfigure, encryptDmContent, decryptDmContent, decryptList, safeToSend } from '../lib/crypto/e2ee'
+import { activate as e2eeActivate, configure as e2eeConfigure, encryptDmContent, decryptDmContent, decryptList } from '../lib/crypto/e2ee'
 import { formatLastSeen } from '../lib/format'
 import { attachmentPreview } from '../lib/messagePreview'
 import { playNotification } from '../lib/sounds'
@@ -60,6 +60,8 @@ const MAX_MESSAGE_TOASTS = 3
 
 export interface Conversation {
   user: PersonUser
+  // 'main' — обычный облачный чат, 'secret' — отдельный секретный (E2EE, без превью).
+  thread: 'main' | 'secret'
   lastMessageId: string
   lastContent: string
   lastKind?: DMKind
@@ -115,6 +117,10 @@ export interface DMMessage {
   replyTo?: DMReplyPreview | null
   content: string
   kind?: DMKind
+  thread?: 'main' | 'secret'
+  // Сообщение пришло сквозным шифроблобом. Для него нельзя запрашивать серверные
+  // превью ссылок: сам URL уже часть приватного текста.
+  encrypted?: boolean
   createdAt: string
   editedAt?: string | null
   deletedAt?: string | null
@@ -241,7 +247,7 @@ interface AppData {
   acceptRequest: (id: string) => Promise<void>
   declineRequest: (id: string) => Promise<void>
   removeFriend: (id: string) => Promise<void>
-  deleteDmConversation: (id: string) => Promise<void>
+  deleteDmConversation: (id: string, thread?: 'main' | 'secret') => Promise<void>
   reload: () => void
   reloadServers: () => Promise<void>
   // Первичная загрузка сообществ и диалогов завершена: до этого пустые списки ничего
@@ -251,6 +257,10 @@ interface AppData {
   socket: Socket | null
   conversations: Conversation[]
   unreadDms: Record<string, number>
+  // Непрочитанное отдельного секретного потока: ключ — id собеседника, как и у
+  // unreadDms. Держим отдельной картой, чтобы badge обычного и секретного чата
+  // не смешивались и старые места (друзья, звонки) продолжали читать unreadDms.
+  unreadSecretDms: Record<string, number>
   groupDms: GroupDm[]
   unreadGroupDms: Record<string, number>
   // Непрочитанные обсуждения сообществ: приходят с сервера при загрузке (ReadState, то есть
@@ -279,9 +289,10 @@ interface AppData {
     attachment?: Attachment,
     attachmentKey?: string,
     clientId?: string,
-    replyToId?: string
+    replyToId?: string,
+    thread?: 'main' | 'secret'
   ) => Promise<DMMessage>
-  editDm: (peer: PersonUser, messageId: string, content: string) => Promise<DMMessage>
+  editDm: (peer: PersonUser, messageId: string, content: string, thread?: 'main' | 'secret') => Promise<DMMessage>
   deleteDm: (peer: PersonUser, messageId: string) => Promise<DMMessage>
   sendGroupDm: (
     groupId: string,
@@ -292,13 +303,13 @@ interface AppData {
   ) => Promise<GroupDmMessage>
   editGroupDm: (messageId: string, content: string) => Promise<GroupDmMessage>
   deleteGroupDm: (messageId: string) => Promise<GroupDmMessage>
-  markDmRead: (userId: string) => void
+  markDmRead: (userId: string, thread?: 'main' | 'secret') => void
   markGroupDmRead: (groupId: string) => void
   markDiscussionRead: (discussionId: string) => void
   setActiveDm: (userId: string | null) => void
   setActiveGroupDm: (groupId: string | null) => void
   setActiveDiscussion: (discussionId: string | null) => void
-  notifyDmTyping: (userId: string) => void
+  notifyDmTyping: (userId: string, thread?: 'main' | 'secret') => void
   notifyGroupDmTyping: (groupId: string) => void
   nicknames: Record<string, string>
   setFriendNickname: (userId: string, value: string) => void
@@ -314,6 +325,90 @@ const Ctx = createContext<AppData | null>(null)
 export function useAppData(): AppData {
   const v = useContext(Ctx)
   if (!v) throw new Error('useAppData использован вне <AppDataProvider>')
+  return v
+}
+
+// Действия и редко меняющиеся данные — отдельно от ленты диалогов. DmPage больше
+// не перерисовывается на каждое сообщение в любом чате: он читает только этот
+// контекст и presence, а conversations ему не нужны.
+export interface AppActions {
+  socket: Socket | null
+  favorites: Set<string>
+  toggleFavorite: AppData['toggleFavorite']
+  addFriend: AppData['addFriend']
+  acceptRequest: AppData['acceptRequest']
+  declineRequest: AppData['declineRequest']
+  removeFriend: AppData['removeFriend']
+  deleteDmConversation: AppData['deleteDmConversation']
+  sendDm: AppData['sendDm']
+  editDm: AppData['editDm']
+  deleteDm: AppData['deleteDm']
+  sendGroupDm: AppData['sendGroupDm']
+  editGroupDm: AppData['editGroupDm']
+  deleteGroupDm: AppData['deleteGroupDm']
+  markDmRead: AppData['markDmRead']
+  markGroupDmRead: AppData['markGroupDmRead']
+  markDiscussionRead: AppData['markDiscussionRead']
+  setActiveDm: AppData['setActiveDm']
+  setActiveGroupDm: AppData['setActiveGroupDm']
+  setActiveDiscussion: AppData['setActiveDiscussion']
+  notifyDmTyping: AppData['notifyDmTyping']
+  notifyGroupDmTyping: AppData['notifyGroupDmTyping']
+  setFriendNickname: AppData['setFriendNickname']
+  setStatus: AppData['setStatus']
+  dismissMessageToast: AppData['dismissMessageToast']
+}
+
+export interface AppPresence {
+  online: Set<string>
+  friends: PersonUser[]
+  nameOf: AppData['nameOf']
+  nicknames: Record<string, string>
+  statusOf: AppData['statusOf']
+  lastSeenAtOf: AppData['lastSeenAtOf']
+}
+
+export interface AppKnownUsers {
+  users: Record<string, PersonUser>
+  // Участники существующих диалогов — меняется только при появлении/удалении
+  // собеседника, а не при каждом новом сообщении.
+  peers: PersonUser[]
+}
+
+// Групповые чаты меняются редко и не должны тянуть за собой всю ленту личных
+// диалогов: GroupDmPage подписан только сюда.
+export interface AppGroups {
+  groupDms: GroupDm[]
+  unreadGroupDms: Record<string, number>
+  reloadGroupDms: () => Promise<void>
+}
+
+const ActionsCtx = createContext<AppActions | null>(null)
+const PresenceCtx = createContext<AppPresence | null>(null)
+const KnownUsersCtx = createContext<AppKnownUsers | null>(null)
+const GroupsCtx = createContext<AppGroups | null>(null)
+
+export function useGroups(): AppGroups {
+  const v = useContext(GroupsCtx)
+  if (!v) throw new Error('useGroups использован вне <AppDataProvider>')
+  return v
+}
+
+export function useAppActions(): AppActions {
+  const v = useContext(ActionsCtx)
+  if (!v) throw new Error('useAppActions использован вне <AppDataProvider>')
+  return v
+}
+
+export function usePresence(): AppPresence {
+  const v = useContext(PresenceCtx)
+  if (!v) throw new Error('usePresence использован вне <AppDataProvider>')
+  return v
+}
+
+export function useKnownUsers(): AppKnownUsers {
+  const v = useContext(KnownUsersCtx)
+  if (!v) throw new Error('useKnownUsers использован вне <AppDataProvider>')
   return v
 }
 
@@ -339,6 +434,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const [nicknames, setNicknames] = useState<Record<string, string>>({})
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [unreadDms, setUnreadDms] = useState<Record<string, number>>({})
+  const [unreadSecretDms, setUnreadSecretDms] = useState<Record<string, number>>({})
   const [groupDms, setGroupDms] = useState<GroupDm[]>([])
   const [unreadGroupDms, setUnreadGroupDms] = useState<Record<string, number>>({})
   const [unreadDiscussions, setUnreadDiscussions] = useState<
@@ -433,6 +529,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       const convs: Conversation[] = await Promise.all(
         (d.conversations as Conversation[]).map(async (c) => ({
           ...c,
+          // Старый сервер поля не присылает — такой диалог считаем обычным.
+          thread: c.thread === 'secret' ? 'secret' : 'main',
           lastContent: await decryptDmContent(c.user.id, c.lastContent),
         }))
       )
@@ -528,28 +626,69 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     const sock = connectSocket(token)
     setSocket(sock)
 
-    const onPresence = (list: PersonUser[]) => {
-      setOnlineUsers(list)
-      // Presence — самый свежий источник статуса. Сохраняем его и в уже загруженных
-      // карточках друзей/диалогов, чтобы статус не пропадал при следующем обновлении
-      // списка online (особенно после сворачивания Android-приложения).
-      const liveById = new Map(list.map((person) => [person.id, person]))
-      setFriends((prev) =>
-        prev.map((friend) => {
+    // Presence — самый свежий источник статуса. Сохраняем его и в уже загруженных
+    // карточках друзей/диалогов, чтобы статус не пропадал при следующем обновлении
+    // списка online (особенно после сворачивания Android-приложения).
+    // Пустой пересозданный массив раньше гарантировал ре-рендер всего приложения
+    // на каждый presence-пакет; теперь состояние меняется только при реальной смене.
+    const applyPresenceStatuses = (people: PersonUser[]) => {
+      const liveById = new Map(people.map((person) => [person.id, person]))
+      setFriends((prev) => {
+        let changed = false
+        const next = prev.map((friend) => {
           const live = liveById.get(friend.id)
-          return live ? { ...friend, statusText: live.statusText ?? null } : friend
+          if (!live) return friend
+          const statusText = live.statusText ?? null
+          if ((friend.statusText ?? null) === statusText) return friend
+          changed = true
+          return { ...friend, statusText }
         })
-      )
-      setConversations((prev) =>
-        prev.map((conversation) => {
+        return changed ? next : prev
+      })
+      setConversations((prev) => {
+        let changed = false
+        const next = prev.map((conversation) => {
           const live = liveById.get(conversation.user.id)
-          return live
-            ? { ...conversation, user: { ...conversation.user, statusText: live.statusText ?? null } }
-            : conversation
+          if (!live) return conversation
+          const statusText = live.statusText ?? null
+          if ((conversation.user.statusText ?? null) === statusText) return conversation
+          changed = true
+          return { ...conversation, user: { ...conversation.user, statusText } }
         })
-      )
+        return changed ? next : prev
+      })
+    }
+    const onPresence = (list: PersonUser[]) => {
+      setOnlineUsers((prev) => {
+        // Пакет presence повторяется при каждом реконнекте; не будим дерево,
+        // если состав и статусы не изменились.
+        if (
+          prev.length === list.length &&
+          prev.every((person, index) =>
+            person.id === list[index].id &&
+            (person.statusText ?? null) === (list[index].statusText ?? null)
+          )
+        ) return prev
+        return list
+      })
+      applyPresenceStatuses(list)
+    }
+    // Дельта — обычный путь: полный список на каждый вход/выход больше не летит.
+    const onPresenceDelta = (delta: { added?: PersonUser[]; removed?: string[]; updated?: PersonUser[] }) => {
+      const added = delta?.added ?? []
+      const updated = delta?.updated ?? []
+      const removed = delta?.removed ?? []
+      if (added.length === 0 && updated.length === 0 && removed.length === 0) return
+      setOnlineUsers((prev) => {
+        const byId = new Map(prev.map((person) => [person.id, person]))
+        for (const id of removed) byId.delete(id)
+        for (const person of [...added, ...updated]) byId.set(person.id, person)
+        return Array.from(byId.values())
+      })
+      if (added.length > 0 || updated.length > 0) applyPresenceStatuses([...added, ...updated])
     }
     sock.on('presence', onPresence)
+    sock.on('presence_delta', onPresenceDelta)
     const onPresenceLastSeen = (payload: { id?: string; lastSeenAt?: string }) => {
       const id = payload?.id
       const lastSeenAt = payload?.lastSeenAt
@@ -584,6 +723,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
         .getUnread(token)
         .then((d) => {
           setUnreadDms(d.dms || {})
+          setUnreadSecretDms(d.secretDms || {})
           setUnreadDiscussions(d.discussions || {})
         })
         .catch(() => {})
@@ -595,13 +735,18 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     sock.on('dm_message', async (m: DMMessage) => {
       const other = m.senderId === meId ? m.recipient : m.sender
       if (!other) return
+      const thread = m.thread === 'secret' ? 'secret' : 'main'
       // содержимое может быть E2E-шифроблобом — расшифровываем для превью в списке диалогов
       // (у системных отметок вроде пропущенного звонка содержимого нет вовсе)
       const preview = m.kind === 'missed_call' ? '' : await decryptDmContent(other.id, m.content)
+      // Ключ активного диалога различает потоки: иначе секретный чат считался бы
+      // открытым, пока открыт обычный с тем же собеседником.
+      const conversationKey = thread === 'secret' ? `secret:${other.id}` : other.id
       // поднимаем диалог наверх списка
       setConversations((prev) => [
         {
           user: other,
+          thread,
           lastMessageId: m.id,
           lastContent: preview,
           lastKind: m.kind,
@@ -610,13 +755,17 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
           lastAttachmentName: m.attachmentName,
           lastAttachmentType: m.attachmentType,
         },
-        ...prev.filter((c) => c.user.id !== other.id),
+        ...prev.filter((c) => !(c.user.id === other.id && c.thread === thread)),
       ])
       // непрочитанное — только если сообщение не от меня и диалог не открыт
-      if (m.senderId !== meId && activeDmRef.current !== other.id) {
-        setUnreadDms((prev) => ({ ...prev, [other.id]: (prev[other.id] || 0) + 1 }))
+      if (m.senderId !== meId && activeDmRef.current !== conversationKey) {
+        const bump = thread === 'secret' ? setUnreadSecretDms : setUnreadDms
+        bump((prev) => ({ ...prev, [other.id]: (prev[other.id] || 0) + 1 }))
         if (m.kind !== 'missed_call') {
-          const text = preview || attachmentPreview(m) || 'Новое сообщение'
+          // Секретный чат не показывает ни текст, ни имя файла в плашках: содержимое
+          // не должно уходить в слой уведомлений даже на самом устройстве.
+          const toastText = thread === 'secret' ? '🔒 Новое сообщение' : preview
+          const text = thread === 'secret' ? toastText : preview || attachmentPreview(m) || 'Новое сообщение'
           if (!appIsInFocus() && desktopNotificationsAvailable()) {
             // Десктоп и приложения не видно — СВОЯ плашка отдельным окном поверх
             // остальных: с аватаркой, ответом и «прочитано», как в приложении.
@@ -631,7 +780,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
             // Плашка внутри приложения — только когда окно на виду. В скрытой вкладке её
             // показывать некому: пока до неё доберутся, сообщение успеет устареть.
             setMessageToasts((prev) => [
-              { id: m.id, user: other, text: preview, attachment: attachmentPreview(m), at: m.createdAt },
+              { id: m.id, user: other, text: toastText, attachment: thread === 'secret' ? '' : attachmentPreview(m), at: m.createdAt },
               ...prev.filter((t) => t.user.id !== other.id),
             ].slice(0, MAX_MESSAGE_TOASTS))
           }
@@ -639,7 +788,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       }
       // звук — и когда диалог открыт, но вкладка в фоне. Отметку о пропущенном звонке
       // озвучивать нечем: рингтон только что отзвонил, второй сигнал вдогонку — шум.
-      if (m.senderId !== meId && m.kind !== 'missed_call' && (activeDmRef.current !== other.id || document.hidden)) {
+      if (m.senderId !== meId && m.kind !== 'missed_call' && (activeDmRef.current !== conversationKey || document.hidden)) {
         playNotification(true)
       }
     })
@@ -758,17 +907,30 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       }
     )
 
-    // удалена вся переписка с конкретным пользователем (мы или собеседник
-    // нажали «Удалить из друзей»/«Заблокировать»/«Удалить переписку»). Чистим
-    // диалог из списка и непрочитанное — без дожидания refetch.
-    sock.on('dm_conversation_deleted', ({ userId }: { userId: string }) => {
-      setConversations((prev) => prev.filter((c) => c.user.id !== userId))
-      setUnreadDms((prev) => {
-        if (!(userId in prev)) return prev
-        const next = { ...prev }
-        delete next[userId]
-        return next
-      })
+    // удалена переписка с конкретным пользователем (мы или собеседник нажали
+    // «Удалить из друзей»/«Заблокировать»/«Удалить переписку»). thread=null —
+    // стёрты оба потока, иначе только названный. Чистим список и непрочитанное
+    // без дожидания refetch.
+    sock.on('dm_conversation_deleted', ({ userId, thread }: { userId: string; thread?: 'main' | 'secret' | null }) => {
+      setConversations((prev) =>
+        prev.filter((c) => c.user.id !== userId || (thread != null && c.thread !== thread))
+      )
+      if (thread !== 'secret') {
+        setUnreadDms((prev) => {
+          if (!(userId in prev)) return prev
+          const next = { ...prev }
+          delete next[userId]
+          return next
+        })
+      }
+      if (thread !== 'main') {
+        setUnreadSecretDms((prev) => {
+          if (!(userId in prev)) return prev
+          const next = { ...prev }
+          delete next[userId]
+          return next
+        })
+      }
     })
 
     // живые заявки в друзья
@@ -846,6 +1008,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       .getUnread(token)
       .then((d) => {
         setUnreadDms(d.dms || {})
+        setUnreadSecretDms(d.secretDms || {})
         setUnreadDiscussions(d.discussions || {})
       })
       .catch(() => {})
@@ -854,6 +1017,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       document.removeEventListener('visibilitychange', emitAppState)
       sock.off('connect', onConnect)
       sock.off('presence', onPresence)
+      sock.off('presence_delta', onPresenceDelta)
       sock.off('presence_last_seen', onPresenceLastSeen)
       sock.off('voice_state')
       sock.off('dm_message')
@@ -1018,10 +1182,10 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     [token, loadFriends]
   )
   const deleteDmConversation = useCallback(
-    async (id: string) => {
+    async (id: string, thread?: 'main' | 'secret') => {
       // Сервер сам шлёт `dm_conversation_deleted` обоим — он же чистит локальный state.
       // Здесь только дергаем эндпоинт; ошибку пробрасываем наружу, чтобы UI показал alert.
-      await api.deleteDmConversation(id, token)
+      await api.deleteDmConversation(id, token, thread)
     },
     [token]
   )
@@ -1042,32 +1206,29 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       attachment?: Attachment,
       attachmentKey?: string,
       clientId?: string,
-      replyToId?: string
+      replyToId?: string,
+      thread: 'main' | 'secret' = 'main'
     ): Promise<DMMessage> => {
       const text = content.trim()
       if (!text && !attachment) throw new Error('Пустое сообщение')
       if (!socket?.connected) throw new Error('Нет соединения с сервером')
-      // Ключ вложения (файл уже зашифрован на этапе загрузки, см. DmPage) едет внутри самого
-      // зашифрованного текста — иначе шифровать файл отдельно от сообщения было бы бессмысленно.
-      const payload = attachmentKey ? JSON.stringify({ t: text, fk: attachmentKey }) : text
-      const outcome = await encryptDmContent(peer.id, payload)
-      // Свой ключ недоступен — не отправляем вовсе. Раньше сообщение уходило открытым
-      // текстом и молча ложилось на сервер читаемым, хотя человек считал переписку
-      // зашифрованной. У собеседника ключа может не быть законно (не заходил после
-      // релиза E2EE) — этот случай по-прежнему уходит как есть, о чём говорит плашка.
-      if (!safeToSend(outcome)) {
-        throw new Error(NO_LOCAL_KEY_MESSAGE)
-      }
-      // Если файл уже зашифрован, а конверт с его ключом — нет, отправлять ключ открытым текстом
-      // нельзя. Трактуем как неудачу шифрования (редкий случай — статус почти не меняется между
-      // выбором файла и отправкой).
-      let encrypted: string
-      if (outcome.ok && (outcome.encrypted || !attachmentKey)) {
-        encrypted = outcome.content
-      } else {
-        const proceed = window.confirm('Не удалось зашифровать сообщение сквозным шифрованием. Отправить без E2EE?')
-        if (!proceed) throw new Error('Отправка отменена')
-        encrypted = text
+      // Обычный чат — облачный: текст уходит как есть, сервер шифрует его at-rest,
+      // поэтому превью ссылок работают. Секретный поток — всегда E2EE и fail-closed:
+      // без общего ключа сообщение не отправляется вовсе, а не ложится открытым.
+      // attachmentKey — ключ уже зашифрованного файла старого E2EE-сообщения: его
+      // конверт обязан остаться зашифрованным в любом потоке.
+      let payload = text
+      if (thread === 'secret' || attachmentKey) {
+        const envelope = attachmentKey ? JSON.stringify({ t: text, fk: attachmentKey }) : text
+        const outcome = await encryptDmContent(peer.id, envelope)
+        if (!outcome.ok || !outcome.encrypted) {
+          throw new Error(
+            thread === 'secret'
+              ? 'Секретный чат недоступен: у собеседника нет ключа сквозного шифрования'
+              : NO_LOCAL_KEY_MESSAGE
+          )
+        }
+        payload = outcome.content
       }
       const localId = clientId || `dm:${Date.now()}:${Math.random().toString(36).slice(2, 10)}`
       const delivered = await new Promise<DMMessage>((resolve, reject) => {
@@ -1076,7 +1237,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
           {
             clientId: localId,
             recipientId: peer.id,
-            content: encrypted,
+            thread,
+            content: payload,
             attachment: attachment ?? undefined,
             replyToId: replyToId || undefined,
           },
@@ -1091,6 +1253,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       setConversations((prev) => [
         {
           user: peer,
+          thread,
           lastMessageId: delivered.id,
           lastContent: text,
           lastAt: delivered.createdAt,
@@ -1098,33 +1261,31 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
           lastAttachmentName: delivered.attachmentName,
           lastAttachmentType: delivered.attachmentType,
         },
-        ...prev.filter((c) => c.user.id !== peer.id),
+        ...prev.filter((c) => !(c.user.id === peer.id && c.thread === thread)),
       ])
       return delivered
     },
     [socket]
   )
   const editDm = useCallback(
-    async (peer: PersonUser, messageId: string, content: string): Promise<DMMessage> => {
+    async (peer: PersonUser, messageId: string, content: string, thread: 'main' | 'secret' = 'main'): Promise<DMMessage> => {
       const text = content.trim()
       if (!text) throw new Error('Пустое сообщение')
       if (!socket?.connected) throw new Error('Нет соединения с сервером')
-      const outcome = await encryptDmContent(peer.id, text)
-      if (!safeToSend(outcome)) {
-        throw new Error(NO_LOCAL_KEY_MESSAGE)
-      }
-      let encrypted: string
-      if (outcome.ok) {
-        encrypted = outcome.content
-      } else {
-        const proceed = window.confirm('Не удалось зашифровать сообщение сквозным шифрованием. Отправить без E2EE?')
-        if (!proceed) throw new Error('Отправка отменена')
-        encrypted = text
+      // В секретном потоке правка тоже обязана остаться E2EE: сервер отклонит
+      // открытый текст, поэтому не пытаемся «сначала отправить, потом разберёмся».
+      let payload = text
+      if (thread === 'secret') {
+        const outcome = await encryptDmContent(peer.id, text)
+        if (!outcome.ok || !outcome.encrypted) {
+          throw new Error('Секретный чат недоступен: у собеседника нет ключа сквозного шифрования')
+        }
+        payload = outcome.content
       }
       return new Promise<DMMessage>((resolve, reject) => {
         socket.timeout(15_000).emit(
           'dm_edit',
-          { messageId, content: encrypted },
+          { messageId, content: payload },
           async (timeoutError: Error | null, result?: { ok: boolean; error?: string; message?: DMMessage }) => {
             if (timeoutError) return reject(new Error('Сервер не подтвердил изменение'))
             if (!result?.ok || !result.message) return reject(new Error(result?.error || 'Не удалось изменить сообщение'))
@@ -1217,14 +1378,17 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     [socket]
   )
   const markDmRead = useCallback(
-    (userId: string) => {
-      api.markRead('dm', userId, token).catch(() => {})
-      setUnreadDms((prev) => {
-        if (!prev[userId]) return prev
-        const n = { ...prev }
-        delete n[userId]
-        return n
-      })
+    (userId: string, thread: 'main' | 'secret' = 'main') => {
+      api.markRead(thread === 'secret' ? 'dm_secret' : 'dm', userId, token).catch(() => {})
+      const clear = (setter: typeof setUnreadDms) =>
+        setter((prev) => {
+          if (!prev[userId]) return prev
+          const n = { ...prev }
+          delete n[userId]
+          return n
+        })
+      if (thread === 'secret') clear(setUnreadSecretDms)
+      else clear(setUnreadDms)
     },
     [token]
   )
@@ -1281,11 +1445,11 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     [token]
   )
   const notifyDmTyping = useCallback(
-    (userId: string) => {
+    (userId: string, thread: 'main' | 'secret' = 'main') => {
       const now = Date.now()
       if (now - typingSentRef.current < 2500) return
       typingSentRef.current = now
-      socket?.emit('dm_typing', { toUserId: userId })
+      socket?.emit('dm_typing', { toUserId: userId, thread })
     },
     [socket]
   )
@@ -1372,10 +1536,11 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return
     const onMessage = (event: MessageEvent) => {
-      const data = event.data as { type?: string; userId?: string } | null
+      const data = event.data as { type?: string; userId?: string; thread?: 'main' | 'secret' } | null
       if (data?.type !== 'dm-read' || !data.userId) return
       const userId = data.userId
-      setUnreadDms((prev) => {
+      const clear = data.thread === 'secret' ? setUnreadSecretDms : setUnreadDms
+      clear((prev) => {
         if (!prev[userId]) return prev
         const next = { ...prev }
         delete next[userId]
@@ -1393,6 +1558,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   // показываем (см. lib/webPush), а вкладку человек видит в списке всегда.
   const unreadMessages =
     Object.values(unreadDms).reduce((sum, n) => sum + n, 0) +
+    Object.values(unreadSecretDms).reduce((sum, n) => sum + n, 0) +
     Object.values(unreadGroupDms).reduce((sum, n) => sum + n, 0)
   useEffect(() => {
     setTabBadge(unreadMessages)
@@ -1408,7 +1574,10 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     return out
   }, [unreadDiscussions])
 
-  const value: AppData = {
+  // Один объект на всех потребителей, но только пока меняется что-то из полей.
+  // Без мемоизации любой ре-рендер провайдера (например, presence-пакет без реальных
+  // изменений) отдавал новый объект и перерисовывал все 40+ компонентов.
+  const value: AppData = useMemo(() => ({
     online,
     voiceChannelOf,
     friends,
@@ -1428,6 +1597,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     socket,
     conversations,
     unreadDms,
+    unreadSecretDms,
     groupDms,
     unreadGroupDms,
     unreadDiscussions,
@@ -1464,9 +1634,122 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     voiceState,
     reloadGroupDms: loadGroupDms,
     reloadServers: loadServers,
-  }
+  }), [
+    online, voiceChannelOf, friends, servers, incoming, outgoing, favorites, nameOf,
+    toggleFavorite, addFriend, acceptRequest, declineRequest, removeFriend,
+    deleteDmConversation, reload, dataReady, socket, conversations, unreadDms,
+    unreadSecretDms, groupDms, unreadGroupDms, unreadDiscussions, unreadByServer,
+    messageToasts, dismissMessageToast, announcements, securityAlerts,
+    unseenSecurityAlertCount, markSecurityAlertsSeen, unseenAnnouncementCount,
+    eventReminders, dismissEventReminder, markAnnouncementsSeen, sendDm, editDm,
+    deleteDm, sendGroupDm, editGroupDm, deleteGroupDm, markDmRead, markGroupDmRead,
+    markDiscussionRead, setActiveDm, setActiveGroupDm, setActiveDiscussion,
+    notifyDmTyping, notifyGroupDmTyping, nicknames, setFriendNickname, statusOf,
+    lastSeenAtOf, setStatus, voiceState, loadGroupDms, loadServers,
+  ])
 
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>
+  // Стабильный справочник пользователей: обновляется при появлении нового человека
+  // или смене ника/аватарки, но не при каждом сообщении. По нему DmPage находит
+  // собеседника, не подписываясь на всю ленту диалогов.
+  const [knownUserMap, setKnownUserMap] = useState<Record<string, PersonUser>>({})
+  const [knownPeers, setKnownPeers] = useState<PersonUser[]>([])
+  const rememberUsers = useCallback((people: PersonUser[]) => {
+    setKnownUserMap((prev) => {
+      let changed = false
+      const next = { ...prev }
+      for (const person of people) {
+        if (!person?.id) continue
+        const old = next[person.id]
+        if (!old || old.username !== person.username || old.displayName !== person.displayName || old.avatarUrl !== person.avatarUrl) {
+          next[person.id] = person
+          changed = true
+        }
+      }
+      return changed ? next : prev
+    })
+  }, [])
+  useEffect(() => { rememberUsers([user]) }, [user, rememberUsers])
+  useEffect(() => { rememberUsers(friends) }, [friends, rememberUsers])
+  useEffect(() => { rememberUsers(conversations.map((conversation) => conversation.user)) }, [conversations, rememberUsers])
+  useEffect(() => {
+    setKnownPeers((prev) => {
+      const next = conversations.map((conversation) => conversation.user)
+      const same = prev.length === next.length && prev.every((person, index) => {
+        const other = next[index]
+        return person.id === other.id &&
+          person.username === other.username &&
+          person.displayName === other.displayName &&
+          person.avatarUrl === other.avatarUrl
+      })
+      return same ? prev : next
+    })
+  }, [conversations])
+
+  const actionsValue = useMemo<AppActions>(() => ({
+    socket,
+    favorites,
+    toggleFavorite,
+    addFriend,
+    acceptRequest,
+    declineRequest,
+    removeFriend,
+    deleteDmConversation,
+    sendDm,
+    editDm,
+    deleteDm,
+    sendGroupDm,
+    editGroupDm,
+    deleteGroupDm,
+    markDmRead,
+    markGroupDmRead,
+    markDiscussionRead,
+    setActiveDm,
+    setActiveGroupDm,
+    setActiveDiscussion,
+    notifyDmTyping,
+    notifyGroupDmTyping,
+    setFriendNickname,
+    setStatus,
+    dismissMessageToast,
+  }), [
+    socket, favorites, toggleFavorite, addFriend, acceptRequest, declineRequest,
+    removeFriend, deleteDmConversation, sendDm, editDm, deleteDm, sendGroupDm,
+    editGroupDm, deleteGroupDm, markDmRead, markGroupDmRead, markDiscussionRead,
+    setActiveDm, setActiveGroupDm, setActiveDiscussion, notifyDmTyping,
+    notifyGroupDmTyping, setFriendNickname, setStatus, dismissMessageToast,
+  ])
+
+  const presenceValue = useMemo<AppPresence>(() => ({
+    online,
+    friends,
+    nameOf,
+    nicknames,
+    statusOf,
+    lastSeenAtOf,
+  }), [online, friends, nameOf, nicknames, statusOf, lastSeenAtOf])
+
+  const knownValue = useMemo<AppKnownUsers>(
+    () => ({ users: knownUserMap, peers: knownPeers }),
+    [knownUserMap, knownPeers]
+  )
+
+  const groupsValue = useMemo<AppGroups>(() => ({
+    groupDms,
+    unreadGroupDms,
+    reloadGroupDms: loadGroupDms,
+  }), [groupDms, unreadGroupDms, loadGroupDms])
+
+  return (
+    <KnownUsersCtx.Provider value={knownValue}>
+      <PresenceCtx.Provider value={presenceValue}>
+        <GroupsCtx.Provider value={groupsValue}>
+          <ActionsCtx.Provider value={actionsValue}>
+            <Ctx.Provider value={value}>{children}</Ctx.Provider>
+          </ActionsCtx.Provider>
+        </GroupsCtx.Provider>
+      </PresenceCtx.Provider>
+    </KnownUsersCtx.Provider>
+  )
 }
 
 // Подпись «был 3 минуты назад». Отдельным хуком, а не полем контекста: она зависит

@@ -18,10 +18,12 @@ const RIGHT = [
 
 // Нижняя навигация мобильной версии: 4 вкладки + центральная FAB-кнопка «Создать».
 export default function MobileNav() {
-  const { unreadDms, unreadGroupDms, unreadByServer } = useAppData()
+  const { unreadDms, unreadSecretDms, unreadGroupDms, unreadByServer } = useAppData()
   const [createOpen, setCreateOpen] = useState(false)
   const [createFlow, setCreateFlow] = useState<CreateFlow | null>(null)
-  const totalUnread = Object.values(unreadDms).reduce((a, b) => a + b, 0) + Object.values(unreadGroupDms).reduce((a, b) => a + b, 0)
+  const totalUnread = Object.values(unreadDms).reduce((a, b) => a + b, 0)
+    + Object.values(unreadSecretDms).reduce((a, b) => a + b, 0)
+    + Object.values(unreadGroupDms).reduce((a, b) => a + b, 0)
   const totalCommunities = Object.values(unreadByServer).reduce((a, b) => a + b, 0)
 
   function tab(n: { to: string; label: string; icon: string; end?: boolean; badge?: string }) {

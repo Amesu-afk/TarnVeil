@@ -1172,7 +1172,7 @@ export default function CallChatPanel({ peer, open }: Props) {
                         <MessageText
                           text={message.content}
                           own={message.senderId === user.id}
-                          render={(value) => renderContent(value, undefined, undefined, undefined, undefined, token)}
+                          render={(value) => renderContent(value, undefined, undefined, undefined, undefined, message.encrypted ? undefined : token)}
                         />
                       )}
                       {message.attachmentUrl && (

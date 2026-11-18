@@ -15,6 +15,7 @@ export function useNotifCount(): number {
   const {
     incoming,
     unreadDms,
+    unreadSecretDms,
     unreadGroupDms,
     unreadDiscussions,
     unseenAnnouncementCount,
@@ -22,7 +23,9 @@ export function useNotifCount(): number {
   } =
     useAppData()
   const eventReminders = useActiveEventReminders()
-  const unread = Object.values(unreadDms).reduce((a, b) => a + b, 0) + Object.values(unreadGroupDms).reduce((a, b) => a + b, 0)
+  const unread = Object.values(unreadDms).reduce((a, b) => a + b, 0)
+    + Object.values(unreadSecretDms).reduce((a, b) => a + b, 0)
+    + Object.values(unreadGroupDms).reduce((a, b) => a + b, 0)
   const disc = Object.values(unreadDiscussions).reduce((a, d) => a + d.count, 0)
   return incoming.length + unread + disc + unseenAnnouncementCount + unseenSecurityAlertCount + eventReminders.length
 }
@@ -35,6 +38,7 @@ export function NotificationsList({ onClose }: { onClose: () => void }) {
     incoming,
     conversations,
     unreadDms,
+    unreadSecretDms,
     groupDms,
     unreadGroupDms,
     unreadDiscussions,
@@ -51,7 +55,9 @@ export function NotificationsList({ onClose }: { onClose: () => void }) {
     declineRequest,
   } = useAppData()
   const eventReminders = useActiveEventReminders()
-  const unreadConvos = conversations.filter((c) => (unreadDms[c.user.id] || 0) > 0)
+  const unreadConvos = conversations.filter((c) =>
+    c.thread === 'secret' ? (unreadSecretDms[c.user.id] || 0) > 0 : (unreadDms[c.user.id] || 0) > 0
+  )
   const unreadGroups = groupDms.filter((group) => (unreadGroupDms[group.id] || 0) > 0)
   const unreadDiscList = Object.entries(unreadDiscussions)
   const [openAnnouncement, setOpenAnnouncement] = useState<Announcement | null>(null)
@@ -78,9 +84,9 @@ export function NotificationsList({ onClose }: { onClose: () => void }) {
     return <div className="nt-empty">Новых уведомлений нет</div>
   }
 
-  function openDm(id: string) {
+  function openDm(id: string, thread: 'main' | 'secret' = 'main') {
     onClose()
-    void nav(`/messages/${id}`)
+    void nav(`/messages/${id}${thread === 'secret' ? '?thread=secret' : ''}`)
   }
   function openDiscussion(serverId: string, discussionId: string) {
     onClose()
@@ -190,15 +196,20 @@ export function NotificationsList({ onClose }: { onClose: () => void }) {
             <Icon name="chat" size={14} /> Непрочитанные сообщения
           </div>
           {unreadConvos.map((c) => (
-            <button className="nt-item nt-item-btn" key={c.user.id} onClick={() => openDm(c.user.id)}>
+            <button className="nt-item nt-item-btn" key={`${c.thread}:${c.user.id}`} onClick={() => openDm(c.user.id, c.thread)}>
               <Avatar name={nameOf(c.user)} url={c.user.avatarUrl} size={40} />
               <div className="nt-item-body">
-                <div className="nt-item-name">{nameOf(c.user)}</div>
+                <div className="nt-item-name">
+                  {nameOf(c.user)}
+                  {c.thread === 'secret' && <span className="nt-secret" title="Секретный чат"> 🔒</span>}
+                </div>
                 <div className="nt-item-sub">
                   <ConversationPreview convo={c} />
                 </div>
               </div>
-              <span className="nt-badge">{unreadDms[c.user.id]}</span>
+              <span className="nt-badge">
+                {c.thread === 'secret' ? unreadSecretDms[c.user.id] : unreadDms[c.user.id]}
+              </span>
             </button>
           ))}
         </div>

@@ -12,11 +12,11 @@ import './messages.css'
 // здесь, и в открытом диалоге. Центру остаётся приглашение выбрать собеседника:
 // дублировать тот же список ещё раз посреди экрана незачем.
 function DesktopMessages() {
-  const { conversations, groupDms, unreadDms, unreadGroupDms } = useAppData()
+  const { conversations, groupDms, unreadDms, unreadSecretDms, unreadGroupDms } = useAppData()
   const [groupOpen, setGroupOpen] = useState(false)
 
   const total = conversations.length + groupDms.length
-  const unread = conversations.filter((c) => unreadDms[c.user.id]).length
+  const unread = conversations.filter((c) => (c.thread === 'secret' ? unreadSecretDms[c.user.id] : unreadDms[c.user.id])).length
     + Object.keys(unreadGroupDms).length
 
   return (

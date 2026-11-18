@@ -10,6 +10,7 @@ import type { Conversation } from '../../app/AppData'
 
 const base: Conversation = {
   user: { id: 'u1', username: 'anna', displayName: null, avatarUrl: null },
+  thread: 'main',
   lastMessageId: 'm1',
   lastContent: '',
   lastAt: new Date('2026-08-09T12:00:00Z').toISOString(),

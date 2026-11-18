@@ -21,6 +21,8 @@ export interface ChatMediaItem {
   attachmentSize?: number | null
   fileKey?: string | null
   delivery?: 'sending' | 'sent' | 'error' | 'read'
+  // Сообщение было E2EE: ссылки из него нельзя отдавать серверу даже за превью.
+  encrypted?: boolean
   sender: PersonUser
 }
 
@@ -230,7 +232,7 @@ function LinkMedia({ item, url, token }: { item: ChatMediaItem; url: string; tok
   }, [visible])
 
   useEffect(() => {
-    if (!visible || !token) return
+    if (!visible || !token || item.encrypted) return
     let active = true
     const controller = new AbortController()
     void loadLinkPreview(url, token, controller.signal)
@@ -239,7 +241,7 @@ function LinkMedia({ item, url, token }: { item: ChatMediaItem; url: string; tok
       })
       .catch(() => {})
     return () => { active = false; controller.abort() }
-  }, [token, url, visible])
+  }, [token, url, visible, item.encrypted])
 
   const title = previewMeta?.title?.trim() || fallbackLinkTitle(item, url, host)
   return (

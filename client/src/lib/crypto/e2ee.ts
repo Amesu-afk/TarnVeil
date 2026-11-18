@@ -1565,16 +1565,18 @@ export async function decryptDmContent(otherUserId: string, stored: string): Pro
 
 // Расшифровать список сообщений ОДНОГО диалога (все с собеседником otherUserId), включая
 // короткую цитату исходного сообщения у reply. fileKey (если есть) — ключ вложения этого сообщения.
+// encrypted — было ли сообщение сквозным шифроблобом: по нему UI решает, можно ли запрашивать
+// превью ссылок (URL из E2EE-сообщения серверу отдавать нельзя).
 export async function decryptList<T extends { content: string; replyTo?: { content: string } | null }>(
   otherUserId: string,
   list: T[]
-): Promise<(T & { fileKey?: string | null })[]> {
-  if (!list.some((m) => isEncrypted(m.content) || isEncrypted(m.replyTo?.content || ''))) return list
+): Promise<(T & { fileKey?: string | null; encrypted: boolean })[]> {
   return Promise.all(
     list.map(async (m) => {
+      const encrypted = isEncrypted(m.content)
       let content = m.content
       let fileKey: string | null = null
-      if (isEncrypted(m.content)) {
+      if (encrypted) {
         const decoded = await decryptDmMessage(otherUserId, m.content)
         content = decoded.text
         fileKey = decoded.fileKey
@@ -1587,7 +1589,7 @@ export async function decryptList<T extends { content: string; replyTo?: { conte
               : m.replyTo.content,
           }
         : m.replyTo
-      return { ...m, content, replyTo, fileKey }
+      return { ...m, content, replyTo, fileKey, encrypted }
     })
   )
 }

@@ -53,6 +53,22 @@ interface RecentDiscussion {
   pinned: boolean
 }
 
+// Список пересобирается после каждого запроса; если данные те же, оставляем
+// прежний массив, чтобы не перерисовывать главную.
+function sameRecentDiscussions(a: RecentDiscussion[], b: RecentDiscussion[]): boolean {
+  if (a.length !== b.length) return false
+  return a.every((item, index) => {
+    const other = b[index]
+    return item.id === other.id &&
+      item.title === other.title &&
+      item.preview === other.preview &&
+      item.posts === other.posts &&
+      item.updatedAt === other.updatedAt &&
+      item.pinned === other.pinned &&
+      item.serverName === other.serverName
+  })
+}
+
 function communityActivity(iso?: string): string {
   if (!iso) return 'Пока нет постов'
   const d = new Date(iso)
@@ -81,6 +97,7 @@ function DesktopHome() {
   const {
     conversations,
     unreadDms,
+    unreadSecretDms,
     unreadGroupDms,
     groupDms,
     online,
@@ -137,18 +154,31 @@ function DesktopHome() {
       .catch(() => {})
   }, [token])
 
-  // Лента последних обсуждений по всем сообществам пользователя
+  // Лента последних обсуждений по всем сообществам пользователя.
+  // Ключ — состав и отображаемые поля сообществ, а не ссылка на массив: reconnect
+  // пересоздаёт servers даже когда ничего не изменилось, и раньше это давало
+  // лавину listDiscussions на пустом месте.
   const [discussions, setDiscussions] = useState<RecentDiscussion[]>([])
+  const serverCardsKey = useMemo(
+    () => JSON.stringify(servers.map((s) => [s.id, s.name, s.avatarUrl])),
+    [servers]
+  )
+  // Разбираем ключ обратно: эффект зависит от стабильного значения, а не от
+  // ссылки на массив, которую пересоздаёт каждый reconnect.
+  const serverCards = useMemo(
+    () => JSON.parse(serverCardsKey) as Array<[string, string, string | null]>,
+    [serverCardsKey]
+  )
   useEffect(() => {
-    if (servers.length === 0) {
+    if (serverCards.length === 0) {
       setDiscussions([])
       return
     }
     let cancelled = false
     void Promise.all(
-      servers.map((s) =>
+      serverCards.map(([serverId, serverName, serverAvatarUrl]) =>
         api
-          .listDiscussions(s.id, token)
+          .listDiscussions(serverId, token)
           .then((d) =>
             (
               d.discussions as Array<{
@@ -163,9 +193,9 @@ function DesktopHome() {
               }>
             ).map((x) => ({
               id: x.id,
-              serverId: s.id,
-              serverName: s.name,
-              serverAvatarUrl: s.avatarUrl,
+              serverId,
+              serverName,
+              serverAvatarUrl,
               title: x.title,
               preview: x.preview || '',
               tags: x.tags || [],
@@ -180,12 +210,12 @@ function DesktopHome() {
     ).then((lists) => {
       if (cancelled) return
       const all = lists.flat().sort((a, b) => +new Date(b.updatedAt) - +new Date(a.updatedAt))
-      setDiscussions(all)
+      setDiscussions((prev) => (sameRecentDiscussions(prev, all) ? prev : all))
     })
     return () => {
       cancelled = true
     }
-  }, [servers, token])
+  }, [serverCards, token])
   function joinEvent(ev: UpcomingEvent) {
     if (ev.channelId) voice.joinChannel(ev.channelId, ev.title)
   }
@@ -239,14 +269,21 @@ function DesktopHome() {
 
   function renderConvo(c: Conversation) {
     const id = c.user.id
-    const unread = unreadDms[id]
+    const unread = c.thread === 'secret' ? unreadSecretDms[id] : unreadDms[id]
     const on = online.has(id)
     return (
-      <button className={cx('hm-convo', !!unread && 'unread')} key={id} onClick={() => nav(`/messages/${id}`)}>
+      <button
+        className={cx('hm-convo', !!unread && 'unread')}
+        key={`${c.thread}:${id}`}
+        onClick={() => nav(`/messages/${id}${c.thread === 'secret' ? '?thread=secret' : ''}`)}
+      >
         <Avatar name={nameOf(c.user)} url={c.user.avatarUrl} size={42} online={on} />
         <div className="hm-convo-info">
           <div className="hm-convo-top">
-            <span className="hm-convo-name">{nameOf(c.user)}</span>
+            <span className="hm-convo-name">
+              {nameOf(c.user)}
+              {c.thread === 'secret' && <span title="Секретный чат"> 🔒</span>}
+            </span>
             {unread ? <span className="hm-new-badge">новое</span> : null}
             <span className="hm-convo-time">{convoTime(c.lastAt)}</span>
           </div>

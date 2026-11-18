@@ -36,7 +36,7 @@ import {
 import { useAppCtx } from '../app/AppContext'
 import { useVoiceCtx } from '../app/VoiceProvider'
 import CallJoinBanner from '../components/chat/CallJoinBanner'
-import { useAppData, type Attachment, type DMReactionSummary, type GroupDm, type GroupDmMessage } from '../app/AppData'
+import { type Attachment, type DMReactionSummary, type GroupDm, type GroupDmMessage, useAppActions, useGroups, usePresence } from '../app/AppData'
 import { useIsMobile } from '../hooks/useIsMobile'
 import { QUICK_REACTIONS } from '../lib/reactions'
 import MessagesSidebar from './MessagesSidebar'
@@ -50,18 +50,15 @@ export default function GroupDmPage() {
   const voice = useVoiceCtx()
   const {
     socket,
-    groupDms,
-    friends,
     sendGroupDm,
     editGroupDm,
     deleteGroupDm,
     markGroupDmRead,
     setActiveGroupDm,
-    reloadGroupDms,
     notifyGroupDmTyping,
-    nameOf,
-    online,
-  } = useAppData()
+  } = useAppActions()
+  const { groupDms, reloadGroupDms } = useGroups()
+  const { friends, nameOf, online } = usePresence()
   const nav = useNavigate()
   const { openUserProfile } = useUserProfile()
   const isMobile = useIsMobile()

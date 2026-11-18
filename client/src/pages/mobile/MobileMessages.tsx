@@ -27,7 +27,7 @@ const FILTERS: { key: Tab; label: string }[] = [
 // Мобильный экран «Сообщения» (список диалогов). Данные общие с десктопом.
 export default function MobileMessages() {
   const nav = useNavigate()
-  const { conversations, unreadDms, groupDms, unreadGroupDms, online, nameOf, friends, incoming, favorites, toggleFavorite } = useAppData()
+  const { conversations, unreadDms, unreadSecretDms, groupDms, unreadGroupDms, online, nameOf, friends, incoming, favorites, toggleFavorite } = useAppData()
   const voice = useVoiceCtx()
 
   const [tab, setTab] = useState<Tab>('all')
@@ -38,7 +38,9 @@ export default function MobileMessages() {
   const [newQ, setNewQ] = useState('')
 
   const query = q.trim().toLowerCase()
-  const unreadCount = conversations.filter((c) => unreadDms[c.user.id]).length + Object.keys(unreadGroupDms).length
+  const convoUnread = (c: Conversation) => (c.thread === 'secret' ? unreadSecretDms[c.user.id] : unreadDms[c.user.id])
+  const convoPath = (c: Conversation) => `/messages/${c.user.id}${c.thread === 'secret' ? '?thread=secret' : ''}`
+  const unreadCount = conversations.filter((c) => convoUnread(c)).length + Object.keys(unreadGroupDms).length
   const counts: Record<Tab, number> = {
     all: conversations.length + groupDms.length,
     unread: unreadCount,
@@ -49,7 +51,7 @@ export default function MobileMessages() {
 
   const pinned = conversations.filter((c) => favorites.has(c.user.id))
   let shown = conversations.filter((c) => !query || nameOf(c.user).toLowerCase().includes(query))
-  if (tab === 'unread') shown = shown.filter((c) => unreadDms[c.user.id])
+  if (tab === 'unread') shown = shown.filter((c) => convoUnread(c))
   let shownGroups = groupDms.filter((group) => !query || group.name.toLocaleLowerCase('ru-RU').includes(query))
   if (tab === 'unread') shownGroups = shownGroups.filter((group) => unreadGroupDms[group.id])
 
@@ -60,15 +62,18 @@ export default function MobileMessages() {
 
   function row(c: Conversation, pin: boolean) {
     const id = c.user.id
-    const unread = unreadDms[id]
+    const unread = convoUnread(c)
     const on = online.has(id)
     return (
-      <div className="mm-convo" key={(pin ? 'p' : '') + id}>
-        <button className="mm-convo-main" onClick={() => nav(`/messages/${id}`)}>
+      <div className="mm-convo" key={(pin ? 'p' : '') + c.thread + id}>
+        <button className="mm-convo-main" onClick={() => nav(convoPath(c))}>
           <Avatar name={nameOf(c.user)} url={c.user.avatarUrl} size={46} online={on} />
           <div className="mm-convo-info">
             <div className="mm-convo-top">
-              <span className="mm-convo-name">{nameOf(c.user)}</span>
+              <span className="mm-convo-name">
+                {nameOf(c.user)}
+                {c.thread === 'secret' && <span title="Секретный чат"> 🔒</span>}
+              </span>
               <span className="mm-convo-time">{convoTime(c.lastAt)}</span>
             </div>
             <div className="mm-convo-bottom">

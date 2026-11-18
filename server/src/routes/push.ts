@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import { prisma } from '../lib/prisma'
 import { requireActiveUser } from '../lib/requireActiveUser'
 import { decryptDM, encryptDM } from '../lib/dmCrypto'
+import { parseDmThread } from '../lib/dmThread'
 import { emitToUser } from '../lib/realtime'
 import { sendPushToUser } from '../lib/push'
 import { userCardSelect } from '../lib/userSelect'
@@ -53,19 +54,23 @@ export async function pushRoutes(app: FastifyInstance) {
   app.post('/push/reply', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request, reply) => {
     const user = await requireActiveUser(request, reply)
     if (!user) return
-    const { recipientId, content: rawContent, clientId: rawClientId } = (request.body ?? {}) as {
+    const { recipientId, content: rawContent, clientId: rawClientId, thread: rawThread } = (request.body ?? {}) as {
       recipientId?: string
       content?: string
       clientId?: string
+      thread?: string
     }
     const recipient = (recipientId ?? '').trim()
     const content = (rawContent ?? '').trim()
     const clientId = (rawClientId ?? '').trim().slice(0, 100)
+    const thread = parseDmThread(rawThread)
     const isE2E = content.startsWith('e2e:v1:')
     const maxLength = isE2E ? 8000 : 2000
     if (!recipient || recipient === user.userId || !content || content.length > maxLength || !clientId) {
       return reply.code(400).send({ error: 'Некорректный ответ' })
     }
+    // Быстрый ответ из шторки тоже не должен превращать секретный чат в облачный.
+    if (thread === 'secret' && !isE2E) return reply.code(400).send({ error: 'Секретный чат требует сквозного шифрования' })
 
     const friendship = await prisma.friendship.findFirst({
       where: {
@@ -86,7 +91,7 @@ export async function pushRoutes(app: FastifyInstance) {
         recipient: { select: userCardSelect }
       }
     })
-    if (existing && existing.recipientId !== recipient) {
+    if (existing && (existing.recipientId !== recipient || existing.thread !== thread)) {
       return reply.code(409).send({ error: 'Идентификатор ответа уже использован' })
     }
     if (existing) {
@@ -102,6 +107,7 @@ export async function pushRoutes(app: FastifyInstance) {
           senderId: user.userId,
           recipientId: recipient,
           clientId,
+          thread,
           content: isE2E ? content : encryptDM(content)
         },
         include: {
@@ -116,6 +122,7 @@ export async function pushRoutes(app: FastifyInstance) {
       replyToId: null,
       replyTo: null,
       content,
+      thread,
       createdAt: message.createdAt,
       editedAt: null,
       deletedAt: null,
@@ -137,13 +144,14 @@ export async function pushRoutes(app: FastifyInstance) {
         recipient,
         {
           title: message.sender.displayName || message.sender.username,
-          body: isE2E ? '🔒 Новое сообщение' : content,
+          body: isE2E || thread === 'secret' ? '🔒 Новое сообщение' : content,
           data: {
             type: 'dm',
             fromUserId: user.userId,
             messageId: message.id,
+            thread,
             encrypted: isE2E ? '1' : '0',
-            content: isE2E ? content : '',
+            content: isE2E && thread === 'main' ? content : '',
             hasAttachment: '0'
           }
         },

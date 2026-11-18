@@ -3,6 +3,7 @@ import {
   useEffect,
   useEffectEvent,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ChangeEvent,
@@ -10,7 +11,7 @@ import {
   type MouseEvent,
   type ReactNode,
 } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { keepComposerFocusOnPointerDown, keepFocusOnMouseDown, refocusComposer } from '../lib/composerFocus'
 import PageShell from '../components/ui/PageShell'
 import Avatar from '../components/ui/Avatar'
@@ -55,7 +56,7 @@ import { highlight } from '../lib/highlight'
 import DmAttachmentView from '../components/DmAttachmentView'
 import RecordWave from '../components/RecordWave'
 import { useAppCtx } from '../app/AppContext'
-import { useAppData, type Attachment, type DMMessage, type DMReactionSummary, type PersonUser, useLastSeenLabel } from '../app/AppData'
+import { type Attachment, type DMMessage, type DMReactionSummary, type PersonUser, useAppActions, useKnownUsers, useLastSeenLabel, usePresence } from '../app/AppData'
 import { useVoiceCtx } from '../app/VoiceProvider'
 import CallJoinBanner from '../components/chat/CallJoinBanner'
 import { useIsMobile } from '../hooks/useIsMobile'
@@ -85,12 +86,16 @@ interface PendingDmAttachment {
 
 export default function DmPage() {
   const { userId = '' } = useParams()
+  const [searchParams] = useSearchParams()
+  // ?thread=secret — отдельный секретный чат с тем же собеседником: своя история,
+  // всегда E2EE, без серверных превью. Остальное — обычный облачный чат.
+  const thread = searchParams.get('thread') === 'secret' ? 'secret' : 'main'
   const { token, user } = useAppCtx()
   const meId = user.id
-  const data = useAppData()
   const lastSeenLabel = useLastSeenLabel()
-  const { socket, friends, conversations, online, nameOf, nicknames, sendDm, editDm, deleteDm, markDmRead, setActiveDm, notifyDmTyping, setFriendNickname, favorites, toggleFavorite, removeFriend, deleteDmConversation, statusOf } =
-    data
+  const { socket, sendDm, editDm, deleteDm, markDmRead, setActiveDm, notifyDmTyping, setFriendNickname, favorites, toggleFavorite, removeFriend, deleteDmConversation } = useAppActions()
+  const { friends, online, nameOf, nicknames, statusOf } = usePresence()
+  const knownUsers = useKnownUsers()
   const voice = useVoiceCtx()
   const nav = useNavigate()
   const isMobile = useIsMobile()
@@ -175,6 +180,10 @@ export default function DmPage() {
   const historyScrollRef = useRef<HistoryScrollAnchor | null>(null)
   const skipAutoScrollRef = useRef(false)
   const activeUserIdRef = useRef(userId)
+  // Поток — часть открытого диалога: поздний ответ старого потока не должен
+  // вливаться в ленту нового, хотя собеседник тот же.
+  const activeThreadRef = useRef(thread)
+  activeThreadRef.current = thread
   const pendingScrollIdRef = useRef<string | null>(null)
   const draftBeforeEditRef = useRef('')
   const messageMenuTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -257,10 +266,10 @@ export default function DmPage() {
   const recModeRef = useRef<'voice' | 'circle'>('voice')
   const circlePreviewRef = useRef<HTMLVideoElement>(null)
 
-  // Собеседник: из друзей (там есть lastSeenAt) → из диалогов → из сообщений → заглушка.
+  // Собеседник: из друзей (там есть lastSeenAt) → из стабильного справочника → из сообщений → заглушка.
   const peer: PersonUser =
     friends.find((f) => f.id === userId) ||
-    conversations.find((c) => c.user.id === userId)?.user ||
+    knownUsers.users[userId] ||
     messages.find((m) => m.senderId === userId)?.sender || { id: userId, username: 'Пользователь' }
 
   const isOnline = online.has(userId)
@@ -322,10 +331,11 @@ export default function DmPage() {
   // ради этого всю переписку незачем.
   useEffect(() => {
     if (!userId || coveredByCall) return
-    setActiveDm(userId)
-    markDmRead(userId)
+    const conversationKey = thread === 'secret' ? `secret:${userId}` : userId
+    setActiveDm(conversationKey)
+    markDmRead(userId, thread)
     return () => setActiveDm(null)
-  }, [userId, coveredByCall, setActiveDm, markDmRead])
+  }, [userId, thread, coveredByCall, setActiveDm, markDmRead])
 
   // Загрузка истории
   useEffect(() => {
@@ -362,7 +372,7 @@ export default function DmPage() {
     setNextCursor(null)
     let cancelled = false
     api
-      .getDmMessages(userId, token)
+      .getDmMessages(userId, token, undefined, 50, thread)
       .then(async (d) => {
         const decrypted = await decryptList<DMMessage>(userId, d.messages) // снимаем E2E-шифрование истории
         const msgs = withDeliveryFromRead(decrypted, meId, d.peerReadAt ?? null)
@@ -399,7 +409,7 @@ export default function DmPage() {
       deletingIds.clear()
       snapshots.clear()
     }
-  }, [userId, token, meId])
+  }, [userId, thread, token, meId])
 
   // Общие сообщества + закреплённые сообщения (для инфо-панели)
   useEffect(() => {
@@ -414,7 +424,7 @@ export default function DmPage() {
         if (!cancelled) setCommonServers([])
       })
     api
-      .getPinnedDms(userId, token)
+      .getPinnedDms(userId, token, thread)
       .then(async (d) => {
         const msgs = await decryptList<DMMessage>(userId, d.messages || [])
         if (!cancelled) setPinnedMsgs(msgs)
@@ -425,7 +435,7 @@ export default function DmPage() {
     return () => {
       cancelled = true
     }
-  }, [userId, token])
+  }, [userId, thread, token])
 
   // Приём сообщений и индикатора «печатает» для ОТКРЫТОГО собеседника
   const fadeOutFromSocket = useEffectEvent((id: string) => fadeOutMessage(id))
@@ -433,17 +443,17 @@ export default function DmPage() {
     if (!socket) return
     async function onMsg(m: DMMessage) {
       const other = m.senderId === meId ? m.recipientId : m.senderId
-      if (other !== userId) return
+      if (other !== userId || (m.thread === 'secret' ? 'secret' : 'main') !== thread) return
       const [openMessage] = await decryptList<DMMessage>(userId, [m])
       if (openMessage.deletedAt) fadeOutFromSocket(openMessage.id)
       else setMessages((prev) => mergeDelivered(prev, { ...openMessage, delivery: 'sent' }))
       // «Прочитано» — только если переписку действительно видно: за развёрнутым звонком
       // страница закрыта, и отправитель получал бы две галочки за непрочитанное.
-      if (m.senderId !== meId && !coveredByCallRef.current) markDmRead(userId)
+      if (m.senderId !== meId && !coveredByCallRef.current) markDmRead(userId, thread)
     }
     async function onUpdated(m: DMMessage) {
       const other = m.senderId === meId ? m.recipientId : m.senderId
-      if (other !== userId) return
+      if (other !== userId || (m.thread === 'secret' ? 'secret' : 'main') !== thread) return
       const [openMessage] = await decryptList<DMMessage>(userId, [m])
       // Удаление — плавно убираем сообщение, а не подменяем плашкой «удалено».
       if (openMessage.deletedAt) fadeOutFromSocket(openMessage.id)
@@ -458,16 +468,16 @@ export default function DmPage() {
         current?.id === openMessage.id ? (openMessage.deletedAt ? null : openMessage) : current
       )
     }
-    function onTyping(p: { fromUserId: string }) {
-      if (p.fromUserId !== userId) return
+    function onTyping(p: { fromUserId: string; thread?: 'main' | 'secret' }) {
+      if (p.fromUserId !== userId || (p.thread ?? 'main') !== thread) return
       setPeerTyping(true)
       clearTimeout(typingTimer.current)
       typingTimer.current = setTimeout(() => setPeerTyping(false), 4000)
     }
     // Собеседник прочитал переписку — ставим «прочитано» (две галочки) своим сообщениям
     // вплоть до момента прочтения. Не трогаем «отправляется»/«ошибка».
-    function onRead(p: { byUserId: string; at: string }) {
-      if (p.byUserId !== userId) return
+    function onRead(p: { byUserId: string; at: string; thread?: 'main' | 'secret' }) {
+      if (p.byUserId !== userId || (p.thread ?? 'main') !== thread) return
       const atMs = new Date(p.at).getTime()
       setMessages((prev) =>
         prev.map((m) =>
@@ -494,9 +504,9 @@ export default function DmPage() {
     // попадают. Перечитываем последнюю страницу и вливаем недостающее/изменённое по id.
     async function catchUp() {
       try {
-        const d = await api.getDmMessages(userId, token)
+        const d = await api.getDmMessages(userId, token, undefined, 50, thread)
         const fresh = withDeliveryFromRead(await decryptList<DMMessage>(userId, d.messages), meId, d.peerReadAt ?? null)
-        if (activeUserIdRef.current !== userId) return
+        if (activeUserIdRef.current !== userId || activeThreadRef.current !== thread) return
         setMessages((prev) => {
           const prevIds = new Set(prev.map((x) => x.id))
           const freshById = new Map(fresh.map((x) => [x.id, x]))
@@ -519,7 +529,7 @@ export default function DmPage() {
           merged.sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
           return merged
         })
-        markDmRead(userId)
+        markDmRead(userId, thread)
       } catch {
         /* игнор — следующий реконнект/переход попробует снова */
       }
@@ -548,7 +558,7 @@ export default function DmPage() {
       socket.off('dm_typing', onTyping)
       socket.off('dm_read', onRead)
     }
-  }, [socket, userId, token, meId, markDmRead])
+  }, [socket, userId, thread, token, meId, markDmRead])
 
   // Сброс состояния прокрутки при переходе в другой диалог
   useEffect(() => {
@@ -560,7 +570,7 @@ export default function DmPage() {
     pendingScrollIdRef.current = null
     setShowScrollBtn(false)
     setNewCount(0)
-  }, [userId])
+  }, [userId, thread])
 
   const loadOlderMessages = useCallback(async () => {
     if (historyLoading || loadingOlderRef.current || searchLoadingRef.current || !hasMore || !nextCursor) return
@@ -568,10 +578,11 @@ export default function DmPage() {
     setLoadingOlder(true)
     setHistoryError('')
     const requestedUserId = userId
+    const requestedThread = thread
     try {
-      const d = await api.getDmMessages(requestedUserId, token, nextCursor)
+      const d = await api.getDmMessages(requestedUserId, token, nextCursor, 50, requestedThread)
       const decrypted = await decryptList<DMMessage>(requestedUserId, d.messages || [])
-      if (activeUserIdRef.current !== requestedUserId) return
+      if (activeUserIdRef.current !== requestedUserId || activeThreadRef.current !== requestedThread) return
       const older = withDeliveryFromRead(decrypted, meId, d.peerReadAt ?? null)
       if (older.length > 0) {
         historyScrollRef.current = captureHistoryScroll(msgsRef.current)
@@ -584,14 +595,15 @@ export default function DmPage() {
       setHasMore(!!d.hasMore)
       setNextCursor(d.nextCursor || null)
     } catch {
-      if (activeUserIdRef.current === requestedUserId) setHistoryError('Не удалось загрузить более ранние сообщения')
+      if (activeUserIdRef.current === requestedUserId && activeThreadRef.current === requestedThread)
+        setHistoryError('Не удалось загрузить более ранние сообщения')
     } finally {
-      if (activeUserIdRef.current === requestedUserId) {
+      if (activeUserIdRef.current === requestedUserId && activeThreadRef.current === requestedThread) {
         loadingOlderRef.current = false
         setLoadingOlder(false)
       }
     }
-  }, [hasMore, historyLoading, meId, nextCursor, token, userId])
+  }, [hasMore, historyLoading, meId, nextCursor, token, userId, thread])
 
   // После добавления старой страницы удерживаем видимое сообщение на месте.
   useLayoutEffect(() => {
@@ -733,6 +745,8 @@ export default function DmPage() {
           }
         : null,
       content: openText,
+      thread,
+      encrypted: thread === 'secret',
       createdAt: new Date().toISOString(),
       senderId: meId,
       recipientId: userId,
@@ -758,10 +772,11 @@ export default function DmPage() {
     })
     setSendError('')
     try {
-      const delivered = await sendDm(peer, openText, attachment, attachmentKey, clientId, reply?.id)
-      if (activeUserIdRef.current === userId) setMessages((prev) => mergeDelivered(prev, delivered))
+      const delivered = await sendDm(peer, openText, attachment, attachmentKey, clientId, reply?.id, thread)
+      if (activeUserIdRef.current === userId && activeThreadRef.current === thread)
+        setMessages((prev) => mergeDelivered(prev, delivered))
     } catch (reason) {
-      if (activeUserIdRef.current === userId) {
+      if (activeUserIdRef.current === userId && activeThreadRef.current === thread) {
         setMessages((prev) =>
           prev.map((m) => (m.clientId === clientId ? { ...m, delivery: 'error' as const } : m))
         )
@@ -917,7 +932,7 @@ export default function DmPage() {
     setEditingBusy(true)
     setEditError('')
     try {
-      const updated = await editDm(peer, editingMessage.id, nextText)
+      const updated = await editDm(peer, editingMessage.id, nextText, editingMessage.thread === 'secret' ? 'secret' : thread)
       setMessages((prev) => applyMessageUpdate(prev, updated))
       setPinnedMsgs((prev) => applyMessageUpdate(prev, updated))
       finishEditing()
@@ -1306,9 +1321,9 @@ export default function DmPage() {
   }
   async function clearConversation() {
     setMoreOpen(false)
-    if (!confirmClearConversation(nameOf(peer))) return
+    if (!confirmClearConversation(nameOf(peer), thread === 'secret')) return
     try {
-      await deleteDmConversation(userId)
+      await deleteDmConversation(userId, thread)
       void nav('/messages')
     } catch (error) {
       window.alert(error instanceof Error ? error.message : 'Не удалось удалить переписку')
@@ -1400,7 +1415,9 @@ export default function DmPage() {
     const prepared = await downscaleImage(file)
     const previewUrl = prepared.type.startsWith('image/') ? URL.createObjectURL(prepared) : null
     try {
-      if (e2eStatus === 'active') {
+      // Шифруем файл только в секретном чате: обычный поток — облачный, вложения
+      // живут на сервере как у групп и сообществ, зато их можно показывать превью.
+      if (thread === 'secret' && e2eStatus === 'active') {
         // Шифруем файл одноразовым ключом ДО загрузки — сервер увидит только шифротекст.
         const { blob, keyB64 } = await encryptFile(prepared)
         const attachment = await api.uploadFile(new File([blob], prepared.name, { type: prepared.type }), token)
@@ -1573,7 +1590,7 @@ export default function DmPage() {
     try {
       let res: Attachment
       let fileKey: string | undefined
-      if (e2eStatus === 'active') {
+      if (thread === 'secret' && e2eStatus === 'active') {
         const enc = await encryptFile(file)
         res = await api.uploadFile(new File([enc.blob], file.name, { type: file.type }), token)
         fileKey = enc.keyB64
@@ -1699,7 +1716,7 @@ export default function DmPage() {
     try {
       let res: Attachment
       let fileKey: string | undefined
-      if (e2eStatus === 'active') {
+      if (thread === 'secret' && e2eStatus === 'active') {
         const enc = await encryptFile(file)
         res = await api.uploadFile(new File([enc.blob], file.name, { type: file.type }), token)
         fileKey = enc.keyB64
@@ -1792,6 +1809,7 @@ export default function DmPage() {
 
     let cancelled = false
     const requestedUserId = userId
+    const requestedThread = thread
     const initialCursor = nextCursor
     searchLoadingRef.current = true
     setSearchLoading(true)
@@ -1806,7 +1824,7 @@ export default function DmPage() {
 
         try {
           while (cursor && more && !cancelled && searchRunRef.current === runId) {
-            const page = await api.getDmMessages(requestedUserId, token, cursor, 100)
+            const page = await api.getDmMessages(requestedUserId, token, cursor, 100, requestedThread)
             const decrypted = await decryptList<DMMessage>(requestedUserId, page.messages || [])
             const older = withDeliveryFromRead(decrypted, meId, page.peerReadAt ?? null)
             olderMessages = [...older, ...olderMessages]
@@ -1818,7 +1836,7 @@ export default function DmPage() {
             if (older.length === 0) break
           }
 
-          if (cancelled || searchRunRef.current !== runId || activeUserIdRef.current !== requestedUserId) return
+          if (cancelled || searchRunRef.current !== runId || activeUserIdRef.current !== requestedUserId || activeThreadRef.current !== requestedThread) return
           setMessages((prev) => {
             const known = new Set(prev.map((message) => message.id))
             return [...olderMessages.filter((message) => !known.has(message.id)), ...prev]
@@ -1845,7 +1863,7 @@ export default function DmPage() {
         setSearchLoading(false)
       }
     }
-  }, [searchOpen, sq, userId, token, historyLoading, hasMore, nextCursor, meId, searchRetryKey])
+  }, [searchOpen, sq, userId, thread, token, historyLoading, hasMore, nextCursor, meId, searchRetryKey])
 
   async function loadAllMedia(): Promise<ChatMediaItem[]> {
     const media: DMMessage[] = []
@@ -1853,7 +1871,7 @@ export default function DmPage() {
     let more = true
 
     while (more) {
-      const page = await api.getDmMessages(userId, token, cursor || undefined, 100)
+      const page = await api.getDmMessages(userId, token, cursor || undefined, 100, thread)
       const decrypted = await decryptList<DMMessage>(userId, page.messages || [])
       media.push(...decrypted.filter(hasChatMedia))
       more = !!page.hasMore
@@ -1875,21 +1893,27 @@ export default function DmPage() {
     : []
 
   // Сборка ленты: разделители по дням + пузырьки
-  const membersMap = new Map<string, { username: string; displayName?: string | null }>()
-  if (user) {
-    membersMap.set(user.id, { username: user.username, displayName: user.displayName })
-  }
-  friends.forEach((f) => {
-    membersMap.set(f.id, { username: f.username, displayName: f.displayName })
-  })
-  messages.forEach((m) => {
-    if (m.sender) {
-      membersMap.set(m.sender.id, { username: m.sender.username, displayName: m.sender.displayName })
-    }
-    if (m.replyTo?.sender) {
-      membersMap.set(m.replyTo.sender.id, { username: m.replyTo.sender.username, displayName: m.replyTo.sender.displayName })
-    }
-  })
+  const membersMap = useMemo(() => {
+    const map = new Map<string, { username: string; displayName?: string | null }>()
+    if (user) map.set(user.id, { username: user.username, displayName: user.displayName })
+    friends.forEach((f) => {
+      map.set(f.id, { username: f.username, displayName: f.displayName })
+    })
+    // Справочник диалогов заменяет прежний перебор conversations и не меняется
+    // от каждого нового сообщения.
+    Object.values(knownUsers.users).forEach((u) => {
+      map.set(u.id, { username: u.username, displayName: u.displayName })
+    })
+    messages.forEach((m) => {
+      if (m.sender) {
+        map.set(m.sender.id, { username: m.sender.username, displayName: m.sender.displayName })
+      }
+      if (m.replyTo?.sender) {
+        map.set(m.replyTo.sender.id, { username: m.replyTo.sender.username, displayName: m.replyTo.sender.displayName })
+      }
+    })
+    return map
+  }, [user, friends, knownUsers.users, messages])
 
   const items: ReactNode[] = []
   let lastDay = ''
@@ -2090,7 +2114,7 @@ export default function DmPage() {
                 // Приглашение показываем карточкой, а саму ссылку из текста убираем:
                 // длинный /#/join/КОД в переписке не читают, по нему щёлкают вслепую.
                 <>
-                  {invite.text && <span data-i18n-skip>{renderContent(invite.text, membersMap, undefined, undefined, undefined, token)}</span>}
+                  {invite.text && <span data-i18n-skip>{renderContent(invite.text, membersMap, undefined, undefined, undefined, thread === 'main' ? token : undefined)}</span>}
                   <InviteCard code={invite.code} />
                 </>
               ) : (
@@ -2102,7 +2126,7 @@ export default function DmPage() {
                   <MessageText
                     text={m.content}
                     own={own}
-                    render={(value) => renderContent(value, membersMap, undefined, undefined, undefined, token)}
+                    render={(value) => renderContent(value, membersMap, undefined, undefined, undefined, thread === 'main' && !m.encrypted ? token : undefined)}
                   />
                 ))
               )}
@@ -2205,7 +2229,7 @@ export default function DmPage() {
         conversationKey={`dm:${userId}`}
         items={messages.filter(hasChatMedia)}
         loadAll={loadAllMedia}
-        token={token}
+        token={thread === 'main' ? token : undefined}
       />
     </div>
   )
@@ -2265,20 +2289,36 @@ export default function DmPage() {
             onClick={isMobile ? () => setInfoOpen(true) : () => setDesktopInfoOpen((v) => !v)}
             style={{ cursor: 'pointer' }}
           >
-            <div className="ms-dlg-name">{nameOf(peer)}</div>
+            <div className="ms-dlg-name">
+              {nameOf(peer)}
+              {thread === 'secret' && (
+                <span className="ms-secret-badge" title="Секретный чат: сквозное шифрование, превью ссылок отключены">
+                  <Icon name="lock" size={11} /> секретный
+                </span>
+              )}
+            </div>
             <div className={cx('ms-dlg-status', isOnline && 'online')}>
               {isOnline ? statusOf(userId) || 'в сети' : lastSeenLabel(userId, peer.lastSeenAt)}
             </div>
           </div>
           <div className="ms-dlg-actions">
-            {e2eStatus === 'active' ? (
+            {thread === 'main' ? (
+              // Обычный поток больше не притворяется E2EE: сервер хранит текст
+              // зашифрованным at-rest, а превью ссылок работают.
+              <span
+                className="ms-e2e server-only"
+                title="Обычный чат: сервер шифрует сообщения при хранении, превью ссылок включены. Для сквозного шифрования откройте секретный чат"
+              >
+                <Icon name="lock-open" size={14} />
+              </span>
+            ) : e2eStatus === 'active' ? (
               <button
                 type="button"
                 className={cx('ms-e2e', 'active', e2eVerified && 'verified')}
                 title={
                   e2eVerified
-                    ? 'Сквозное шифрование активно, код безопасности сверен. Нажмите, чтобы посмотреть его снова'
-                    : 'Сквозное шифрование активно — текст шифруется на устройстве. Ключ собеседника приходит с сервера: нажмите, чтобы сверить код безопасности'
+                    ? 'Секретный чат: сквозное шифрование активно, код безопасности сверен. Нажмите, чтобы посмотреть его снова'
+                    : 'Секретный чат: текст шифруется на устройстве. Ключ собеседника приходит с сервера: нажмите, чтобы сверить код безопасности'
                 }
                 onClick={() => setVerifyOpen(true)}
               >
@@ -2289,8 +2329,8 @@ export default function DmPage() {
                 className={cx('ms-e2e', e2eStatus)}
                 title={
                   e2eStatus === 'peer-not-ready'
-                    ? 'Собеседник ещё не настроил шифрование — сообщения защищены только на сервере'
-                    : 'Шифрование недоступно на этом устройстве — попробуйте перезайти'
+                    ? 'Секретный чат недоступен: собеседник ещё не настроил шифрование'
+                    : 'Шифрование недоступно на этом устройстве — секретный чат открыть нельзя'
                 }
               >
                 {/* Открытый замок: в обоих этих состояниях сквозного шифрования НЕТ,
@@ -2333,6 +2373,17 @@ export default function DmPage() {
                       type="button"
                       role="menuitem"
                       onClick={() => {
+                        setMoreOpen(false)
+                        void nav(thread === 'secret' ? `/messages/${userId}` : `/messages/${userId}?thread=secret`)
+                      }}
+                    >
+                      <Icon name={thread === 'secret' ? 'chat' : 'lock'} size={16} />{' '}
+                      {thread === 'secret' ? 'Обычный чат' : 'Секретный чат'}
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
                         setProfileOpen(true)
                         setMoreOpen(false)
                       }}
@@ -2371,6 +2422,16 @@ export default function DmPage() {
             </div>
           </div>
         </div>
+
+        {thread === 'secret' && (
+          <div className="ms-secret-note">
+            <Icon name="lock" size={13} />
+            <span>
+              Секретный чат: сквозное шифрование, превью ссылок и текст уведомлений отключены.
+              История видна только участникам на их устройствах.
+            </span>
+          </div>
+        )}
 
         {isFriend && <CallJoinBanner peerId={peer.id} />}
 
@@ -2455,7 +2516,13 @@ export default function DmPage() {
             )}
             {historyError && <div className="ms-history-state error">{historyError}</div>}
             {!historyLoading && messages.length === 0 && !historyError && (
-              <div className="ms-empty">Начните переписку с {nameOf(peer)} 👋</div>
+              <div className="ms-empty">
+                {thread === 'secret'
+                  ? e2eStatus === 'active'
+                    ? 'Секретный чат готов. Сообщения шифруются на устройствах, превью ссылок отключены.'
+                    : 'Секретный чат недоступен: у собеседника нет ключа сквозного шифрования.'
+                  : `Начните переписку с ${nameOf(peer)} 👋`}
+              </div>
             )}
             {items}
             <div ref={bottomRef} />
@@ -2646,7 +2713,7 @@ export default function DmPage() {
                   }}
                   onChange={(e) => {
                     setText(e.target.value)
-                    if (e.target.value) notifyDmTyping(userId)
+                    if (e.target.value) notifyDmTyping(userId, thread)
                   }}
                   onKeyDown={(e) => {
                     if (e.key === 'Escape' && editingMessage) {
@@ -2877,7 +2944,7 @@ export default function DmPage() {
             {(() => {
               const map = new Map<string, PersonUser>()
               for (const f of friends) map.set(f.id, f)
-              for (const c of conversations) if (c.user) map.set(c.user.id, c.user)
+              for (const u of knownUsers.peers) map.set(u.id, u)
               map.delete(userId)
               const targets = [...map.values()]
               if (targets.length === 0) return <div className="ms-fwd-empty">Нет других чатов</div>

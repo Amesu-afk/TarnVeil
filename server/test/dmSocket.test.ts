@@ -159,4 +159,55 @@ describe('отправка личных сообщений по сокету', (
     await prisma.directMessage.delete({ where: { id: foreign.id } })
     senderSocket.close()
   })
+
+  // Секретный поток — только E2EE. Открытый текст туда не пускаем: иначе один
+  // старый клиент молча превратил бы «секретный» чат в облачный.
+  it('не принимает открытый текст в секретный поток', async () => {
+    const senderSocket = await connect(sender)
+    const result = await send(senderSocket, {
+      recipientId: friend.id,
+      content: 'открытый текст',
+      thread: 'secret',
+    })
+    expect(result).toMatchObject({ ok: false })
+    expect(
+      await prisma.directMessage.count({ where: { senderId: sender.id, recipientId: friend.id, thread: 'secret' } })
+    ).toBe(0)
+    senderSocket.close()
+  })
+
+  // Секретный поток живёт отдельно от обычного: сообщение не должно попасть
+  // в облачную историю и не должно шифроваться сервером повторно.
+  it('хранит E2EE-сообщение в отдельном потоке как есть', async () => {
+    const senderSocket = await connect(sender)
+    const blob = 'e2e:v1:' + 'A'.repeat(120)
+    const result = await send(senderSocket, { recipientId: friend.id, content: blob, thread: 'secret' })
+    expect(result.ok).toBe(true)
+
+    const stored = await prisma.directMessage.findFirst({
+      where: { senderId: sender.id, recipientId: friend.id, thread: 'secret' },
+      orderBy: { createdAt: 'desc' },
+    })
+    expect(stored?.content).toBe(blob)
+    expect(result.ok && result.message.content).toBe(blob)
+    senderSocket.close()
+  })
+
+  // Цитата не должна перетаскивать текст между потоками: обычный чат не увидит
+  // секретное сообщение и наоборот.
+  it('не даёт ответить на сообщение из другого потока', async () => {
+    const secret = await prisma.directMessage.create({
+      data: { senderId: sender.id, recipientId: friend.id, thread: 'secret', content: 'e2e:v1:AAA' },
+      select: { id: true },
+    })
+    const senderSocket = await connect(sender)
+    const result = await send(senderSocket, {
+      recipientId: friend.id,
+      content: 'ответ в обычном',
+      replyToId: secret.id,
+    })
+    expect(result).toMatchObject({ ok: false })
+    await prisma.directMessage.delete({ where: { id: secret.id } })
+    senderSocket.close()
+  })
 })

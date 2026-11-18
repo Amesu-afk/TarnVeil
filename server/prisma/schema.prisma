@@ -356,6 +356,11 @@ model DirectMessage {
   // непрочитанного и в строку диалога, без второго механизма индикации.
   kind        String    @default("text")
 
+  // Поток переписки: "main" — обычный облачный чат (сервер шифрует at-rest, превью
+  // разрешены), "secret" — секретный чат (только сквозное шифрование, превью и текст
+  // в push запрещены). Пара пользователей может иметь оба потока одновременно.
+  thread      String    @default("main")
+
   // Необязательное вложение (как у Message): метаданные, сам файл в server/uploads
   attachmentUrl  String?
   attachmentName String?
@@ -370,6 +375,9 @@ model DirectMessage {
 
   @@unique([senderId, clientId])
   @@index([senderId, recipientId, createdAt])
+  // История идёт по паре собеседников ВНУТРИ потока; thread в хвосте индекса
+  // оставляет рабочими и старые запросы без потока (префикс совпадает).
+  @@index([senderId, recipientId, thread, createdAt])
   // Ветка recipientId в OR-запросах (сайдбар, /unread): без этого индекса SQLite
   // не может применить OR-оптимизацию и сканирует таблицу целиком.
   @@index([recipientId, createdAt])

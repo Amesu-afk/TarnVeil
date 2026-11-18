@@ -37,6 +37,9 @@ const appData = {
 vi.mock('../app/AppContext', () => ({ useAppCtx: () => ({ user: me, token: 'test-token' }) }))
 vi.mock('../app/AppData', () => ({
   useAppData: () => appData,
+  useAppActions: () => appData,
+  usePresence: () => appData,
+  useKnownUsers: () => ({ users: { [me.id]: me, [peer.id]: peer }, peers: [peer] }),
   useLastSeenLabel: () => () => 'недавно',
 }))
 vi.mock('../app/VoiceProvider', () => ({ useVoiceCtx: () => ({ callPeer: null }) }))

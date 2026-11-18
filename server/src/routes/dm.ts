@@ -5,6 +5,7 @@ import { purgeDmConversation } from '../lib/dmCleanup'
 import { requireActiveUser } from '../lib/requireActiveUser'
 import { summarizeReactions } from '../lib/reactions'
 import { userCardSelect, userWithLastSeenSelect } from '../lib/userSelect'
+import { parseDmThread, readKindForThread } from '../lib/dmThread'
 
 const replyPreviewSelect = {
   id: true,
@@ -34,7 +35,8 @@ export async function dmRoutes(app: FastifyInstance) {
       SELECT id FROM (
         SELECT id, "createdAt",
                ROW_NUMBER() OVER (
-                 PARTITION BY CASE WHEN "senderId" = ${user.userId} THEN "recipientId" ELSE "senderId" END
+                 PARTITION BY CASE WHEN "senderId" = ${user.userId} THEN "recipientId" ELSE "senderId" END,
+                              "thread"
                  ORDER BY "createdAt" DESC, id DESC
                ) AS rn
         FROM "DirectMessage"
@@ -51,6 +53,7 @@ export async function dmRoutes(app: FastifyInstance) {
         id: true,
         content: true,
         kind: true,
+        thread: true,
         createdAt: true,
         editedAt: true,
         deletedAt: true,
@@ -66,6 +69,7 @@ export async function dmRoutes(app: FastifyInstance) {
     const seen = new Set<string>()
     const conversations: {
       user: { id: string; username: string; displayName: string | null; avatarUrl: string | null; lastSeenAt: Date | null }
+      thread: string
       lastMessageId: string
       lastContent: string
       lastKind: string
@@ -76,10 +80,14 @@ export async function dmRoutes(app: FastifyInstance) {
     }[] = []
     for (const m of rows) {
       const other = m.senderId === user.userId ? m.recipient : m.sender
-      if (seen.has(other.id)) continue
-      seen.add(other.id)
+      // Пара собеседников может иметь два потока: обычный и секретный. Это две
+      // отдельные строки списка, поэтому дедупликация идёт по паре (кто, поток).
+      const key = `${other.id}:${m.thread}`
+      if (seen.has(key)) continue
+      seen.add(key)
       conversations.push({
         user: other,
+        thread: m.thread,
         lastMessageId: m.id,
         lastContent: m.deletedAt ? 'Сообщение удалено' : decryptDM(m.content),
         lastKind: m.kind,
@@ -98,17 +106,23 @@ export async function dmRoutes(app: FastifyInstance) {
     const user = await requireActiveUser(request, reply)
     if (!user) return
     const { userId } = request.params as { userId: string }
-    const { before, limit: rawLimit } = request.query as { before?: string; limit?: string }
+    const { before, limit: rawLimit, thread: rawThread } = request.query as {
+      before?: string
+      limit?: string
+      thread?: string
+    }
+    const thread = parseDmThread(rawThread)
     const parsedLimit = Number(rawLimit)
     const limit = Number.isFinite(parsedLimit) ? Math.min(100, Math.max(10, Math.floor(parsedLimit))) : 50
 
     if (before) {
       const cursor = await prisma.directMessage.findUnique({
         where: { id: before },
-        select: { senderId: true, recipientId: true }
+        select: { senderId: true, recipientId: true, thread: true }
       })
       const belongsToConversation =
         cursor &&
+        cursor.thread === thread &&
         ((cursor.senderId === user.userId && cursor.recipientId === userId) ||
           (cursor.senderId === userId && cursor.recipientId === user.userId))
       if (!belongsToConversation) return reply.code(400).send({ error: 'Некорректный курсор истории' })
@@ -116,6 +130,7 @@ export async function dmRoutes(app: FastifyInstance) {
 
     const rows = await prisma.directMessage.findMany({
       where: {
+        thread,
         OR: [
           { senderId: user.userId, recipientId: userId },
           { senderId: userId, recipientId: user.userId }
@@ -130,6 +145,7 @@ export async function dmRoutes(app: FastifyInstance) {
         replyToId: true,
         content: true,
         kind: true,
+        thread: true,
         createdAt: true,
         editedAt: true,
         deletedAt: true,
@@ -153,11 +169,11 @@ export async function dmRoutes(app: FastifyInstance) {
     const nextCursor = hasMore && page.length > 0 ? page[page.length - 1].id : null
     page.reverse() // отдаём в хронологическом порядке (сначала старые)
 
-    // «До куда собеседник прочитал» — его отметка о прочтении нашей переписки
-    // (ReadState собеседника: kind='dm', refId=мой id). По ней клиент рисует «прочитано»
-    // (две галочки) у своих сообщений, отправленных раньше этого момента.
+    // «До куда собеседник прочитал» — его отметка о прочтении именно ЭТОГО потока
+    // (ReadState собеседника: kind='dm' для обычного, 'dm_secret' для секретного,
+    // refId — мой id). По ней клиент рисует «прочитано» у своих сообщений.
     const peerRead = await prisma.readState.findUnique({
-      where: { userId_kind_refId: { userId, kind: 'dm', refId: user.userId } },
+      where: { userId_kind_refId: { userId, kind: readKindForThread(thread), refId: user.userId } },
       select: { lastReadAt: true }
     })
 
@@ -176,15 +192,18 @@ export async function dmRoutes(app: FastifyInstance) {
     })
   })
 
-  // Удалить ВСЮ переписку с пользователем — у обоих участников.
+  // Удалить переписку с пользователем — у обоих участников. Без ?thread стирает
+  // оба потока (прежнее поведение); ?thread=secret — только секретный чат.
   // Сама дружба остаётся (только история стирается); кнопка «Удалить из друзей»
   // делает обе чистки сразу.
   app.delete('/dm/:userId', async (request, reply) => {
     const user = await requireActiveUser(request, reply)
     if (!user) return
     const { userId } = request.params as { userId: string }
+    const { thread: rawThread } = request.query as { thread?: string }
+    const thread = rawThread === undefined ? undefined : parseDmThread(rawThread)
     if (userId === user.userId) return reply.code(400).send({ error: 'Нельзя удалить переписку с собой' })
-    await purgeDmConversation(user.userId, userId)
+    await purgeDmConversation(user.userId, userId, thread)
     return reply.send({ ok: true })
   })
 
@@ -235,10 +254,13 @@ export async function dmRoutes(app: FastifyInstance) {
     const user = await requireActiveUser(request, reply)
     if (!user) return
     const { userId } = request.params as { userId: string }
+    const { thread: rawThread } = request.query as { thread?: string }
+    const thread = parseDmThread(rawThread)
 
     const messages = await prisma.directMessage.findMany({
       where: {
         pinned: true,
+        thread,
         OR: [
           { senderId: user.userId, recipientId: userId },
           { senderId: userId, recipientId: user.userId }
@@ -250,6 +272,7 @@ export async function dmRoutes(app: FastifyInstance) {
         clientId: true,
         replyToId: true,
         content: true,
+        thread: true,
         createdAt: true,
         editedAt: true,
         deletedAt: true,

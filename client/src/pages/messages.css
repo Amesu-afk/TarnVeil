@@ -260,6 +260,14 @@
     background: transparent;
   }
 }
+/* Длинная история: браузер пропускает layout/paint у строк вне вьюпорта,
+   не меняя поведение прокрутки и поиска. contain-intrinsic-size с auto сохраняет
+   измеренную высоту уже отрисованных строк. */
+.ms-row[data-mid] {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 64px;
+}
+
 .ms-row-flash {
   animation: msRowFlash 1.6s ease;
   border-radius: 10px;
@@ -1539,6 +1547,36 @@ button.ms-e2e:hover {
 }
 .ms-e2e.verified {
   box-shadow: 0 0 0 1.5px var(--online);
+}
+
+/* Секретный поток: отдельная строка списка и пометка в шапке диалога */
+.ms-secret-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: var(--sp-2);
+  padding: 1px 7px;
+  border-radius: var(--r-pill);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--online);
+  background: rgba(45, 212, 111, 0.12);
+  white-space: nowrap;
+}
+.ms-secret-note {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: var(--sp-2) var(--sp-4) 0;
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--r-md);
+  font-size: 12px;
+  color: var(--text-muted);
+  background: rgba(45, 212, 111, 0.08);
+}
+.ms-secret-note .icon {
+  color: var(--online);
+  flex: none;
 }
 
 /* Плашка «код безопасности изменился» — над полем ввода, в тон предупреждения */

@@ -104,20 +104,26 @@ export async function readRoutes(app: FastifyInstance) {
     // Один запрос вместо «собрать отправителей + COUNT на каждого»: раньше опрос
     // индикатора стоил по round-trip на каждого, кто мне когда-либо писал. Порог у
     // каждого собеседника свой (моя отметка о прочтении), поэтому COALESCE в SQL.
-    const rows = await prisma.$queryRaw<{ senderId: string; count: bigint }[]>`
-      SELECT dm."senderId" AS "senderId", count(*) AS count
+    const rows = await prisma.$queryRaw<{ senderId: string; thread: string; count: bigint }[]>`
+      SELECT dm."senderId" AS "senderId", dm."thread" AS "thread", count(*) AS count
       FROM "DirectMessage" dm
       LEFT JOIN "ReadState" r
-        ON r."userId" = ${user.userId} AND r.kind = 'dm' AND r."refId" = dm."senderId"
+        ON r."userId" = ${user.userId}
+        AND r.kind = CASE WHEN dm."thread" = 'secret' THEN 'dm_secret' ELSE 'dm' END
+        AND r."refId" = dm."senderId"
       WHERE dm."recipientId" = ${user.userId}
         AND dm."createdAt" > COALESCE(r."lastReadAt", to_timestamp(0))
-      GROUP BY dm."senderId"
+      GROUP BY dm."senderId", dm."thread"
     `
 
     const dms: Record<string, number> = {}
-    for (const row of rows) dms[row.senderId] = Number(row.count)
+    const secretDms: Record<string, number> = {}
+    for (const row of rows) {
+      if (row.thread === 'secret') secretDms[row.senderId] = Number(row.count)
+      else dms[row.senderId] = Number(row.count)
+    }
 
-    return reply.send({ dms, discussions: await unreadDiscussions(user.userId) })
+    return reply.send({ dms, secretDms, discussions: await unreadDiscussions(user.userId) })
   })
 
   // Отметить диалог или обсуждение прочитанным «до сейчас»
@@ -125,7 +131,7 @@ export async function readRoutes(app: FastifyInstance) {
     const user = await requireActiveUser(request, reply)
     if (!user) return
     const { kind, refId } = (request.body ?? {}) as { kind?: string; refId?: string }
-    if ((kind !== 'dm' && kind !== 'discussion') || !refId)
+    if ((kind !== 'dm' && kind !== 'dm_secret' && kind !== 'discussion') || !refId)
       return reply.code(400).send({ error: 'Неверные kind/refId' })
 
     const now = new Date()
@@ -135,9 +141,16 @@ export async function readRoutes(app: FastifyInstance) {
       create: { userId: user.userId, kind, refId, lastReadAt: now }
     })
     // Сообщаем автору, что его сообщения прочитаны (для индикатора «прочитано» — две
-    // галочки). refId диалога = id собеседника, чьи сообщения мы только что прочитали.
+    // галочки). refId диалога = id собеседника, чьи сообщения мы только что прочитали;
+    // kind различает обычный и секретный поток.
     // У обсуждения адресата нет: «прочитано» там никому не показывают.
-    if (kind === 'dm') emitToUser(refId, 'dm_read', { byUserId: user.userId, at: now.toISOString() })
+    if (kind === 'dm' || kind === 'dm_secret') {
+      emitToUser(refId, 'dm_read', {
+        byUserId: user.userId,
+        at: now.toISOString(),
+        thread: kind === 'dm_secret' ? 'secret' : 'main'
+      })
+    }
     return reply.send({ ok: true })
   })
 
@@ -177,7 +190,9 @@ export async function readRoutes(app: FastifyInstance) {
           retryAfterSec: error.retryAfterSec,
         })
       }
-      return reply.send({})
+      // Негативный кэш: сетевой сбой/таймаут/страница без метаданных не должны
+      // повторяться на каждый вход в чат. Карточка пустая, но живёт RETRY_TTL.
+      return reply.send(await previewCache.put(cacheKey, {}))
     } finally {
       previewPending.delete(cacheKey)
     }

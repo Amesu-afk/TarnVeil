@@ -36,7 +36,7 @@ const NAV = [
 // Верхняя панель навигации — общая для всех экранов нового интерфейса.
 export default function TopNav() {
   const { user, onLogout } = useAppCtx()
-  const { statusOf, setStatus, nameOf, unreadDms, unreadGroupDms, unreadByServer } = useAppData()
+  const { statusOf, setStatus, nameOf, unreadDms, unreadSecretDms, unreadGroupDms, unreadByServer } = useAppData()
   const nav = useNavigate()
   const communityId = useMatch('/communities/:id/*')?.params.id
   const [createOpen, setCreateOpen] = useState(false)
@@ -155,6 +155,7 @@ export default function TopNav() {
   // именно чате — это видно уже внутри. Групповые считаем вместе с личными: вкладка одна.
   const unreadTotal =
     Object.values(unreadDms).reduce((sum, n) => sum + n, 0) +
+    Object.values(unreadSecretDms).reduce((sum, n) => sum + n, 0) +
     Object.values(unreadGroupDms).reduce((sum, n) => sum + n, 0)
   const unreadCommunities = Object.values(unreadByServer).reduce((sum, n) => sum + n, 0)
 
