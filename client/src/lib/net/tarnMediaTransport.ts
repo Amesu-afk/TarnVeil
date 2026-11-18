@@ -587,8 +587,11 @@ export class TarnMediaTransport {
         .catch((error) => {
           const normalized = asError(error, 'Ошибка сигналинга TarnMedia')
           this.options.onError(normalized)
-          this.rejectConnect(normalized)
-          if (this.connected) this.notifyDisconnected(normalized)
+          // Один битый или неизвестный кадр — не повод рвать живой звонок. До
+          // подключения ошибка фатальна (авторизация не состоялась), после —
+          // сообщаем и продолжаем: разрыв транспорта приходит своими onclose/
+          // connectionstatechange, а не через разбор сообщения.
+          if (!this.connected) this.rejectConnect(normalized)
         })
     }
     ws.onerror = () => {

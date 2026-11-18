@@ -208,6 +208,25 @@ describe('доступ к звонку от приглашения до отбо
     friendSocket.close()
   })
 
+  // Клиент повторяет accept после потерянного ack. Второй вызов не должен
+  // выглядеть как «уже принято на другом устройстве»: это тот же сокет.
+  it('повторный accept с того же сокета идемпотентен', async () => {
+    const callerSocket = await connect(caller)
+    const friendSocket = await connect(friend)
+    const room = `dmcall:${[caller.id, friend.id].sort().join('_')}`
+
+    const incoming = waitFor(friendSocket, 'incoming_call')
+    callerSocket.emit('call_invite', { toUserId: friend.id })
+    await incoming
+
+    expect(await emitWithAck(friendSocket, 'call_accept', { toUserId: caller.id, room })).toEqual({ ok: true })
+    expect(await emitWithAck(friendSocket, 'call_accept', { toUserId: caller.id, room })).toEqual({ ok: true })
+
+    callerSocket.emit('call_end', { room })
+    callerSocket.close()
+    friendSocket.close()
+  })
+
   it('отклонённый звонок закрывает комнату для обоих', async () => {
     const callerSocket = await connect(caller)
     const friendSocket = await connect(friend)

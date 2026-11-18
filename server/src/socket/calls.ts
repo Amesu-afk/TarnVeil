@@ -16,6 +16,9 @@ interface CallState {
   sockets: Set<string>      // socketId
   invites: Map<string, string> // invitee userId -> inviter userId
   inviteTimers: Map<string, NodeJS.Timeout>
+  // У persistent-звонка нет второго участника, но и вечно висеть он не должен:
+  // таймер закрывает комнату, если за отведённое время никто не присоединился.
+  waitingTimer?: NodeJS.Timeout
   // Invitation history is separate from ringing and from media access.
   peers: Map<string, string> // userId -> conversation peer userId
   groupId?: string
@@ -49,6 +52,9 @@ interface CallFrom {
 }
 const pendingCalls = new Map<string, { from: CallFrom; room: string; timer: NodeJS.Timeout }>()
 const PENDING_CALL_TTL = 45000 // 45с гудков; срок не ограничивает жизнь комнаты
+// Сколько звонивший ждёт в одиночестве, если собеседник офлайн/не отвечает.
+// Для legacy-клиентов звонок закрывается сразу, это только для persistent.
+const PERSISTENT_WAITING_TTL = 5 * 60_000
 
 function notifyCallsChanged(io: Server, call: CallState) {
   // Invalidation carries no call metadata; call_list rechecks current access.
@@ -78,7 +84,23 @@ async function canJoinCall(call: CallState, userId: string): Promise<boolean> {
 }
 
 function waitForParticipants(io: Server, call: CallState, reason: string) {
-  if (call.participants.size === 1) io.to(`call:${call.room}`).emit('call_waiting', { room: call.room, reason })
+  if (call.participants.size === 1) {
+    io.to(`call:${call.room}`).emit('call_waiting', { room: call.room, reason })
+    // Persistent-звонок ждёт, но не бесконечно. Таймер перепроверяет состояние
+    // на момент срабатывания: если кто-то присоединился или появился инвайт,
+    // он просто снимается, а следующий вызов waitForParticipants заведёт новый.
+    if (supportsPersistentCalls(io, call) && !call.waitingTimer) {
+      call.waitingTimer = setTimeout(() => {
+        call.waitingTimer = undefined
+        if (activeCalls.get(call.room) !== call) return
+        if (call.participants.size !== 1 || call.invites.size > 0) return
+        const [callerId] = call.participants
+        io.to(`call:${call.room}`).emit('call_unavailable', { reason: 'timeout', room: call.room })
+        closeCall(io, call, callerId, false)
+      }, PERSISTENT_WAITING_TTL)
+      call.waitingTimer.unref()
+    }
+  }
   notifyCallsChanged(io, call)
 }
 
@@ -108,6 +130,10 @@ function clearCallInvite(call: CallState, inviteeId: string) {
 }
 
 function closeCall(io: Server, call: CallState, fromUserId: string, notify = true) {
+  if (call.waitingTimer) {
+    clearTimeout(call.waitingTimer)
+    call.waitingTimer = undefined
+  }
   for (const [socketId, pending] of pendingCallReconnects) {
     if (pending.call !== call) continue
     clearTimeout(pending.timer)
@@ -239,7 +265,11 @@ export function deliverPendingCall({ socket, user }: SocketContext) {
   if (!pending) return
   pendingCalls.delete(user.userId)
   const call = activeCalls.get(pending.room)
-  if (call?.invites.get(user.userId) === pending.from.id && isConnected(pending.from.id)) {
+  // Раньше здесь требовался isConnected(pending.from.id), и секундный обрыв у
+  // звонившего навсегда терял приглашение: callee возвращался из фона и не видел
+  // звонок. Живое приглашение в комнате — достаточное доказательство, что звонок
+  // ещё актуален; отменённый звонок снимет invite/closeCall.
+  if (call?.invites.get(user.userId) === pending.from.id) {
     socket.emit('incoming_call', { from: pending.from, room: pending.room, groupId: call.groupId })
   }
 }
@@ -615,6 +645,12 @@ export function registerCallHandlers({ io, socket, user, displayName, on }: Sock
     if (!allowed) return reply({ ok: false, reason: 'not_friends' })
 
     const call = activeCalls.get(room)
+    // Повторный accept с того же сокета — это потерянный ack, а не второй вход:
+    // клиент переспрашивает после таймаута, сервер уже принял его в участники.
+    if (call && call.participants.has(user.userId) && call.sockets.has(socket.id)) {
+      reply({ ok: true })
+      return
+    }
     // Приглашения уже нет — значит трубку взяли раньше (на другом устройстве) или
     // звонок отменили. Именно этот выход и ловит второе устройство.
     if (!call || call.invites.get(user.userId) !== toUserId) {

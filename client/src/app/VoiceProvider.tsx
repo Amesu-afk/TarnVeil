@@ -606,6 +606,13 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       )
     }
     const onIncoming = (payload: IncomingCall) => {
+      // Уже в звонке — второй входящий не должен рисоваться поверх активного:
+      // принять его всё равно нельзя (сервер ответит already_in_call), поэтому
+      // сразу отклоняем, чтобы звонящий получил «занят», а не ждал 45 секунд.
+      if (callInProgress.current) {
+        socket.emit('call_decline', { toUserId: payload.from.id, room: payload.room })
+        return
+      }
       setIncomingCall(payload)
       // Звонок ждать не будет: если окна не видно, о нём надо сказать своей плашкой
       // поверх остальных окон — с «Принять» и «Отклонить», чтобы взять трубку можно
@@ -857,24 +864,31 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       setCallChatOpen(false)
     }
     if (!socket) return
-    socket.timeout(5000).emit(
-      'call_accept',
-      { toUserId: from.id, room },
-      (error: Error | null, result?: { ok?: boolean; reason?: string }) => {
-        // Молчание — это старый сервер, который ack не умеет: там прежнее поведение
-        // остаётся верным, и рвать по нему живой звонок было бы хуже болезни.
-        // Не пускаем внутрь только по ЯВНОМУ отказу.
-        if (!error && result && result.ok === false) {
-          setCallNote(
-            result.reason === 'no_invite'
-              ? 'Звонок уже принят на другом устройстве'
-              : 'Не удалось принять звонок'
-          )
-          return
+    // Один повторный accept: если ack потерялся, но сервер уже принял этот сокет,
+    // идемпотентный обработчик ответит ok. Старый сервер ack не присылает вовсе —
+    // после двух таймаутов входим, как раньше, чтобы не сломать совместимость.
+    const attemptAccept = (attemptsLeft: number) => {
+      socket.timeout(5000).emit(
+        'call_accept',
+        { toUserId: from.id, room },
+        (error: Error | null, result?: { ok?: boolean; reason?: string }) => {
+          if (!error && result && result.ok === false) {
+            setCallNote(
+              result.reason === 'no_invite'
+                ? 'Звонок уже принят на другом устройстве'
+                : 'Не удалось принять звонок'
+            )
+            return
+          }
+          if (error && attemptsLeft > 1) {
+            setTimeout(() => attemptAccept(attemptsLeft - 1), 400)
+            return
+          }
+          enter()
         }
-        enter()
-      }
-    )
+      )
+    }
+    attemptAccept(2)
   }, [socket, incomingCall, voiceChannelId])
   const declineCall = useCallback(() => {
     if (!incomingCall) return
