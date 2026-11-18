@@ -5,6 +5,41 @@
 (свой `TrackLocalStaticRTP` + очередь на подписчика), но выбора слоя и оценки
 полосы нет.
 
+## Результат Спайка 0 (18.11.2026)
+
+Проверено вживую: Chrome (canvas-дорожка 640×360, без камеры) + Pion.
+
+**A — SFU предлагает recvonly с `a=simulcast:recv q;h;f`:**
+
+- Chrome принимает offer и отправляет видео, но **одним потоком**;
+- `getParameters().encodings` не содержит `rid`;
+- Pion получает `OnTrack` с `rid=""`.
+
+**B — клиент предлагает `sendEncodings` (q/h/f), SFU отвечает:**
+
+- Chrome кладёт в offer `a=simulcast:send` и три RID;
+- Pion отвечает `a=rid:q recv`, `a=rid:h recv`, `a=rid:f recv`,
+  `a=simulcast:recv q;h;f` и 14 ICE-кандидатов;
+- Pion вызывает `OnTrack` отдельно на `rid="q"` и `rid="h"` со своими SSRC;
+- `f` в первом прогоне не отправлялся (браузер держал верхний слой), но был
+  согласован и виден в outbound-статистике с `rid="f"`.
+
+**Решение: вариант B.** Публикующий клиент становится офферором для медиа-слотов,
+SFU — ответчиком. Это меняет `join`/`syncPeer`: нельзя оставлять текущий
+SFU-offer с recvonly-слотами.
+
+Следствия для реализации:
+
+- в `authenticate` клиент сообщает `publish: true` (новый протокол);
+- сервер для такого клиента не добавляет recvonly-слоты и не шлёт первый offer,
+  а ждёт `publish_offer` с SDP и картой `mid → source`;
+- SFU отвечает `publish_answer`, после чего сам предлагает downstream-дорожки
+  (offer SFU → answer клиента);
+- нужна защита от glare: клиентский publish-offer и SFU downstream-offer не
+  должны пересекаться; проще всего не начинать downstream-sync до
+  `publish_answer`;
+- старые клиенты без `publish` идут прежним путём (SFU-offer, один слой).
+
 ## Цель
 
 - Клиент публикует камеру и экран в 2–3 кодирования (RID-слои).
