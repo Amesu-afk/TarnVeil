@@ -245,6 +245,12 @@ interface MicrophoneCaptureRequest {
 // WebRTC сам опустится ниже, это потолок, а не требование.
 export const VOICE_BITRATE = 64000
 
+// Камера снимается в 720p/30; без явного потолка браузер отдаёт до нескольких
+// мегабит на человека, и одна включённая камера в комнате на 25 участников
+// превращается в десятки мегабит исходящего с SFU.
+export const CAMERA_BITRATE = 1_200_000
+export const CAMERA_MAX_FRAMERATE = 30
+
 // Просим и обратную сторону: maxaveragebitrate — предел для встречного потока,
 // useinbandfec — восстановление потерянных пакетов (слышно на плохой сети),
 // stereo=0 — голосу вторая дорожка не нужна, зато полоса вся достаётся моно.
@@ -872,6 +878,7 @@ export class TarnMediaTransport {
     previous?.stop()
     this.localVideoTracks.get('camera')?.dispose()
     this.localVideoTracks.set('camera', new BrowserMediaTrack(track))
+    await this.applyCameraEncoding()
     this.emitVideos()
     this.sendMediaState()
   }
@@ -1657,6 +1664,23 @@ export class TarnMediaTransport {
     // а реальный битрейт отправителя ограничивает только setParameters.
     await this.applyVoiceBitrate()
     await this.applyScreenEncoding()
+    await this.applyCameraEncoding()
+  }
+
+  private async applyCameraEncoding(): Promise<void> {
+    const sender = this.cameraTransceiver?.sender
+    if (!sender || !this.cameraTrack) return
+    try {
+      const params = sender.getParameters()
+      if (!params.encodings?.length) params.encodings = [{}]
+      for (const encoding of params.encodings) {
+        encoding.maxBitrate = CAMERA_BITRATE
+        encoding.maxFramerate = CAMERA_MAX_FRAMERATE
+      }
+      await sender.setParameters(params)
+    } catch {
+      // Browser refuses tuning — capture constraints remain the fallback.
+    }
   }
 
   private async applyScreenEncoding(): Promise<void> {
