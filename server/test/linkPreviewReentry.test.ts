@@ -71,4 +71,14 @@ describe('link previews during chat reentry', () => {
       expect((await request(url)).json()).toEqual(first.json())
     } finally { vi.restoreAllMocks() }
   })
+
+  // Битая ссылка в открытой истории не должна стоить внешнего запроса на каждый
+  // вход в чат: серверный негативный кэш гасит повторы на несколько минут.
+  it('remembers a failed fetch instead of retrying it on every chat open', async () => {
+    const url = `https://example.com/${randomUUID()}`
+    fetchPreview.mockRejectedValueOnce(new Error('DNS lookup timed out'))
+    expect((await request(url)).statusCode).toBe(200)
+    expect((await request(url)).statusCode).toBe(200)
+    expect(fetchPreview).toHaveBeenCalledOnce()
+  })
 })

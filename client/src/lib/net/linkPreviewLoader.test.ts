@@ -83,7 +83,9 @@ describe('shared link preview loading', () => {
     vi.useFakeTimers()
     getPreview.mockResolvedValueOnce({}).mockResolvedValueOnce({ title: 'Now available' })
     expect(await loadLinkPreview('https://example.com/article', 'session-a')).toEqual({})
-    await vi.advanceTimersByTimeAsync(10_001)
+    // Пустой ответ кэшируется на минуту: сервер уже держит негативный кэш дольше,
+    // а клиент не должен дёргать его на каждый ре-рендер.
+    await vi.advanceTimersByTimeAsync(60_001)
     expect((await loadLinkPreview('https://example.com/article', 'session-a')).title).toBe('Now available')
     expect(getPreview).toHaveBeenCalledTimes(2)
   })

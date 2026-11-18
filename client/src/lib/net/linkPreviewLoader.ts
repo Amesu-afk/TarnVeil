@@ -84,7 +84,9 @@ export function loadLinkPreview(url: string, token: string, signal?: AbortSignal
         return previous.data
       }
       if (!session.cache.has(url) && session.cache.size >= MAX_CACHE_ENTRIES) session.cache.delete(session.cache.keys().next().value as string)
-      const ttl = data.unavailable ? 60_000 : hasMedia(data) || data.description ? 300_000 : data.title ? 60_000 : 10_000
+      // Пустой ответ сервер уже держит в негативном кэше 5 минут; на клиенте
+      // повторяем не чаще раза в минуту, чтобы не дёргать сеть на каждый ре-рендер.
+      const ttl = data.unavailable ? 60_000 : hasMedia(data) || data.description ? 300_000 : 60_000
       session.cache.set(url, { data, expiresAt: Date.now() + ttl, staleUntil: Date.now() + (hasMedia(data) ? 24 * 60 * 60 * 1000 : ttl) })
       return data
     }, error => { created.settled = true; removePending(); throw error })

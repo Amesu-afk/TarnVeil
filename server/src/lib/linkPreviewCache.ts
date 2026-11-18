@@ -4,7 +4,10 @@ import type { LinkPreviewData } from './linkPreview'
 
 type Entry = { freshUntil: number; staleUntil: number; data: LinkPreviewData }
 const FRESH_TTL = 10 * 60 * 1000
-const RETRY_TTL = 60 * 1000
+// Пустая/ограниченная карточка и повтор после сбоя живут дольше минуты: иначе
+// несколько битых ссылок в открытой истории бесконечно жгут общий бюджет внешних
+// запросов, и превью перестают получать все остальные диалоги.
+const RETRY_TTL = 5 * 60 * 1000
 const STALE_TTL = 24 * 60 * 60 * 1000
 const MAX_ENTRIES = 500
 const hasMedia = (data: LinkPreviewData) => !!(data.image || data.video || data.embed)

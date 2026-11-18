@@ -69,7 +69,7 @@ function PreviewEmbed({ src, meta, onImageError }: { src: string; meta: PreviewM
               src={meta.video}
               muted
               playsInline
-              preload="auto"
+              preload="metadata"
               aria-hidden="true"
               onError={() => setPreviewFailed(true)}
               onLoadedMetadata={event => {

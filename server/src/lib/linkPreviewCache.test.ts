@@ -67,6 +67,15 @@ describe('last successful link preview cache', () => {
     expect(restarted.stale('blocked')).toBeUndefined()
   })
 
+  it('keeps a failed fetch as a short negative card', async () => {
+    let now = 1_000_000
+    const cache = new LinkPreviewCache(undefined, () => now)
+    expect(await cache.put('down', {})).toEqual({})
+    expect(cache.fresh('down')).toEqual({})
+    now += 5 * 60_000 + 1
+    expect(cache.fresh('down')).toBeUndefined()
+  })
+
   it('ignores corrupt files and oversized or expired saved fields', async () => {
     const folder = await mkdtemp(join(tmpdir(), 'tarnveil-preview-cache-')); folders.push(folder)
     const file = join(folder, 'cards.json')
