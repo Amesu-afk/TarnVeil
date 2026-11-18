@@ -3,6 +3,8 @@ import { isChunkLoadError, isReloadingForNewBuild, reloadForNewBuild } from '../
 
 interface Props {
   children: ReactNode
+  // Для границы вокруг маршрута: не занимать весь экран и не прятать навигацию.
+  compact?: boolean
 }
 
 interface State {
@@ -54,6 +56,21 @@ export class ErrorBoundary extends Component<Props, State> {
     }
 
     if (this.state.hasError) {
+      if (this.props.compact) {
+        return (
+          <div className="route-error" role="alert">
+            <div className="route-error-title">Эта страница не открылась</div>
+            <div className="route-error-text">{this.state.error?.message || 'Неизвестная ошибка'}</div>
+            <button
+              type="button"
+              className="route-error-retry"
+              onClick={() => this.setState({ hasError: false, error: null, staleBuild: null })}
+            >
+              Повторить
+            </button>
+          </div>
+        )
+      }
       return (
         <div style={{ padding: 40, background: '#181818', color: '#f2f2f2', fontFamily: 'sans-serif', minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
           <h2 style={{ marginBottom: 16 }}>Произошла ошибка в интерфейсе</h2>

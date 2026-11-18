@@ -1,5 +1,6 @@
 import { Suspense } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
+import { ErrorBoundary } from '../components/ErrorBoundary'
 import TopNav from '../shell/TopNav'
 import GuestBanner from '../shell/GuestBanner'
 import ConnectionBanner from '../shell/ConnectionBanner'
@@ -49,9 +50,11 @@ export default function AppShell() {
               <ConnectionBanner />
               <div className="app-main">
                 <div className="page-fade" key={section}>
-                  <Suspense fallback={<div className="center route-loading">Загрузка…</div>}>
-                    <Outlet />
-                  </Suspense>
+                  <ErrorBoundary compact key={location.key}>
+                    <Suspense fallback={<div className="center route-loading">Загрузка…</div>}>
+                      <Outlet />
+                    </Suspense>
+                  </ErrorBoundary>
                 </div>
               </div>
               <VoiceBar />
