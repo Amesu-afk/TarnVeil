@@ -54,6 +54,7 @@ set_env "$MEDIA_ENV" TARNMEDIA_ALLOWED_ORIGINS "https://$DOMAIN,https://www.$DOM
 set_env "$MEDIA_ENV" TARNMEDIA_PUBLIC_IP "$PUBLIC_IP"
 set_env "$MEDIA_ENV" TARNMEDIA_UDP_MIN 42000
 set_env "$MEDIA_ENV" TARNMEDIA_UDP_MAX 42100
+set_env "$MEDIA_ENV" TARNMEDIA_UDP_PORT 42000
 set_env "$MEDIA_ENV" TARNMEDIA_MAX_PEERS_PER_ROOM 25
 chown root:tarnmedia "$MEDIA_ENV"
 chmod 640 "$MEDIA_ENV"
@@ -155,6 +156,9 @@ caddy validate --config /etc/caddy/Caddyfile
 if command -v ufw >/dev/null 2>&1; then
   ufw allow 3478/tcp >/dev/null
   ufw allow 3478/udp >/dev/null
+  # Медиа идёт через один порт мультиплексора; диапазон оставлен открытым для
+  # совместимости с прежними сборками и откатом.
+  ufw allow 42000/udp >/dev/null
   ufw allow 42000:42100/udp >/dev/null
   ufw allow 51000:51999/udp >/dev/null
   [ -n "$TURN_TLS_URL" ] && ufw allow "$TURN_TLS_PORT/tcp" >/dev/null
