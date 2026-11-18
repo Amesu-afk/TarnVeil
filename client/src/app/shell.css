@@ -3,6 +3,44 @@
    страницы (3 колонки), аватар и общие компоненты.
    ============================================================ */
 
+/* Обрыв сокета: короткая плашка под шапкой, не перехватывает клики. */
+.connection-banner {
+  position: fixed;
+  top: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 420;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 7px 14px;
+  border-radius: var(--r-pill);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--warning, #f0b429);
+  background: var(--surface-2, rgba(20, 21, 26, 0.94));
+  border: 1px solid color-mix(in srgb, var(--warning, #f0b429) 35%, transparent);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  pointer-events: none;
+}
+.connection-banner-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: connection-pulse 1.2s ease-in-out infinite;
+}
+@keyframes connection-pulse {
+  50% { opacity: 0.25; }
+}
+@media (max-width: 720px) {
+  .connection-banner {
+    top: 56px;
+    max-width: calc(100vw - 24px);
+    text-align: center;
+  }
+}
+
 .app-root {
   height: 100vh;
   height: 100dvh;

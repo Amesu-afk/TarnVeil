@@ -255,6 +255,9 @@ interface AppData {
   dataReady: boolean
   // личка
   socket: Socket | null
+  // Живо ли реальное время. Нужен интерфейсу, чтобы не молчать при обрыве
+  // посреди сессии: раньше индикатор был только на стартовой проверке токена.
+  socketConnected: boolean
   conversations: Conversation[]
   unreadDms: Record<string, number>
   // Непрочитанное отдельного секретного потока: ключ — id собеседника, как и у
@@ -442,6 +445,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   >({})
   const [messageToasts, setMessageToasts] = useState<MessageToast[]>([])
   const [socket, setSocket] = useState<Socket | null>(null)
+  const [socketConnected, setSocketConnected] = useState(false)
   const [favorites, setFavorites] = useState<Set<string>>(new Set())
   // Те, с кем есть блокировка в любую сторону. Их содержимое сервер и так не отдаёт;
   // клиенту список нужен для событий, которые содержимого не несут, — прежде всего
@@ -625,6 +629,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const sock = connectSocket(token)
     setSocket(sock)
+    setSocketConnected(sock.connected)
 
     // Presence — самый свежий источник статуса. Сохраняем его и в уже загруженных
     // карточках друзей/диалогов, чтобы статус не пропадал при следующем обновлении
@@ -711,6 +716,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     // Поэтому синхронизируем серверное состояние после КАЖДОГО connect, включая самый первый:
     // иначе заявка, пришедшая между начальной HTTP-загрузкой и первым handshake, видна только после F5.
     const onConnect = () => {
+      setSocketConnected(true)
       emitAppState()
       void loadConversations()
       void loadGroupDms()
@@ -729,6 +735,10 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
         .catch(() => {})
     }
     sock.on('connect', onConnect)
+    const onSocketDisconnect = () => setSocketConnected(false)
+    const onSocketConnectError = () => setSocketConnected(false)
+    sock.on('disconnect', onSocketDisconnect)
+    sock.on('connect_error', onSocketConnectError)
     emitAppState()
     document.addEventListener('visibilitychange', emitAppState)
 
@@ -1016,6 +1026,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     return () => {
       document.removeEventListener('visibilitychange', emitAppState)
       sock.off('connect', onConnect)
+      sock.off('disconnect', onSocketDisconnect)
+      sock.off('connect_error', onSocketConnectError)
       sock.off('presence', onPresence)
       sock.off('presence_delta', onPresenceDelta)
       sock.off('presence_last_seen', onPresenceLastSeen)
@@ -1595,6 +1607,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     reload,
     dataReady,
     socket,
+    socketConnected,
     conversations,
     unreadDms,
     unreadSecretDms,
@@ -1637,7 +1650,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   }), [
     online, voiceChannelOf, friends, servers, incoming, outgoing, favorites, nameOf,
     toggleFavorite, addFriend, acceptRequest, declineRequest, removeFriend,
-    deleteDmConversation, reload, dataReady, socket, conversations, unreadDms,
+    deleteDmConversation, reload, dataReady, socket, socketConnected, conversations, unreadDms,
     unreadSecretDms, groupDms, unreadGroupDms, unreadDiscussions, unreadByServer,
     messageToasts, dismissMessageToast, announcements, securityAlerts,
     unseenSecurityAlertCount, markSecurityAlertsSeen, unseenAnnouncementCount,

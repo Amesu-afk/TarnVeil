@@ -2,6 +2,7 @@ import { Suspense } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import TopNav from '../shell/TopNav'
 import GuestBanner from '../shell/GuestBanner'
+import ConnectionBanner from '../shell/ConnectionBanner'
 import MobileNav from '../shell/MobileNav'
 import VoiceBar from '../shell/VoiceBar'
 import CallBar from '../shell/CallBar'
@@ -45,6 +46,7 @@ export default function AppShell() {
             <div className={cx('app-root', isMobile && 'mobile')}>
               {!isMobile && <TopNav />}
               <GuestBanner />
+              <ConnectionBanner />
               <div className="app-main">
                 <div className="page-fade" key={section}>
                   <Suspense fallback={<div className="center route-loading">Загрузка…</div>}>
