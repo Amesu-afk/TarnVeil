@@ -150,7 +150,12 @@ export async function discussionsRoutes(app: FastifyInstance) {
         updatedAt: true,
         author: { select: userCardSelect },
         posts: {
-          orderBy: { createdAt: 'asc' },
+          // Legacy-клиенты без параметров пагинации раньше получали ВСЕ посты
+          // темы (на 100k это гигантский ответ и O(посты × реакции)). Отдаём
+          // последние 500 в хронологическом порядке; новые клиенты ходят через
+          // discussionPage и лимит не затрагивают.
+          orderBy: { createdAt: 'desc' },
+          take: 500,
           select: {
             id: true,
             parentId: true,
@@ -172,8 +177,10 @@ export async function discussionsRoutes(app: FastifyInstance) {
     // иначе выкинутая ветка утащила бы за собой чужие сообщения, а простое
     // удаление узла оставило бы сирот с parentId в пустоту.
     const blocked = new Set(await blockedIdsFor(user.userId))
-    const parentOf = new Map(d.posts.map((p) => [p.id, p.parentId]))
-    const hiddenIds = new Set(d.posts.filter((p) => blocked.has(p.author.id)).map((p) => p.id))
+    // Запрос взял последние 500 в обратном порядке — возвращаем хронологию.
+    const posts = d.posts.slice().reverse()
+    const parentOf = new Map(posts.map((p) => [p.id, p.parentId]))
+    const hiddenIds = new Set(posts.filter((p) => blocked.has(p.author.id)).map((p) => p.id))
     const visibleParent = (parentId: string | null): string | null => {
       let current = parentId
       const seen = new Set<string>()
@@ -184,7 +191,7 @@ export async function discussionsRoutes(app: FastifyInstance) {
       }
       return current ?? null
     }
-    const visiblePosts = d.posts.filter((p) => !hiddenIds.has(p.id))
+    const visiblePosts = posts.filter((p) => !hiddenIds.has(p.id))
 
     return reply.send({
       discussion: {

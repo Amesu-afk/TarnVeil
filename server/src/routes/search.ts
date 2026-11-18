@@ -3,7 +3,6 @@ import { prisma } from '../lib/prisma'
 import { isAdmin } from '../lib/auth'
 import { requireActiveUser } from '../lib/requireActiveUser'
 import { userCardSelect } from '../lib/userSelect'
-import { canAccessDiscussion } from './discussions'
 
 const MIN_QUERY_LEN = 2
 const RESULTS_PER_TYPE = 8
@@ -32,16 +31,29 @@ export async function searchRoutes(app: FastifyInstance) {
     if (q.length < MIN_QUERY_LEN) return reply.send({ results: [] })
 
     const admin = isAdmin(user)
-    const serverIds = admin
+    // Одна выборка вместо 1 + 2N запросов: раньше для каждого сообщества отдельно
+    // читались сервер и членство. Условия те же, что в canAccessDiscussion.
+    const accessibleServerIds = admin
       ? (await prisma.server.findMany({ select: { id: true } })).map((s) => s.id)
-      : (await prisma.membership.findMany({ where: { userId: user.userId }, select: { serverId: true } })).map((m) => m.serverId)
-    if (serverIds.length === 0) return reply.send({ results: [] })
-
-    // Та же проверка доступа, что и в GET /servers/:id/discussions — членство (+ пройденный
-    // онбординг, если он включён на сервере), либо роль admin/moderator/owner, либо глобальный админ.
-    const accessibleServerIds = (
-      await Promise.all(serverIds.map(async (id) => ((await canAccessDiscussion(user.userId, id, admin)) ? id : null)))
-    ).filter((id): id is string => id !== null)
+      : (
+          await prisma.membership.findMany({
+            where: { userId: user.userId },
+            select: {
+              serverId: true,
+              role: true,
+              rulesAccepted: true,
+              server: { select: { onboardingEnabled: true, ownerId: true } }
+            }
+          })
+        )
+          .filter((m) =>
+            m.server.ownerId === user.userId ||
+            m.role === 'admin' ||
+            m.role === 'moderator' ||
+            !m.server.onboardingEnabled ||
+            m.rulesAccepted
+          )
+          .map((m) => m.serverId)
     if (accessibleServerIds.length === 0) return reply.send({ results: [] })
 
     const variants = caseVariants(q)

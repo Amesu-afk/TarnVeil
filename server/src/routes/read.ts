@@ -15,6 +15,30 @@ class PreviewFetchRateLimitError extends Error {
   constructor(readonly retryAfterSec: number) { super('Preview fetch rate limit exceeded') }
 }
 
+// Бюджет на пользователя, а не только на IP: за одним NAT (офис, мобильный
+// оператор) несколько человек раньше делили 30 запросов в минуту и отключали
+// превью друг другу. IP-лимит остаётся вторым слоем против ферм аккаунтов.
+const PREVIEW_USER_LIMIT = 30
+const PREVIEW_USER_WINDOW_MS = 60_000
+const previewUserWindows = new Map<string, { count: number; resetAt: number }>()
+
+function previewUserRetryAfter(userId: string): number {
+  const now = Date.now()
+  const current = previewUserWindows.get(userId)
+  if (!current || current.resetAt <= now) {
+    previewUserWindows.set(userId, { count: 1, resetAt: now + PREVIEW_USER_WINDOW_MS })
+    if (previewUserWindows.size > 10_000) {
+      for (const [id, entry] of previewUserWindows) {
+        if (entry.resetAt <= now) previewUserWindows.delete(id)
+      }
+    }
+    return 0
+  }
+  if (current.count >= PREVIEW_USER_LIMIT) return Math.max(1, Math.ceil((current.resetAt - now) / 1000))
+  current.count++
+  return 0
+}
+
 // Сколько «нового» в обсуждениях сообществ, где я состою.
 //
 // Отсчёт ведём от МОЕЙ отметки о прочтении, а если её нет — от вступления в сообщество:
@@ -87,7 +111,7 @@ export async function readRoutes(app: FastifyInstance) {
   // Cached cards and already-running fetches are ordinary authenticated reads.
   // Keep the external-crawl budget separate so chat reentry does not exhaust it.
   const checkPreviewFetchLimit = app.createRateLimit({
-    max: 30,
+    max: 120,
     timeWindow: '1 minute',
     keyGenerator: request => `og-preview-fetch:${request.ip}`,
   })
@@ -173,6 +197,8 @@ export async function readRoutes(app: FastifyInstance) {
       let pending = previewPending.get(cacheKey)
       if (!pending) {
         pending = (async () => {
+          const userRetry = previewUserRetryAfter(user.userId)
+          if (userRetry > 0) throw new PreviewFetchRateLimitError(userRetry)
           const limit = await checkPreviewFetchLimit(request)
           if (!limit.isAllowed && limit.isExceeded) throw new PreviewFetchRateLimitError(Math.max(1, Math.ceil(limit.ttl / 1000)))
           return previewCache.put(cacheKey, await fetchLinkPreview(url))
