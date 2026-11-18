@@ -40,6 +40,7 @@ import E2eeVerifyModal, { readSeenCode, readVerifiedCode, rememberSeenCode } fro
 import { downscaleImage } from '../lib/image'
 import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENT_MB } from '../lib/uploadLimits'
 import { formatDayLabel, formatSize, formatTime, isGifOnly, isStickerOnly, isEmojiOnly, renderContent } from '../lib/format'
+import { HISTORY_WINDOW, HISTORY_WINDOW_STEP, maxWindowStart, normalizeWindowStart, windowStartForIndex } from '../lib/messageWindow'
 import { findInviteInText } from '../lib/inviteLink'
 import { isVisualAttachment } from '../lib/messagePreview'
 import InviteCard from '../components/chat/InviteCard'
@@ -109,6 +110,12 @@ export default function DmPage() {
   coveredByCallRef.current = coveredByCall
 
   const [messages, setMessages] = useState<DMMessage[]>([])
+  // Окно отрисованной истории: [windowStart, windowEnd). Всё остальное остаётся
+  // в состоянии и доступно прокруткой/кнопкой, но не висит в DOM.
+  const [windowStart, setWindowStart] = useState(0)
+  const windowEnd = Math.min(messages.length, windowStart + HISTORY_WINDOW)
+  const visibleMessages = messages.slice(windowStart, windowEnd)
+  const windowShiftRef = useRef(false)
   const messageStateRef = useRef<DMMessage[]>([])
   messageStateRef.current = messages
   const [replyTo, setReplyTo] = useState<DMMessage | null>(null)
@@ -354,6 +361,7 @@ export default function DmPage() {
     snapshots.clear()
     setDeletingMessageIds(new Set())
     setMessages([])
+    setWindowStart(0)
     setReplyTo(null)
     setEditingMessage(null)
     setEditingBusy(false)
@@ -388,6 +396,7 @@ export default function DmPage() {
           })
           setHasMore(!!d.hasMore)
           setNextCursor(d.nextCursor || null)
+          setWindowStart(Math.max(0, msgs.length - HISTORY_WINDOW))
         }
       })
       .catch(() => {
@@ -647,10 +656,10 @@ export default function DmPage() {
   // В таком случае автоматически добираем страницы, пока лента не заполнится.
   useEffect(() => {
     const el = msgsRef.current
-    if (!historyLoading && !loadingOlder && hasMore && el && el.scrollHeight <= el.clientHeight + 40) {
+    if (!historyLoading && !loadingOlder && hasMore && windowStart === 0 && el && el.scrollHeight <= el.clientHeight + 40) {
       void loadOlderMessages()
     }
-  }, [historyLoading, loadingOlder, hasMore, messages.length, loadOlderMessages])
+  }, [historyLoading, loadingOlder, hasMore, messages.length, loadOlderMessages, windowStart])
 
   // Умная автопрокрутка: при первом показе диалога и для своих сообщений — всегда вниз;
   // при чужом сообщении прокручиваем, только если пользователь уже у низа (иначе не
@@ -669,6 +678,7 @@ export default function DmPage() {
       // Держим низ закреплённым, пока дорисовываются превью ссылок и медиа.
       // Жест прокрутки сразу отменяет закрепление, поэтому историю можно читать
       // без ожидания окончания этого короткого окна.
+      setWindowStart(Math.max(0, messages.length - HISTORY_WINDOW))
       pinChatToBottomDuringLayout(el, 5000)
       justOpenedRef.current = false
       setNewCount(0)
@@ -677,26 +687,58 @@ export default function DmPage() {
     }
     const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 160
     if (nearBottom || (grew && lastOwn)) {
-      bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+      // Новое сообщение внизу: окно должно включать конец переписки.
+      setWindowStart(Math.max(0, messages.length - HISTORY_WINDOW))
+      requestAnimationFrame(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }))
       setNewCount(0)
     } else if (grew) {
       setNewCount((c) => c + 1)
     }
   }, [messages, peerTyping, meId, isMobile])
 
-  // Слежение за прокруткой ленты — показать/скрыть кнопку «вниз»
+  // После удаления сообщений окно не должно оказаться за концом списка.
+  useEffect(() => {
+    const maxStart = Math.max(0, messages.length - 1)
+    if (windowStart > maxStart) setWindowStart(normalizeWindowStart(windowStart, messages.length))
+  }, [messages.length, windowStart])
+
+  // Слежение за прокруткой ленты — показать/скрыть кнопку «вниз» и сдвигать
+  // окно истории страницами, не перерисовывая всю переписку.
+  function shiftWindow(delta: number) {
+    if (windowShiftRef.current) return
+    const el = msgsRef.current
+    if (!el) return
+    const next = normalizeWindowStart(windowStart + delta, messages.length)
+    if (next === windowStart) return
+    windowShiftRef.current = true
+    const anchor = captureHistoryScroll(el)
+    setWindowStart(next)
+    requestAnimationFrame(() => {
+      restoreHistoryScroll(msgsRef.current, anchor)
+      windowShiftRef.current = false
+    })
+  }
   function onMsgsScroll() {
     const el = msgsRef.current
     if (!el) return
-    if (el.scrollTop < 120) void loadOlderMessages()
+    if (el.scrollTop < 120) {
+      if (windowStart > 0) shiftWindow(-HISTORY_WINDOW_STEP)
+      else void loadOlderMessages()
+    }
     const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 160
-    setShowScrollBtn(!nearBottom)
-    if (nearBottom) setNewCount(0)
+    if (nearBottom && windowEnd < messages.length) shiftWindow(HISTORY_WINDOW_STEP)
+    setShowScrollBtn(!nearBottom || windowEnd < messages.length)
+    if (nearBottom && windowEnd >= messages.length) setNewCount(0)
   }
   function scrollToBottom() {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+    const maxStart = maxWindowStart(messages.length)
+    if (windowStart !== maxStart) setWindowStart(maxStart)
+    requestAnimationFrame(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }))
     setNewCount(0)
     setShowScrollBtn(false)
+  }
+  function showEarlier() {
+    shiftWindow(-HISTORY_WINDOW_STEP)
   }
 
   // Авто-рост поля ввода под текст (до ~6 строк, дальше — внутренний скролл).
@@ -1362,20 +1404,31 @@ export default function DmPage() {
   }
   // Прокрутка к закреплённому сообщению или исходнику ответа. Если оно старше
   // загруженной истории, страницы будут догружаться до нужного id.
-  function revealMessage(id: string): boolean {
+  const revealMessage = useCallback((id: string): boolean => {
+    // Сообщение может быть в памяти, но скрыто окном истории: сдвигаем окно к нему
+    // и возвращаемся сюда после рендера (эффект ниже слушает windowStart).
+    const index = messages.findIndex((message) => message.id === id)
+    if (index < 0) return false
+    if (index < windowStart || index >= windowEnd) {
+      setWindowStart(windowStartForIndex(index, messages.length))
+      return false
+    }
     const el = document.querySelector(`[data-mid="${id}"]`)
     if (!el) return false
     el.scrollIntoView({ behavior: 'smooth', block: 'center' })
     el.classList.add('ms-row-flash')
     setTimeout(() => el.classList.remove('ms-row-flash'), 1600)
     return true
-  }
+  }, [messages, windowStart, windowEnd])
   function scrollToMessage(id: string) {
     const clearingSearch = !!searchQuery
     setSearchQuery('')
     if (revealMessage(id)) return
     pendingScrollIdRef.current = id
     if (clearingSearch) return
+    // Сообщение уже загружено — просто ждём, пока окно его отрисует; страницу
+    // с сервера тянем только если его действительно нет в памяти.
+    if (messages.some((message) => message.id === id)) return
     if (hasMore && !loadingOlderRef.current) void loadOlderMessages()
     else if (!hasMore) pendingScrollIdRef.current = null
   }
@@ -1385,6 +1438,8 @@ export default function DmPage() {
     const frame = requestAnimationFrame(() => {
       if (revealMessage(id)) {
         pendingScrollIdRef.current = null
+      } else if (messages.some((message) => message.id === id)) {
+        // Окно уже сдвинуто, ждём следующего рендера.
       } else if (hasMore && !loadingOlder && !historyError) {
         void loadOlderMessages()
       } else if (!hasMore) {
@@ -1392,7 +1447,7 @@ export default function DmPage() {
       }
     })
     return () => cancelAnimationFrame(frame)
-  }, [messages, hasMore, loadingOlder, historyError, searchQuery, loadOlderMessages])
+  }, [messages, hasMore, loadingOlder, historyError, searchQuery, loadOlderMessages, windowStart, revealMessage])
 
   function closeSearch() {
     searchRunRef.current += 1
@@ -1917,7 +1972,7 @@ export default function DmPage() {
 
   const items: ReactNode[] = []
   let lastDay = ''
-  for (const stateMessage of messages) {
+  for (const stateMessage of visibleMessages) {
     const isDeleting = deletingMessageIds.has(stateMessage.id) || deletingMessageIdsRef.current.has(stateMessage.id)
     const m = isDeleting ? deletionSnapshotsRef.current.get(stateMessage.id) ?? stateMessage : stateMessage
     const isDeleted = Boolean(stateMessage.deletedAt) && !isDeleting
@@ -2511,6 +2566,13 @@ export default function DmPage() {
 
         <div className="ms-scrollwrap">
           <div className="ms-msgs" ref={msgsRef} onScroll={onMsgsScroll}>
+            {windowStart > 0 && (
+              <div className="ms-history-more">
+                <button type="button" onClick={showEarlier}>
+                  Показать более ранние ({windowStart})
+                </button>
+              </div>
+            )}
             {(historyLoading || loadingOlder) && (
               <div className="ms-history-state">{historyLoading ? 'Загрузка переписки…' : 'Загрузка старых сообщений…'}</div>
             )}

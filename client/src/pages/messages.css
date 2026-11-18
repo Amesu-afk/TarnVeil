@@ -268,6 +268,27 @@
   contain-intrinsic-size: auto 64px;
 }
 
+/* Кнопка «показать более ранние»: окно истории держит в DOM последние 200
+   сообщений, остальные уже загружены, но не отрисованы. */
+.ms-history-more {
+  display: flex;
+  justify-content: center;
+  padding: var(--sp-2) 0 var(--sp-1);
+}
+.ms-history-more button {
+  padding: 6px 14px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--surface-2, rgba(255, 255, 255, 0.06));
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.ms-history-more button:hover {
+  color: var(--text);
+}
+
 .ms-row-flash {
   animation: msRowFlash 1.6s ease;
   border-radius: 10px;
