@@ -47,9 +47,10 @@ SFU-offer с recvonly-слотами.
 
 - `authenticate`: `{token, publish: true, simulcast: true}`. `simulcast` клиент
   опускает на Android/WebView, где три кодирования ненадёжны.
-- `authenticated`: `{protocolVersion: 1, publish: bool, simulcast: bool}`.
-  `publish` означает, что сервер умеет клиентский offer; без него клиент идёт
-  старым путём.
+- `authenticated`: `{protocolVersion: 1, publish: bool, simulcast: bool,
+  simulcastLayers: [{rid, bitrate}]}`. `publish` означает, что сервер умеет
+  клиентский offer; `simulcastLayers` — те же пороги, по которым сервер выбирает
+  слой, чтобы клиент кодировал слои с теми же битрейтами.
 - `publish_offer`: `{sdp, midToSource: {"0": "microphone", ...}}`.
 - `publish_answer`: `{sdp}` — **после** ICE gathering, одним SDP со всеми
   кандидатами.
@@ -64,10 +65,12 @@ SFU-offer с recvonly-слотами.
 offer.
 
 **Клиент.** `startPublishNegotiation` создаёт четыре sendonly-слота и
-`sendEncodings`: камера `q/h/f` (150/400/1200 кбит/с, `scaleResolutionDownBy`
-4/2/1), экран `h/f` (средний слой — половина настроенного потолка). Если
-`sendEncodings` не поддержан, слот создаётся без него и публикуется один слой;
-`midToSource` строится после `setLocalDescription`, когда браузер выдал mid.
+`sendEncodings`: камера `q/h/f` (по умолчанию 150/400/1200 кбит/с,
+`scaleResolutionDownBy` 4/2/1), экран `h/f` (средний слой — половина настроенного
+потолка). Битрейты берутся из `simulcastLayers` в `authenticated`, поэтому смена
+`TARNMEDIA_SIMULCAST_LAYERS` не требует пересборки клиента. Если `sendEncodings`
+не поддержан, слот создаётся без него и публикуется один слой; `midToSource`
+строится после `setLocalDescription`, когда браузер выдал mid.
 После `publish_answer` слоты переводятся в `sendrecv` — так SFU может
 переиспользовать m-line под downlink, как в старом пути. `replaceTrack` при смене
 камеры/экрана применяется ко всем кодированиям автоматически.

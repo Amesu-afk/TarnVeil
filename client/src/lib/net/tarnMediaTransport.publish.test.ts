@@ -107,10 +107,10 @@ function installed(overrides: Partial<TarnMediaTransportOptions> = {}) {
   return { transport, internal, pc, transceivers, send }
 }
 
-function authenticatedEvent(publish: boolean, simulcast = true) {
+function authenticatedEvent(publish: boolean, simulcast = true, simulcastLayers?: Array<{ rid: string; bitrate: number }>) {
   return JSON.stringify({
     event: 'authenticated',
-    data: { participantId: 'me', protocolVersion: 1, publish, simulcast },
+    data: { participantId: 'me', protocolVersion: 1, publish, simulcast, simulcastLayers },
   })
 }
 
@@ -150,6 +150,22 @@ describe('TarnMediaTransport publish-offer handshake', () => {
         2: 'screen',
         3: 'screenAudio',
       })
+    } finally {
+      transport.close()
+    }
+  })
+
+  it('uses the layer budgets advertised by the server', async () => {
+    const { transport, internal, pc } = installed()
+    try {
+      await internal.handleSignalMessage(authenticatedEvent(true, true, [
+        { rid: 'q', bitrate: 100_000 },
+        { rid: 'h', bitrate: 300_000 },
+        { rid: 'f', bitrate: 900_000 },
+      ]))
+      const videoCalls = pc.addTransceiver.mock.calls.filter(([kind]) => kind === 'video')
+      const cameraInit = videoCalls[0][1] as { sendEncodings?: Array<{ rid?: string; maxBitrate?: number }> }
+      expect(cameraInit.sendEncodings?.map((encoding) => encoding.maxBitrate)).toEqual([100_000, 300_000, 900_000])
     } finally {
       transport.close()
     }

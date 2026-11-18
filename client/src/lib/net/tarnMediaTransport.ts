@@ -253,35 +253,56 @@ export const CAMERA_MAX_FRAMERATE = 30
 
 // Simulcast layer budgets match TARNMEDIA_SIMULCAST_LAYERS defaults on the SFU.
 // A layer switch is only useful if both sides agree on what each RID costs.
-const SIMULCAST_BITRATES = { q: 150_000, h: 400_000, f: CAMERA_BITRATE } as const
+const SIMULCAST_BITRATES: Record<string, number> = { q: 150_000, h: 400_000, f: CAMERA_BITRATE }
 
 interface SimulcastLimit {
   bitrate: number
   framerate: number
 }
 
-const CAMERA_SIMULCAST_LIMITS: Record<string, SimulcastLimit> = {
-  q: { bitrate: SIMULCAST_BITRATES.q, framerate: CAMERA_MAX_FRAMERATE },
-  h: { bitrate: SIMULCAST_BITRATES.h, framerate: CAMERA_MAX_FRAMERATE },
-  f: { bitrate: SIMULCAST_BITRATES.f, framerate: CAMERA_MAX_FRAMERATE },
+type SimulcastBudgets = Record<string, number>
+
+function defaultSimulcastBudgets(): SimulcastBudgets {
+  return { ...SIMULCAST_BITRATES }
 }
 
-function cameraSimulcastEncodings(): RTCRtpEncodingParameters[] {
+// The server sends its configured budgets in `authenticated`; this keeps the
+// encoder and the selector on the same numbers when an operator changes
+// TARNMEDIA_SIMULCAST_LAYERS.
+function parseSimulcastBudgets(raw: unknown): SimulcastBudgets {
+  const budgets = defaultSimulcastBudgets()
+  if (!Array.isArray(raw)) return budgets
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue
+    const { rid, bitrate } = entry as { rid?: unknown; bitrate?: unknown }
+    if (typeof rid !== 'string' || !['q', 'h', 'f'].includes(rid)) continue
+    if (typeof bitrate !== 'number' || !Number.isFinite(bitrate) || bitrate <= 0) continue
+    budgets[rid] = Math.round(bitrate)
+  }
+  return budgets
+}
+
+function cameraSimulcastLimit(rid: string, budgets: SimulcastBudgets): SimulcastLimit {
+  return { bitrate: budgets[rid] ?? SIMULCAST_BITRATES[rid] ?? CAMERA_BITRATE, framerate: CAMERA_MAX_FRAMERATE }
+}
+
+function cameraSimulcastEncodings(budgets: SimulcastBudgets): RTCRtpEncodingParameters[] {
   return [
-    { rid: 'q', scaleResolutionDownBy: 4, maxBitrate: SIMULCAST_BITRATES.q, maxFramerate: CAMERA_MAX_FRAMERATE },
-    { rid: 'h', scaleResolutionDownBy: 2, maxBitrate: SIMULCAST_BITRATES.h, maxFramerate: CAMERA_MAX_FRAMERATE },
-    { rid: 'f', scaleResolutionDownBy: 1, maxBitrate: SIMULCAST_BITRATES.f, maxFramerate: CAMERA_MAX_FRAMERATE },
+    { rid: 'q', scaleResolutionDownBy: 4, maxBitrate: cameraSimulcastLimit('q', budgets).bitrate, maxFramerate: CAMERA_MAX_FRAMERATE },
+    { rid: 'h', scaleResolutionDownBy: 2, maxBitrate: cameraSimulcastLimit('h', budgets).bitrate, maxFramerate: CAMERA_MAX_FRAMERATE },
+    { rid: 'f', scaleResolutionDownBy: 1, maxBitrate: cameraSimulcastLimit('f', budgets).bitrate, maxFramerate: CAMERA_MAX_FRAMERATE },
   ]
 }
 
 // Screen content keeps two layers: text is already readable on the middle one,
 // and a third encoding would cost the sharer's uplink for very little.
-function screenSimulcastEncodings(maxBitrate: number, frameRate: number): RTCRtpEncodingParameters[] {
+function screenSimulcastEncodings(maxBitrate: number, frameRate: number, budgets: SimulcastBudgets): RTCRtpEncodingParameters[] {
+  const middle = budgets.h ?? SIMULCAST_BITRATES.h
   return [
     {
       rid: 'h',
       scaleResolutionDownBy: 2,
-      maxBitrate: Math.min(SIMULCAST_BITRATES.h, Math.max(1, Math.round(maxBitrate / 2))),
+      maxBitrate: Math.min(middle, Math.max(1, Math.round(maxBitrate / 2))),
       maxFramerate: frameRate,
     },
     { rid: 'f', scaleResolutionDownBy: 1, maxBitrate, maxFramerate: frameRate },
@@ -476,6 +497,8 @@ export class TarnMediaTransport {
   // gates downstream offers so the two offers never cross on one transport.
   private publishMode = false
   private publishAnswered = false
+  // Layer budgets advertised by the server (TARNMEDIA_SIMULCAST_LAYERS).
+  private simulcastBudgets: SimulcastBudgets = defaultSimulcastBudgets()
   private muted = false
   // Restart requests may overlap while DeepFilter/WASM or a device prompt is
   // pending. Every request gets a revision and runs through this queue so an
@@ -1628,8 +1651,10 @@ export class TarnMediaTransport {
           protocolVersion?: number
           publish?: boolean
           simulcast?: boolean
+          simulcastLayers?: unknown
         }
         if (!data?.participantId || data.protocolVersion !== 1) throw new Error('TarnMedia вернул несовместимый ответ авторизации')
+        this.simulcastBudgets = parseSimulcastBudgets(data.simulcastLayers)
         this.selfParticipantId = data.participantId
         this.authenticated = true
         this.sendMediaState()
@@ -1786,8 +1811,8 @@ export class TarnMediaTransport {
     if (!pc) throw new Error('PeerConnection TarnMedia не создан')
     if (simulcast) {
       const encodings = source === 'camera'
-        ? cameraSimulcastEncodings()
-        : screenSimulcastEncodings(screenShareMaxBitrate(this.screenSettings), this.screenSettings.frameRate)
+        ? cameraSimulcastEncodings(this.simulcastBudgets)
+        : screenSimulcastEncodings(screenShareMaxBitrate(this.screenSettings), this.screenSettings.frameRate, this.simulcastBudgets)
       try {
         return pc.addTransceiver('video', { direction: 'sendonly', sendEncodings: encodings })
       } catch {
@@ -1832,7 +1857,9 @@ export class TarnMediaTransport {
       const params = sender.getParameters()
       if (!params.encodings?.length) params.encodings = [{}]
       for (const encoding of params.encodings) {
-        const limit = this.publishMode && encoding.rid ? CAMERA_SIMULCAST_LIMITS[encoding.rid] : undefined
+        const limit = this.publishMode && encoding.rid
+          ? cameraSimulcastLimit(encoding.rid, this.simulcastBudgets)
+          : undefined
         encoding.maxBitrate = limit?.bitrate ?? CAMERA_BITRATE
         encoding.maxFramerate = limit?.framerate ?? CAMERA_MAX_FRAMERATE
       }
@@ -1853,8 +1880,9 @@ export class TarnMediaTransport {
         // The middle screen layer stays readable in text while costing half the
         // uplink of the full one.
         const middle = this.publishMode && encoding.rid === 'h'
+        const middleBudget = this.simulcastBudgets.h ?? SIMULCAST_BITRATES.h
         encoding.maxBitrate = middle
-          ? Math.min(SIMULCAST_BITRATES.h, Math.max(1, Math.round(maxBitrate / 2)))
+          ? Math.min(middleBudget, Math.max(1, Math.round(maxBitrate / 2)))
           : maxBitrate
         encoding.maxFramerate = this.screenSettings.frameRate
       }
