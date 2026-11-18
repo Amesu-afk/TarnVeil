@@ -23,7 +23,7 @@ import {
 import { registerVoiceHandlers } from './voice'
 import { registerSpatialHandlers } from './spatial'
 import { cleanupCallsOnDisconnect, deliverPendingCall, endCallsBetween, registerCallHandlers, resumeCallsAfterReconnect } from './calls'
-import { holdVoiceForReconnect, resumeVoiceAfterReconnect } from './voiceRecovery'
+import { holdSpatialForReconnect, holdVoiceForReconnect, resumeSpatialAfterReconnect, resumeVoiceAfterReconnect } from './voiceRecovery'
 import { registerDirectMessageHandlers } from './directMessages'
 import { registerGroupDmHandlers } from './groupDirectMessages'
 
@@ -184,6 +184,9 @@ export function setupSocket(io: Server) {
     // То же для голосового канала: членство и медиа-разрешение переезжают на новый
     // сокет до того, как клиент успеет повторить voice_join.
     resumeVoiceAfterReconnect(ctx)
+    // Та же логика для spatial: запись участника и позиция переезжают на новый
+    // сокет, чтобы смена сети не выбрасывала из пространственной комнаты.
+    resumeSpatialAfterReconnect(ctx)
 
     // Персональная комната — для личных событий (личка, заявки в друзья)
     socket.join(`user:${user.userId}`)
@@ -229,8 +232,11 @@ export function setupSocket(io: Server) {
       // VOICE_RECONNECT_GRACE_MS, чтобы та же сессия успела вернуться. Явный
       // выход и выброс сервером по-прежнему убирают сокет сразу.
       if (!holdVoiceForReconnect(ctx, reason) && removeFromVoice(socket.id)) broadcastVoiceState(io)
-      for (const r of removeFromSpatial(socket.id)) {
-        io.to(`spatialroom:${r}`).emit('spatial_left', { userId: user.userId })
+      const heldSpatial = holdSpatialForReconnect(ctx, reason)
+      if (!heldSpatial) {
+        for (const r of removeFromSpatial(socket.id)) {
+          io.to(`spatialroom:${r}`).emit('spatial_left', { userId: user.userId })
+        }
       }
       cleanupCallsOnDisconnect(ctx, reason)
 
