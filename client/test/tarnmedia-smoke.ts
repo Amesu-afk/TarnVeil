@@ -54,16 +54,18 @@ connectButton.addEventListener('click', async () => {
     oscillator.start()
     await sourceContext.resume()
     const canvas = document.createElement('canvas')
-    canvas.width = 320
-    canvas.height = 180
+    // Real layer sizes matter: a 320×180 source makes the q layer tiny and
+    // Chrome may keep only it. The page accepts w/h so the run can choose.
+    canvas.width = Number(params.get('w')) || 640
+    canvas.height = Number(params.get('h')) || 360
     const context = canvas.getContext('2d')!
     let frame = 0
     const draw = () => {
       context.fillStyle = frame++ % 2 ? '#5b5bd6' : '#2ca58d'
       context.fillRect(0, 0, canvas.width, canvas.height)
       context.fillStyle = '#fff'
-      context.font = '32px system-ui'
-      context.fillText(label, 24, 90)
+      context.font = `${Math.round(canvas.height / 6)}px system-ui`
+      context.fillText(label, 24, Math.round(canvas.height / 2))
       requestAnimationFrame(draw)
     }
     draw()
@@ -118,3 +120,8 @@ window.addEventListener('beforeunload', () => {
   transport?.close()
   void sourceContext?.close()
 })
+
+// A stable readiness marker for automated smoke runs: the module is served by
+// Vite and transformed on first load, so "page loaded" does not mean the
+// handlers are attached yet.
+;(window as Window & { __tarnSmokeReady?: boolean }).__tarnSmokeReady = true
