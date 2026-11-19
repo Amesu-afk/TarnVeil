@@ -73,7 +73,7 @@ export default function Members() {
             member: Number(result.roleCounts.member) || 0,
           })
         }
-      } catch (error) {
+      } catch {
         if (signal?.aborted) return
         if (requestId === membersRequestRef.current) {
           setMembersError('Не удалось загрузить участников')
@@ -95,7 +95,7 @@ export default function Members() {
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [loadMembers])
+  }, [loadMembers, q])
 
   const reloadAfterChange = () => {
     data.reload()
