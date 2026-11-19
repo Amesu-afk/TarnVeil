@@ -38,17 +38,59 @@ import multipart from '@fastify/multipart'
 import { join } from 'path'
 import { existsSync, mkdirSync } from 'fs'
 
-// Разрешённые веб-origin'ы (прод-домен). Локальные и «обёрточные» origin'ы проверяются
-// ниже по hostname — порт dev-сервера и схема (http/capacitor/ionic/Tauri) могут отличаться.
-const ALLOWED_WEB_ORIGINS = new Set(['https://tarnveil.ru', 'https://www.tarnveil.ru'])
-const ALLOWED_LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', 'tauri.localhost'])
+// «Обёрточные» origin'ы нативных приложений. Они не зависят от окружения:
+// Electron грузит клиент с file:// (Origin: null), Android WebView — с
+// https://localhost или capacitor://localhost, Tauri — с tauri.localhost.
+const WRAPPER_ORIGINS = new Set([
+  'https://localhost',
+  'capacitor://localhost',
+  'ionic://localhost',
+  'http://tauri.localhost',
+  'https://tauri.localhost',
+  'tauri://localhost'
+])
+// Дефолтный прод-домен. Список можно переопределить через CORS_ALLOWED_ORIGINS
+// (через запятую), не пересобирая сервер.
+const DEFAULT_WEB_ORIGINS = ['https://tarnveil.ru', 'https://www.tarnveil.ru']
+const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '::1'])
+
+function envFlag(name: string, fallback: boolean): boolean {
+  const value = process.env[name]?.trim().toLowerCase()
+  if (!value) return fallback
+  return value === '1' || value === 'true' || value === 'yes'
+}
+
+function allowedWebOrigins(): Set<string> {
+  const configured = process.env.CORS_ALLOWED_ORIGINS
+    ?.split(',')
+    .map((value) => value.trim())
+    .filter(Boolean)
+  return new Set(configured && configured.length > 0 ? configured : DEFAULT_WEB_ORIGINS)
+}
+
+// В проде локальные origin'ы (любой localhost:порт) — это дыра: страница на
+// localhost может читать ответы API. В dev они нужны клиенту Vite; включаются
+// автоматически везде, кроме NODE_ENV=production, или явно CORS_ALLOW_LOCALHOST=true.
+function localhostAllowed(): boolean {
+  return envFlag('CORS_ALLOW_LOCALHOST', process.env.NODE_ENV !== 'production')
+}
+
+// Origin: null присылает Electron с file://. Отличить его от sandbox-iframe нельзя,
+// поэтому это отдельный осознанный переключатель: выключайте на чисто веб-деплое,
+// если Electron не поддерживается.
+function nullOriginAllowed(): boolean {
+  return envFlag('CORS_ALLOW_NULL_ORIGIN', true)
+}
 
 export function originAllowed(origin: string | undefined): boolean {
-  if (!origin || origin === 'null') return true // same-origin/не-браузер или Electron file://
-  if (ALLOWED_WEB_ORIGINS.has(origin)) return true
+  if (!origin) return true // same-origin или не-браузерный клиент: CORS не применяется
+  if (origin === 'null') return nullOriginAllowed()
+  if (WRAPPER_ORIGINS.has(origin)) return true
+  if (allowedWebOrigins().has(origin)) return true
+  if (!localhostAllowed()) return false
   try {
     const { hostname } = new URL(origin)
-    return ALLOWED_LOCAL_HOSTNAMES.has(hostname)
+    return LOCAL_HOSTNAMES.has(hostname)
   } catch {
     return false
   }

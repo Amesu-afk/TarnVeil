@@ -6,6 +6,7 @@ import { banActive } from '../lib/ban'
 import type { RegisterEvent, SocketContext, SocketUser } from './context'
 import { RATE_LIMITED_EVENTS } from './eventPolicy'
 import { takeWriteToken } from './writeRateLimit'
+import { takeHandshakeToken } from './handshakeRateLimit'
 import {
   enterPresence,
   leavePresence,
@@ -32,6 +33,18 @@ import { registerGroupDmHandlers } from './groupDirectMessages'
 // остальное, что вылетит из проверки, — это уже сбой, а не отказ.
 class SocketAuthError extends Error {}
 
+// IP для ведра рукопожатий. За Caddy remote-адрес — loopback, реальный клиент
+// приходит в X-Forwarded-For; доверяем заголовку только от loopback, иначе
+// подделанный XFF давал бы бесконечный запас попыток.
+function handshakeClientIp(socket: Socket): string {
+  const remote = socket.handshake.address || 'unknown'
+  const loopback = remote === '127.0.0.1' || remote === '::1' || remote === '::ffff:127.0.0.1'
+  if (!loopback) return remote
+  const forwarded = socket.handshake.headers['x-forwarded-for']
+  const first = (Array.isArray(forwarded) ? forwarded[0] : forwarded)?.split(',')[0]?.trim()
+  return first || remote
+}
+
 // Проверка JWT и состояния учётной записи для нового соединения. Вынесена из io.use,
 // чтобы сам обработчик остался синхронным: io.use ждёт void, и async-функция отдавала
 // бы ему промис, отклонение которого никто не обрабатывает. Так и было — сбой БД
@@ -53,7 +66,12 @@ async function authenticateSocket(socket: Socket): Promise<void> {
       bannedAt: true,
       bannedUntil: true,
       sessionVersion: true,
-      mustChangePassword: true
+      mustChangePassword: true,
+      // Список сообществ нужен сразу после подключения. Раньше он читался
+      // отдельным промисом уже ПОСЛЕ регистрации обработчиков: событие клиента,
+      // пришедшее в это окно, не видело комнат server:<id>. Теперь комнаты
+      // заполняются синхронно из уже полученного ответа.
+      memberships: { select: { serverId: true } }
     }
   })
   if (!db) throw new SocketAuthError('unauthorized')
@@ -71,6 +89,7 @@ async function authenticateSocket(socket: Socket): Promise<void> {
     if (!session || session.userId !== user.userId) throw new SocketAuthError('unauthorized')
   }
   socket.data.user = { ...user, isGlobalAdmin: db.isGlobalAdmin } satisfies SocketUser
+  socket.data.serverIds = db.memberships.map((membership) => membership.serverId)
   socket.data.displayName = db?.displayName || user.username
   socket.data.avatarUrl = db?.avatarUrl ?? null
   socket.data.statusText = db?.statusText ?? null
@@ -112,6 +131,13 @@ export function setupSocket(io: Server) {
   // Аутентификация сокета: клиент передаёт JWT в handshake.auth.token.
   // Заодно достаём ник для отображения из БД (в токене его нет).
   io.use((socket, next) => {
+    // Сначала дешёвое ведро на IP, потом JWT и БД: неудачные рукопожатия не
+    // должны превращаться в бесплатный генератор запросов к базе.
+    const allowance = takeHandshakeToken(handshakeClientIp(socket))
+    if (!allowance.allowed) {
+      next(new Error('rate_limited'))
+      return
+    }
     authenticateSocket(socket).then(
       () => next(),
       (e: unknown) => {
@@ -140,6 +166,7 @@ export function setupSocket(io: Server) {
     const EV_LIMIT = 50
     let evCount = 0
     let evWindow = Date.now()
+    let evLimitNotified = false
     const on: RegisterEvent = <Args extends unknown[]>(event: string, handler: (...args: Args) => unknown) => {
       socket.on(event, (...args: Args) => {
         if (event !== 'disconnect') {
@@ -147,8 +174,24 @@ export function setupSocket(io: Server) {
           if (now - evWindow >= 1000) {
             evWindow = now
             evCount = 0
+            evLimitNotified = false
           }
-          if (++evCount > EV_LIMIT) return // тихо отбрасываем флуд
+          if (++evCount > EV_LIMIT) {
+            // Молча выброшенное событие выглядит как зависший клиент: отправка
+            // ждёт ack, индикатор печати не гаснет, звонок не отвечает. Отвечаем
+            // адресно, а остальные (без ack) один раз предупреждаем за окно.
+            const ack = args[args.length - 1]
+            if (typeof ack === 'function') {
+              ;(ack as (result: { ok: false; error: string }) => void)({
+                ok: false,
+                error: 'Слишком много событий подряд. Подождите секунду и повторите'
+              })
+            } else if (!evLimitNotified) {
+              evLimitNotified = true
+              socket.emit('rate_limited', { reason: 'events', retryAfterSec: 1 })
+            }
+            return
+          }
         }
         if (RATE_LIMITED_EVENTS.has(event)) {
           const allowance = takeWriteToken(user.userId)
@@ -191,13 +234,11 @@ export function setupSocket(io: Server) {
     // Персональная комната — для личных событий (личка, заявки в друзья)
     socket.join(`user:${user.userId}`)
     // Комнаты сообществ — для событий сообщества (активность обсуждений, наказания,
-    // изменения структуры), которые рассылает emitToServer
-    prisma.membership
-      .findMany({ where: { userId: user.userId }, select: { serverId: true } })
-      .then((ms) => {
-        ms.forEach((m) => void socket.join(`server:${m.serverId}`))
-      })
-      .catch(() => {})
+    // изменения структуры), которые рассылает emitToServer. Состав уже прочитан
+    // при аутентификации (authenticateSocket), поэтому входим синхронно: ни одного
+    // события клиента не теряется в окне «сокет есть, комнат ещё нет».
+    const serverIds = (socket.data.serverIds as string[] | undefined) ?? []
+    serverIds.forEach((serverId) => void socket.join(`server:${serverId}`))
 
     enterPresence(ctx)
     // Возврат приложения из фона досылает звонок, пришедший push-ом, пока оно было свёрнуто.
