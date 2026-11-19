@@ -381,6 +381,12 @@ interface PreparedDenoiser {
 }
 
 const CONNECT_TIMEOUT_MS = 15_000
+// The publish offer can lose a glare against the SFU's own offer (an ICE restart
+// arrives first). The server rejects it while its offer is in flight, so the
+// client retries once the transport is stable again. The budget is deliberately
+// longer than one ICE gathering round: the answer waits for candidates.
+const PUBLISH_OFFER_RETRY_MS = 400
+const PUBLISH_OFFER_RETRIES = 25
 // Оборванный путь — это чаще всего смена сети, а не мёртвый собеседник. SFU
 // отвечает на застой перезапуском ICE (три попытки с интервалом в три секунды),
 // а клиент-ответчик возвращается в connecting сам, как только применит offer с
@@ -500,6 +506,11 @@ export class TarnMediaTransport {
   // gates downstream offers so the two offers never cross on one transport.
   private publishMode = false
   private publishAnswered = false
+  // Set while a publish offer is being created/sent or is awaiting an answer.
+  // A second offer created in that window is a glare the SFU can only reject.
+  private publishOfferInFlight = false
+  private publishOfferRetryTimer: ReturnType<typeof setTimeout> | null = null
+  private publishOfferAttempts = 0
   // Layer budgets advertised by the server (TARNMEDIA_SIMULCAST_LAYERS).
   private simulcastBudgets: SimulcastBudgets = defaultSimulcastBudgets()
   private muted = false
@@ -1734,6 +1745,7 @@ export class TarnMediaTransport {
         // единственная ошибка сигналинга закрывала работающий разговор.
         const detail = message.data as { message?: string }
         this.options.onError(new Error(detail?.message || 'TarnMedia отклонил сигнал'))
+        this.maybeRetryPublishOffer(detail?.message || '')
         return
       }
       default:
@@ -1749,10 +1761,14 @@ export class TarnMediaTransport {
     if (!pc) throw new Error('PeerConnection TarnMedia не создан')
     if (offer.type !== 'offer' || !offer.sdp) throw new Error('TarnMedia прислал некорректный WebRTC offer')
     if (this.publishMode && !this.publishAnswered) {
-      // The SFU must not offer downstream media before answering our publish
-      // offer; accepting it here would move the transport out of the state the
-      // pending publish_offer was created in.
-      throw new Error('TarnMedia прислал downstream-offer до завершения публикации')
+      // A server offer during the publish handshake means an ICE restart (or a
+      // downstream offer) raced our publish_offer. The SFU is the impolite peer:
+      // it never rolls its own offer back. This side yields, answers, and
+      // repeats the publish offer once signaling is stable again.
+      if (pc.signalingState === 'have-local-offer') {
+        await pc.setLocalDescription({ type: 'rollback' })
+        this.publishOfferInFlight = false
+      }
     }
     await pc.setRemoteDescription({ ...offer, sdp: preferMicrophonePacketDuration(offer.sdp, this.voicePacketDuration) })
     this.reconcileAssignedTracks()
@@ -1766,6 +1782,7 @@ export class TarnMediaTransport {
     await this.applyVoiceBitrate()
     await this.applyScreenEncoding()
     await this.applyCameraEncoding()
+    if (this.publishMode && !this.publishAnswered) this.schedulePublishOfferRetry()
   }
 
   // createPublishSlots makes this client the offerer for its own media. The SFU
@@ -1780,6 +1797,26 @@ export class TarnMediaTransport {
     // still negotiated through this handshake so the server path stays uniform.
     const simulcast = supportedSimulcast && !this.options.androidAudioPath
 
+    await this.createPublishSlots(simulcast)
+    try {
+      await this.sendPublishOffer()
+    } catch (error) {
+      if (!simulcast || this.closedByClient) {
+        this.options.onError(asError(error, 'TarnMedia: не удалось отправить publish offer'))
+        this.schedulePublishOfferRetry()
+        return
+      }
+      // WebKit/WebView builds that reject sendEncodings must still publish one
+      // layer: the call matters more than the layer choice.
+      this.options.onError(asError(error, 'TarnMedia: simulcast не поддержан, публикуем один слой'))
+      await this.fallbackToSingleLayerPublish()
+      await this.sendPublishOffer()
+    }
+  }
+
+  private async createPublishSlots(simulcast: boolean): Promise<void> {
+    const pc = this.pc
+    if (!pc) return
     this.microphoneTransceiver = pc.addTransceiver('audio', { direction: 'sendonly' })
     this.cameraTransceiver = this.addPublishVideoTransceiver('camera', simulcast)
     this.screenTransceiver = this.addPublishVideoTransceiver('screen', simulcast)
@@ -1793,20 +1830,100 @@ export class TarnMediaTransport {
     await this.screenTransceiver?.sender.replaceTrack(this.screenTrack)
     await this.screenAudioTransceiver?.sender.replaceTrack(this.screenAudioTrack)
     this.publishSlotsInitialized = true
+  }
 
-    const offer = await pc.createOffer()
-    await pc.setLocalDescription(offer)
-    const midToSource: Record<string, string> = {}
-    const slots: Array<[RTCRtpTransceiver | null, string]> = [
-      [this.microphoneTransceiver, 'microphone'],
-      [this.cameraTransceiver, 'camera'],
-      [this.screenTransceiver, 'screen'],
-      [this.screenAudioTransceiver, 'screenAudio'],
-    ]
-    for (const [transceiver, source] of slots) {
-      if (transceiver?.mid) midToSource[transceiver.mid] = source
+  // publish_offer is re-sent after a glare. The transceivers already carry the
+  // tracks; only a fresh offer (and the current mids) has to be produced.
+  private async sendPublishOffer(): Promise<void> {
+    const pc = this.pc
+    if (!pc || !this.publishMode || this.publishAnswered || this.closedByClient) return
+    if (this.publishOfferInFlight) return
+    if (pc.signalingState !== 'stable') {
+      this.schedulePublishOfferRetry()
+      return
     }
-    this.send('publish_offer', { sdp: pc.localDescription, midToSource })
+    this.publishOfferInFlight = true
+    try {
+      const offer = await pc.createOffer()
+      await pc.setLocalDescription(offer)
+      const midToSource: Record<string, string> = {}
+      const slots: Array<[RTCRtpTransceiver | null, string]> = [
+        [this.microphoneTransceiver, 'microphone'],
+        [this.cameraTransceiver, 'camera'],
+        [this.screenTransceiver, 'screen'],
+        [this.screenAudioTransceiver, 'screenAudio'],
+      ]
+      for (const [transceiver, source] of slots) {
+        if (transceiver?.mid) midToSource[transceiver.mid] = source
+      }
+      this.send('publish_offer', { sdp: pc.localDescription, midToSource })
+    } finally {
+      this.publishOfferInFlight = false
+    }
+  }
+
+  // A rejected publish offer (the SFU still had its own offer in flight) is
+  // retried once the transport is stable. The budget covers one ICE gathering
+  // round; after that the call is reported as broken instead of retrying forever.
+  private schedulePublishOfferRetry(delay = PUBLISH_OFFER_RETRY_MS): void {
+    if (!this.publishMode || this.publishAnswered || this.closedByClient) return
+    if (this.publishOfferRetryTimer) return
+    if (this.publishOfferAttempts >= PUBLISH_OFFER_RETRIES) {
+      this.options.onError(new Error('TarnMedia не принял publish offer'))
+      return
+    }
+    this.publishOfferAttempts += 1
+    this.publishOfferRetryTimer = setTimeout(() => {
+      this.publishOfferRetryTimer = null
+      const pc = this.pc
+      if (!pc || this.publishAnswered || this.closedByClient) return
+      if (this.publishOfferInFlight || pc.signalingState !== 'stable') {
+        this.schedulePublishOfferRetry()
+        return
+      }
+      void this.sendPublishOffer().catch((error) => {
+        this.options.onError(asError(error, 'TarnMedia: не удалось повторить publish offer'))
+        this.schedulePublishOfferRetry()
+      })
+    }, delay)
+  }
+
+  // The server could not apply this publish offer because another negotiation
+  // was in flight; the offer is safe to repeat and must not end the call.
+  private maybeRetryPublishOffer(message: string): void {
+    if (!this.publishMode || this.publishAnswered) return
+    if (/publish offer|negotiation is in flight/i.test(message)) this.schedulePublishOfferRetry()
+  }
+
+  // Last-resort compatibility path: the browser refused the simulcast offer, so
+  // the RID transceivers are stopped and replaced by plain sendonly ones.
+  private async fallbackToSingleLayerPublish(): Promise<void> {
+    const pc = this.pc
+    if (!pc || this.closedByClient) return
+    try {
+      if (pc.signalingState !== 'stable') await pc.setLocalDescription({ type: 'rollback' })
+    } catch {
+      // The next createOffer still tells whether the transport is usable.
+    }
+    for (const transceiver of [
+      this.microphoneTransceiver,
+      this.cameraTransceiver,
+      this.screenTransceiver,
+      this.screenAudioTransceiver,
+    ]) {
+      try {
+        transceiver?.stop()
+      } catch {
+        // Already stopped or not supported; the replacement slot is what matters.
+      }
+    }
+    this.microphoneTransceiver = null
+    this.cameraTransceiver = null
+    this.screenTransceiver = null
+    this.screenAudioTransceiver = null
+    this.publishSlotsInitialized = false
+    this.publishOfferAttempts = 0
+    await this.createPublishSlots(false)
   }
 
   private addPublishVideoTransceiver(
@@ -1839,6 +1956,11 @@ export class TarnMediaTransport {
     sdp = preferVoiceQuality(sdp)
     await pc.setRemoteDescription({ ...answer, sdp })
     this.publishAnswered = true
+    this.publishOfferAttempts = 0
+    if (this.publishOfferRetryTimer) {
+      clearTimeout(this.publishOfferRetryTimer)
+      this.publishOfferRetryTimer = null
+    }
     // Keep the slots bidirectional in preference: the SFU may reuse an m-line
     // for a downlink later, exactly as in the legacy path. The next server
     // offer then gets a sendrecv answer instead of sendonly.
@@ -2768,6 +2890,7 @@ export class TarnMediaTransport {
     if (this.localLevelTimer) clearInterval(this.localLevelTimer)
     if (this.stateTimer) clearInterval(this.stateTimer)
     if (this.feedbackTimer) clearInterval(this.feedbackTimer)
+    if (this.publishOfferRetryTimer) clearTimeout(this.publishOfferRetryTimer)
     this.connectTimer = null
     this.disconnectTimer = null
     this.lostQualityTimer = null
@@ -2778,5 +2901,6 @@ export class TarnMediaTransport {
     this.stateTimer = null
     this.lastLocalLevel = 0
     this.feedbackTimer = null
+    this.publishOfferRetryTimer = null
   }
 }
