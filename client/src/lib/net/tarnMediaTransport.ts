@@ -53,6 +53,9 @@ export interface TarnMediaSession {
   url: string
   protocolVersion: number
   iceServers?: RTCIceServer[]
+  // Relay-only deployments (for example when only TURN is reachable) can force
+  // every media path through the relay.
+  iceTransportPolicy?: RTCIceTransportPolicy
 }
 
 export interface TarnMediaParticipant {
@@ -624,7 +627,10 @@ export class TarnMediaTransport {
     // resurrect a closed transport with a new peer, socket and timeout.
     if (this.closedByClient) throw new DOMException('Подключение TarnMedia отменено', 'AbortError')
 
-    const pc = new RTCPeerConnection({ iceServers: this.session.iceServers ?? [] })
+    const pc = new RTCPeerConnection({
+      iceServers: this.session.iceServers ?? [],
+      iceTransportPolicy: this.session.iceTransportPolicy,
+    })
     this.pc = pc
     pc.onicecandidate = (event) => {
       if (event.candidate) this.send('candidate', event.candidate.toJSON())

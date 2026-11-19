@@ -86,6 +86,9 @@ connectButton.addEventListener('click', async () => {
     })
 
     const session: TarnMediaSession = { backend: 'tarnmedia', token, url, protocolVersion: 1 }
+    const turn = params.get('turn')
+    if (turn) session.iceServers = [{ urls: turn, username: 'smoke', credential: 'smokepass' }]
+    if (params.get('relay') === '1') session.iceTransportPolicy = 'relay'
     transport = new TarnMediaTransport(session, {
       audioProcessing: { echoCancellation: true, noiseSuppression: 'browser', autoGainControl: true, ownVoiceOnly: false, clickSuppression: false },
       webAudioMix: false,
