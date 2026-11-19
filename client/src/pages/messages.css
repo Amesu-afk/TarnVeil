@@ -4326,3 +4326,18 @@ button.ms-e2e:hover {
   font-size: var(--fs-sm);
   line-height: 1.45;
 }
+
+/* Кнопка переключения обычного и секретного чата: иконка чата с маленьким замком. */
+.ms-secret-toggle {
+  position: relative;
+}
+.ms-secret-toggle-lock {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  padding: 1px;
+  border-radius: 50%;
+  background: var(--brand-bg-tint);
+  color: var(--text-bright);
+  box-sizing: content-box;
+}

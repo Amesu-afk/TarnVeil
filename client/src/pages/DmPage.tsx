@@ -2444,6 +2444,16 @@ export default function DmPage() {
               </span>
             )}
             <button
+              type="button"
+              className={cx('ms-icon-btn', 'ms-secret-toggle', thread === 'secret' && 'active')}
+              title={thread === 'secret' ? 'Вернуться в обычный чат' : 'Открыть секретный чат'}
+              aria-label={thread === 'secret' ? 'Вернуться в обычный чат' : 'Открыть секретный чат'}
+              onClick={() => nav(thread === 'secret' ? `/messages/${userId}` : `/messages/${userId}?thread=secret`)}
+            >
+              <Icon name="chat" size={18} />
+              <Icon name="lock" size={9} className="ms-secret-toggle-lock" />
+            </button>
+            <button
               className={cx('ms-icon-btn', searchOpen && 'active')}
               title="Поиск по сообщениям"
               onClick={() => {
