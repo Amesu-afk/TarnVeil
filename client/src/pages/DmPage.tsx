@@ -2355,7 +2355,7 @@ export default function DmPage() {
           onFiles={(files) => void uploadAttachments(files)}
           key={userId}
         >
-        <div className="ms-dlg-head">
+        <div className={cx('ms-dlg-head', thread === 'secret' && 'is-secret')}>
           {selectMode && (
             <div className="ms-sel-bar">
               <button type="button" className="ms-sel-x" onClick={exitSelect} aria-label="Отмена">
@@ -2428,21 +2428,7 @@ export default function DmPage() {
               >
                 <Icon name="lock" size={14} />
               </button>
-            ) : (
-              <span
-                className={cx('ms-e2e', threadE2eStatus)}
-                title={
-                  threadE2eStatus === 'peer-not-ready'
-                    ? 'Секретный чат недоступен: собеседник ещё не настроил шифрование'
-                    : 'Шифрование недоступно на этом устройстве — секретный чат открыть нельзя'
-                }
-              >
-                {/* Открытый замок: в обоих этих состояниях сквозного шифрования НЕТ,
-                    и закрытый обещал бы защиту, которой нет. Отличаются они не защитой,
-                    а причиной — её называет подсказка. */}
-                <Icon name="lock-open" size={14} />
-              </span>
-            )}
+            ) : null}
             <button
               type="button"
               className={cx('ms-icon-btn', 'ms-secret-toggle', thread === 'secret' && 'active')}
@@ -2539,11 +2525,9 @@ export default function DmPage() {
 
         {thread === 'secret' && (
           <div className="ms-secret-note">
-            <Icon name="lock" size={13} />
-            <span>
-              Секретный чат: сквозное шифрование, превью ссылок и текст уведомлений отключены.
-              История видна только участникам на их устройствах.
-            </span>
+            <Icon name="lock" size={14} />
+            <strong>Секретный чат</strong>
+            <span>Сквозное шифрование на устройствах. Превью ссылок и текст уведомлений отключены.</span>
           </div>
         )}
 

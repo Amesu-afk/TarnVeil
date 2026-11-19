@@ -4341,3 +4341,24 @@ button.ms-e2e:hover {
   color: var(--text-bright);
   box-sizing: content-box;
 }
+
+/* Secret chat context: make the mode visible without a red status lock. */
+.ms-dlg-head.is-secret {
+  background: linear-gradient(90deg, rgba(45, 212, 111, 0.09), transparent 70%);
+  border-bottom-color: rgba(45, 212, 111, 0.28);
+}
+.ms-secret-note {
+  flex-wrap: wrap;
+  padding: 9px var(--sp-3);
+  border: 1px solid rgba(45, 212, 111, 0.28);
+  background: rgba(45, 212, 111, 0.1);
+  color: var(--text);
+  font-size: var(--fs-sm);
+}
+.ms-secret-note strong {
+  color: var(--text-bright);
+  font-weight: 600;
+}
+.ms-secret-note span {
+  color: var(--text-muted);
+}
