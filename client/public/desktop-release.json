@@ -2,11 +2,11 @@
   "version": "4.0.6",
   "publishedAt": "2026-11-19",
   "downloadUrl": "https://tarnveil.ru/download/tarnveil-setup.exe",
-  "sha256": "94d29ba39333571f7ba6b271a245c79ce26af6d2314c9292f828e1aa573e3e17",
+  "sha256": "6bcf1adc78eb28460a8e371a5bef725e6a61b2f0d022402c1536056bf8afd129",
   "portable": {
     "downloadUrl": "https://tarnveil.ru/download/tarnveil-portable.exe",
-    "sha256": "e8fe09ce7fd75d195a0813d09c5b1c5decd4367ba31583980ce016088f30b059",
-    "size": 173732359
+    "sha256": "bacdcb6988fa6957ca3921f23c3ae7a60a35eed86a8f9b2cd8be160d1e73817e",
+    "size": 173732994
   },
   "notes": [
     "Камера и демонстрация экрана подстраиваются под канал каждого зрителя: при слабой связи качество снижается плавно, без замирания картинки, и возвращается, когда связь выправляется.",
@@ -20,9 +20,9 @@
   ],
   "tauri": {
     "downloadUrl": "https://tarnveil.ru/download/tarnveil-tauri-setup.exe",
-    "sha256": "c42b589275675e095d58081fafaa24091dbd583de30300efa00227c893193aff",
-    "size": 76783137
+    "sha256": "380c1dec516f10309fbcc28426e5547683f8135b20e6c84fee9808b02f9d60e5",
+    "size": 76779444
   },
-  "size": 174038669,
+  "size": 174039254,
   "updateSource": "Amesu-afk/TarnVeil"
 }
