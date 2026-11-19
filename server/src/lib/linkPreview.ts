@@ -2,6 +2,7 @@ import { lookup } from 'node:dns/promises'
 import { request as httpRequest, type RequestOptions as HttpRequestOptions } from 'node:http'
 import { request as httpsRequest, type RequestOptions as HttpsRequestOptions } from 'node:https'
 import { isIP } from 'node:net'
+import { AsyncLocalStorage } from 'node:async_hooks'
 
 // Large sites (YouTube, marketplaces) put their metadata late in a bloated
 // <head>, so the limit is generous; streaming still stops at </head> early.
@@ -14,6 +15,27 @@ const DEFAULT_USER_AGENT = 'Mozilla/5.0 (compatible; TarnVeilLinkBot/1.0)'
 // Google's public sharing endpoint serves its OG card to social-preview
 // crawlers. Keep our identity in the compatible profile used only for it.
 const GOOGLE_PREVIEW_USER_AGENT = 'Twitterbot/1.0 TarnVeilLinkBot/1.0'
+
+// Верхний предел для картинки/видео превью. Клиент грузит медиа напрямую с
+// чужого домена, поэтому единственный момент, когда мы можем отказаться от
+// многомегабайтного файла, — обнаружение: проверяем Content-Length до показа.
+const MAX_MEDIA_BYTES = 8 * 1024 * 1024
+const MEDIA_PROBE_TTL_MS = 10 * 60 * 1000
+const mediaProbes = new Map<string, { ok: boolean; expiresAt: number }>()
+const dnsCache = new Map<string, { addresses: { address: string; family: number }[]; expiresAt: number }>()
+const DNS_CACHE_TTL_MS = 60 * 1000
+const DNS_CACHE_MAX = 200
+// Один разбор ссылки не должен превращаться в десятки DNS-запросов: страница
+// может предложить десяток кандидатов картинок, каждый из которых раньше стоил
+// отдельного lookup. Считаем настоящие lookup-ы, кэш их не расходует.
+const dnsBudget = new AsyncLocalStorage<{ lookups: number; max: number }>()
+const MAX_DNS_LOOKUPS_PER_PREVIEW = 12
+
+// Кэши живут на уровне процесса; тестам нужен чистый старт между сценариями.
+export function resetLinkPreviewCaches(): void {
+  dnsCache.clear()
+  mediaProbes.clear()
+}
 
 export type LinkPreviewData = {
   title?: string
@@ -84,6 +106,14 @@ function embeddedIpv4FromIpv6(address: string): string | null {
   if (!groups) return null
   const startsWithZeroes = (count: number) => groups.slice(0, count).every((group) => group === 0)
 
+  // 6to4 (2002::/16) carries the IPv4 destination in the next two hextets.
+  // Without this a request to 2002:7f00:1:: silently reached 127.0.0.1.
+  if (groups[0] === 0x2002) return ipv4FromHextets(groups[1], groups[2])
+  // Teredo (2001::/32): the last 32 bits are the client IPv4, XORed with 0xffff.
+  // The relay/server hextets are not the destination and are not checked.
+  if (groups[0] === 0x2001 && groups[1] === 0) {
+    return ipv4FromHextets(groups[6] ^ 0xffff, groups[7] ^ 0xffff)
+  }
   // IPv4-compatible ::/96 and IPv4-mapped ::ffff:0:0/96.
   if (startsWithZeroes(6) || (startsWithZeroes(5) && groups[5] === 0xffff)) {
     return ipv4FromHextets(groups[6], groups[7])
@@ -109,6 +139,9 @@ export function isPrivateAddress(address: string): boolean {
   if (family !== 6) return true
   const embeddedIpv4 = embeddedIpv4FromIpv6(normalized)
   if (embeddedIpv4) return isPrivateIpv4(embeddedIpv4)
+  const groups = parseIpv6Hextets(normalized)
+  // 100::/64 — discard-only prefix (RFC 6666), never a real destination.
+  if (groups && groups[0] === 0x100 && groups[1] === 0 && groups[2] === 0 && groups[3] === 0) return true
   return (
     normalized === '::' ||
     normalized === '::1' ||
@@ -142,24 +175,88 @@ async function resolvePublicAddress(target: URL, deadline: number) {
   const remaining = deadline - Date.now()
   if (remaining <= 0) throw new Error('Preview request timed out')
 
-  const addresses = await new Promise<{ address: string; family: number }[]>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('DNS lookup timed out')), remaining)
-    lookup(hostname, { all: true, verbatim: true }).then(
-      (result) => {
-        clearTimeout(timer)
-        resolve(result)
-      },
-      (error) => {
-        clearTimeout(timer)
-        reject(error)
-      }
-    )
-  })
+  const now = Date.now()
+  const cached = dnsCache.get(hostname)
+  const addresses = cached && cached.expiresAt > now
+    ? cached.addresses
+    : await new Promise<{ address: string; family: number }[]>((resolve, reject) => {
+        const budget = dnsBudget.getStore()
+        if (budget && budget.lookups >= budget.max) {
+          reject(new Error('DNS lookup budget for this preview is exhausted'))
+          return
+        }
+        if (budget) budget.lookups += 1
+        const timer = setTimeout(() => reject(new Error('DNS lookup timed out')), remaining)
+        lookup(hostname, { all: true, verbatim: true }).then(
+          (result) => {
+            clearTimeout(timer)
+            dnsCache.set(hostname, { addresses: result, expiresAt: Date.now() + DNS_CACHE_TTL_MS })
+            if (dnsCache.size > DNS_CACHE_MAX) {
+              const oldest = dnsCache.keys().next().value
+              if (oldest !== undefined) dnsCache.delete(oldest)
+            }
+            resolve(result)
+          },
+          (error) => {
+            clearTimeout(timer)
+            reject(error)
+          }
+        )
+      })
 
   if (addresses.length === 0 || addresses.some((entry) => isPrivateAddress(entry.address))) {
     throw new Error('Private or unresolved address is not allowed')
   }
   return addresses.find((entry) => entry.family === 4) ?? addresses[0]
+}
+
+// HEAD — самый дешёвый способ узнать размер и тип медиа до того, как оно
+// попадёт в карточку. Если сервер не отдаёт длину, оставляем ссылку: наличие
+// Content-Length не гарантировано, а скачивать файл ради проверки дороже.
+async function mediaWithinLimits(target: URL, deadline: number): Promise<boolean> {
+  const now = Date.now()
+  const cached = mediaProbes.get(target.toString())
+  if (cached && cached.expiresAt > now) return cached.ok
+  const resolved = await resolvePublicAddress(target, deadline)
+  const remaining = deadline - Date.now()
+  if (remaining <= 0) throw new Error('Preview request timed out')
+  const requester = target.protocol === 'https:' ? httpsRequest : httpRequest
+  const ok = await new Promise<boolean>((resolve) => {
+    let settled = false
+    const finish = (value: boolean) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve(value)
+    }
+    const req = requester({
+      hostname: resolved.address,
+      port: target.port || undefined,
+      path: `${target.pathname}${target.search}`,
+      method: 'HEAD',
+      servername: isIP(target.hostname.replace(/^\[|\]$/g, '')) ? undefined : target.hostname,
+      headers: {
+        Host: target.host,
+        Accept: 'image/*,video/*',
+        'User-Agent': DEFAULT_USER_AGENT
+      }
+    }, (response) => {
+      const length = Number(response.headers['content-length'] ?? 0)
+      const type = String(response.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase()
+      response.resume()
+      const typeOk = !type || type.startsWith('image/') || type.startsWith('video/') || type === 'application/octet-stream'
+      finish(typeOk && (!Number.isFinite(length) || length <= MAX_MEDIA_BYTES))
+    })
+    const timer = setTimeout(() => req.destroy(new Error('Media probe timed out')), remaining)
+    req.on('error', () => finish(false))
+    req.end()
+  })
+  mediaProbes.set(target.toString(), { ok, expiresAt: now + MEDIA_PROBE_TTL_MS })
+  if (mediaProbes.size > 500) {
+    const oldest = mediaProbes.keys().next().value
+    if (oldest !== undefined) mediaProbes.delete(oldest)
+  }
+  return ok
 }
 
 type FetchResult = { finalUrl: URL } & (
@@ -706,6 +803,9 @@ function googleSearchPreview(target: URL): { url: URL; query: string; images: bo
 
 export function linkPreviewCacheKey(input: string): string {
   const target = parseWebUrl(input)
+  // #fragment никогда не уходит на сервер и не меняет карточку: два сообщения с
+  // одной ссылкой и разными якорями должны попадать в одну запись кэша.
+  target.hash = ''
   const google = googleSearchPreview(target)
   return google ? `${google.url.toString()}#${google.images ? 'images' : 'search'}` : target.toString()
 }
@@ -724,6 +824,7 @@ async function publicMediaUrl(value: string | undefined, base: URL, deadline: nu
     const target = parseWebUrl(new URL(value, base).toString())
     if (target.toString().length > 2048) return undefined
     await resolvePublicAddress(target, deadline)
+    if (!(await mediaWithinLimits(target, deadline))) return undefined
     return target.toString()
   } catch {
     return undefined
@@ -758,6 +859,13 @@ function googleResultImages(html: string, base: URL): string[] {
 }
 
 export async function fetchLinkPreview(input: string): Promise<LinkPreviewData> {
+  // Бюджет на весь разбор одной ссылки: reddit/google/og-кандидаты делят его
+  // между собой, поэтому страница не может заставить нас сделать сотню DNS-
+  // запросов одним сообщением.
+  return dnsBudget.run({ lookups: 0, max: MAX_DNS_LOOKUPS_PER_PREVIEW }, () => fetchLinkPreviewInner(input))
+}
+
+async function fetchLinkPreviewInner(input: string): Promise<LinkPreviewData> {
   const initialUrl = parseWebUrl(input)
   const deadline = Date.now() + REQUEST_TIMEOUT_MS
   const google = googleSearchPreview(initialUrl)
@@ -803,8 +911,12 @@ export async function fetchLinkPreview(input: string): Promise<LinkPreviewData> 
     result ??= await fetchPreview(initialUrl, deadline, MAX_REDIRECTS)
   } catch (error) {
     const site = restrictedSite(initialUrl)
-    if (site && error instanceof Error && /Preview returned HTTP (?:401|403|429)|Too many redirects/.test(error.message)) {
-      return { title: site, unavailable: 'restricted' }
+    const restricted = error instanceof Error && /Preview returned HTTP (?:401|403|429|451)|Too many redirects/.test(error.message)
+    if (restricted) {
+      // Раньше карточку получали только три захардкоженных магазина. Любой
+      // другой сайт с антиботом просто ронял превью в ошибку; показываем хотя
+      // бы домен — это честнее пустого места и не раскрывает содержимое.
+      return { title: site ?? initialUrl.hostname, unavailable: 'restricted' }
     }
     if (google && error instanceof Error && /Preview returned HTTP (?:403|429)/.test(error.message)) {
       return { title: `${google.query} — Google ${google.images ? 'Images' : 'Search'}`, site: initialUrl.hostname, unavailable: 'restricted' }

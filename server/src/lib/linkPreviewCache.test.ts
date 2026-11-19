@@ -58,7 +58,10 @@ describe('last successful link preview cache', () => {
     await first.ready()
     await first.put('blocked', { title: 'DNS', unavailable: 'restricted' })
     await first.put('rich', { title: 'Dune', image: 'https://cdn.example.com/dune.jpg', description: undefined })
-    expect(JSON.parse(await readFile(file, 'utf8'))).toHaveLength(1)
+    // Новый формат — JSONL: по строке на карточку, без переписывания всего файла.
+    const lines = (await readFile(file, 'utf8')).trim().split('\n').filter(Boolean)
+    expect(lines).toHaveLength(1)
+    expect(JSON.parse(lines[0])[0]).toBe('rich')
     now += 11 * 60_000
     const restarted = new LinkPreviewCache(file, () => now)
     await restarted.ready()

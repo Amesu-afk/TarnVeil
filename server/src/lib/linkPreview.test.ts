@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fetchLinkPreview, isPrivateAddress, linkPreviewCacheKey } from './linkPreview'
+import { fetchLinkPreview, isPrivateAddress, linkPreviewCacheKey, resetLinkPreviewCaches } from './linkPreview'
 
 const { lookupMock, requestMock } = vi.hoisted(() => ({ lookupMock: vi.fn(), requestMock: vi.fn() }))
 vi.mock('node:dns/promises', () => ({ lookup: lookupMock }))
@@ -14,6 +14,7 @@ let streams: PassThrough[]
 let requestBodies: (string | undefined)[]
 
 beforeEach(() => {
+  resetLinkPreviewCaches()
   responses = []
   streams = []
   requestBodies = []
@@ -21,6 +22,19 @@ beforeEach(() => {
   requestMock.mockReset().mockImplementation((_options, onResponse) => {
     const request = Object.assign(new EventEmitter(), {
       end: (body?: string) => {
+        // Проверка размера медиа — отдельный HEAD, у него нет фикстуры тела.
+        // Отвечаем как типичный CDN: небольшая картинка правильного типа.
+        if (_options?.method === 'HEAD') {
+          queueMicrotask(() => {
+            const response = Object.assign(new PassThrough(), {
+              statusCode: 200,
+              headers: { 'content-type': 'image/png', 'content-length': '1024' }
+            })
+            onResponse(response)
+            response.end()
+          })
+          return
+        }
         requestBodies.push(body)
         queueMicrotask(() => {
           const stub = responses.shift()
@@ -48,7 +62,13 @@ describe('link-preview SSRF address filter', () => {
     '::ffff:127.0.0.1',
     '::ffff:7f00:1',
     '::ffff:0:127.0.0.1',
-    '64:ff9b::127.0.0.1'
+    '64:ff9b::127.0.0.1',
+    // 6to4 wraps the IPv4 literal in the next two hextets.
+    '2002:7f00:1::',
+    // Teredo stores the client IPv4 XORed with 0xffff.
+    '2001:0:4136:e378:8000:63bf:80ff:fffe',
+    // RFC 6666 discard-only prefix is never a real destination.
+    '100::1'
   ])('blocks an IPv6 form that resolves to loopback: %s', (address) => {
     expect(isPrivateAddress(address)).toBe(true)
   })
@@ -83,7 +103,7 @@ describe('fetchLinkPreview', () => {
     const url = 'https://www.reddit.com/r/SilverAgeMinecraft/comments/18w0pfm/i_restored_the_2013_minecraft_website_different/?utm_source=share'
     expect(await fetchLinkPreview(url)).toMatchObject({ title: 'I restored the 2013 Minecraft website!', site: 'Reddit · r/SilverAgeMinecraft', image: 'https://preview.redd.it/minecraft.jpg' })
     expect(requestMock.mock.calls[0][0].path).toBe('/oembed?url=https%3A%2F%2Fwww.reddit.com%2Fr%2FSilverAgeMinecraft%2Fcomments%2F18w0pfm%2Fi_restored_the_2013_minecraft_website_different%2F')
-    expect(requestMock).toHaveBeenCalledTimes(2)
+    expect(requestMock.mock.calls.filter(([options]) => options.method !== 'HEAD')).toHaveLength(2)
     expect(requestMock.mock.calls[1][0].servername).toBe('embed.reddit.com')
   })
 
@@ -128,7 +148,12 @@ describe('fetchLinkPreview', () => {
     responses.push({ status: 403 }, { status: 403 })
     expect(await fetchLinkPreview('https://www.nexusmods.com/valheim/mods/3614')).toEqual({ title: 'Nexus Mods', unavailable: 'restricted' })
     responses.push({ status: 401 })
-    await expect(fetchLinkPreview('https://www.dns-shop.ru.example.com/product/id/name/')).rejects.toThrow('HTTP 401')
+    // Раньше карточку получали только три известных магазина; теперь любой
+    // антибот-ответ даёт хотя бы домен вместо ошибки.
+    expect(await fetchLinkPreview('https://www.dns-shop.ru.example.com/product/id/name/')).toEqual({
+      title: 'www.dns-shop.ru.example.com',
+      unavailable: 'restricted'
+    })
   })
 
   it('reads a public Nexus mod from the official catalogue without authentication or game-specific constants', async () => {
@@ -137,7 +162,7 @@ describe('fetchLinkPreview', () => {
       { contentType: 'application/json', body: JSON.stringify({ data: { mod: { modId: 123, name: 'Railway', summary: 'Build stations', pictureUrl: 'https://staticdelivery.nexusmods.com/mods/42/images/poster.png', game: { domainName: 'anothergame' } } } }) }
     )
     expect(await fetchLinkPreview('https://www.nexusmods.com/anothergame/mods/123?tab=files')).toEqual({ title: 'Railway', description: 'Build stations', image: 'https://staticdelivery.nexusmods.com/mods/42/images/poster.png', site: 'Nexus Mods :: Another Game' })
-    expect(requestMock.mock.calls.map(([options]) => ({ method: options.method, servername: options.servername, path: options.path }))).toEqual([
+    expect(requestMock.mock.calls.filter(([options]) => options.method !== 'HEAD').map(([options]) => ({ method: options.method, servername: options.servername, path: options.path }))).toEqual([
       { method: 'POST', servername: 'api.nexusmods.com', path: '/v2/graphql' },
       { method: 'POST', servername: 'api.nexusmods.com', path: '/v2/graphql' }
     ])
@@ -192,6 +217,8 @@ describe('fetchLinkPreview', () => {
     expect(linkPreviewCacheKey('https://www.google.com/search?q=Pat+%26+Mat&hl=en')).not.toBe(canonical)
     expect(linkPreviewCacheKey('https://www.google.com/search?q=Pat+%26+Mat&udm=2')).not.toBe(canonical)
     expect(linkPreviewCacheKey('https://example.com/article?token=one')).not.toBe(linkPreviewCacheKey('https://example.com/article?token=two'))
+    // Якорь не уходит на сервер и не меняет карточку — ключ должен совпадать.
+    expect(linkPreviewCacheKey('https://example.com/article#intro')).toBe(linkPreviewCacheKey('https://example.com/article#comments'))
   })
   it('fetches Google search sharing metadata and decodes Cyrillic and hexadecimal entities', async () => {
     responses.push({ body: '<meta property="og:site_name" content="www.google.com"><meta property="og:title" content="&#1055;&#1072;&#1090; &#x438; &#1052;&#1072;&#1090;"><meta property="og:description" content="Два соседа &amp; их приключения"><meta property="og:image" content="https://dimg-pa.googleapis.com/ic/collage.png?sig=public&amp;lc=false">' })
@@ -221,7 +248,7 @@ describe('fetchLinkPreview', () => {
   it('retries a transient empty sharing response once with HTML headers', async () => {
     responses.push({ body: '<!doctype html>' }, { body: '<meta property="og:title" content="Pat &amp; Mat"><meta property="og:image" content="https://dimg-pa.googleapis.com/ic/pat.png">' })
     expect(await fetchLinkPreview('https://www.google.com/search?q=Pat+%26+Mat')).toMatchObject({ title: 'Pat & Mat', image: 'https://dimg-pa.googleapis.com/ic/pat.png' })
-    expect(requestMock).toHaveBeenCalledTimes(2)
+    expect(requestMock.mock.calls.filter(([options]) => options.method !== 'HEAD')).toHaveLength(2)
     expect(requestMock.mock.calls[0][0].headers.Accept).toBe('text/html')
   })
 
