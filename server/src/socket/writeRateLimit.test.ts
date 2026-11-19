@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { WRITE_LIMIT, resetWriteLimits, takeWriteToken } from './writeRateLimit'
+import { WRITE_LIMIT, forgetWriteLimit, resetWriteLimits, takeWriteToken } from './writeRateLimit'
 
 // Ведро токенов на пользователя для событий, которые пишут в БД и шлют пуши.
 // Ошибиться тут дорого в обе стороны: слишком мягко — потолок не защищает, слишком
@@ -69,6 +69,25 @@ describe('лимит записывающих событий', () => {
     const day = now + 24 * 60 * 60 * 1000
     let passed = 0
     while (takeWriteToken('u1', day).allowed) passed += 1
+    expect(passed).toBe(WRITE_LIMIT.BURST)
+  })
+
+  it('забывает ведро конкретного пользователя', () => {
+    const now = Date.now()
+    for (let i = 0; i < WRITE_LIMIT.BURST; i += 1) takeWriteToken('u1', now)
+    expect(takeWriteToken('u1', now).allowed).toBe(false)
+    forgetWriteLimit('u1')
+    expect(takeWriteToken('u1', now).allowed).toBe(true)
+  })
+
+  it('чистит старые вёдра даже при небольшом числе пользователей', () => {
+    const now = Date.now()
+    takeWriteToken('old', now)
+    // Через минуту уборка запускается независимо от размера карты.
+    takeWriteToken('new', now + 60_000)
+    let passed = 0
+    const later = now + 120_000
+    while (takeWriteToken('old', later).allowed) passed += 1
     expect(passed).toBe(WRITE_LIMIT.BURST)
   })
 

@@ -21,6 +21,11 @@ interface Bucket {
 }
 
 const buckets = new Map<string, Bucket>()
+let lastForgetAt = 0
+// Периодическая уборка даже при небольшом числе ведёр: раньше forget срабатывал
+// только после 1000 записей, и 999 пользователей, написавших по разу, висели в
+// памяти до следующего всплеска.
+const FORGET_INTERVAL_MS = 60_000
 
 export interface WriteAllowance {
   allowed: boolean
@@ -32,11 +37,17 @@ export interface WriteAllowance {
 // записи на каждого, кто когда-либо что-то написал. Прибираем на входе, чтобы не
 // заводить ещё один таймер в процессе.
 function forget(now: number): void {
-  if (buckets.size < 1000) return
+  if (buckets.size < 1000 && now - lastForgetAt < FORGET_INTERVAL_MS) return
+  lastForgetAt = now
   const idleSince = now - (BURST / PER_SECOND) * 1000
   for (const [key, bucket] of buckets) {
     if (bucket.updatedAt <= idleSince) buckets.delete(key)
   }
+}
+
+// Точечное забывание: аккаунт удалён/заблокирован — его ведро больше не нужно.
+export function forgetWriteLimit(userId: string): void {
+  buckets.delete(userId)
 }
 
 export function takeWriteToken(userId: string, now: number = Date.now()): WriteAllowance {
@@ -64,6 +75,7 @@ export function takeWriteToken(userId: string, now: number = Date.now()): WriteA
 // Только для тестов: состояние живёт в модуле, и без сброса тесты влияли бы друг на друга.
 export function resetWriteLimits(): void {
   buckets.clear()
+  lastForgetAt = 0
 }
 
 export const WRITE_LIMIT = { BURST, PER_SECOND }
