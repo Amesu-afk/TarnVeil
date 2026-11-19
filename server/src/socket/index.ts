@@ -132,11 +132,15 @@ export function setupSocket(io: Server) {
   // Заодно достаём ник для отображения из БД (в токене его нет).
   io.use((socket, next) => {
     // Сначала дешёвое ведро на IP, потом JWT и БД: неудачные рукопожатия не
-    // должны превращаться в бесплатный генератор запросов к базе.
-    const allowance = takeHandshakeToken(handshakeClientIp(socket))
-    if (!allowance.allowed) {
-      next(new Error('rate_limited'))
-      return
+    // должны превращаться в бесплатный генератор запросов к базе. В тестах
+    // ведро общее на процесс и ловило бы чужие подключения — там его роль
+    // проверяет отдельный unit-тест.
+    if (process.env.NODE_ENV !== 'test') {
+      const allowance = takeHandshakeToken(handshakeClientIp(socket))
+      if (!allowance.allowed) {
+        next(new Error('rate_limited'))
+        return
+      }
     }
     authenticateSocket(socket).then(
       () => next(),
