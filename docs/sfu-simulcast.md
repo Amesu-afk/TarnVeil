@@ -81,10 +81,12 @@ offer.
 и sink — одни на источник. Каждый подписчик выбирает слой сам, поэтому в
 `pushLayer` отбрасывается всё, кроме целевого RID.
 
-- Старт — `h`; если Pion сначала объявил `f` (порядок OnTrack зависит от
-  порядка SSRC-проб), селектор в первые 2 с выравнивается на `h`, даже если это
-  переход вниз. Пока keyframe целевого слоя не пришёл, продолжается текущий
-  слой: это выбрано вместо паузы, чтобы не замораживать картинку.
+- Старт — `h`. Sink создаётся сразу после первого OnTrack, а Pion может
+  объявить `f` раньше `h`; поэтому селектор до 500 мс ждёт `h` и не отправляет
+  пробный `f`, после чего падает на самый доступный слой. Лишнего перехода
+  `f → h` на входе больше нет.
+- Пока keyframe целевого слоя не пришёл, продолжается текущий слой: это
+  выбрано вместо паузы, чтобы не замораживать картинку.
 - Деградация — по переполнению очереди sink, по потере в receiver report
   подписчика (>5 %) и по REMB ниже бюджета слоя. Вниз сразу, но не чаще одного
   переключения в 2 с.
@@ -104,7 +106,10 @@ offer.
   зависло навсегда.
 - REMB и receiver reports читаются из RTCP подписчика; дропы считаются на
   sink-очереди.
-- Метрики: `tarnmedia_simulcast_switches_total`, `tarnmedia_remb_received_total`.
+- Метрики: `tarnmedia_simulcast_switches_total`,
+  `tarnmedia_remb_received_total`, `tarnmedia_simulcast_layer{layer="q|h|f"}`,
+  `tarnmedia_simulcast_waiting_keyframe` и `tarnmedia_simulcast_wait_seconds`
+  (самое долгое текущее ожидание keyframe).
 
 **Уточнения плана.**
 
@@ -117,11 +122,13 @@ offer.
 - Экран получает два RID (`h`/`f`), камера три (`q`/`h`/`f`).
 
 **Тесты.** `go test ./...`: группировка RID, rewriter (непрерывность sequence,
-timestamp на смене слоя), keyframe VP8/VP9/H.264, селектор (старт, ramp, REMB,
-гистерезис, исчезновение слоя, cooldown, рост по receiver reports), запрет
-downstream-offer до `publish_answer`, публикационный handshake (ответ после
-gathering, `a=simulcast:recv`) и откат при `TARNMEDIA_SIMULCAST=off`. Клиент:
-`vitest` на sendEncodings, `midToSource`, однослойный Android-путь и порядок
+timestamp на смене слоя), keyframe VP8/VP9/H.264, селектор (старт, ожидание `h`,
+REMB, гистерезис, исчезновение слоя, cooldown, рост по receiver reports),
+применение RR-loss и REMB из wire-формата RTCP, метрики слоя и ожидания
+keyframe, запрет downstream-offer до `publish_answer`, публикационный handshake
+(ответ после gathering, `a=simulcast:recv`) и откат при
+`TARNMEDIA_SIMULCAST=off`. Клиент: `vitest` на sendEncodings, `midToSource`,
+бюджеты слоёв из `authenticated`, однослойный Android-путь и порядок
 `publish_answer`/downstream-offer.
 
 **Ручной прогон (Chrome + `client/test/tarnmedia-smoke.html`).** Локальный
@@ -130,18 +137,25 @@ TarnMedia, два headless Chrome: alice публикует canvas 1280×720 с 
 
 - в offer alice `a=simulcast:send q;h;f`; в ответе SFU
   `a=simulcast:recv q;h;f` и `a=rid:q recv`;
-- bob начинает на `h` (640×360) и через 8 с получает `f` (1280×720);
+- bob сразу начинает на `h` (640×360), пробный `f` не пересылается и лишнего
+  перехода `f → h` нет; через 8 с bob получает `f` (1280×720);
 - выключение кодирования `f` у alice: через ~2 с bob на `h`; включение обратно:
   через 8 с снова `f`;
 - SSRC у bob не меняется через все переключения, `packetsLost = 0`;
-- `tarnmedia_simulcast_switches_total` растёт на каждом переходе, включая
-  выравнивание на `h` после порядка проб;
+- `tarnmedia_simulcast_layer{layer="f"}` показывает 1, `waiting_keyframe = 0`;
+- **реальные потери**: сборка с `-tags simulcastloss` и
+  `POST /v1/test/simulcast-loss {"percent":12}` даёт `packetsLost = 23`, bob
+  уходит на `h` (счётчик переключений +1); после снятия потерь он возвращается на
+  `f` через cooldown 30 с и остаётся там как минимум 20 с без новых переходов;
 - Chrome в этом прогоне **не прислал ни одного REMB** (`tarnmedia_remb_received_total = 0`):
-  рост и деградация шли по receiver reports и тишине слоя. Это подтверждает,
-  что REMB-only вариант на практике не поднимает слой;
+  рост и деградация шли по receiver reports, тишине слоя и инжектированным
+  потерям. REMB-only вариант на практике не поднимает слой;
 - `TARNMEDIA_SIMULCAST=off`: клиент видит отсутствие `publish` в
   `authenticated`, идёт старым путём, offer без simulcast, видео доходит одним
   слоем.
+
+Loss-инжектор и маршрут `/v1/test/simulcast-loss` входят только в сборку с
+`-tags simulcastloss`; в обычный и релизный бинарник они не компилируются.
 
 ## Цель
 
@@ -285,12 +299,12 @@ recvonly-offer.
    можно тестировать синтетическими RTP).
 3. ✅ Клиент: `sendEncodings`, capability, откат.
 4. ✅ Выбор слоя: старт `h`, деградация по дропам/REMB, гистерезис.
-5. Частично: `tarnmedia_simulcast_switches_total` и
-   `tarnmedia_remb_received_total` есть; счётчик текущего слоя и
-   `waiting_keyframe` — следующий шаг.
-6. Частично: прогон Chrome (два пира) пройден; остались два физических
-   устройства в разных сетях, проверка откат-флага в проде. README/SECURITY
-   обновлены.
+5. ✅ `tarnmedia_simulcast_switches_total`, `tarnmedia_remb_received_total`,
+   `tarnmedia_simulcast_layer{layer}`, `tarnmedia_simulcast_waiting_keyframe`,
+   `tarnmedia_simulcast_wait_seconds`.
+6. Частично: прогоны Chrome (simulcast, откат, 12 % потерь) пройдены; остались
+   два физических устройства в разных сетях, screen share и проверка
+   откат-флага в проде. README/SECURITY обновлены.
 
 ## Что не входит
 
