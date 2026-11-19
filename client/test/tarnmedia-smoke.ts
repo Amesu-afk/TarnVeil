@@ -19,6 +19,7 @@ const audioContainer = document.querySelector<HTMLElement>('#audio')!
 clientEl.textContent = label
 let transport: TarnMediaTransport | null = null
 let sourceContext: AudioContext | null = null
+let sourceTimer: ReturnType<typeof setInterval> | null = null
 let cameraOn = false
 let screenOn = false
 
@@ -66,9 +67,12 @@ connectButton.addEventListener('click', async () => {
       context.fillStyle = '#fff'
       context.font = `${Math.round(canvas.height / 6)}px system-ui`
       context.fillText(label, 24, Math.round(canvas.height / 2))
-      requestAnimationFrame(draw)
     }
     draw()
+    // A background tab pauses requestAnimationFrame; an interval keeps the
+    // canvas changing for the automation harness (background timer throttling
+    // is disabled by the harness flags).
+    sourceTimer = setInterval(draw, 1000 / 15)
     const videoStream = canvas.captureStream(15)
     Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
       configurable: true,
@@ -118,6 +122,7 @@ connectButton.addEventListener('click', async () => {
 
 window.addEventListener('beforeunload', () => {
   transport?.close()
+  if (sourceTimer) clearInterval(sourceTimer)
   void sourceContext?.close()
 })
 
