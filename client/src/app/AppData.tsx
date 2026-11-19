@@ -538,7 +538,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
           ...c,
           // Старый сервер поля не присылает — такой диалог считаем обычным.
           thread: c.thread === 'secret' ? 'secret' : 'main',
-          lastContent: await decryptDmContent(c.user.id, c.lastContent),
+          lastContent: await decryptDmContent(c.user.id, c.lastContent, c.thread === 'secret' ? 'secret' : 'main'),
         }))
       )
       setConversations(convs)
@@ -762,7 +762,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       const thread = m.thread === 'secret' ? 'secret' : 'main'
       // содержимое может быть E2E-шифроблобом — расшифровываем для превью в списке диалогов
       // (у системных отметок вроде пропущенного звонка содержимого нет вовсе)
-      const preview = m.kind === 'missed_call' ? '' : await decryptDmContent(other.id, m.content)
+      const preview = m.kind === 'missed_call' ? '' : await decryptDmContent(other.id, m.content, thread)
       // Ключ активного диалога различает потоки: иначе секретный чат считался бы
       // открытым, пока открыт обычный с тем же собеседником.
       const conversationKey = thread === 'secret' ? `secret:${other.id}` : other.id
@@ -820,7 +820,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     sock.on('dm_message_updated', async (m: DMMessage) => {
       const otherId = m.senderId === meId ? m.recipientId : m.senderId
       if (!otherId) return
-      const preview = m.deletedAt ? 'Сообщение удалено' : await decryptDmContent(otherId, m.content)
+      const preview = m.deletedAt ? 'Сообщение удалено' : await decryptDmContent(otherId, m.content, m.thread === 'secret' ? 'secret' : 'main')
       setConversations((prev) =>
         prev.map((conversation) =>
           conversation.lastMessageId === m.id
@@ -1232,7 +1232,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       let payload = text
       if (thread === 'secret' || attachmentKey) {
         const envelope = attachmentKey ? JSON.stringify({ t: text, fk: attachmentKey }) : text
-        const outcome = await encryptDmContent(peer.id, envelope)
+        const outcome = await encryptDmContent(peer.id, envelope, thread)
         if (!outcome.ok || !outcome.encrypted) {
           throw new Error(
             thread === 'secret'
@@ -1257,7 +1257,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
           async (timeoutError: Error | null, result?: { ok: boolean; error?: string; message?: DMMessage }) => {
             if (timeoutError) return reject(new Error('Сервер не подтвердил отправку'))
             if (!result?.ok || !result.message) return reject(new Error(result?.error || 'Не удалось отправить сообщение'))
-            const [openMessage] = await decryptList(peer.id, [result.message])
+            const [openMessage] = await decryptList(peer.id, [result.message], thread)
             resolve({ ...openMessage, delivery: 'sent' })
           }
         )
@@ -1288,7 +1288,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       // открытый текст, поэтому не пытаемся «сначала отправить, потом разберёмся».
       let payload = text
       if (thread === 'secret') {
-        const outcome = await encryptDmContent(peer.id, text)
+        const outcome = await encryptDmContent(peer.id, text, 'secret')
         if (!outcome.ok || !outcome.encrypted) {
           throw new Error('Секретный чат недоступен: у собеседника нет ключа сквозного шифрования')
         }
@@ -1301,7 +1301,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
           async (timeoutError: Error | null, result?: { ok: boolean; error?: string; message?: DMMessage }) => {
             if (timeoutError) return reject(new Error('Сервер не подтвердил изменение'))
             if (!result?.ok || !result.message) return reject(new Error(result?.error || 'Не удалось изменить сообщение'))
-            const [openMessage] = await decryptList(peer.id, [result.message])
+            const [openMessage] = await decryptList(peer.id, [result.message], thread)
             resolve({ ...openMessage, delivery: 'sent' })
           }
         )
@@ -1319,7 +1319,11 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
           async (timeoutError: Error | null, result?: { ok: boolean; error?: string; message?: DMMessage }) => {
             if (timeoutError) return reject(new Error('Сервер не подтвердил удаление'))
             if (!result?.ok || !result.message) return reject(new Error(result?.error || 'Не удалось удалить сообщение'))
-            const [openMessage] = await decryptList(peer.id, [result.message])
+            const [openMessage] = await decryptList(
+              peer.id,
+              [result.message],
+              result.message.thread === 'secret' ? 'secret' : 'main'
+            )
             resolve({ ...openMessage, delivery: 'sent' })
           }
         )

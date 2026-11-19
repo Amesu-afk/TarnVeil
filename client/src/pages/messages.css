@@ -4242,3 +4242,87 @@ button.ms-e2e:hover {
   border-radius: 50%;
   background: var(--brand);
 }
+
+/* Секретные чаты: баннер настройки ключа и окно восстановления. */
+.ms-secret-setup {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  margin: 0 var(--sp-4) var(--sp-2);
+  padding: 10px 12px;
+  border: 1px solid rgba(120, 180, 255, 0.35);
+  border-radius: var(--r-sm);
+  background: rgba(120, 180, 255, 0.08);
+  color: var(--text-bright);
+}
+.ms-secret-setup-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.ms-secret-setup-text strong {
+  font-size: var(--fs-sm);
+}
+.ms-secret-setup-text span {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+}
+.ms-secret-setup-btn {
+  flex: none;
+  border: 1px solid rgba(120, 180, 255, 0.5);
+  background: transparent;
+  color: var(--text-bright);
+  border-radius: var(--r-sm);
+  padding: 6px 10px;
+  cursor: pointer;
+}
+.ms-secret-setup-btn:hover {
+  background: rgba(120, 180, 255, 0.14);
+}
+.ms-secret-input {
+  width: 100%;
+  margin: 8px 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--bg-input, rgba(255, 255, 255, 0.04));
+  color: var(--text-bright);
+  font-family: var(--font-mono, monospace);
+  letter-spacing: 0.04em;
+}
+.ms-secret-error {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  background: rgba(220, 80, 80, 0.12);
+  color: #e66;
+  font-size: var(--fs-sm);
+}
+.ms-secret-file {
+  margin: 4px 0 8px;
+  font-size: var(--fs-sm);
+}
+.ms-secret-hint {
+  margin: 10px 0 0;
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+}
+.ms-secret-list {
+  margin: 0 0 14px;
+  padding-left: 18px;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+.ms-secret-confirm {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 14px 0;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+}

@@ -7,13 +7,13 @@ import { escrowEnabled } from '../lib/crypto/escrowKey'
 // Отметка «сверено» лежит локально и хранит САМ код: если ключ собеседника сменится
 // (новое устройство, сброс пароля или подмена сервером), код станет другим и сверка
 // автоматически перестанет считаться пройденной — ровно то поведение, которое нужно.
-function verifiedKey(meId: string, peerId: string): string {
-  return `e2eeVerified:${meId}:${peerId}`
+function verifiedKey(meId: string, peerId: string, thread: 'main' | 'secret' = 'main'): string {
+  return `e2eeVerified:${meId}:${peerId}${thread === 'secret' ? ':secret' : ''}`
 }
 
-export function readVerifiedCode(meId: string, peerId: string): string | null {
+export function readVerifiedCode(meId: string, peerId: string, thread: 'main' | 'secret' = 'main'): string | null {
   try {
-    return localStorage.getItem(verifiedKey(meId, peerId))
+    return localStorage.getItem(verifiedKey(meId, peerId, thread))
   } catch {
     return null
   }
@@ -22,21 +22,26 @@ export function readVerifiedCode(meId: string, peerId: string): string | null {
 // Последний код, который мы вообще видели в этом диалоге — пишется сам, без всякой сверки.
 // Нужен именно для того, чтобы заметить СМЕНУ ключа: сверку делают единицы, а предупредить
 // о подмене надо всех.
-function seenKey(meId: string, peerId: string): string {
-  return `e2eeSeenCode:${meId}:${peerId}`
+function seenKey(meId: string, peerId: string, thread: 'main' | 'secret' = 'main'): string {
+  return `e2eeSeenCode:${meId}:${peerId}${thread === 'secret' ? ':secret' : ''}`
 }
 
-export function readSeenCode(meId: string, peerId: string): string | null {
+export function readSeenCode(meId: string, peerId: string, thread: 'main' | 'secret' = 'main'): string | null {
   try {
-    return localStorage.getItem(seenKey(meId, peerId))
+    return localStorage.getItem(seenKey(meId, peerId, thread))
   } catch {
     return null
   }
 }
 
-export function rememberSeenCode(meId: string, peerId: string, code: string): void {
+export function rememberSeenCode(
+  meId: string,
+  peerId: string,
+  code: string,
+  thread: 'main' | 'secret' = 'main'
+): void {
   try {
-    localStorage.setItem(seenKey(meId, peerId), code)
+    localStorage.setItem(seenKey(meId, peerId, thread), code)
   } catch {
     /* приватный режим — просто не запомним, предупреждение придёт снова */
   }
@@ -48,23 +53,25 @@ export default function E2eeVerifyModal({
   meId,
   peerId,
   peerName,
+  thread = 'main',
   onClose,
   onVerifiedChange,
 }: {
   meId: string
   peerId: string
   peerName: string
+  thread?: 'main' | 'secret'
   onClose: () => void
   onVerifiedChange: (verified: boolean) => void
 }) {
   const [code, setCode] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
-  const [verifiedCode, setVerifiedCode] = useState<string | null>(() => readVerifiedCode(meId, peerId))
+  const [verifiedCode, setVerifiedCode] = useState<string | null>(() => readVerifiedCode(meId, peerId, thread))
   const [copied, setCopied] = useState(false)
 
   useEffect(() => {
     let alive = true
-    safetyCode(peerId)
+    safetyCode(peerId, thread)
       .then((c) => {
         if (!alive) return
         if (c) setCode(c)
@@ -74,14 +81,14 @@ export default function E2eeVerifyModal({
     return () => {
       alive = false
     }
-  }, [peerId])
+  }, [peerId, thread])
 
   const verified = !!code && verifiedCode === code
 
   function markVerified() {
     if (!code) return
     try {
-      localStorage.setItem(verifiedKey(meId, peerId), code)
+      localStorage.setItem(verifiedKey(meId, peerId, thread), code)
     } catch {
       /* приватный режим — отметка не переживёт перезагрузку, но окно отработает */
     }
@@ -91,7 +98,7 @@ export default function E2eeVerifyModal({
 
   function resetVerified() {
     try {
-      localStorage.removeItem(verifiedKey(meId, peerId))
+      localStorage.removeItem(verifiedKey(meId, peerId, thread))
     } catch {
       /* см. выше */
     }
@@ -108,7 +115,7 @@ export default function E2eeVerifyModal({
 
       {/* С включённым восстановлением обещание «читаете только вы двое» перестаёт быть
           правдой, и умолчать об этом нельзя: человек принимает решение, о чём здесь писать. */}
-      {escrowEnabled() && (
+      {escrowEnabled() && thread === 'main' && (
         <p className="e2ee-verify-note">
           Восстановление доступа включено: администратор может вернуть вам переписку, если вы забудете
           пароль, — а значит, технически может её и прочитать. Сервер сам по себе этого не может:

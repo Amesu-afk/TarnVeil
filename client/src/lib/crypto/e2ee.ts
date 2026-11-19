@@ -36,6 +36,19 @@ const peerPubCache = new Map<string, CryptoKey>() // userId → импортир
 let myPubB64: string | null = null
 const sharedCache = new Map<string, CryptoKey>() // userId → общий AES-ключ
 
+// Секретные чаты: отдельная ECDH-пара и Secret Master Key (SMK). SMK не входит
+// в цепочку Master Key и не оборачивается escrow/admin_code — иначе «секретный»
+// чат оставался бы читаемым для владельца escrow-ключа.
+export type DmThread = 'main' | 'secret'
+export type SecretKeyStatus = 'active' | 'peer-not-ready' | 'no-local-key' | 'not-configured'
+let secretPriv: CryptoKey | null = null
+let secretSmk: CryptoKey | null = null
+let secretPubB64: string | null = null
+let secretLoadPromise: Promise<void> | null = null
+const secretPeerPubCache = new Map<string, CryptoKey>()
+const secretPeerPubB64Cache = new Map<string, string>()
+const secretSharedCache = new Map<string, CryptoKey>()
+
 const subtle = () => crypto.subtle
 const enc = new TextEncoder()
 const dec = new TextDecoder()
@@ -1168,6 +1181,13 @@ export function configure(t: string, uid: string): void {
     peerPubB64Cache.clear()
     peerRetiredPubCache.clear()
     sharedCache.clear()
+    secretPriv = null
+    secretSmk = null
+    secretPubB64 = null
+    secretPeerPubCache.clear()
+    secretPeerPubB64Cache.clear()
+    secretSharedCache.clear()
+    secretLoadPromise = null
     // Отставные ключи — чужие для нового аккаунта: держать их в памяти нельзя.
     retiredPrivs.length = 0
     retiredSharedCache.clear()
@@ -1183,6 +1203,8 @@ export function activate(t: string, uid: string): void {
   // Migrate the cached WebCrypto key to the Android Keystore-backed store even
   // when this account has no existing conversations to decrypt on startup.
   void ensureLoaded()
+  // Секретные ключи читаются отдельно: их может не быть, и это нормально.
+  void ensureSecretLoaded()
 }
 
 // Вызывается из Login сразу после входа — единственное место, где доступен пароль.
@@ -1407,6 +1429,287 @@ export async function rewrapForNewPassword(newPassword: string, freshToken?: str
   await saveKeySecurely(meId, privateKey)
 }
 
+// --- Секретные чаты: отдельная пара ключей без escrow ---
+//
+// Схема:
+//  - у пользователя одна ECDH-пара для секретных чатов, отдельная от основной;
+//  - её приватный ключ обёрнут случайным Secret Master Key (SMK, AES-256);
+//  - бэкап SMK шифруется ключом, выведенным из отдельного кода восстановления
+//    (PBKDF2-SHA256 + AES-GCM). Код и SMK на сервер не попадают;
+//  - escrow/admin_code для SMK не создаются: администратор не может открыть
+//    секретный чат, даже имея escrow-ключ от основной переписки.
+const SECRET_BACKUP_ITERS = 300_000
+const secretLocalKey = (uid: string) => `secret_keys:${uid}`
+const secretSealedKey = (uid: string) => `secret_keys_encrypted:${uid}`
+
+export class SecretKeyExistsError extends Error {
+  constructor() {
+    super('Ключ секретных чатов уже создан')
+    this.name = 'SecretKeyExistsError'
+  }
+}
+
+export class SecretKeyRestoreError extends Error {
+  constructor(message = 'Не удалось восстановить ключ секретных чатов') {
+    super(message)
+    this.name = 'SecretKeyRestoreError'
+  }
+}
+
+async function ensureSecretLoaded(): Promise<void> {
+  if (!meId || secretPriv) return
+  if (secretLoadPromise) return secretLoadPromise
+  secretLoadPromise = (async () => {
+    const storage = secureStorage()
+    if (storage) {
+      try {
+        if (!(await storage.isAvailable())) throw new SecureStorageError()
+        const stored = await idbGet<{ uid: string; encrypted: string }>(secretSealedKey(meId))
+        if (stored?.uid === meId && stored.encrypted) {
+          const parsed = JSON.parse(await storage.decrypt(stored.encrypted)) as { priv: JsonWebKey; smk: string }
+          const priv = await subtle().importKey(
+            'jwk',
+            parsed.priv,
+            { name: 'ECDH', namedCurve: 'P-256' },
+            true,
+            ['deriveKey', 'deriveBits']
+          )
+          secretPriv = priv
+          secretSmk = await importMasterKey(ab(b64decode(parsed.smk)))
+          secretPubB64 = await exportPublicFromPrivateB64(priv)
+          return
+        }
+      } catch {
+        /* защищённое хранилище недоступно — ниже попробуем обычную копию */
+      }
+    }
+    const plain = await idbGet<{ uid: string; priv: CryptoKey; smk: string }>(secretLocalKey(meId))
+    if (plain?.uid === meId && plain.priv && plain.smk) {
+      secretPriv = plain.priv
+      secretSmk = await importMasterKey(ab(b64decode(plain.smk)))
+      secretPubB64 = await exportPublicFromPrivateB64(plain.priv)
+    }
+  })()
+    .catch(() => {
+      /* ключей нет или хранилище недоступно: секретный чат попросит настройку */
+    })
+    .finally(() => {
+      secretLoadPromise = null
+    })
+  return secretLoadPromise
+}
+
+async function loadSecretState(): Promise<void> {
+  await ensureSecretLoaded()
+}
+
+async function persistSecretState(): Promise<void> {
+  if (!meId || !secretPriv || !secretSmk) return
+  const priv = await subtle().exportKey('jwk', secretPriv)
+  const smk = b64encode(await subtle().exportKey('raw', secretSmk))
+  const storage = secureStorage()
+  if (storage) {
+    try {
+      const encrypted = await sealForDevice(storage, JSON.stringify({ priv, smk }))
+      await idbSet(secretSealedKey(meId), { uid: meId, encrypted })
+      await idbDelete(secretLocalKey(meId))
+      return
+    } catch {
+      /* Electron без DPAPI — падаем в обычное хранилище, как и основной ключ */
+    }
+  }
+  await idbSet(secretLocalKey(meId), { uid: meId, priv: secretPriv, smk })
+  await idbDelete(secretSealedKey(meId))
+}
+
+async function deriveSecretBackupKey(code: string, salt: Uint8Array): Promise<CryptoKey> {
+  const normalized = normalizeRecoveryCode(code)
+  if (!normalized) throw new SecretKeyRestoreError('Неверный формат кода восстановления')
+  const base = await subtle().importKey('raw', ab(enc.encode(normalized)), 'PBKDF2', false, ['deriveKey'])
+  return subtle().deriveKey(
+    { name: 'PBKDF2', salt: ab(salt), iterations: SECRET_BACKUP_ITERS, hash: 'SHA-256' },
+    base,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt']
+  )
+}
+
+// Экспортированы для тестов: сам бэкап не содержит ни кода, ни открытого SMK.
+export async function sealSecretMasterKey(
+  smkRaw: ArrayBuffer,
+  code: string
+): Promise<{ salt: string; iv: string; ciphertext: string }> {
+  const salt = crypto.getRandomValues(new Uint8Array(16))
+  const iv = crypto.getRandomValues(new Uint8Array(12))
+  const key = await deriveSecretBackupKey(code, salt)
+  const ct = new Uint8Array(await subtle().encrypt({ name: 'AES-GCM', iv }, key, smkRaw))
+  return { salt: b64encode(ab(salt)), iv: b64encode(ab(iv)), ciphertext: b64encode(ab(ct)) }
+}
+
+export async function openSecretMasterKey(
+  backup: { salt: string; iv: string; ciphertext: string },
+  code: string
+): Promise<ArrayBuffer> {
+  const salt = b64decode(backup.salt)
+  const iv = b64decode(backup.iv)
+  const ct = b64decode(backup.ciphertext)
+  const key = await deriveSecretBackupKey(code, salt)
+  return subtle().decrypt({ name: 'AES-GCM', iv: ab(iv) }, key, ab(ct))
+}
+
+// Доказательство владения SMK для перевыпуска бэкапа. Сервер хранит только HMAC:
+// по нему нельзя восстановить SMK, но можно отклонить перевыпуск из чужой сессии.
+export async function secretBackupVerifier(smkRaw: ArrayBuffer): Promise<string> {
+  const key = await subtle().importKey('raw', smkRaw, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+  const signature = await subtle().sign('HMAC', key, ab(enc.encode('tarnveil-secret-backup-verifier-v1')))
+  return b64encode(signature)
+}
+
+async function getSecretPeerPubB64(peerId: string): Promise<string | null> {
+  const cached = secretPeerPubB64Cache.get(peerId)
+  if (cached) return cached
+  try {
+    const res = (await api.keysOf(peerId, token)) as { secretPubKey?: string | null }
+    if (!res?.secretPubKey) return null
+    await importPubB64(res.secretPubKey)
+    secretPeerPubB64Cache.set(peerId, res.secretPubKey)
+    return res.secretPubKey
+  } catch {
+    return null
+  }
+}
+
+async function getSecretPeerPub(peerId: string): Promise<CryptoKey | null> {
+  const cached = secretPeerPubCache.get(peerId)
+  if (cached) return cached
+  const b64 = await getSecretPeerPubB64(peerId)
+  if (!b64) return null
+  const pub = await importPubB64(b64)
+  secretPeerPubCache.set(peerId, pub)
+  return pub
+}
+
+async function getSecretSharedKey(otherUserId: string): Promise<CryptoKey | null> {
+  const cached = secretSharedCache.get(otherUserId)
+  if (cached) return cached
+  await loadSecretState()
+  if (!secretPriv) return null
+  const pub = await getSecretPeerPub(otherUserId)
+  if (!pub) return null
+  const bits = await subtle().deriveBits({ name: 'ECDH', public: pub }, secretPriv, 256)
+  const material = await subtle().importKey('raw', bits, 'HKDF', false, ['deriveKey'])
+  const key = await subtle().deriveKey(
+    {
+      name: 'HKDF',
+      hash: 'SHA-256',
+      salt: new Uint8Array(0),
+      info: enc.encode('tarnveil-secret-chat-v1')
+    },
+    material,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt']
+  )
+  secretSharedCache.set(otherUserId, key)
+  return key
+}
+
+export function hasLocalSecretKey(): boolean {
+  return !!secretPriv
+}
+
+// Статус секретного чата для экрана: не настроен, нет локального ключа (нужно
+// восстановление), у собеседника нет ключа, всё готово.
+export async function secretStatusFor(peerId: string): Promise<SecretKeyStatus> {
+  await loadSecretState()
+  if (!secretPriv) {
+    try {
+      const own = await api.keysSecret(token)
+      return own.pubKey ? 'no-local-key' : 'not-configured'
+    } catch {
+      return 'not-configured'
+    }
+  }
+  const key = await getSecretSharedKey(peerId)
+  return key ? 'active' : 'peer-not-ready'
+}
+
+// Первый запуск секретного чата: создаёт пару и бэкап, возвращает код один раз.
+// Код нигде не сохраняется на сервере и больше не показывается.
+export async function setupSecretKeys(): Promise<{ recoveryCode: string }> {
+  if (!token || !meId) throw new SecretKeyRestoreError('Нет активной сессии')
+  const server = await api.keysSecret(token)
+  if (server.pubKey) throw new SecretKeyExistsError()
+
+  const pair = await generatePair()
+  const smkRaw = crypto.getRandomValues(new Uint8Array(32))
+  const smk = await importMasterKey(ab(smkRaw))
+  const pubKey = await exportPubB64(pair.publicKey)
+  const encPrivKey = await wrapPrivWithMaster(pair.privateKey, smk)
+  const recoveryCode = generateRecoveryCode()
+  const sealed = await sealSecretMasterKey(ab(smkRaw), recoveryCode)
+  const backup = { ...sealed, verifier: await secretBackupVerifier(ab(smkRaw)) }
+  await api.keysSecretInit(pubKey, encPrivKey, backup, token)
+
+  secretPriv = pair.privateKey
+  secretSmk = smk
+  secretPubB64 = pubKey
+  secretPeerPubCache.clear()
+  secretPeerPubB64Cache.clear()
+  secretSharedCache.clear()
+  // Если локальное хранилище недоступно, код всё равно нужно показать: иначе
+  // пользователь останется с ключом на сервере и без единственной копии.
+  await persistSecretState().catch((error) => {
+    console.error('Failed to persist secret chat keys locally:', error)
+  })
+  return { recoveryCode }
+}
+
+export async function restoreSecretKeys(rawCode: string): Promise<void> {
+  if (!token) throw new SecretKeyRestoreError('Нет активной сессии')
+  const server = await api.keysSecret(token)
+  if (!server.pubKey || !server.encPrivKey || !server.backup) {
+    throw new SecretKeyRestoreError('Ключ секретных чатов ещё не создан')
+  }
+  let smkRaw: ArrayBuffer
+  try {
+    smkRaw = await openSecretMasterKey(server.backup, rawCode)
+  } catch {
+    throw new SecretKeyRestoreError('Код не подходит к резервной копии')
+  }
+  const smk = await importMasterKey(smkRaw)
+  let priv: CryptoKey
+  try {
+    priv = await unwrapPrivWithMaster(server.encPrivKey, smk)
+  } catch {
+    throw new SecretKeyRestoreError('Не удалось открыть ключ секретных чатов')
+  }
+  if (!(await publicKeyMatchesPrivate(priv, server.pubKey))) {
+    throw new SecretKeyRestoreError('Ключ не совпадает с сохранённым на сервере')
+  }
+  secretPriv = priv
+  secretSmk = smk
+  secretPubB64 = server.pubKey
+  secretPeerPubCache.clear()
+  secretPeerPubB64Cache.clear()
+  secretSharedCache.clear()
+  await persistSecretState()
+}
+
+// Перевыпуск кода восстановления: SMK тот же, старый код перестаёт работать.
+export async function rotateSecretRecoveryCode(): Promise<string> {
+  if (!token) throw new SecretKeyRestoreError('Нет активной сессии')
+  await loadSecretState()
+  if (!secretSmk) throw new SecretKeyRestoreError('Сначала восстановите ключ секретных чатов')
+  const raw = await subtle().exportKey('raw', secretSmk)
+  const code = generateRecoveryCode()
+  const sealed = await sealSecretMasterKey(raw, code)
+  const backup = { ...sealed, verifier: await secretBackupVerifier(raw) }
+  await api.keysSecretBackup(backup, token)
+  return code
+}
+
 export function isEncrypted(stored: string): boolean {
   return typeof stored === 'string' && stored.startsWith(E2E_PREFIX)
 }
@@ -1416,7 +1719,15 @@ export function isEncrypted(stored: string): boolean {
 //  - 'unavailable'    — на этом устройстве нет расшифрованного приватного ключа (bootstrap не удался)
 //  - 'peer-not-ready' — мой ключ есть, но у собеседника ключа ещё нет (не заходил после релиза E2EE)
 //  - 'active'         — общий ключ выводится, можно шифровать
-export async function getStatus(otherUserId: string): Promise<'active' | 'peer-not-ready' | 'unavailable'> {
+export async function getStatus(
+  otherUserId: string,
+  thread: DmThread = 'main'
+): Promise<'active' | 'peer-not-ready' | 'unavailable'> {
+  if (thread === 'secret') {
+    await loadSecretState()
+    if (!secretPriv) return 'unavailable'
+    return (await getSecretSharedKey(otherUserId)) ? 'active' : 'peer-not-ready'
+  }
   await ensureLoaded()
   if (!myPriv) return 'unavailable'
   const key = await getSharedKey(otherUserId)
@@ -1442,7 +1753,14 @@ export async function safetyCodeFor(pubA: string, pubB: string): Promise<string>
 }
 
 // Код для конкретного диалога. null — сверять нечего (нет моего ключа или ключа собеседника).
-export async function safetyCode(otherUserId: string): Promise<string | null> {
+export async function safetyCode(otherUserId: string, thread: DmThread = 'main'): Promise<string | null> {
+  if (thread === 'secret') {
+    await loadSecretState()
+    if (!secretPriv || !secretPubB64) return null
+    const peerB64 = await getSecretPeerPubB64(otherUserId)
+    if (!peerB64) return null
+    return safetyCodeFor(secretPubB64, peerB64)
+  }
   await ensureLoaded()
   if (!myPriv) return null
   const peer = await getPeerPub(otherUserId)
@@ -1481,13 +1799,31 @@ export function safeToSend(outcome: DmEncryptResult): boolean {
 // Зашифровать текст для собеседника. Отсутствие ключа У СОБЕСЕДНИКА — не ошибка,
 // возвращаем как есть с encrypted:false. ok:false — только если ключ есть, но сам subtle.encrypt
 // неожиданно упал; это единственный случай, когда молча отправлять как есть нельзя.
-export async function encryptDmContent(otherUserId: string, plaintext: string): Promise<DmEncryptResult> {
+export async function encryptDmContent(
+  otherUserId: string,
+  plaintext: string,
+  thread: DmThread = 'main'
+): Promise<DmEncryptResult> {
   // Сверка ключа собеседника до шифрования: иначе долгоживущая вкладка отправит
   // сообщение в пару, которую он уже сменил, и прочитать его не сможет никто.
-  await refreshPeerPub(otherUserId)
-  const key = await getSharedKey(otherUserId)
+  let key: CryptoKey | null
+  if (thread === 'secret') {
+    key = await getSecretSharedKey(otherUserId)
+  } else {
+    await refreshPeerPub(otherUserId)
+    key = await getSharedKey(otherUserId)
+  }
   if (!plaintext) return { ok: true, encrypted: false, content: plaintext, reason: 'empty' }
   if (!key) {
+    if (thread === 'secret') {
+      await loadSecretState()
+      return {
+        ok: true,
+        encrypted: false,
+        content: plaintext,
+        reason: secretPriv ? 'peer-not-ready' : 'no-local-key',
+      }
+    }
     await ensureLoaded()
     return {
       ok: true,
@@ -1515,10 +1851,21 @@ interface DecryptedDm {
 
 // Расшифровать текст и снять конверт вложения, если он внутри (см. encryptFile — ключ файла
 // едет как {"t":"...","fk":"..."} внутри зашифрованного текста сообщения).
-async function decryptDmMessage(otherUserId: string, stored: string): Promise<DecryptedDm> {
+async function decryptDmMessage(
+  otherUserId: string,
+  stored: string,
+  thread: DmThread = 'main'
+): Promise<DecryptedDm> {
   if (!isEncrypted(stored)) return { text: stored, fileKey: null }
-  const key = await getSharedKey(otherUserId)
-  if (!key) return { text: '🔒 Зашифровано — войдите заново, чтобы прочитать', fileKey: null }
+  const key = thread === 'secret' ? await getSecretSharedKey(otherUserId) : await getSharedKey(otherUserId)
+  if (!key) {
+    return {
+      text: thread === 'secret'
+        ? '🔒 Ключ секретных чатов недоступен на этом устройстве'
+        : '🔒 Зашифровано — войдите заново, чтобы прочитать',
+      fileKey: null
+    }
+  }
 
   let raw: Uint8Array
   try {
@@ -1548,7 +1895,7 @@ async function decryptDmMessage(otherUserId: string, stored: string): Promise<De
     /* сообщение зашифровано не текущей парой — пробуем архив ниже */
   }
 
-  for (const candidate of await getFallbackSharedKeys(otherUserId)) {
+  for (const candidate of thread === 'main' ? await getFallbackSharedKeys(otherUserId) : []) {
     try {
       return unpack(dec.decode(await subtle().decrypt({ name: 'AES-GCM', iv: ab(iv) }, candidate, ab(ct))))
     } catch {
@@ -1559,8 +1906,12 @@ async function decryptDmMessage(otherUserId: string, stored: string): Promise<De
 }
 
 // Расшифровать сохранённый текст. Без префикса e2e — возвращаем как есть (старое/нешифрованное).
-export async function decryptDmContent(otherUserId: string, stored: string): Promise<string> {
-  return (await decryptDmMessage(otherUserId, stored)).text
+export async function decryptDmContent(
+  otherUserId: string,
+  stored: string,
+  thread: DmThread = 'main'
+): Promise<string> {
+  return (await decryptDmMessage(otherUserId, stored, thread)).text
 }
 
 // Расшифровать список сообщений ОДНОГО диалога (все с собеседником otherUserId), включая
@@ -1569,7 +1920,8 @@ export async function decryptDmContent(otherUserId: string, stored: string): Pro
 // превью ссылок (URL из E2EE-сообщения серверу отдавать нельзя).
 export async function decryptList<T extends { content: string; replyTo?: { content: string } | null }>(
   otherUserId: string,
-  list: T[]
+  list: T[],
+  thread: DmThread = 'main'
 ): Promise<(T & { fileKey?: string | null; encrypted: boolean })[]> {
   return Promise.all(
     list.map(async (m) => {
@@ -1577,7 +1929,7 @@ export async function decryptList<T extends { content: string; replyTo?: { conte
       let content = m.content
       let fileKey: string | null = null
       if (encrypted) {
-        const decoded = await decryptDmMessage(otherUserId, m.content)
+        const decoded = await decryptDmMessage(otherUserId, m.content, thread)
         content = decoded.text
         fileKey = decoded.fileKey
       }
@@ -1585,7 +1937,7 @@ export async function decryptList<T extends { content: string; replyTo?: { conte
         ? {
             ...m.replyTo,
             content: isEncrypted(m.replyTo.content)
-              ? await decryptDmContent(otherUserId, m.replyTo.content)
+              ? await decryptDmContent(otherUserId, m.replyTo.content, thread)
               : m.replyTo.content,
           }
         : m.replyTo

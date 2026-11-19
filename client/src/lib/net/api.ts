@@ -649,6 +649,30 @@ export const api = {
     },
     token: string
   ) => request('/keys/backups', { method: 'POST', body: JSON.stringify(backups) }, token),
+  // Секретные чаты: отдельная пара ключей и бэкап Secret Master Key. Escrow-полей
+  // здесь нет намеренно: сервер не должен получать обёртку, которую сможет открыть.
+  keysSecret: (token: string) =>
+    request('/keys/secret', {}, token) as Promise<{
+      pubKey: string | null
+      encPrivKey: string | null
+      keyVersion: number
+      backup: { salt: string; iv: string; ciphertext: string; updatedAt: string } | null
+    }>,
+  keysSecretInit: (
+    pubKey: string,
+    encPrivKey: string,
+    backup: { salt: string; iv: string; ciphertext: string; verifier: string },
+    token: string
+  ) =>
+    request(
+      '/keys/secret',
+      { method: 'POST', body: JSON.stringify({ pubKey, encPrivKey, backup }) },
+      token
+    ) as Promise<{ ok: boolean; keyVersion: number }>,
+  keysSecretBackup: (
+    backup: { salt: string; iv: string; ciphertext: string; verifier: string },
+    token: string
+  ) => request('/keys/secret/backup', { method: 'PUT', body: JSON.stringify(backup) }, token),
   // Отставные пары — всё, чем ещё можно открыть переписку до ротации ключа
   keysRetired: (token: string) =>
     request('/keys/retired', {}, token) as Promise<{

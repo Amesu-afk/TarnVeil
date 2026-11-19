@@ -32,11 +32,12 @@ import { Icon } from '../components/ui/Icon'
 import { copyText, cx } from '../lib/ui'
 import { confirmBlockUser, confirmClearConversation, confirmRemoveFriend } from '../lib/relationshipPrompts'
 import { api, fileUrl } from '../lib/net/api'
-import { decryptList, getStatus, encryptFile, safetyCode } from '../lib/crypto/e2ee'
+import { decryptList, getStatus, encryptFile, safetyCode, secretStatusFor, type SecretKeyStatus } from '../lib/crypto/e2ee'
 import { VIDEO_CIRCLE_NAME, isVideoCircle } from '../lib/videoCircle'
 import { animateCircleDeletion, type DeletionAnimation } from '../lib/circleDeletion'
 import { CircleCameraSwitchError, createCircleCapture, type CircleCapture, type CircleCameraFacing } from '../lib/circleCapture'
 import E2eeVerifyModal, { readSeenCode, readVerifiedCode, rememberSeenCode } from '../components/E2eeVerifyModal'
+import SecretKeySetupModal from '../components/SecretKeySetupModal'
 import { downscaleImage } from '../lib/image'
 import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENT_MB } from '../lib/uploadLimits'
 import { formatDayLabel, formatSize, formatTime, isGifOnly, isStickerOnly, isEmojiOnly, renderContent } from '../lib/format'
@@ -286,6 +287,17 @@ export default function DmPage() {
 
   // Статус сквозного шифрования с этим собеседником — для индикатора и решения «шифровать ли файл».
   const [e2eStatus, setE2eStatus] = useState<'active' | 'peer-not-ready' | 'unavailable'>('peer-not-ready')
+  const [secretStatus, setSecretStatus] = useState<SecretKeyStatus>('not-configured')
+  const [secretSetupMode, setSecretSetupMode] = useState<'create' | 'restore' | null>(null)
+  const [secretRefreshKey, setSecretRefreshKey] = useState(0)
+  const threadE2eStatus: 'active' | 'peer-not-ready' | 'unavailable' =
+    thread === 'secret'
+      ? secretStatus === 'active'
+        ? 'active'
+        : secretStatus === 'peer-not-ready'
+          ? 'peer-not-ready'
+          : 'unavailable'
+      : e2eStatus
   useEffect(() => {
     let cancelled = false
     void getStatus(userId)
@@ -298,6 +310,19 @@ export default function DmPage() {
     }
   }, [userId, messages.length])
 
+  useEffect(() => {
+    if (thread !== 'secret') return
+    let cancelled = false
+    void secretStatusFor(userId)
+      .then((status) => !cancelled && setSecretStatus(status))
+      .catch(() => {
+        if (!cancelled) setSecretStatus('not-configured')
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [thread, userId, messages.length, secretRefreshKey])
+
   // Сверен ли отпечаток с этим собеседником: отметка хранится вместе с самим кодом,
   // поэтому смена ключа (новое устройство или подмена) сама сбрасывает «сверено».
   // Параллельно запоминаем последний увиденный код — даже без сверки: только так можно
@@ -309,29 +334,29 @@ export default function DmPage() {
   useEffect(() => {
     setCodeChanged(false)
     setCurrentCode(null)
-    if (e2eStatus !== 'active') {
+    if (threadE2eStatus !== 'active') {
       setE2eVerified(false)
       return
     }
     let cancelled = false
-    void safetyCode(userId)
+    void safetyCode(userId, thread)
       .then((code) => {
         if (cancelled || !code) return
         setCurrentCode(code)
-        setE2eVerified(readVerifiedCode(user.id, userId) === code)
-        const seen = readSeenCode(user.id, userId)
-        if (!seen) rememberSeenCode(user.id, userId, code)
+        setE2eVerified(readVerifiedCode(user.id, userId, thread) === code)
+        const seen = readSeenCode(user.id, userId, thread)
+        if (!seen) rememberSeenCode(user.id, userId, code, thread)
         else if (seen !== code) setCodeChanged(true)
       })
       .catch(() => {})
     return () => {
       cancelled = true
     }
-  }, [userId, user.id, e2eStatus])
+  }, [userId, user.id, thread, threadE2eStatus])
 
   // «Скрыть» на плашке = принять новый ключ как текущий: второй раз о нём не напомним.
   function acceptChangedCode() {
-    if (currentCode) rememberSeenCode(user.id, userId, currentCode)
+    if (currentCode) rememberSeenCode(user.id, userId, currentCode, thread)
     setCodeChanged(false)
   }
 
@@ -385,7 +410,7 @@ export default function DmPage() {
     api
       .getDmMessages(userId, token, undefined, 50, thread, controller.signal)
       .then(async (d) => {
-        const decrypted = await decryptList<DMMessage>(userId, d.messages) // снимаем E2E-шифрование истории
+        const decrypted = await decryptList<DMMessage>(userId, d.messages, thread) // снимаем E2E-шифрование истории
         const msgs = withDeliveryFromRead(decrypted, meId, d.peerReadAt ?? null)
         if (!cancelled) {
           setMessages((prev) => {
@@ -421,7 +446,7 @@ export default function DmPage() {
       deletingIds.clear()
       snapshots.clear()
     }
-  }, [userId, thread, token, meId])
+  }, [userId, thread, token, meId, secretRefreshKey])
 
   // Общие сообщества + закреплённые сообщения (для инфо-панели)
   useEffect(() => {
@@ -439,7 +464,7 @@ export default function DmPage() {
     api
       .getPinnedDms(userId, token, thread, controller.signal)
       .then(async (d) => {
-        const msgs = await decryptList<DMMessage>(userId, d.messages || [])
+        const msgs = await decryptList<DMMessage>(userId, d.messages || [], thread)
         if (!cancelled) setPinnedMsgs(msgs)
       })
       .catch((error) => {
@@ -449,7 +474,7 @@ export default function DmPage() {
       cancelled = true
       controller.abort()
     }
-  }, [userId, thread, token])
+  }, [userId, thread, token, secretRefreshKey])
 
   // Приём сообщений и индикатора «печатает» для ОТКРЫТОГО собеседника
   const fadeOutFromSocket = useEffectEvent((id: string) => fadeOutMessage(id))
@@ -458,7 +483,7 @@ export default function DmPage() {
     async function onMsg(m: DMMessage) {
       const other = m.senderId === meId ? m.recipientId : m.senderId
       if (other !== userId || (m.thread === 'secret' ? 'secret' : 'main') !== thread) return
-      const [openMessage] = await decryptList<DMMessage>(userId, [m])
+      const [openMessage] = await decryptList<DMMessage>(userId, [m], thread)
       if (openMessage.deletedAt) fadeOutFromSocket(openMessage.id)
       else setMessages((prev) => mergeDelivered(prev, { ...openMessage, delivery: 'sent' }))
       // «Прочитано» — только если переписку действительно видно: за развёрнутым звонком
@@ -468,7 +493,7 @@ export default function DmPage() {
     async function onUpdated(m: DMMessage) {
       const other = m.senderId === meId ? m.recipientId : m.senderId
       if (other !== userId || (m.thread === 'secret' ? 'secret' : 'main') !== thread) return
-      const [openMessage] = await decryptList<DMMessage>(userId, [m])
+      const [openMessage] = await decryptList<DMMessage>(userId, [m], thread)
       // Удаление — плавно убираем сообщение, а не подменяем плашкой «удалено».
       if (openMessage.deletedAt) fadeOutFromSocket(openMessage.id)
       else setMessages((prev) => applyMessageUpdate(prev, openMessage))
@@ -522,7 +547,7 @@ export default function DmPage() {
       catchUpAbortRef.current = controller
       try {
         const d = await api.getDmMessages(userId, token, undefined, 50, thread, controller.signal)
-        const fresh = withDeliveryFromRead(await decryptList<DMMessage>(userId, d.messages), meId, d.peerReadAt ?? null)
+        const fresh = withDeliveryFromRead(await decryptList<DMMessage>(userId, d.messages, thread), meId, d.peerReadAt ?? null)
         if (activeUserIdRef.current !== userId || activeThreadRef.current !== thread) return
         setMessages((prev) => {
           const prevIds = new Set(prev.map((x) => x.id))
@@ -609,7 +634,7 @@ export default function DmPage() {
         requestedThread,
         controller.signal
       )
-      const decrypted = await decryptList<DMMessage>(requestedUserId, d.messages || [])
+      const decrypted = await decryptList<DMMessage>(requestedUserId, d.messages || [], requestedThread)
       if (activeUserIdRef.current !== requestedUserId || activeThreadRef.current !== requestedThread) return
       const older = withDeliveryFromRead(decrypted, meId, d.peerReadAt ?? null)
       if (older.length > 0) {
@@ -1420,8 +1445,8 @@ export default function DmPage() {
     try {
       const r = await api.togglePinDm(m.id, token)
       setMessages((prev) => prev.map((x) => (x.id === m.id ? { ...x, pinned: r.pinned } : x)))
-      const d = await api.getPinnedDms(userId, token)
-      setPinnedMsgs(await decryptList<DMMessage>(userId, d.messages || []))
+      const d = await api.getPinnedDms(userId, token, thread)
+      setPinnedMsgs(await decryptList<DMMessage>(userId, d.messages || [], thread))
     } catch {
       /* игнор */
     }
@@ -1496,7 +1521,7 @@ export default function DmPage() {
     try {
       // Шифруем файл только в секретном чате: обычный поток — облачный, вложения
       // живут на сервере как у групп и сообществ, зато их можно показывать превью.
-      if (thread === 'secret' && e2eStatus === 'active') {
+      if (thread === 'secret' && threadE2eStatus === 'active') {
         // Шифруем файл одноразовым ключом ДО загрузки — сервер увидит только шифротекст.
         const { blob, keyB64 } = await encryptFile(prepared)
         const attachment = await api.uploadFile(new File([blob], prepared.name, { type: prepared.type }), token)
@@ -1669,7 +1694,7 @@ export default function DmPage() {
     try {
       let res: Attachment
       let fileKey: string | undefined
-      if (thread === 'secret' && e2eStatus === 'active') {
+      if (thread === 'secret' && threadE2eStatus === 'active') {
         const enc = await encryptFile(file)
         res = await api.uploadFile(new File([enc.blob], file.name, { type: file.type }), token)
         fileKey = enc.keyB64
@@ -1795,7 +1820,7 @@ export default function DmPage() {
     try {
       let res: Attachment
       let fileKey: string | undefined
-      if (thread === 'secret' && e2eStatus === 'active') {
+      if (thread === 'secret' && threadE2eStatus === 'active') {
         const enc = await encryptFile(file)
         res = await api.uploadFile(new File([enc.blob], file.name, { type: file.type }), token)
         fileKey = enc.keyB64
@@ -1904,7 +1929,7 @@ export default function DmPage() {
         try {
           while (cursor && more && !cancelled && searchRunRef.current === runId) {
             const page = await api.getDmMessages(requestedUserId, token, cursor, 100, requestedThread)
-            const decrypted = await decryptList<DMMessage>(requestedUserId, page.messages || [])
+            const decrypted = await decryptList<DMMessage>(requestedUserId, page.messages || [], requestedThread)
             const older = withDeliveryFromRead(decrypted, meId, page.peerReadAt ?? null)
             olderMessages = [...older, ...olderMessages]
             totalScanned += older.length
@@ -1951,7 +1976,7 @@ export default function DmPage() {
 
     while (more) {
       const page = await api.getDmMessages(userId, token, cursor || undefined, 100, thread)
-      const decrypted = await decryptList<DMMessage>(userId, page.messages || [])
+      const decrypted = await decryptList<DMMessage>(userId, page.messages || [], thread)
       media.push(...decrypted.filter(hasChatMedia))
       more = !!page.hasMore
       cursor = page.nextCursor || null
@@ -2390,7 +2415,7 @@ export default function DmPage() {
               >
                 <Icon name="lock-open" size={14} />
               </span>
-            ) : e2eStatus === 'active' ? (
+            ) : threadE2eStatus === 'active' ? (
               <button
                 type="button"
                 className={cx('ms-e2e', 'active', e2eVerified && 'verified')}
@@ -2405,9 +2430,9 @@ export default function DmPage() {
               </button>
             ) : (
               <span
-                className={cx('ms-e2e', e2eStatus)}
+                className={cx('ms-e2e', threadE2eStatus)}
                 title={
-                  e2eStatus === 'peer-not-ready'
+                  threadE2eStatus === 'peer-not-ready'
                     ? 'Секретный чат недоступен: собеседник ещё не настроил шифрование'
                     : 'Шифрование недоступно на этом устройстве — секретный чат открыть нельзя'
                 }
@@ -2562,7 +2587,7 @@ export default function DmPage() {
               <>
                 <div className="ms-search-summary">
                   Найдено: {searchResults.length}
-                  {e2eStatus === 'active' && <span><Icon name="lock" size={12} /> поиск выполнен локально</span>}
+                  {threadE2eStatus === 'active' && <span><Icon name="lock" size={12} /> поиск выполнен локально</span>}
                 </div>
                 <div className="ms-search-list">
                   {searchResults.map((message) => (
@@ -2604,7 +2629,7 @@ export default function DmPage() {
             {!historyLoading && messages.length === 0 && !historyError && (
               <div className="ms-empty">
                 {thread === 'secret'
-                  ? e2eStatus === 'active'
+                  ? threadE2eStatus === 'active'
                     ? 'Секретный чат готов. Сообщения шифруются на устройствах, превью ссылок отключены.'
                     : 'Секретный чат недоступен: у собеседника нет ключа сквозного шифрования.'
                   : `Начните переписку с ${nameOf(peer)} 👋`}
@@ -2622,6 +2647,45 @@ export default function DmPage() {
         </div>
 
         {peerTyping && <div className="ms-typing">{nameOf(peer)} печатает…</div>}
+
+        {thread === 'secret' && threadE2eStatus !== 'active' && (
+          <div className="ms-secret-setup">
+            <Icon name="lock" size={16} />
+            <div className="ms-secret-setup-text">
+              <strong>
+                {secretStatus === 'peer-not-ready'
+                  ? 'У собеседника нет ключа секретных чатов'
+                  : secretStatus === 'no-local-key'
+                    ? 'Ключ секретных чатов не открыт на этом устройстве'
+                    : 'Секретный чат ещё не настроен'}
+              </strong>
+              <span>
+                {secretStatus === 'peer-not-ready'
+                  ? `${nameOf(peer)} должен открыть секретный чат и создать ключ. После этого переписка станет доступна.`
+                  : secretStatus === 'no-local-key'
+                    ? 'Введите сохранённый код восстановления или создайте ключ, если он ещё не создан.'
+                    : 'Создайте отдельный ключ: сервер не сможет прочитать этот чат.'}
+              </span>
+            </div>
+            {secretStatus !== 'peer-not-ready' ? (
+              <button
+                type="button"
+                className="ms-secret-setup-btn"
+                onClick={() => setSecretSetupMode(secretStatus === 'no-local-key' ? 'restore' : 'create')}
+              >
+                {secretStatus === 'no-local-key' ? 'Восстановить' : 'Настроить'}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="ms-secret-setup-btn"
+                onClick={() => setSecretRefreshKey((value) => value + 1)}
+              >
+                Проверить
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Ключ собеседника сменился с прошлого раза. Обычно это переустановка приложения,
             но выглядит ровно так же, как подмена ключа сервером, — поэтому говорим прямо
@@ -2861,7 +2925,7 @@ export default function DmPage() {
                       ref={sendBtnRef}
                       type={canSubmitMessage && !mobileRecording ? 'submit' : 'button'}
                       className={cx('ms-send', isMobile && (!isSend || mobileRecording) && 'ms-record-touch', mobileRecording && 'is-recording')}
-                      disabled={uploading || voiceSending || circleSending || editingBusy || (!!editingMessage && !canSubmitMessage)}
+                      disabled={uploading || voiceSending || circleSending || editingBusy || (!!editingMessage && !canSubmitMessage) || (thread === 'secret' && threadE2eStatus !== 'active')}
                       title={
                         mobileRecording
                           ? recordGesture.locked ? circleRecording ? 'Отправить видеосообщение' : 'Отправить голосовое' : recordGesture.cancelReady ? 'Отпустите для отмены' : 'Отпустите, чтобы отправить · Доведите до корзины для отмены'
@@ -3062,11 +3126,25 @@ export default function DmPage() {
           meId={user.id}
           peerId={userId}
           peerName={nameOf(peer)}
+          thread={thread}
           onClose={() => setVerifyOpen(false)}
           onVerifiedChange={(verified) => {
             setE2eVerified(verified)
             // Сверили новый код — предупреждать о его смене больше не о чем.
             if (verified) acceptChangedCode()
+          }}
+        />
+      )}
+
+      {secretSetupMode && (
+        <SecretKeySetupModal
+          mode={secretSetupMode}
+          username={user.username}
+          peerName={nameOf(peer)}
+          onClose={() => setSecretSetupMode(null)}
+          onReady={() => {
+            setSecretSetupMode(null)
+            setSecretRefreshKey((value) => value + 1)
           }}
         />
       )}

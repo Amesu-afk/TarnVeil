@@ -76,6 +76,17 @@ model User {
   mkEncPrivKey String?
   mkVersion    Int     @default(0) // 0 — Master Key ещё не заведён (аккаунт до перехода)
 
+  // Секретные чаты: отдельная пара ECDH-ключей, которой нет в цепочке Master Key.
+  // secretPubKey — открытый ключ (SPKI, base64), по нему собеседник выводит общий ключ.
+  // secretEncPrivKey — приватный ключ (PKCS8), зашифрованный Secret Master Key (SMK).
+  // SMK не оборачивается ни паролем входа, ни escrow, ни admin_code: сервер его не
+  // получает. Бэкап SMK лежит в SecretKeyBackup и открывается только отдельным кодом
+  // восстановления секретных чатов, которого на сервере нет.
+  secretPubKey     String?
+  secretEncPrivKey String?
+  secretKeyVersion Int     @default(0)
+  secretKeyBackup  SecretKeyBackup?
+
   // Две независимые от пароля копии ТОГО ЖЕ приватного ключа — без них после
   // административного сброса переписку не открыть ничем: пароль забыт, а сервер
   // encPrivKey расшифровать не может по построению.
@@ -772,6 +783,26 @@ model MasterKeyWrapper {
 
   @@unique([userId, kind])
   @@index([userId])
+}
+
+// Шифрованная копия Secret Master Key для секретных чатов. Ключ шифрования выводится
+// на устройстве из отдельного кода восстановления (PBKDF2 + AES-GCM). Сервер хранит
+// только соль, IV и шифротекст; ни код, ни SMK на сервер не попадают. Escrow-обёрток
+// здесь принципиально нет: администратор не может открыть секретные чаты.
+model SecretKeyBackup {
+  id     String @id @default(cuid())
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  salt       String
+  iv         String
+  ciphertext String
+  // HMAC от SMK: доказывает, что перевыпуск бэкапа делает владелец ключа,
+  // а не просто обладатель украденной сессии. Сам SMK по нему не восстанавливается.
+  verifier   String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
 
 // Прежняя пара ключей переписки, снятая с должности при ротации.

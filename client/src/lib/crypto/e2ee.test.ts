@@ -9,6 +9,7 @@ import {
   isEncrypted,
   issueRecoveryFromEscrow,
   normalizeRecoveryCode,
+  openSecretMasterKey,
   recoveryCodeFileContents,
   prepareRewrapForNewPassword,
   publicKeyMatchesPrivate,
@@ -24,6 +25,7 @@ import {
   unlockRetiredKeys,
   wrapPriv,
   safetyCodeFor,
+  sealSecretMasterKey,
   sealToEscrow,
   unwrapPriv
 } from './e2ee'
@@ -466,5 +468,36 @@ describe('отпечаток кода восстановления', () => {
     await expect(unwrapMasterKey(wrapped, verifier)).rejects.toBeDefined()
     // А сам код по-прежнему открывает — проверяем, что сломали не обёртку.
     await expect(unwrapMasterKey(wrapped, code)).resolves.toBeDefined()
+  })
+})
+
+describe('бэкап ключа секретных чатов', () => {
+  it('открывается только своим кодом и не хранит код рядом с шифротекстом', async () => {
+    const smk = crypto.getRandomValues(new Uint8Array(32))
+    const code = generateRecoveryCode()
+    const backup = await sealSecretMasterKey(smk.buffer as ArrayBuffer, code)
+    expect(backup.ciphertext).not.toContain(code)
+    const opened = new Uint8Array(await openSecretMasterKey(backup, code))
+    expect([...opened]).toEqual([...smk])
+
+    const other = generateRecoveryCode()
+    await expect(openSecretMasterKey(backup, other)).rejects.toBeDefined()
+  })
+
+  it('принимает код в свободном формате и даёт разный шифротекст при новой соли', async () => {
+    const smk = crypto.getRandomValues(new Uint8Array(32)).buffer as ArrayBuffer
+    const code = generateRecoveryCode()
+    const relaxed = code.replace(/-/g, ' ').toUpperCase()
+    const first = await sealSecretMasterKey(smk, code)
+    const second = await sealSecretMasterKey(smk, code)
+    expect(first.ciphertext).not.toBe(second.ciphertext)
+    await expect(openSecretMasterKey(first, relaxed)).resolves.toBeDefined()
+  })
+
+  it('не принимает повреждённый или чужой код вместо валидного', async () => {
+    const smk = crypto.getRandomValues(new Uint8Array(32)).buffer as ArrayBuffer
+    const backup = await sealSecretMasterKey(smk, generateRecoveryCode())
+    await expect(openSecretMasterKey({ ...backup, ciphertext: 'AAAA' }, generateRecoveryCode())).rejects.toBeDefined()
+    await expect(openSecretMasterKey(backup, 'not-a-code')).rejects.toThrow(/Неверный формат/)
   })
 })

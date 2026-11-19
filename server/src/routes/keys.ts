@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify'
+import { timingSafeEqual } from 'node:crypto'
 import { prisma } from '../lib/prisma'
 import { hashPassword } from '../lib/auth'
 import { requireActiveUser } from '../lib/requireActiveUser'
@@ -291,6 +292,118 @@ export async function keysRoutes(app: FastifyInstance) {
     return reply.send({ ok: true })
   })
 
+  // Секретные чаты: отдельная пара ключей, которой нет в цепочке Master Key.
+  // SMK не оборачивается ни паролем, ни escrow, ни admin_code; бэкап открывается
+  // только отдельным кодом восстановления, которого сервер не видит.
+  const SECRET_BACKUP_FIELDS = ['salt', 'iv', 'ciphertext', 'verifier'] as const
+
+  function secretBackupFrom(body: unknown): { salt: string; iv: string; ciphertext: string; verifier: string } | null {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return null
+    const value = body as Record<string, unknown>
+    if (Object.keys(value).some((key) => !(SECRET_BACKUP_FIELDS as readonly string[]).includes(key))) return null
+    if (
+      !looksBase64(value.salt, 64) ||
+      !looksBase64(value.iv, 32) ||
+      !looksBase64(value.ciphertext, 4000) ||
+      !looksBase64(value.verifier, 64)
+    ) {
+      return null
+    }
+    return { salt: value.salt, iv: value.iv, ciphertext: value.ciphertext, verifier: value.verifier }
+  }
+
+  function sameSecretVerifier(a: string, b: string): boolean {
+    const left = Buffer.from(a, 'base64')
+    const right = Buffer.from(b, 'base64')
+    return left.length === right.length && timingSafeEqual(left, right)
+  }
+
+  app.get('/keys/secret', async (request, reply) => {
+    const user = await requireActiveUser(request, reply, { allowPasswordChangeRequired: true })
+    if (!user) return
+    const u = await prisma.user.findUnique({
+      where: { id: user.userId },
+      select: {
+        secretPubKey: true,
+        secretEncPrivKey: true,
+        secretKeyVersion: true,
+        secretKeyBackup: { select: { salt: true, iv: true, ciphertext: true, updatedAt: true } }
+      }
+    })
+    if (!u) return reply.code(404).send({ error: 'Пользователь не найден' })
+    return reply.send({
+      pubKey: u.secretPubKey,
+      encPrivKey: u.secretEncPrivKey,
+      keyVersion: u.secretKeyVersion,
+      backup: u.secretKeyBackup
+    })
+  })
+
+  app.post('/keys/secret', async (request, reply) => {
+    const user = await requireActiveUser(request, reply, { allowPasswordChangeRequired: true })
+    if (!user) return
+    const body = (request.body ?? {}) as Record<string, unknown>
+    const allowed = ['pubKey', 'encPrivKey', 'backup']
+    if (Object.keys(body).some((key) => !allowed.includes(key))) {
+      return reply.code(400).send({ error: 'Неизвестное поле в ключе секретных чатов' })
+    }
+    const { pubKey, encPrivKey } = body
+    if (!looksBase64(pubKey, 500) || !looksBase64(encPrivKey, 4000)) {
+      return reply.code(400).send({ error: 'Некорректный ключ секретных чатов' })
+    }
+    const backup = secretBackupFrom(body.backup)
+    if (!backup) return reply.code(400).send({ error: 'Некорректный бэкап ключа секретных чатов' })
+
+    const existing = await prisma.user.findUnique({
+      where: { id: user.userId },
+      select: { secretPubKey: true }
+    })
+    if (existing?.secretPubKey) {
+      return reply.code(409).send({ error: 'Ключ секретных чатов уже создан', code: 'secret_key_exists' })
+    }
+
+    await prisma.$transaction([
+      prisma.user.update({
+        where: { id: user.userId },
+        data: { secretPubKey: pubKey, secretEncPrivKey: encPrivKey, secretKeyVersion: 1 }
+      }),
+      prisma.secretKeyBackup.upsert({
+        where: { userId: user.userId },
+        create: { userId: user.userId, ...backup },
+        update: backup
+      })
+    ])
+    return reply.send({ ok: true, keyVersion: 1 })
+  })
+
+  // Перевыпуск бэкапа: SMK и пара ключей не меняются, новый код восстановления
+  // просто заново шифрует ту же копию. Старый код после этого не работает.
+  app.put('/keys/secret/backup', async (request, reply) => {
+    const user = await requireActiveUser(request, reply, { allowPasswordChangeRequired: true })
+    if (!user) return
+    const backup = secretBackupFrom((request.body ?? {}) as Record<string, unknown>)
+    if (!backup) return reply.code(400).send({ error: 'Некорректный бэкап ключа секретных чатов' })
+    const existing = await prisma.user.findUnique({
+      where: { id: user.userId },
+      select: { secretPubKey: true }
+    })
+    if (!existing?.secretPubKey) return reply.code(400).send({ error: 'Секретный ключ ещё не создан' })
+    const stored = await prisma.secretKeyBackup.findUnique({
+      where: { userId: user.userId },
+      select: { verifier: true }
+    })
+    if (!stored) return reply.code(400).send({ error: 'Бэкап секретного ключа ещё не создан' })
+    if (!sameSecretVerifier(stored.verifier, backup.verifier)) {
+      return reply.code(403).send({ error: 'Перевыпуск бэкапа доступен только владельцу ключа' })
+    }
+    await prisma.secretKeyBackup.upsert({
+      where: { userId: user.userId },
+      create: { userId: user.userId, ...backup },
+      update: backup
+    })
+    return reply.send({ ok: true })
+  })
+
   // Открытый ключ другого пользователя — нужен, чтобы зашифровать сообщение ему/расшифровать его.
   //
   // retiredPubKeys — его ПРЕЖНИЕ открытые ключи. Без них переписка, отправленная до того,
@@ -301,13 +414,13 @@ export async function keysRoutes(app: FastifyInstance) {
     const user = await requireActiveUser(request, reply)
     if (!user) return
     const { userId } = request.params as { userId: string }
-    const u = await prisma.user.findUnique({ where: { id: userId }, select: { pubKey: true } })
+    const u = await prisma.user.findUnique({ where: { id: userId }, select: { pubKey: true, secretPubKey: true } })
     if (!u) return reply.code(404).send({ error: 'Пользователь не найден' })
     const retired = await prisma.retiredKey.findMany({
       where: { userId },
       orderBy: { retiredAt: 'desc' },
       select: { pubKey: true }
     })
-    return reply.send({ pubKey: u.pubKey, retiredPubKeys: retired.map((r) => r.pubKey) })
+    return reply.send({ pubKey: u.pubKey, secretPubKey: u.secretPubKey, retiredPubKeys: retired.map((r) => r.pubKey) })
   })
 }
