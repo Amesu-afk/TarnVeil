@@ -4331,16 +4331,6 @@ button.ms-e2e:hover {
 .ms-secret-toggle {
   position: relative;
 }
-.ms-secret-toggle-lock {
-  position: absolute;
-  right: 3px;
-  bottom: 3px;
-  padding: 1px;
-  border-radius: 50%;
-  background: var(--brand-bg-tint);
-  color: var(--text-bright);
-  box-sizing: content-box;
-}
 
 /* Secret chat context: make the mode visible without a red status lock. */
 .ms-dlg-head.is-secret {
@@ -4360,5 +4350,29 @@ button.ms-e2e:hover {
   font-weight: 600;
 }
 .ms-secret-note span {
+  color: var(--text-muted);
+}
+
+/* Header actions: bare icons, no persistent rounded "bubbles". */
+.ms-dlg-actions .ms-icon-btn,
+.ms-dlg-actions .ms-e2e {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+.ms-dlg-actions .ms-icon-btn:hover,
+.ms-dlg-actions .ms-icon-btn:focus-visible {
+  background: var(--brand-soft);
+  border-color: transparent;
+  box-shadow: none;
+  transform: none;
+}
+.ms-dlg-actions .ms-icon-btn.active {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--online);
+}
+.ms-dlg-actions .ms-e2e.server-only {
   color: var(--text-muted);
 }
