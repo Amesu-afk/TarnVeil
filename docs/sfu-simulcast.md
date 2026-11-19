@@ -116,7 +116,8 @@ offer.
   `tarnmedia_remb_received_total`, `tarnmedia_simulcast_layer{layer="q|h|f"}`,
   `tarnmedia_simulcast_waiting_keyframe`, `tarnmedia_simulcast_wait_seconds`
   (самое долгое текущее ожидание keyframe), `tarnmedia_twcc_received_total`,
-  `tarnmedia_simulcast_bwe_active` и `tarnmedia_simulcast_bwe_target_bps`.
+  `tarnmedia_simulcast_bwe_active`, `tarnmedia_simulcast_bwe_target_bps` и
+  `tarnmedia_simulcast_bwe_target_min_bps` (худший подписчик).
 
 **Уточнения плана.**
 
@@ -175,12 +176,14 @@ TarnMedia, два headless Chrome: alice публикует canvas 1280×720 с 
 Loss-инжектор и маршрут `/v1/test/simulcast-loss` входят только в сборку с
 `-tags simulcastloss`; в обычный и релизный бинарник они не компилируются.
 
-**netem.** В WSL2 `tc netem` на `eth0` проверен и работает, но браузерный
-прогон через WSL NAT на этом хосте нестабилен: несколько сетевых интерфейсов
-(VPN `172.18.0.1` и WSL `172.27.112.1`) дают несколько локальных ICE-кандидатов,
-и вторая сессия периодически не поднимается. Для чистого netem нужен TURN,
-отдельный хост или два устройства; проверка GCC выше сделана инжектором после
-GCC.
+**netem + TURN.** Два браузера на Windows, SFU и Pion TURN в WSL2. Клиент
+работает relay-only (`iceTransportPolicy: relay`) через
+`turn:127.0.0.1:3478?transport=tcp`; TURN релеит на SFU по loopback. `tc netem
+loss 15%` на `lo` даёт настоящие потери на пути SFU → TURN: оценка GCC падает
+с 3.44 до 0.1 Мбит/с, bob уходит на `q` (320×180), `packetsLost = 53`; после
+снятия потерь — снова `f`, 20 с без переключений. TURN-сервер (Pion) и
+бинарники прогона лежат в `D:\RuDiscord_test\.tmp\sfu-netem`, в репозиторий не
+входят.
 
 ## Цель
 
@@ -332,15 +335,14 @@ recvonly-offer.
    два физических устройства в разных сетях и проверка откат-флага в проде.
    README/SECURITY обновлены.
 7. ✅ GCC/TWCC на подписчика: transport-cc extension, `SendSideBWE` на
-   PeerConnection, общий бюджет на видео-дорожки, fallback на RR. Реакция на
-   потери проверена инжектором после GCC (netem на этом хосте блокирован
-   сетевыми интерфейсами).
+   PeerConnection, общий бюджет на видео-дорожки, fallback на RR. Netem через
+   TURN: 15 % потерь → GCC 0.1 Мбит/с, `q`, восстановление на `f`.
 8. ✅ Screen share и несколько подписчиков: три пира, камера и экран у двух
    подписчиков, независимые селекторы.
 
-Осталось: чистый netem/два устройства, Android WebView/Safari/Firefox, ICE
-restart и повторный publish_offer, нагрузочный тест и решение по единому
-rewriter'у для аудио/одиночного видео.
+Осталось: два физических устройства в разных сетях, Android
+WebView/Safari/Firefox, ICE restart и повторный publish_offer, нагрузочный тест и
+решение по единому rewriter'у для аудио/одиночного видео.
 
 ## Что не входит
 
