@@ -1,11 +1,11 @@
 {
-  "version": "4.0.4",
+  "version": "4.0.6",
   "updateSource": "Amesu-afk/TarnVeil",
-  "notes": "Поиск стал глобальным: по умолчанию ищем людей и открытые сообщества на всём сервере; тумблер в углу строки поиска возвращает поиск «среди своих».\nЧужое открытое сообщество из поиска открывается в один клик — код приглашения не нужен.\nВладелец решает, кто найдёт сообщество: в настройках появился переключатель «Открытое сообщество» — выключите, и вход снова только по коду.\nГостевые аккаунты в поиске не светятся: закрепили аккаунт — и вас можно найти.",
-  "pub_date": "2026-11-15T16:00:00.000Z",
+  "notes": "Камера и демонстрация экрана подстраиваются под канал каждого зрителя: при слабой связи качество снижается плавно, без замирания картинки, и возвращается, когда связь выправляется.\nЛичная переписка разделена на обычную и секретную: у секретной своя история, свой счётчик непрочитанного и сквозное шифрование на устройствах.\nЗвонок переживает переключение Wi-Fi и мобильной сети: соединение восстанавливается без выхода из комнаты, а короткий сбой больше не показывает ложное «Связь потеряна».\nВторое устройство с тем же аккаунтом больше не дублирует голос: доступ к медиа закрепляется за устройством, которое приняло вызов.\nСообщества, личные сообщения и админ-панель загружаются быстрее: списки участников и история идут частями, поиск ускорен индексами.\nКарточки ссылок аккуратнее обходятся с закрытыми сайтами и не тянут слишком большие картинки.\nСервер строже проверяет источники запросов и частоту подключений; отладочные инструменты шумоподавления не попадают в релизную сборку.\nМедиасервер держит один UDP-порт, изолирует сбои комнат и выдерживает 25 участников.",
+  "pub_date": "2026-11-19T13:08:12.980Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSbE42b1dKeHljb05nWVlWRzBXL2lZck1EUlhFT3FFWUJveis1YUo5WXpFcjAwRFc0ajcvbW1yQXU2WWlscHp5RjkyS0V0Mjk1bnVsclNhbVMweHpTVnF3UXZMUE1tTHdFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk0NzQyNzk3CWZpbGU6VGFyblZlaWwgVGF1cmkgQmV0YV80LjAuNF94NjQtc2V0dXAuZXhlCjhWb2VQTXBPeEVlMlF2THVKR2NmVGFMQ1VJdEwwSzRtUVl4Mm5XVmtmMDdFbEdveUZPanl2Um1FQ0xLSEtieWhhc1c1Q3hEclBQME5WRzBKYTVwSkF3PT0K",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSbE42b1dKeHljb0lCRDlyaURmTnFKbnBPWU9yUWErSGVCbHY4QjRDT0R1aks4V0pjWXA5UDlHZ1k3OThwd3NLcFp1aWpDVmlqb2crdTlOeE9UemJqdHJZSzZyYkI1VmdvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1MDkzODAzCWZpbGU6VGFyblZlaWwgVGF1cmkgQmV0YV80LjAuNl94NjQtc2V0dXAuZXhlClJMNnFWTEdCOGhxcEg2ZVNGRDVSN1k2cG5BcEFKL01HTHVpamgvMG42Nm9jTFI0Z2pRQkdTS0JOUDd2Y1ZyZHpKSFJmc3p6ZmZ3VFJYUG4vYXdOVUFRPT0K",
       "url": "https://tarnveil.ru/download/tarnveil-tauri-setup.exe"
     }
   }
