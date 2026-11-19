@@ -185,6 +185,100 @@ loss 15%` на `lo` даёт настоящие потери на пути SFU �
 бинарники прогона лежат в `D:\RuDiscord_test\.tmp\sfu-netem`, в репозиторий не
 входят.
 
+**Смена сети (19.11.2026, частичная проверка).** Alice работает напрямую
+(`host/udp`), bob — только через TURN (`relay`), то есть у пиров разные пути.
+SFU и TURN в WSL2, `lo` — путь bob'а. На 4 с включается `netem loss 100%`, затем
+снимается:
+
+- во время обрыва `framesDecoded` у bob стоит (271 → 271), `packetsLost` после
+  восстановления +378; alice продолжает кодировать (`framesEncoded` растёт) —
+  обрыв затронул только relay-путь bob'а;
+- после снятия потерь bob проходит `q` (5 с) → `h` (10–25 с) → `f` (30 с);
+  счётчик переключений 6 → 10; за 30 с наблюдения был только рост, обратных
+  переключений `h → q` или `f → h` нет;
+- это тот же ноутбук и два браузерных профиля, а **не два физических
+  устройства в разных сетях**. Реальный прогон на телефоне/второй машине через
+  мобильную сеть остаётся непроверенным; чек-лист — ниже.
+
+В harness на D добавлены `SMOKE_RELAY_BOB_ONLY=1` (alice напрямую, bob через
+TURN) и `SMOKE_OUTAGE=1` (100 % потерь на пути bob'а); сам harness в
+репозиторий не входит.
+
+**Совместимость (19.11.2026).** `protocolVersion` остаётся 1, все новые поля
+аддитивные.
+
+- **Старый клиент + новый сервер.** Клиент не присылает `publish: true`;
+  сервер создаёт прежние recvonly-слоты и шлёт свой offer. Проверка:
+  `TestLegacyClientStillGetsRecvonlySlotsFromSimulcastServer` (реальные Pion-
+  пиры, simulcast включён, видео доходит).
+- **Новый клиент + старый сервер.** В `authenticated` нет `publish`; клиент не
+  создаёт publish-слоты, отвечает на серверный offer и не шлёт `publish_offer`.
+  Проверки: `does not offer publish slots to a server that predates the
+  protocol`, `keeps answering a server that predates the publish protocol`.
+- **`TARNMEDIA_SIMULCAST=off`.** Новый клиент получает `publish: false`,
+  работает старым путём; проверка `TestSimulcastOffKeepsTheOriginalServerOffer`
+  и ручной прогон `SMOKE_SIMULCAST=off`.
+- **Android WebView.** Клиент и раньше не включает simulcast на мобильном
+  аудио-пути: `publish` отправляется, `simulcast` — нет, сервер принимает один
+  слой. Покрыто только `vitest` (`keeps the publish handshake single-layer on
+  the Android audio path`); на реальном WebView не проверено.
+- **Safari/Firefox.** Для окружений, где `sendEncodings` не поддержан, добавлен
+  откат: если `addTransceiver` бросил или первый `createOffer` не удался,
+  клиент останавливает RID-трансиверы, создаёт обычные sendonly-слоты и
+  повторяет offer одним слоем. Покрыто `vitest`
+  (`publishes one layer when addTransceiver rejects sendEncodings`,
+  `falls back to a single layer when the browser rejects sendEncodings`).
+  Протокол использует стандартные RFC 8853 (`a=simulcast`) и
+  `sdes:rtp-stream-id`, но **реального прогона в Safari и Firefox не было** —
+  этих браузеров на машине нет.
+
+Не проверено на устройствах: Safari, Firefox, Android WebView; старая версия
+клиента из прошлого релиза (проверен только протокол «без publish», а не
+конкретная сборка).
+
+**ICE restart и повторный publish_offer (19.11.2026).** Публикующий клиент —
+оферор своих медиа-слотов, сервер — оферор downstream и ICE restart. Glare
+разрешён так:
+
+- сервер отклоняет `publish_offer` не в состоянии `stable` с ошибкой
+  `publish offer arrived while another negotiation is in flight`; это
+  retryable-ошибка, а не разрыв;
+- клиент, получив серверный offer до `publish_answer`, делает rollback своего
+  локального offer, отвечает на серверный offer и только после `stable`
+  повторяет `publish_offer` (400 мс, до 25 попыток). После `publish_answer`
+  таймер отменяется; ошибка сервера с `negotiation is in flight` также
+  запускает повтор;
+- сервер принимает повторный `publish_offer` после ответа и заново строит
+  `midToSource`; downstream-offer по-прежнему не начинается до
+  `publish_answer`.
+
+Проверки: `TestPublishOfferRetriesAfterIceRestartGlare` (реальный Pion-
+публикатор: ICE restart, отклонённый повторный offer, ответ на restart, успешный
+повтор) и `vitest` на rollback/retry/отмену после `publish_answer`.
+
+**Нагрузка 25 пиров (19.11.2026).** `go test -tags loadtest
+./internal/sfu -run TestLoad25Peers -v` поднимает 24 подписчика и одного
+публикатора; публикатор шлёт три RID-слоя (150/400/1200 кбит/с, 30 кадров/с),
+подписчики — Pion-пиры с реальным SRTP. SFU запущен отдельным процессом в WSL,
+CPU снят из `/proc/<pid>/stat`; клиенты — в процессе теста.
+
+- ingress 1.80 Мбит/с (2.2 МБ за 10 с), egress 29.39 Мбит/с (36.7 МБ);
+- за весь прогон 4896 пересланных пакетов, `subscriber_drops = 0`,
+  `forward_write_failures = 0`;
+- все 24 подписчика на `f`, `simulcast_switches_total = 24`,
+  `waiting_keyframe = 0`;
+- CPU самого SFU: 1.59 CPU-с за 9.91 с = **0.16 ядра**; 17.2 ядра в логе
+  теста — это SFU вместе с 24 Pion-клиентами в одном процессе, не сервер;
+- TWCC в этом прогоне не пришёл (`twcc_received_total = 0`, BWE неактивен):
+  Pion-подписчики присылают receiver reports, по ним селектор и вырос до `f`.
+  В браузерном прогоне TWCC работает (см. выше).
+
+**Решение по единому rewriter.** Оставляем перезапись только для
+simulcast-видео. Звук и одиночное видео не меняют слой, а перезапись
+sequence/timestamp скрыла бы от браузера реальные потери и сломала бы его
+обратную связь; цена перезаписи при этом пренебрежима
+(`BenchmarkRTPRewriter`: ~1.5 нс/пакет, 0 аллокаций). Кода менять не пришлось.
+
 ## Цель
 
 - Клиент публикует камеру и экран в 2–3 кодирования (RID-слои).
@@ -320,6 +414,20 @@ recvonly-offer.
 - два физических устройства в разных сетях, падение полосы (tc/netem или
   отключение Wi-Fi), возврат на верхний слой.
 
+Чек-лист для двух физических устройств (не выполнен):
+
+1. Телефон в мобильной сети и ноутбук в Wi-Fi, оба заходят в одну комнату;
+   публикатор — телефон, подписчик — ноутбук.
+2. Зафиксировать `tarnmedia_simulcast_layer{layer="f"}` и стабильный SSRC у
+   подписчика.
+3. На телефоне включить авиарежим на 5–10 с, затем выключить. Ожидаемо: SFU
+   делает ICE restart, подписчик возвращается без нового `participantId`;
+   `packetsLost` растёт, после возврата слой поднимается `q/h → f`.
+4. Повторить переключение Wi-Fi → мобильная сеть на публикаторе. 60 с после
+   восстановления: `tarnmedia_simulcast_switches_total` не растёт, слой не
+   скачет вниз-вверх. Записать `simulcast_layer`, `switches_total`,
+   `packetsLost`, `bwe_target_bps` и путь (`chrome://webrtc-internals`).
+
 ## Порядок работ
 
 1. ✅ Спайк переговоров (A/B) и фиксация результата здесь.
@@ -331,18 +439,25 @@ recvonly-offer.
    `tarnmedia_simulcast_layer{layer}`, `tarnmedia_simulcast_waiting_keyframe`,
    `tarnmedia_simulcast_wait_seconds`, `tarnmedia_twcc_received_total`,
    `tarnmedia_simulcast_bwe_active`, `tarnmedia_simulcast_bwe_target_bps`.
-6. Частично: прогоны Chrome (simulcast, откат, 12 % потерь) пройдены; остались
-   два физических устройства в разных сетях и проверка откат-флага в проде.
-   README/SECURITY обновлены.
+6. Частично: прогоны Chrome (simulcast, откат, 12 % потерь, 100 % обрыв
+   relay-пути) пройдены; остались два физических устройства в разных сетях и
+   проверка откат-флага в проде. README/SECURITY обновлены.
 7. ✅ GCC/TWCC на подписчика: transport-cc extension, `SendSideBWE` на
    PeerConnection, общий бюджет на видео-дорожки, fallback на RR. Netem через
    TURN: 15 % потерь → GCC 0.1 Мбит/с, `q`, восстановление на `f`.
 8. ✅ Screen share и несколько подписчиков: три пира, камера и экран у двух
    подписчиков, независимые селекторы.
+9. ✅ ICE restart во время публикации и повторный `publish_offer`: rollback и
+   повтор на клиенте, retryable-отказ на сервере, интеграционный тест с Pion.
+10. ✅ Совместимость по протоколу: старый клиент/новый сервер, новый клиент/
+    старый сервер, Android-путь и откат `sendEncodings`; реальные Safari,
+    Firefox и WebView не проверены — окружения нет.
+11. ✅ Нагрузка 25 пиров: 24 подписчика + публикатор, 29.4 Мбит/с egress,
+    0 дропов, CPU SFU 0.16 ядра. Rewriter оставлен только для simulcast-видео.
 
-Осталось: два физических устройства в разных сетях, Android
-WebView/Safari/Firefox, ICE restart и повторный publish_offer, нагрузочный тест и
-решение по единому rewriter'у для аудио/одиночного видео.
+Осталось: прогон на двух физических устройствах в разных сетях (чек-лист
+ниже), реальные Android WebView/Safari/Firefox. Всё остальное из P1 закрыто
+кодом, тестами или честно ограниченным прогоном.
 
 ## Что не входит
 
