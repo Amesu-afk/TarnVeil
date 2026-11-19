@@ -20,7 +20,7 @@ export async function authorizeMediaRoom(room: string, user: ActiveUser): Promis
   }
 
   if (room.startsWith('dmcall:')) {
-    if (!canAccessCallRoom(room, user.userId)) {
+    if (!canAccessCallRoom(room, user.userId, user.sessionId)) {
       return { ok: false, status: 403, error: 'Нет доступа к этому звонку' }
     }
   } else if (room.startsWith('spatial:')) {

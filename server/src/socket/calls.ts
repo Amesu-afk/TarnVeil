@@ -56,6 +56,14 @@ const PENDING_CALL_TTL = 45000 // 45с гудков; срок не ограни�
 // Для legacy-клиентов звонок закрывается сразу, это только для persistent.
 const PERSISTENT_WAITING_TTL = 5 * 60_000
 
+// Ответ на звонок закрепляет медиа-доступ за конкретной сессией устройства.
+// Пользовательский грант приглашения снимается, иначе второе (замороженное)
+// устройство могло бы запросить токен и войти в SFU отдельным участником.
+function grantAcceptedCallAccess(room: string, userId: string, sessionId?: string | null) {
+  revokeCallAccess(room, userId)
+  grantCallAccess(room, userId, sessionId)
+}
+
 function notifyCallsChanged(io: Server, call: CallState) {
   // Invalidation carries no call metadata; call_list rechecks current access.
   for (const userId of call.peers.keys()) io.to(`user:${userId}`).emit('calls_changed')
@@ -318,7 +326,7 @@ export function registerCallHandlers({ io, socket, user, displayName, on }: Sock
     call.participants.add(user.userId)
     claimCallSocket(io, socket, call, user.userId)
     socket.join(`call:${call.room}`)
-    grantCallAccess(call.room, user.userId)
+    grantAcceptedCallAccess(call.room, user.userId, user.sid)
     socket.to(`user:${user.userId}`).emit('call_answered_elsewhere', { room: call.room })
     socket.to(`call:${call.room}`).emit('call_accepted', { from: user.userId, room: call.room })
     notifyCallsChanged(io, call)
@@ -343,12 +351,18 @@ export function registerCallHandlers({ io, socket, user, displayName, on }: Sock
     if (Array.from(activeCalls.values()).some(c => c !== call && c.participants.has(user.userId))) {
       return reply({ ok: false, reason: 'already_in_call' })
     }
+    // Повторный resume с уже восстановленного сокета — это потерянный ack или
+    // несколько reconnect-путей клиента, а не новое состояние. Раньше каждый
+    // такой запрос заново рассылал call_accepted и будил весь звонок.
+    if (call.participants.has(user.userId) && call.sockets.has(socket.id)) {
+      return reply({ ok: true, room: call.room })
+    }
     // Выселение из медиа-комнаты должно завершиться до нового входа: иначе
     // удаление может выбить того, кто только что вернулся.
     await pendingDepartures.get(`${call.room}::${user.userId}`)
     if (activeCalls.get(call.room) !== call) return reply({ ok: false, reason: 'unavailable' })
     call.participants.add(user.userId)
-    grantCallAccess(call.room, user.userId)
+    grantAcceptedCallAccess(call.room, user.userId, user.sid)
     // Старый сокет намеренно остаётся в call.sockets: когда он отомрёт по
     // таймауту, removeCallSocket увидит, что у пользователя есть ещё один сокет
     // в звонке, и не снимет участие с медиа-грантом.
@@ -416,7 +430,7 @@ export function registerCallHandlers({ io, socket, user, displayName, on }: Sock
     if (call.invites.has(user.userId)) clearCallInvite(call, user.userId)
     call.participants.add(user.userId)
     claimCallSocket(io, socket, call, user.userId)
-    grantCallAccess(room, user.userId)
+    grantAcceptedCallAccess(room, user.userId, user.sid)
     notifyCallsChanged(io, call)
 
     // Повторный звонок группе присоединяет к продолжающемуся разговору.
@@ -540,7 +554,7 @@ export function registerCallHandlers({ io, socket, user, displayName, on }: Sock
     call.participants.add(user.userId)
     claimCallSocket(io, socket, call, user.userId)
 
-    grantCallAccess(room, user.userId)
+    grantAcceptedCallAccess(room, user.userId, user.sid)
     grantCallAccess(room, toUserId)
     notifyCallsChanged(io, call)
 
@@ -665,7 +679,7 @@ export function registerCallHandlers({ io, socket, user, displayName, on }: Sock
     }
 
     clearCallInvite(call, user.userId)
-    grantCallAccess(room, user.userId)
+    grantAcceptedCallAccess(room, user.userId, user.sid)
     socket.join(`call:${room}`)
     call.participants.add(user.userId)
     claimCallSocket(io, socket, call, user.userId)
@@ -849,7 +863,9 @@ export function cleanupCallsOnDisconnect({ io, socket, user }: SocketContext, re
 }
 
 // Тот же самый клиент вернулся: та же сессия (sid) и та же версия сессии.
-// У токенов, выпущенных до появления сессий, sid нет — тогда сравнивается токен.
+// Приоритет у sid — это стабильный идентификатор устройства, который не меняется
+// при продлении JWT. Токен сравнивается только у legacy-клиентов без sid: там
+// другой строки, доказывающей «то же устройство», просто нет.
 function sameCallSession(
   stored: { sid?: string; sessionVersion?: number; token?: unknown },
   socket: Socket,
@@ -857,6 +873,7 @@ function sameCallSession(
 ): boolean {
   if ((stored.sessionVersion ?? 0) !== (user.sessionVersion ?? 0)) return false
   if (stored.sid && user.sid) return stored.sid === user.sid
+  if (stored.sid || user.sid) return false
   return typeof stored.token === 'string' && stored.token.length > 0 && stored.token === socket.handshake.auth?.token
 }
 

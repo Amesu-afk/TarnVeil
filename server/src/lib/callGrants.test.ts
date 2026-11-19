@@ -101,4 +101,26 @@ describe('hasCallAccess и canAccessCallRoom', () => {
     grantCallAccess(room, 'user-1')
     expect(hasCallAccess(room, 'user-1')).toBe(canAccessCallRoom(room, 'user-1'))
   })
+
+  it('после ответа пускает только сессию принявшего устройства', () => {
+    const room = freshRoom()
+    // Приглашение: пока трубку не взяли, доступ есть у пользователя целиком.
+    grantCallAccess(room, 'user-1')
+    expect(canAccessCallRoom(room, 'user-1', 'phone')).toBe(true)
+    // Ответ: пользовательский грант снят, выдан сессионный.
+    revokeCallAccess(room, 'user-1')
+    grantCallAccess(room, 'user-1', 'phone')
+    expect(canAccessCallRoom(room, 'user-1', 'phone')).toBe(true)
+    expect(canAccessCallRoom(room, 'user-1', 'frozen-tablet')).toBe(false)
+    expect(canAccessCallRoom(room, 'user-1')).toBe(false)
+  })
+
+  it('снятие доступа без сессии очищает и сессионные гранты', () => {
+    const room = freshRoom()
+    grantCallAccess(room, 'user-1', 'phone')
+    grantCallAccess(room, 'user-1', 'tablet')
+    revokeCallAccess(room, 'user-1')
+    expect(canAccessCallRoom(room, 'user-1', 'phone')).toBe(false)
+    expect(canAccessCallRoom(room, 'user-1', 'tablet')).toBe(false)
+  })
 })

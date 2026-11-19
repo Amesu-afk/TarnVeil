@@ -208,7 +208,9 @@ function sameSession(
   ctx: SocketContext
 ): boolean {
   if (pending.sessionVersion !== (ctx.user.sessionVersion ?? 0)) return false
+  // sid — стабильный идентификатор устройства и не меняется при продлении JWT.
   if (pending.sid && ctx.user.sid) return pending.sid === ctx.user.sid
+  if (pending.sid || ctx.user.sid) return false
   const token = ctx.socket.handshake.auth?.token
   return typeof pending.token === 'string' && pending.token.length > 0 && pending.token === token
 }
