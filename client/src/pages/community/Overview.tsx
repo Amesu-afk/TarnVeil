@@ -72,7 +72,7 @@ export default function Overview() {
 
   const right = (
     <div className="cmu-panel-members">
-      <h2 className="cmu-rp-title">Участники <span className="cmu-rp-count">{community.members.length}</span></h2>
+      <h2 className="cmu-rp-title">Участники <span className="cmu-rp-count">{community.memberCount ?? community.members.length}</span></h2>
       <div className="cmu-members-grid">
         {community.members.map(memberButton)}
       </div>
@@ -101,8 +101,8 @@ export default function Overview() {
             <h1 title={community.name} data-i18n-skip>{community.name}</h1>
             <div className="cmu-banner-stats">
               <span>
-                <Icon name="friends" size={15} /> {community.members.length}{' '}
-                {plural(community.members.length, 'участник', 'участника', 'участников')}
+                <Icon name="friends" size={15} /> {community.memberCount ?? community.members.length}{' '}
+                {plural(community.memberCount ?? community.members.length, 'участник', 'участника', 'участников')}
               </span>
               <span>
                 <Icon name="chat" size={15} /> {channelCount}{' '}

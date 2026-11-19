@@ -69,7 +69,7 @@ export default function CommunityQuickDetails({ community, pinned, onTogglePin, 
           <div className="cmq-hero-info">
             <div className="cmq-title"><h1 data-i18n-skip>{community.name}</h1>{canManage && <span className="cmq-role"><Icon name="shield" size={12} />Управляю</span>}</div>
             <div className="cmq-stats">
-              <span>{community.members.length} {plural(community.members.length, 'участник', 'участника', 'участников')}</span>
+              <span>{community.memberCount ?? community.members.length} {plural(community.memberCount ?? community.members.length, 'участник', 'участника', 'участников')}</span>
               <span>{voiceChannels.length} {plural(voiceChannels.length, 'комната', 'комнаты', 'комнат')}</span>
               <span className="cmq-online"><span className="cmq-online-dot" />{onlineCount} в сети</span>
             </div>

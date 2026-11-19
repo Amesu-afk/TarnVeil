@@ -35,10 +35,13 @@ contextBridge.exposeInMainWorld('electronApp', {
   }
 })
 
-// Локальный набор шумов для дообучения SmartNet. Renderer передаёт только WAV и
-// фиксированную категорию; путь выбирает и проверяет main process.
-contextBridge.exposeInMainWorld('electronNoiseDataset', {
-  status: () => ipcRenderer.invoke('noise-dataset-status'),
-  saveSample: (category, wav, metadata) => ipcRenderer.invoke('noise-dataset-save', category, wav, metadata),
-  openFolder: () => ipcRenderer.invoke('noise-dataset-open-folder')
-})
+// Локальный набор шумов для дообучения SmartNet — только dev-сборка. В
+// установленном приложении main process не регистрирует эти IPC-каналы, и мост
+// не должен даже появляться в window.
+if (process.argv.includes('--tarnveil-dev')) {
+  contextBridge.exposeInMainWorld('electronNoiseDataset', {
+    status: () => ipcRenderer.invoke('noise-dataset-status'),
+    saveSample: (category, wav, metadata) => ipcRenderer.invoke('noise-dataset-save', category, wav, metadata),
+    openFolder: () => ipcRenderer.invoke('noise-dataset-open-folder')
+  })
+}

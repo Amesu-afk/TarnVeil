@@ -443,11 +443,27 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   // своему ping-таймауту — через десятки секунд. Без этого запроса новый сокет
   // остался бы без членства, и поздний таймаут старого сокета выкинул бы из
   // звонка того, кто уже на связи.
+  const resumeInFlightRef = useRef(false)
+  const lastResumeAtRef = useRef(0)
   useEffect(() => {
     if (!socket || !voiceChannelId || !voiceChannelId.startsWith('dmcall:')) return
-    const resume = () => { socket.emit('call_resume', { room: voiceChannelId }) }
+    // Один resume на восстановление. Раньше событие zoom reconnect могло прийти
+    // несколько раз подряд (и параллельно с restoreCallMembership из useVoice):
+    // сервер получал шторм одинаковых запросов и каждый раз будил звонок.
+    const resume = () => {
+      const now = Date.now()
+      if (resumeInFlightRef.current || now - lastResumeAtRef.current < 2000) return
+      resumeInFlightRef.current = true
+      lastResumeAtRef.current = now
+      socket.timeout(5_000).emit('call_resume', { room: voiceChannelId }, () => {
+        resumeInFlightRef.current = false
+      })
+    }
     socket.on('connect', resume)
-    return () => { socket.off('connect', resume) }
+    return () => {
+      resumeInFlightRef.current = false
+      socket.off('connect', resume)
+    }
   }, [socket, voiceChannelId])
 
   const v = useVoice(

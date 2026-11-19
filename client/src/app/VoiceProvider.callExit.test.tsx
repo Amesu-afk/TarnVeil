@@ -120,7 +120,8 @@ describe('отклик при завершении звонка', () => {
     startActiveCall()
     socket.emit.mockClear()
     receive('connect')
-    expect(socket.emit).toHaveBeenCalledWith('call_resume', { room: 'dmcall:test' })
+    // ack обязателен: без него шторм reconnect-событий нечем ограничить.
+    expect(socket.emit).toHaveBeenCalledWith('call_resume', { room: 'dmcall:test' }, expect.any(Function))
   })
 
   it('показывает доступный звонок и входит только после подтверждения сервера', () => {

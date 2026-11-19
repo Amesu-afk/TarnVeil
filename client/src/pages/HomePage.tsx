@@ -175,10 +175,11 @@ function DesktopHome() {
       return
     }
     let cancelled = false
+    const controller = new AbortController()
     void Promise.all(
       serverCards.map(([serverId, serverName, serverAvatarUrl]) =>
         api
-          .listDiscussions(serverId, token)
+          .listDiscussions(serverId, token, controller.signal)
           .then((d) =>
             (
               d.discussions as Array<{
@@ -214,6 +215,7 @@ function DesktopHome() {
     })
     return () => {
       cancelled = true
+      controller.abort()
     }
   }, [serverCards, token])
   function joinEvent(ev: UpcomingEvent) {

@@ -97,6 +97,8 @@ export default function GroupDmPage() {
   const typingTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
   // Был ли разрыв сокета — чтобы догрузить пропущенное только после реального реконнекта.
   const reconnectRef = useRef(false)
+  const catchUpAbortRef = useRef<AbortController | null>(null)
+  const loadOlderAbortRef = useRef<AbortController | null>(null)
 
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [addMembersOpen, setAddMembersOpen] = useState(false)
@@ -110,38 +112,46 @@ export default function GroupDmPage() {
 
   useEffect(() => {
     let cancelled = false
+    const controller = new AbortController()
     setGroupChecked(false)
     void api
-      .listGroupDms(token)
+      .listGroupDms(token, controller.signal)
       .then((result) => {
         if (!cancelled) setFallbackGroup((result.groups || []).find((item: GroupDm) => item.id === groupId) || null)
       })
+      .catch(() => {})
       .finally(() => !cancelled && setGroupChecked(true))
     return () => {
       cancelled = true
+      controller.abort()
     }
   }, [groupId, token])
 
   useEffect(() => {
     if (!groupId) return
     let cancelled = false
+    const controller = new AbortController()
     setActiveGroupDm(groupId)
     markGroupDmRead(groupId)
     setMessages([])
     setLoading(true)
     setError('')
     api
-      .getGroupDmMessages(groupId, token)
+      .getGroupDmMessages(groupId, token, undefined, 50, controller.signal)
       .then((result) => {
         if (cancelled) return
         setMessages(result.messages || [])
         setHasMore(!!result.hasMore)
         setNextCursor(result.nextCursor || null)
       })
-      .catch(() => !cancelled && setError('Не удалось загрузить групповой чат'))
+      .catch((error) => {
+        if (cancelled || (error instanceof DOMException && error.name === 'AbortError')) return
+        setError('Не удалось загрузить групповой чат')
+      })
       .finally(() => !cancelled && setLoading(false))
     return () => {
       cancelled = true
+      controller.abort()
       setActiveGroupDm(null)
     }
   }, [groupId, token, markGroupDmRead, setActiveGroupDm])
@@ -167,8 +177,11 @@ export default function GroupDmPage() {
     // поэтому сообщения, пришедшие пока сокета не было, в live-ленту не попадают. Перечитываем
     // последнюю страницу и вливаем недостающее по id.
     async function catchUp() {
+      catchUpAbortRef.current?.abort()
+      const controller = new AbortController()
+      catchUpAbortRef.current = controller
       try {
-        const result = await api.getGroupDmMessages(groupId, token)
+        const result = await api.getGroupDmMessages(groupId, token, undefined, 50, controller.signal)
         const fresh = (result.messages || []) as GroupDmMessage[]
         if (activeGroupRef.current !== groupId) return
         setMessages((prev) => {
@@ -214,6 +227,7 @@ export default function GroupDmPage() {
     socket.on('group_dm_update', onUpdate)
     socket.on('group_dm_typing', onTyping)
     return () => {
+      catchUpAbortRef.current?.abort()
       socket.off('connect', onConnect)
       socket.off('disconnect', onDisconnect)
       socket.off('group_dm_message', onMessage)
@@ -244,8 +258,11 @@ export default function GroupDmPage() {
   async function loadOlder() {
     if (loading || loadingOlder || !hasMore || !nextCursor) return
     setLoadingOlder(true)
+    loadOlderAbortRef.current?.abort()
+    const controller = new AbortController()
+    loadOlderAbortRef.current = controller
     try {
-      const result = await api.getGroupDmMessages(groupId, token, nextCursor)
+      const result = await api.getGroupDmMessages(groupId, token, nextCursor, 50, controller.signal)
       if (activeGroupRef.current !== groupId) return
       historyScrollRef.current = captureHistoryScroll(listRef.current)
       setMessages((prev) => {
@@ -254,8 +271,10 @@ export default function GroupDmPage() {
       })
       setHasMore(!!result.hasMore)
       setNextCursor(result.nextCursor || null)
-    } catch {
-      setError('Не удалось загрузить старые сообщения')
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === 'AbortError')) {
+        setError('Не удалось загрузить старые сообщения')
+      }
     } finally {
       setLoadingOlder(false)
     }

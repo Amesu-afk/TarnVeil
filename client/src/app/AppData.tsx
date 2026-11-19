@@ -192,6 +192,9 @@ export interface Community {
   channels: { id: string; name: string; type: string; categoryId?: string | null; isPrivate?: boolean }[]
   categories?: { id: string; name: string; position?: number }[]
   members: PersonUser[]
+  // Сервер отдаёт только предпросмотр участников; полный состав — отдельным запросом.
+  memberCount?: number
+  myRole?: 'owner' | 'admin' | 'moderator' | 'member'
 }
 
 // Системное объявление «что нового» (публикует админ, обычно при деплое).
@@ -493,42 +496,42 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     blockedIdsRef.current = blockedIds
   }, [blockedIds])
 
-  const loadFriends = useCallback(async () => {
+  const loadFriends = useCallback(async (signal?: AbortSignal) => {
     try {
-      const d = await api.listFriends(token)
+      const d = await api.listFriends(token, signal)
       setFriends(d.friends)
     } catch {
       /* игнор */
     }
   }, [token])
-  const loadBlocks = useCallback(async () => {
+  const loadBlocks = useCallback(async (signal?: AbortSignal) => {
     try {
-      const d = await api.listBlocks(token)
+      const d = await api.listBlocks(token, signal)
       setBlockedIds(new Set<string>(d.ids || []))
     } catch {
       /* игнор */
     }
   }, [token])
-  const loadRequests = useCallback(async () => {
+  const loadRequests = useCallback(async (signal?: AbortSignal) => {
     try {
-      const d = await api.listFriendRequests(token)
+      const d = await api.listFriendRequests(token, signal)
       setIncoming(d.incoming)
       setOutgoing(d.outgoing)
     } catch {
       /* игнор */
     }
   }, [token])
-  const loadNicknames = useCallback(async () => {
+  const loadNicknames = useCallback(async (signal?: AbortSignal) => {
     try {
-      const d = await api.getNicknames(token)
+      const d = await api.getNicknames(token, signal)
       setNicknames(d.nicknames || {})
     } catch {
       /* игнор */
     }
   }, [token])
-  const loadConversations = useCallback(async () => {
+  const loadConversations = useCallback(async (signal?: AbortSignal) => {
     try {
-      const d = await api.listConversations(token)
+      const d = await api.listConversations(token, signal)
       // Превью последнего сообщения может быть E2E-шифроблобом — расшифровываем на клиенте.
       const convs: Conversation[] = await Promise.all(
         (d.conversations as Conversation[]).map(async (c) => ({
@@ -545,9 +548,9 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       markLoaded('conversations')
     }
   }, [token, markLoaded])
-  const loadGroupDms = useCallback(async () => {
+  const loadGroupDms = useCallback(async (signal?: AbortSignal) => {
     try {
-      const data = await api.listGroupDms(token)
+      const data = await api.listGroupDms(token, signal)
       const groups = (data.groups || []) as GroupDm[]
       setGroupDms(groups)
       setUnreadGroupDms(
@@ -557,9 +560,9 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       /* игнор */
     }
   }, [token])
-  const loadServers = useCallback(async () => {
+  const loadServers = useCallback(async (signal?: AbortSignal) => {
     try {
-      const d = await api.getServers(token)
+      const d = await api.getServers(token, signal)
       if (Array.isArray(d.servers)) setServers(d.servers)
     } catch {
       /* игнор */
@@ -567,9 +570,9 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       markLoaded('servers')
     }
   }, [token, markLoaded])
-  const loadAnnouncements = useCallback(async () => {
+  const loadAnnouncements = useCallback(async (signal?: AbortSignal) => {
     try {
-      const d = await api.listAnnouncements(token)
+      const d = await api.listAnnouncements(token, signal)
       setAnnouncements(d.announcements || [])
       setSeenAnnouncementsAt(d.seenAt ? new Date(d.seenAt).getTime() : 0)
     } catch {
@@ -577,9 +580,9 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     }
   }, [token])
 
-  const loadSecurityAlerts = useCallback(async () => {
+  const loadSecurityAlerts = useCallback(async (signal?: AbortSignal) => {
     try {
-      const d = await api.listSecurityAlerts(token)
+      const d = await api.listSecurityAlerts(token, signal)
       setSecurityAlerts(d.alerts || [])
       setSeenSecurityAlertsAt(d.seenAt ? new Date(d.seenAt).getTime() : 0)
     } catch {
@@ -589,9 +592,9 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
 
   // Просто перечитать избранное с сервера — вызывается и при старте, и по живому сигналу
   // favorites_update (другая вкладка/устройство что-то изменили).
-  const refetchFavorites = useCallback(async () => {
+  const refetchFavorites = useCallback(async (signal?: AbortSignal) => {
     try {
-      const d = await api.getFavorites(token)
+      const d = await api.getFavorites(token, signal)
       setFavorites(new Set<string>(d.favorites || []))
     } catch {
       /* игнор */
@@ -602,9 +605,9 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   // переезда на сервер). Гейт "на сервере пусто": если там уже есть хоть одна запись — не
   // первый запуск после обновления, миграцию не трогаем. Ключ localStorage не чистим —
   // просто больше не читаем и не пишем в него.
-  const loadFavorites = useCallback(async () => {
+  const loadFavorites = useCallback(async (signal?: AbortSignal) => {
     try {
-      const d = await api.getFavorites(token)
+      const d = await api.getFavorites(token, signal)
       const serverFavorites: string[] = d.favorites || []
       if (serverFavorites.length === 0) {
         let local: string[] = []
@@ -630,6 +633,31 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     const sock = connectSocket(token)
     setSocket(sock)
     setSocketConnected(sock.connected)
+    // Один набор загрузок на текущее поколение соединения. Повторный connect
+    // (реконнект, StrictMode в dev) отменяет предыдущий набор: иначе два ответа
+    // приходят в произвольном порядке и старые данные перезаписывают новые.
+    let loadController = new AbortController()
+    const reload = () => {
+      loadController.abort()
+      loadController = new AbortController()
+      const signal = loadController.signal
+      void loadConversations(signal)
+      void loadGroupDms(signal)
+      void loadFriends(signal)
+      void loadRequests(signal)
+      void loadServers(signal)
+      void loadAnnouncements(signal)
+      void loadSecurityAlerts(signal)
+      void loadFavorites(signal)
+      api
+        .getUnread(token, signal)
+        .then((d) => {
+          setUnreadDms(d.dms || {})
+          setUnreadSecretDms(d.secretDms || {})
+          setUnreadDiscussions(d.discussions || {})
+        })
+        .catch(() => {})
+    }
 
     // Presence — самый свежий источник статуса. Сохраняем его и в уже загруженных
     // карточках друзей/диалогов, чтобы статус не пропадал при следующем обновлении
@@ -718,21 +746,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     const onConnect = () => {
       setSocketConnected(true)
       emitAppState()
-      void loadConversations()
-      void loadGroupDms()
-      void loadFriends()
-      void loadRequests()
-      void loadServers()
-      void loadAnnouncements()
-      void loadSecurityAlerts()
-      api
-        .getUnread(token)
-        .then((d) => {
-          setUnreadDms(d.dms || {})
-          setUnreadSecretDms(d.secretDms || {})
-          setUnreadDiscussions(d.discussions || {})
-        })
-        .catch(() => {})
+      reload()
     }
     sock.on('connect', onConnect)
     const onSocketDisconnect = () => setSocketConnected(false)
@@ -1004,26 +1018,12 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     sock.on('server_kicked', onServerAccessRevoked)
     sock.on('server_structure_changed', loadServers)
 
-    void loadFriends()
-    void loadRequests()
-    void loadBlocks()
-    void loadNicknames()
-    void loadConversations()
-    void loadGroupDms()
-    void loadServers()
-    void loadAnnouncements()
-    void loadSecurityAlerts()
-    void loadFavorites()
-    api
-      .getUnread(token)
-      .then((d) => {
-        setUnreadDms(d.dms || {})
-        setUnreadSecretDms(d.secretDms || {})
-        setUnreadDiscussions(d.discussions || {})
-      })
-      .catch(() => {})
+    reload()
+    void loadBlocks(loadController.signal)
+    void loadNicknames(loadController.signal)
 
     return () => {
+      loadController.abort()
       document.removeEventListener('visibilitychange', emitAppState)
       sock.off('connect', onConnect)
       sock.off('disconnect', onSocketDisconnect)

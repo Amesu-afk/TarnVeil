@@ -52,7 +52,7 @@ export default function MobileCommunities() {
     }
   }, [servers, token])
 
-  const totalMembers = servers.reduce((sum, s) => sum + s.members.length, 0)
+  const totalMembers = servers.reduce((sum, s) => sum + (s.memberCount ?? s.members.length), 0)
   const query = q.trim().toLowerCase()
   let shown = servers.filter((s) => !query || s.name.toLowerCase().includes(query))
   if (tab === 'managed') shown = shown.filter((s) => s.ownerId === meId)
@@ -158,7 +158,8 @@ export default function MobileCommunities() {
                   )}
                 </div>
                 <div className="mc-meta">
-                  {s.members.length} {plural(s.members.length, 'участник', 'участника', 'участников')}
+                  {s.memberCount ?? s.members.length}{' '}
+                  {plural(s.memberCount ?? s.members.length, 'участник', 'участника', 'участников')}
                   {disc > 0 && ` · ${disc} ${plural(disc, 'текстовый канал', 'текстовых канала', 'текстовых каналов')}`}
                 </div>
               </div>

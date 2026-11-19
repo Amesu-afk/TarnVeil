@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../lib/net/api'
 import { whenNativeCallAudioReady } from '../lib/audio/nativeCallAudio'
 import {
@@ -175,7 +175,13 @@ function useTarnMediaVoice(
   })
 
   const transportRef = useRef<TarnMediaTransport | null>(null)
-  const [audioContainer, setAudioContainer] = useState<HTMLDivElement | null>(null)
+  // Контейнер для <audio> держим в ref, а не в state. Иначе его появление на
+  // холодном старте меняло зависимость эффекта транспорта, и эффект пересоздавал
+  // уже подключённый WebRTC-транспорт: лишний offer, пауза звука и повторный вход.
+  const audioContainerRef = useRef<HTMLDivElement | null>(null)
+  const setAudioContainer = useCallback((node: HTMLDivElement | null) => {
+    audioContainerRef.current = node
+  }, [])
   const participantsRef = useRef<Map<string, TarnMediaParticipant>>(new Map())
   const volumesRef = useRef(volumes)
   const mutedUsersRef = useRef(mutedUsers)
@@ -481,7 +487,7 @@ function useTarnMediaVoice(
           if (cancelled || transportRef.current !== transport) return
           setFeedbackGuard(active)
         },
-        audioContainer,
+        audioContainer: audioContainerRef.current,
         getParticipantVolume: effectiveVolume,
         onConnected: () => {
           if (cancelled || transportRef.current !== transport) return
@@ -608,9 +614,9 @@ function useTarnMediaVoice(
       setFeedbackGuard(false)
       setNoiseSuppressor(null)
       setClickSuppressor(null)
-      if (audioContainer) audioContainer.innerHTML = ''
+      if (audioContainerRef.current) audioContainerRef.current.innerHTML = ''
     }
-  }, [voiceChannelId, authToken, mediaSession, audioContainer])
+  }, [voiceChannelId, authToken, mediaSession])
 
   async function toggleMute() {
     const transport = transportRef.current

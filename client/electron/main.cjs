@@ -264,6 +264,9 @@ function createWindow() {
       // Безопасные настройки по умолчанию:
       contextIsolation: true,
       nodeIntegration: false,
+      // env не всегда переживает перезапуск рендерера, поэтому dev-флаг идёт
+      // аргументом процесса — его читает preload перед публикацией моста.
+      additionalArguments: app.isPackaged ? [] : ['--tarnveil-dev'],
       preload: path.join(__dirname, 'preload.cjs')
     }
   })
@@ -347,6 +350,9 @@ ipcMain.handle('safe-is-available', async () => {
 })
 
 // ===== Локальные необработанные шумы для следующего этапа SmartNet =====
+// Только dev-сборка: в установленном приложении этот мост не должен существовать.
+// Иначе любой код в рендерере мог писать WAV на диск E: и открывать проводник.
+if (!app.isPackaged) {
 ipcMain.handle('noise-dataset-status', () => noiseDatasetStatus())
 
 ipcMain.handle('noise-dataset-save', async (_event, categoryValue, wavValue, metadataValue) => {
@@ -387,6 +393,7 @@ ipcMain.handle('noise-dataset-open-folder', async () => {
   if (openError) throw new Error(openError)
   return root
 })
+}
 
 // ===== Обновление приложения (проверка версии — на странице, установка — здесь) =====
 

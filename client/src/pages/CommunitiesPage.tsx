@@ -142,7 +142,7 @@ function DesktopCommunities() {
     right = (
       <div className="cmq-context" key={selected.id}>
         <section className="cmq-context-section">
-          <h2>Участники <span>{selected.members.length}</span></h2>
+          <h2>Участники <span>{selected.memberCount ?? selected.members.length}</span></h2>
           <div className="cmq-member-list">
             {members.slice(0, 8).map((member) => {
               const room = memberRooms.get(member.id)

@@ -406,7 +406,8 @@ export default function CommunityLayout({ settingsOnlyFor, onSettingsClose }: { 
                   <div>
                     <div className="cmu-settings-preview-name">{editName || activeCommunity.name}</div>
                     <div className="cmu-settings-preview-members">
-                      <i /> {activeCommunity.members.length} {plural(activeCommunity.members.length, 'участник', 'участника', 'участников')}
+                      <i /> {activeCommunity.memberCount ?? activeCommunity.members.length}{' '}
+                      {plural(activeCommunity.memberCount ?? activeCommunity.members.length, 'участник', 'участника', 'участников')}
                     </div>
                   </div>
                 </div>

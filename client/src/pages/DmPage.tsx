@@ -191,6 +191,8 @@ export default function DmPage() {
   // вливаться в ленту нового, хотя собеседник тот же.
   const activeThreadRef = useRef(thread)
   activeThreadRef.current = thread
+  const catchUpAbortRef = useRef<AbortController | null>(null)
+  const loadOlderAbortRef = useRef<AbortController | null>(null)
   const pendingScrollIdRef = useRef<string | null>(null)
   const draftBeforeEditRef = useRef('')
   const messageMenuTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -379,8 +381,9 @@ export default function DmPage() {
     setHasMore(false)
     setNextCursor(null)
     let cancelled = false
+    const controller = new AbortController()
     api
-      .getDmMessages(userId, token, undefined, 50, thread)
+      .getDmMessages(userId, token, undefined, 50, thread, controller.signal)
       .then(async (d) => {
         const decrypted = await decryptList<DMMessage>(userId, d.messages) // снимаем E2E-шифрование истории
         const msgs = withDeliveryFromRead(decrypted, meId, d.peerReadAt ?? null)
@@ -399,17 +402,17 @@ export default function DmPage() {
           setWindowStart(Math.max(0, msgs.length - HISTORY_WINDOW))
         }
       })
-      .catch(() => {
-        if (!cancelled) {
-          setMessages([])
-          setHistoryError('Не удалось загрузить переписку')
-        }
+      .catch((error) => {
+        if (cancelled || (error instanceof DOMException && error.name === 'AbortError')) return
+        setMessages([])
+        setHistoryError('Не удалось загрузить переписку')
       })
       .finally(() => {
         if (!cancelled) setHistoryLoading(false)
       })
     return () => {
       cancelled = true
+      controller.abort()
       for (const timer of timers.values()) window.clearTimeout(timer)
       timers.clear()
       for (const animations of animationsById.values()) animations.forEach((animation) => animation.cancel())
@@ -424,25 +427,27 @@ export default function DmPage() {
   useEffect(() => {
     if (!userId) return
     let cancelled = false
+    const controller = new AbortController()
     api
-      .getCommonServers(userId, token)
+      .getCommonServers(userId, token, controller.signal)
       .then((d) => {
         if (!cancelled) setCommonServers(d.servers || [])
       })
-      .catch(() => {
-        if (!cancelled) setCommonServers([])
+      .catch((error) => {
+        if (!cancelled && !(error instanceof DOMException && error.name === 'AbortError')) setCommonServers([])
       })
     api
-      .getPinnedDms(userId, token, thread)
+      .getPinnedDms(userId, token, thread, controller.signal)
       .then(async (d) => {
         const msgs = await decryptList<DMMessage>(userId, d.messages || [])
         if (!cancelled) setPinnedMsgs(msgs)
       })
-      .catch(() => {
-        if (!cancelled) setPinnedMsgs([])
+      .catch((error) => {
+        if (!cancelled && !(error instanceof DOMException && error.name === 'AbortError')) setPinnedMsgs([])
       })
     return () => {
       cancelled = true
+      controller.abort()
     }
   }, [userId, thread, token])
 
@@ -512,8 +517,11 @@ export default function DmPage() {
     // разрыва, поэтому сообщения (и правки), пришедшие пока сокета не было, в live-ленту не
     // попадают. Перечитываем последнюю страницу и вливаем недостающее/изменённое по id.
     async function catchUp() {
+      catchUpAbortRef.current?.abort()
+      const controller = new AbortController()
+      catchUpAbortRef.current = controller
       try {
-        const d = await api.getDmMessages(userId, token, undefined, 50, thread)
+        const d = await api.getDmMessages(userId, token, undefined, 50, thread, controller.signal)
         const fresh = withDeliveryFromRead(await decryptList<DMMessage>(userId, d.messages), meId, d.peerReadAt ?? null)
         if (activeUserIdRef.current !== userId || activeThreadRef.current !== thread) return
         setMessages((prev) => {
@@ -559,6 +567,7 @@ export default function DmPage() {
     socket.on('dm_typing', onTyping)
     socket.on('dm_read', onRead)
     return () => {
+      catchUpAbortRef.current?.abort()
       socket.off('connect', onConnect)
       socket.off('disconnect', onDisconnect)
       socket.off('dm_message', onMsg)
@@ -588,8 +597,18 @@ export default function DmPage() {
     setHistoryError('')
     const requestedUserId = userId
     const requestedThread = thread
+    loadOlderAbortRef.current?.abort()
+    const controller = new AbortController()
+    loadOlderAbortRef.current = controller
     try {
-      const d = await api.getDmMessages(requestedUserId, token, nextCursor, 50, requestedThread)
+      const d = await api.getDmMessages(
+        requestedUserId,
+        token,
+        nextCursor,
+        50,
+        requestedThread,
+        controller.signal
+      )
       const decrypted = await decryptList<DMMessage>(requestedUserId, d.messages || [])
       if (activeUserIdRef.current !== requestedUserId || activeThreadRef.current !== requestedThread) return
       const older = withDeliveryFromRead(decrypted, meId, d.peerReadAt ?? null)
@@ -603,9 +622,14 @@ export default function DmPage() {
       }
       setHasMore(!!d.hasMore)
       setNextCursor(d.nextCursor || null)
-    } catch {
-      if (activeUserIdRef.current === requestedUserId && activeThreadRef.current === requestedThread)
+    } catch (error) {
+      if (
+        !(error instanceof DOMException && error.name === 'AbortError') &&
+        activeUserIdRef.current === requestedUserId &&
+        activeThreadRef.current === requestedThread
+      ) {
         setHistoryError('Не удалось загрузить более ранние сообщения')
+      }
     } finally {
       if (activeUserIdRef.current === requestedUserId && activeThreadRef.current === requestedThread) {
         loadingOlderRef.current = false

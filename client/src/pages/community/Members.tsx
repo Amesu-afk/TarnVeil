@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useOutletContext, useNavigate } from 'react-router-dom'
 import Avatar from '../../components/ui/Avatar'
 import ExpandableAvatar from '../../components/ui/ExpandableAvatar'
@@ -32,6 +32,75 @@ export default function Members() {
   const [punishType, setPunishType] = useState<'mute' | 'ban' | 'kick'>('mute')
   const [punishReason, setPunishReason] = useState('')
   const [punishDuration, setPunishDuration] = useState('')
+  // Полный состав сообщества приходит отдельным запросом: в /servers лежит только
+  // предпросмотр первых ста участников. Страницы складываются, поиск выполняет сервер.
+  const [members, setMembers] = useState<PersonUser[]>(community.members)
+  const [memberTotal, setMemberTotal] = useState(
+    community.memberCount ?? community.members.length
+  )
+  const [membersCursor, setMembersCursor] = useState<string | null>(null)
+  const [membersLoading, setMembersLoading] = useState(false)
+  const [membersError, setMembersError] = useState('')
+  const [roleCounts, setRoleCounts] = useState({ owner: 1, admin: 0, moderator: 0, member: 0 })
+  const membersRequestRef = useRef(0)
+
+  const loadMembers = useCallback(
+    async (cursor?: string, signal?: AbortSignal) => {
+      const requestId = ++membersRequestRef.current
+      setMembersLoading(true)
+      setMembersError('')
+      try {
+        const result = await api.listServerMembers(
+          community.id,
+          token,
+          { limit: 100, cursor, search: q.trim() || undefined },
+          signal
+        )
+        if (requestId !== membersRequestRef.current) return
+        const page = (result.members || []) as PersonUser[]
+        setMembers((prev) => {
+          if (!cursor) return page
+          const known = new Set(prev.map((member) => member.id))
+          return [...prev, ...page.filter((member) => !known.has(member.id))]
+        })
+        setMembersCursor(result.nextCursor ?? null)
+        setMemberTotal(Number(result.memberCount) || page.length)
+        if (result.roleCounts) {
+          setRoleCounts({
+            owner: Number(result.roleCounts.owner) || 0,
+            admin: Number(result.roleCounts.admin) || 0,
+            moderator: Number(result.roleCounts.moderator) || 0,
+            member: Number(result.roleCounts.member) || 0,
+          })
+        }
+      } catch (error) {
+        if (signal?.aborted) return
+        if (requestId === membersRequestRef.current) {
+          setMembersError('Не удалось загрузить участников')
+          if (!cursor) setMembers([])
+        }
+      } finally {
+        if (requestId === membersRequestRef.current) setMembersLoading(false)
+      }
+    },
+    [community.id, token, q]
+  )
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => {
+      void loadMembers(undefined, controller.signal)
+    }, q.trim() ? 250 : 0)
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [loadMembers])
+
+  const reloadAfterChange = () => {
+    data.reload()
+    void loadMembers()
+  }
 
   async function handleAddMembers() {
     if (!community || selectedFriends.length === 0) return
@@ -40,7 +109,7 @@ export default function Members() {
       await api.addServerMembers(community.id, selectedFriends, token)
       setAddMembersOpen(false)
       setSelectedFriends([])
-      data.reload()
+      reloadAfterChange()
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Ошибка')
     } finally {
@@ -52,7 +121,7 @@ export default function Members() {
     if (!confirm('Удалить участника из сообщества?')) return
     try {
       await api.removeServerMember(community.id, userId, token)
-      data.reload()
+      reloadAfterChange()
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Ошибка')
     }
@@ -79,7 +148,7 @@ export default function Members() {
         await api.kickServerMember(community.id, punishTarget.id, { reason: punishReason }, token)
       }
       setPunishTarget(null)
-      data.reload()
+      reloadAfterChange()
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Ошибка')
     } finally {
@@ -91,7 +160,7 @@ export default function Members() {
     setMenuFor(null)
     try {
       await api.unmuteServerMember(community.id, userId, token)
-      data.reload()
+      reloadAfterChange()
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Ошибка')
     }
@@ -101,7 +170,7 @@ export default function Members() {
     if (!confirm('Передать права владельца? Вы станете администратором.')) return
     try {
       await api.transferServerOwner(community.id, userId, token)
-      data.reload()
+      reloadAfterChange()
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Ошибка')
     }
@@ -121,7 +190,7 @@ export default function Members() {
   // Управлять ролями может владелец сообщества, глобальный админ сервиса
   // или участник с ролью «администратор».
   const roleRank = (r?: string) => (r === 'owner' ? 0 : r === 'admin' ? 1 : r === 'moderator' ? 2 : 3)
-  const myRole = community.members.find((m) => m.id === user.id)?.role
+  const myRole = community.myRole ?? community.members.find((m) => m.id === user.id)?.role
   const canManage = community.ownerId === user.id || !!user.isAdmin || myRole === 'admin'
   const canModerate = canManage || myRole === 'moderator'
   // Можно ли наказать конкретного участника (иерархия)
@@ -131,22 +200,21 @@ export default function Members() {
     return myRank < targetRank
   }
 
-  const query = q.trim().toLowerCase()
   const byName = (a: PersonUser, b: PersonUser) => nameOf(a).localeCompare(nameOf(b), 'ru')
-  const members = community.members
-    .filter((m) => !query || nameOf(m).toLowerCase().includes(query))
-    .sort((a, b) => roleRank(a.role) - roleRank(b.role) || byName(a, b))
+  const sortedMembers = [...members].sort(
+    (a, b) => roleRank(a.role) - roleRank(b.role) || byName(a, b)
+  )
 
-  const onlineCount = community.members.filter((m) => online.has(m.id)).length
-  const adminCount = community.members.filter((m) => m.role === 'admin').length
-  const modCount = community.members.filter((m) => m.role === 'moderator').length
-  const memberCount = community.members.filter((m) => (m.role || 'member') === 'member').length
+  const onlineCount = members.filter((m) => online.has(m.id)).length
+  const adminCount = roleCounts.admin
+  const modCount = roleCounts.moderator
+  const memberCount = roleCounts.member
 
   async function setRole(m: PersonUser, role: 'admin' | 'moderator' | 'member') {
     setMenuFor(null)
     try {
       await api.setMemberRole(community.id, m.id, role, token)
-      data.reload()
+      reloadAfterChange()
     } catch {
       /* игнор */
     }
@@ -222,12 +290,13 @@ export default function Members() {
       </div>
       <div className="cmu-meta-line" style={{ marginBottom: 'var(--sp-3)' }}>
         <span className="cmu-mrow-status">
-          {community.members.length} {plural(community.members.length, 'участник', 'участника', 'участников')} ·{' '}
+          {memberTotal} {plural(memberTotal, 'участник', 'участника', 'участников')} ·{' '}
           {onlineCount} в сети
         </span>
       </div>
+      {membersError && <div className="settings-hint" style={{ color: 'var(--danger)' }}>{membersError}</div>}
       <div className="cmu-mlist">
-        {members.map((m) => {
+        {sortedMembers.map((m) => {
           const on = online.has(m.id)
           const role = m.role || 'member'
           const showMenu = (canManage || canModerate) && m.id !== community.ownerId && m.id !== user.id
@@ -308,6 +377,18 @@ export default function Members() {
           )
         })}
       </div>
+      {membersCursor && (
+        <div style={{ display: 'flex', justifyContent: 'center', marginTop: 'var(--sp-3)' }}>
+          <button
+            type="button"
+            className="fr-btn-ghost"
+            disabled={membersLoading}
+            onClick={() => void loadMembers(membersCursor)}
+          >
+            {membersLoading ? 'Загрузка…' : 'Показать ещё'}
+          </button>
+        </div>
+      )}
 
       {profile && (
         <Modal title="Профиль" onClose={() => setProfile(null)}>
@@ -349,10 +430,10 @@ export default function Members() {
         <Modal title="Добавить участников" onClose={() => setAddMembersOpen(false)}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             <div style={{ maxHeight: 300, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {data.friends.filter(f => !community.members.some(m => m.id === f.id)).length === 0 ? (
+              {data.friends.filter(f => !members.some(m => m.id === f.id)).length === 0 ? (
                 <div className="ms-empty">Нет друзей для добавления</div>
               ) : (
-                data.friends.filter(f => !community.members.some(m => m.id === f.id)).map(f => (
+                data.friends.filter(f => !members.some(m => m.id === f.id)).map(f => (
                   <div key={f.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 12px', background: 'var(--surface-2)', borderRadius: 4 }}>
                     <input id={`community-member-${f.id}`} type="checkbox" checked={selectedFriends.includes(f.id)} onChange={(e) => {
                       if (e.target.checked) {

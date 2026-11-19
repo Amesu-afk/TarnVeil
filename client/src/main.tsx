@@ -1,3 +1,4 @@
+import { StrictMode, type ReactNode } from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App'
 import { AndroidUpdateProvider } from './components/AndroidUpdatePrompt'
@@ -32,7 +33,7 @@ installStaleBuildRecovery()
 // пересылает действия в главное окно (см. src-tauri/src/notify.rs).
 const isNotificationWindow = window.location.hash.startsWith('#/notify')
 
-ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
+const application = (
   <LanguageProvider>
     {/* Перевод сообщений читает язык интерфейса как язык по умолчанию — поэтому строго
         внутри LanguageProvider. */}
@@ -51,5 +52,12 @@ ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
         </ErrorBoundary>
       )}
     </TranslationProvider>
-  </LanguageProvider>,
+  </LanguageProvider>
 )
+
+// StrictMode только в разработке: он намеренно монтирует эффекты дважды и ловит
+// забытые cleanup. В проде лишний проход не нужен и стоил бы второго сокета и
+// повторных загрузок при каждом входе.
+const tree: ReactNode = import.meta.env.DEV ? <StrictMode>{application}</StrictMode> : application
+
+ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(tree)
