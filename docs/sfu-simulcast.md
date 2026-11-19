@@ -95,6 +95,12 @@ offer.
   с которого пришлось уйти из-за давления, не пробуется 30 с, иначе канал, где
   помещается `h`, но не `f`, переключался бы туда-обратно каждые несколько
   секунд.
+- Полоса на подписчика: Pion GCC (`SendSideBWE`) на PeerConnection. На
+  исходящие пакеты добавляется transport-wide CC extension, feedback читается
+  из RTCP; оценка делится между видео-дорожками (камера и экран) и обновляет
+  бюджет селектора не чаще раза в 500 мс. Начальная оценка 800 кбит/с, потолок
+  8 Мбит/с. Если feedback пропал на 3 с, селектор возвращается к receiver
+  reports и очередям.
 - Слой, замолчавший более чем на 2 с, исключается из выбора, но не удаляет
   источник: включённое кодирование возвращается без нового OnTrack.
 - Перезапись: `outSSRC` стабилен на sink, `sequence` инкрементируется на каждый
@@ -108,8 +114,9 @@ offer.
   sink-очереди.
 - Метрики: `tarnmedia_simulcast_switches_total`,
   `tarnmedia_remb_received_total`, `tarnmedia_simulcast_layer{layer="q|h|f"}`,
-  `tarnmedia_simulcast_waiting_keyframe` и `tarnmedia_simulcast_wait_seconds`
-  (самое долгое текущее ожидание keyframe).
+  `tarnmedia_simulcast_waiting_keyframe`, `tarnmedia_simulcast_wait_seconds`
+  (самое долгое текущее ожидание keyframe), `tarnmedia_twcc_received_total`,
+  `tarnmedia_simulcast_bwe_active` и `tarnmedia_simulcast_bwe_target_bps`.
 
 **Уточнения плана.**
 
@@ -125,8 +132,9 @@ offer.
 timestamp на смене слоя), keyframe VP8/VP9/H.264, селектор (старт, ожидание `h`,
 REMB, гистерезис, исчезновение слоя, cooldown, рост по receiver reports),
 применение RR-loss и REMB из wire-формата RTCP, метрики слоя и ожидания
-keyframe, запрет downstream-offer до `publish_answer`, публикационный handshake
-(ответ после gathering, `a=simulcast:recv`) и откат при
+keyframe, свежесть и разделение бюджета GCC, приём transport-wide feedback
+интерсептором, запрет downstream-offer до `publish_answer`, публикационный
+handshake (ответ после gathering, `a=simulcast:recv`) и откат при
 `TARNMEDIA_SIMULCAST=off`. Клиент: `vitest` на sendEncodings, `midToSource`,
 бюджеты слоёв из `authenticated`, однослойный Android-путь и порядок
 `publish_answer`/downstream-offer.
@@ -146,10 +154,19 @@ TarnMedia, два headless Chrome: alice публикует canvas 1280×720 с 
 - **реальные потери**: сборка с `-tags simulcastloss` и
   `POST /v1/test/simulcast-loss {"percent":12}` даёт `packetsLost = 23`, bob
   уходит на `h` (счётчик переключений +1); после снятия потерь он возвращается на
-  `f` через cooldown 30 с и остаётся там как минимум 20 с без новых переходов;
+  `f` через cooldown 30 с и остаётся там как минимум 20 с без новых переходов.
+  Инжектор режет пакеты **до** transport-cc extension, поэтому GCC эти потери не
+  видит: деградацию ведут receiver reports. Реакцию GCC на реальные потери надо
+  проверять на netem/двух устройствах;
 - Chrome в этом прогоне **не прислал ни одного REMB** (`tarnmedia_remb_received_total = 0`):
   рост и деградация шли по receiver reports, тишине слоя и инжектированным
   потерям. REMB-only вариант на практике не поднимает слой;
+- transport-wide CC работает: `tarnmedia_twcc_received_total` растёт,
+  `tarnmedia_simulcast_bwe_active = 2` (у обоих пиров есть медиа), оценка GCC
+  поднимается до ~4.6 Мбит/с. Селектор получает её как бюджет;
+- три пира и screen share: bob и carol одновременно получают камеру и экран
+  (1280×720 каждая дорожка), `tarnmedia_simulcast_layer{layer="f"} = 4`
+  (две видео-дорожки у двух подписчиков), оценка GCC ~6 Мбит/с;
 - `TARNMEDIA_SIMULCAST=off`: клиент видит отсутствие `publish` в
   `authenticated`, идёт старым путём, offer без simulcast, видео доходит одним
   слоем.
@@ -301,10 +318,19 @@ recvonly-offer.
 4. ✅ Выбор слоя: старт `h`, деградация по дропам/REMB, гистерезис.
 5. ✅ `tarnmedia_simulcast_switches_total`, `tarnmedia_remb_received_total`,
    `tarnmedia_simulcast_layer{layer}`, `tarnmedia_simulcast_waiting_keyframe`,
-   `tarnmedia_simulcast_wait_seconds`.
+   `tarnmedia_simulcast_wait_seconds`, `tarnmedia_twcc_received_total`,
+   `tarnmedia_simulcast_bwe_active`, `tarnmedia_simulcast_bwe_target_bps`.
 6. Частично: прогоны Chrome (simulcast, откат, 12 % потерь) пройдены; остались
-   два физических устройства в разных сетях, screen share и проверка
-   откат-флага в проде. README/SECURITY обновлены.
+   два физических устройства в разных сетях и проверка откат-флага в проде.
+   README/SECURITY обновлены.
+7. ✅ GCC/TWCC на подписчика: transport-cc extension, `SendSideBWE` на
+   PeerConnection, общий бюджет на видео-дорожки, fallback на RR.
+8. ✅ Screen share и несколько подписчиков: три пира, камера и экран у двух
+   подписчиков, независимые селекторы.
+
+Осталось: netem/два устройства для реальной реакции GCC на потери, Android
+WebView/Safari/Firefox, ICE restart и повторный publish_offer, нагрузочный тест и
+решение по единому rewriter'у для аудио/одиночного видео.
 
 ## Что не входит
 
