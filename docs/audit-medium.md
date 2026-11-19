@@ -54,6 +54,19 @@
 | 22 | `writeRateLimit.forget` | Уборка запускается раз в минуту независимо от размера карты (раньше — только после 1000 ведёр); добавлено точечное `forgetWriteLimit(userId)`. | готово |
 | 23 | Тяжёлый `/admin/users` | Пагинация `limit/offset`, поиск и фильтр «без копии ключа» на сервере; `_count` только для страницы; админ-панель грузит по 100 и умеет «Показать ещё». | готово |
 
+## Проверки
+
+- `server`: `npm run typecheck`, `npm run build`; unit-тесты `app`, `linkPreview`,
+  `linkPreviewCache`, `writeRateLimit`, `handshakeRateLimit`, `callGrants`,
+  транспортного восстановления звонков/голоса.
+- `client`: `npm run typecheck`, `npm run build`, полный `vitest run` (121 файл,
+  1177 тестов), `npm run test:electron`.
+- `tarnmedia`: `go test ./internal/sfu/...`.
+- Полный `server npm test` не прогнан: в окружении нет Docker, порт тестовой
+  PostgreSQL `5544` не слушает, а локальный кластер на `5433` требует неизвестный
+  пароль. Миграции и SQL проверены типами и unit-тестами, но интеграционный прогон
+  нужно повторить на машине с `npm --prefix server run test:db:up`.
+
 ## Осознанные компромиссы и что осталось продуктовым решением
 
 1. **Окно лички (2).** Сайдбар показывает диалоги, у которых есть сообщение среди
