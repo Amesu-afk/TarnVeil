@@ -2406,16 +2406,7 @@ export default function DmPage() {
             </div>
           </div>
           <div className="ms-dlg-actions">
-            {thread === 'main' ? (
-              // Обычный поток больше не притворяется E2EE: сервер хранит текст
-              // зашифрованным at-rest, а превью ссылок работают.
-              <span
-                className="ms-e2e server-only"
-                title="Обычный чат: сервер шифрует сообщения при хранении, превью ссылок включены. Для сквозного шифрования откройте секретный чат"
-              >
-                <Icon name="lock-open" size={16} />
-              </span>
-            ) : threadE2eStatus === 'active' ? (
+            {thread === 'secret' && threadE2eStatus === 'active' && (
               <button
                 type="button"
                 className={cx('ms-e2e', 'active', e2eVerified && 'verified')}
@@ -2428,7 +2419,7 @@ export default function DmPage() {
               >
                 <Icon name="lock" size={16} />
               </button>
-            ) : null}
+            )}
             <button
               type="button"
               className={cx('ms-icon-btn', 'ms-secret-toggle', thread === 'secret' && 'active')}
