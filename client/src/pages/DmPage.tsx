@@ -2413,7 +2413,7 @@ export default function DmPage() {
                 className="ms-e2e server-only"
                 title="Обычный чат: сервер шифрует сообщения при хранении, превью ссылок включены. Для сквозного шифрования откройте секретный чат"
               >
-                <Icon name="lock-open" size={14} />
+                <Icon name="lock-open" size={16} />
               </span>
             ) : threadE2eStatus === 'active' ? (
               <button
@@ -2426,7 +2426,7 @@ export default function DmPage() {
                 }
                 onClick={() => setVerifyOpen(true)}
               >
-                <Icon name="lock" size={14} />
+                <Icon name="lock" size={16} />
               </button>
             ) : null}
             <button
@@ -2436,7 +2436,7 @@ export default function DmPage() {
               aria-label={thread === 'secret' ? 'Вернуться в обычный чат' : 'Открыть секретный чат'}
               onClick={() => nav(thread === 'secret' ? `/messages/${userId}` : `/messages/${userId}?thread=secret`)}
             >
-              <Icon name="lock" size={20} />
+              <Icon name="lock" size={22} />
             </button>
             <button
               className={cx('ms-icon-btn', searchOpen && 'active')}
@@ -2449,11 +2449,11 @@ export default function DmPage() {
                 setSearchScanned(messages.length)
               }}
             >
-              <Icon name="search" size={18} />
+              <Icon name="search" size={20} />
             </button>
             {isFriend && (
               <button className="ms-icon-btn ms-action-call" title="Позвонить" onClick={() => voice.startCall(peer)}>
-                <Icon name="phone" size={18} />
+                <Icon name="phone" size={20} />
               </button>
             )}
             <div className="ms-more-wrap">
@@ -2462,7 +2462,7 @@ export default function DmPage() {
                 title="Ещё"
                 onClick={() => setMoreOpen((o) => !o)}
               >
-                <Icon name="dots" size={18} />
+                <Icon name="dots" size={20} />
               </button>
               {moreOpen && (
                 <>
