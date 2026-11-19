@@ -12,6 +12,11 @@ import { channelCardSelect } from '../lib/serverSelect'
 
 const ALLOWED_BANNER_FITS = new Set(['contain', 'cover', 'stretch'])
 
+// Сколько участников отдаём вместе со списком сообществ. Полный состав — отдельным
+// запросом GET /servers/:id/members: иначе один большой сервер раздувал ответ
+// /servers до мегабайтов на каждое открытие приложения.
+export const MEMBERS_PREVIEW_LIMIT = 100
+
 // Само сообщество: список, создание, настройки, передача владения, удаление.
 // Каналы и категории — в channels.ts, участники и модерация — в members.ts,
 // приглашения — в invites.ts.
@@ -45,8 +50,10 @@ export async function communityRoutes(app: FastifyInstance) {
           },
           memberships: {
             orderBy: { joinedAt: 'asc' },
+            take: MEMBERS_PREVIEW_LIMIT,
             select: { role: true, rulesAccepted: true, user: { select: userWithLastSeenSelect } }
-          }
+          },
+          _count: { select: { memberships: true } }
         }
       })
       return reply.send({
@@ -63,6 +70,9 @@ export async function communityRoutes(app: FastifyInstance) {
           isDiscoverable: s.isDiscoverable,
           categories: s.categories,
           channels: s.channels,
+          memberCount: s._count.memberships,
+          // Админ может управлять любым сервером: отдельная роль ему не нужна.
+          myRole: s.ownerId === user.userId ? 'owner' : 'admin',
           members: s.memberships.map((m) => ({ ...m.user, role: m.user.id === s.ownerId ? 'owner' : m.role, rulesAccepted: m.rulesAccepted }))
         }))
       })
@@ -72,6 +82,7 @@ export async function communityRoutes(app: FastifyInstance) {
       where: { userId: user.userId },
       orderBy: { joinedAt: 'asc' },
       select: {
+        role: true,
         server: {
           select: {
             id: true,
@@ -93,8 +104,10 @@ export async function communityRoutes(app: FastifyInstance) {
             },
             memberships: {
               orderBy: { joinedAt: 'asc' },
+              take: MEMBERS_PREVIEW_LIMIT,
               select: { role: true, rulesAccepted: true, user: { select: userWithLastSeenSelect } }
-            }
+            },
+            _count: { select: { memberships: true } }
           }
         }
       }
@@ -102,7 +115,9 @@ export async function communityRoutes(app: FastifyInstance) {
 
     return reply.send({
       servers: memberships.map((m) => {
-        const myRole = m.server.memberships.find(mm => mm.user.id === user.userId)?.role
+        // Роль берём из собственного membership-а в этом же запросе: в предпросмотре
+        // участников текущего пользователя может уже не быть (он вступил позже первых ста).
+        const myRole = m.role as 'owner' | 'admin' | 'moderator' | 'member'
         const isMod = m.server.ownerId === user.userId || myRole === 'admin' || myRole === 'moderator'
 
         return {
@@ -118,6 +133,8 @@ export async function communityRoutes(app: FastifyInstance) {
           isDiscoverable: m.server.isDiscoverable,
           categories: m.server.categories,
           channels: isMod ? m.server.channels : m.server.channels.filter(c => !c.isPrivate),
+          memberCount: m.server._count.memberships,
+          myRole: m.server.ownerId === user.userId ? 'owner' : myRole,
           members: m.server.memberships.map((mm) => ({
             ...mm.user,
             role: mm.user.id === m.server.ownerId ? 'owner' : mm.role,

@@ -5,7 +5,7 @@ import { canManageServer, canModerateServer, serverRole, canPunish, roleRank, lo
 import { emitToServer, emitToUser, ejectUserFromServer, joinUserToServer } from '../lib/realtime'
 import { deleteMediaRoom, removeUserFromMediaRooms } from '../lib/mediaAdmin'
 import { requireActiveUser } from '../lib/requireActiveUser'
-import { userCardSelect } from '../lib/userSelect'
+import { userCardSelect, userWithLastSeenSelect } from '../lib/userSelect'
 
 async function serverChannelIds(serverId: string): Promise<string[]> {
   const channels = await prisma.channel.findMany({ where: { serverId }, select: { id: true } })
@@ -22,6 +22,77 @@ async function evictMember(userId: string, username: string | undefined, serverI
 
 // Участники сообщества и модерация: роли, вступление/исключение, наказания, аудит.
 export async function memberRoutes(app: FastifyInstance) {
+  // Полный состав сообщества. /servers отдаёт только предпросмотр (первые 100)
+  // и memberCount — иначе ответ рос вместе с самым большим сервером. Курсор —
+  // id membership-а: он уникален, а порядок совпадает с предпросмотром.
+  app.get('/servers/:serverId/members', async (request, reply) => {
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
+    const { serverId } = request.params as { serverId: string }
+    const server = await prisma.server.findUnique({ where: { id: serverId }, select: { ownerId: true } })
+    if (!server) return reply.code(404).send({ error: 'Сервер не найден' })
+    const membership = await prisma.membership.findUnique({
+      where: { userId_serverId: { userId: user.userId, serverId } },
+      select: { id: true }
+    })
+    if (!membership && !isAdmin(user)) return reply.code(403).send({ error: 'Вы не участник сообщества' })
+
+    const query = request.query as { limit?: string; cursor?: string; search?: string }
+    const parsedLimit = Number(query.limit)
+    const limit = Number.isFinite(parsedLimit) ? Math.min(200, Math.max(1, Math.floor(parsedLimit))) : 100
+    const search = typeof query.search === 'string' ? query.search.trim().slice(0, 80) : ''
+    const cursor = typeof query.cursor === 'string' && query.cursor.length > 0 ? query.cursor : undefined
+    const where = {
+      serverId,
+      ...(search
+        ? {
+            user: {
+              OR: [
+                { username: { contains: search, mode: 'insensitive' as const } },
+                { displayName: { contains: search, mode: 'insensitive' as const } }
+              ]
+            }
+          }
+        : {})
+    }
+    const [rows, total, roleCounts] = await Promise.all([
+      prisma.membership.findMany({
+        where,
+        orderBy: [{ joinedAt: 'asc' }, { id: 'asc' }],
+        take: limit + 1,
+        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+        select: {
+          id: true,
+          role: true,
+          rulesAccepted: true,
+          user: { select: userWithLastSeenSelect }
+        }
+      }),
+      prisma.membership.count({ where }),
+      prisma.membership.groupBy({ by: ['role'], where: { serverId }, _count: { _all: true } })
+    ])
+    const hasMore = rows.length > limit
+    const page = hasMore ? rows.slice(0, limit) : rows
+    const counts = { owner: 1, admin: 0, moderator: 0, member: 0 }
+    for (const row of roleCounts) {
+      const role = row.role === 'admin' || row.role === 'moderator' ? row.role : 'member'
+      counts[role] += row._count._all
+    }
+    // Владелец хранится не в role, а в Server.ownerId: в roleCounts он посчитан
+    // как member, поэтому вычитаем его из member и показываем отдельной строкой.
+    if (counts.member > 0) counts.member -= 1
+    return reply.send({
+      members: page.map((row) => ({
+        ...row.user,
+        role: row.user.id === server.ownerId ? 'owner' : row.role,
+        rulesAccepted: row.rulesAccepted
+      })),
+      nextCursor: hasMore ? page[page.length - 1]?.id ?? null : null,
+      memberCount: total,
+      roleCounts: counts
+    })
+  })
+
   // Назначить роль участнику. Иерархия: владелец всё, админ — только мод/участник.
   app.post('/servers/:serverId/members/:userId/role', async (request, reply) => {
     const user = await requireActiveUser(request, reply)

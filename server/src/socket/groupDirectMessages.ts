@@ -1,5 +1,6 @@
 import { prisma } from '../lib/prisma'
 import { blocksWithinGroup } from '../lib/blocks'
+import { groupDmMemberIds } from '../lib/groupDmMembers'
 import { encryptDM } from '../lib/dmCrypto'
 import { sanitizeAttachment, type Attachment } from '../lib/attachment'
 import { groupDmMessageInclude, groupDmMessageOutput } from '../lib/groupDmMessage'
@@ -285,16 +286,16 @@ export function registerGroupDmHandlers({ io, user, displayName, on }: SocketCon
   on('group_dm_typing', async (payload?: { groupId?: string }) => {
     const groupId = typeof payload?.groupId === 'string' ? payload.groupId.trim() : ''
     if (!groupId) return
-    const group = await prisma.groupDm.findUnique({
-      where: { id: groupId },
-      select: { members: { select: { userId: true } } }
-    })
-    if (!group || !group.members.some((member) => member.userId === user.userId)) return
-    const hidden = await blocksWithinGroup(group.members.map((member) => member.userId))
-    for (const member of group.members) {
-      if (member.userId === user.userId) continue
-      if (hidden.get(member.userId)?.has(user.userId)) continue
-      io.to(`user:${member.userId}`).emit('group_dm_typing', {
+    // Индикатор печати приходит чаще любого другого события группы. Членство берём
+    // из короткого кеша (обычно без запроса), блокировки — по-прежнему живым запросом,
+    // чтобы блокировка начинала действовать сразу, а не через TTL.
+    const memberIds = await groupDmMemberIds(groupId)
+    if (!memberIds.includes(user.userId)) return
+    const hidden = await blocksWithinGroup(memberIds)
+    for (const memberId of memberIds) {
+      if (memberId === user.userId) continue
+      if (hidden.get(memberId)?.has(user.userId)) continue
+      io.to(`user:${memberId}`).emit('group_dm_typing', {
         groupId,
         userId: user.userId,
         name: displayName

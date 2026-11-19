@@ -1,4 +1,5 @@
 import type { Server, Socket } from 'socket.io'
+import { Prisma } from '@prisma/client'
 import { prisma } from '../lib/prisma'
 import { isAdmin } from '../lib/auth'
 import { hasMediaPresence, revokeMediaPresence } from '../lib/mediaPresence'
@@ -34,6 +35,27 @@ export function clamp01(n: unknown): number {
 // Состояние голосовых каналов: { channelId: [{socketId, userId, username, displayName}] }
 // Приватная рассылка: пользователь видит участников голосовых каналов только тех серверов,
 // членом которых он является (или если он админ).
+function voiceStateForSocket(
+  sUser: { userId: string; isGlobalAdmin: boolean },
+  channelToServerMap: Map<string, string>,
+  serverMembers: Map<string, Set<string>>
+) {
+  const isUserAdmin = isAdmin(sUser)
+  const obj: Record<string, { socketId: string; userId: string; username: string; displayName: string }[]> = {}
+  for (const [channelId, members] of voiceRooms) {
+    const serverId = channelToServerMap.get(channelId)
+    const allowed = isUserAdmin || (serverId ? serverMembers.get(serverId)?.has(sUser.userId) === true : false)
+    if (!allowed) continue
+    obj[channelId] = Array.from(members.entries()).map(([socketId, v]) => ({
+      socketId,
+      userId: v.userId,
+      username: v.username,
+      displayName: v.displayName
+    }))
+  }
+  return obj
+}
+
 export async function sendVoiceStateToSocket(socket: Socket) {
   const sUser = socket.data.user
   if (!sUser) return
@@ -45,35 +67,62 @@ export async function sendVoiceStateToSocket(socket: Socket) {
     })
     const channelToServerMap = new Map(channels.map(c => [c.id, c.serverId]))
 
-    const memberships = await prisma.membership.findMany({
+    // На подключении список сообществ уже пришёл вместе с авторизацией сокета.
+    // Для остальных вызовов (редких) читаем его отдельно.
+    const knownServerIds = socket.data.serverIds as string[] | undefined
+    const serverIds = knownServerIds ?? (await prisma.membership.findMany({
       where: { userId: sUser.userId },
       select: { serverId: true }
-    })
-    const myServerIds = new Set(memberships.map(m => m.serverId))
-    const isUserAdmin = isAdmin(sUser)
-
-    const obj: Record<string, { socketId: string; userId: string; username: string; displayName: string }[]> = {}
-    for (const [channelId, members] of voiceRooms) {
-      const serverId = channelToServerMap.get(channelId)
-      if (isUserAdmin || (serverId && myServerIds.has(serverId))) {
-        obj[channelId] = Array.from(members.entries()).map(([socketId, v]) => ({
-          socketId,
-          userId: v.userId,
-          username: v.username,
-          displayName: v.displayName
-        }))
-      }
+    })).map((m) => m.serverId)
+    const serverMembers = new Map<string, Set<string>>()
+    for (const serverId of serverIds) {
+      const set = serverMembers.get(serverId) ?? new Set<string>()
+      set.add(sUser.userId)
+      serverMembers.set(serverId, set)
     }
-    socket.emit('voice_state', obj)
+    socket.emit('voice_state', voiceStateForSocket(sUser, channelToServerMap, serverMembers))
   } catch (e) {
     console.error('Error in sendVoiceStateToSocket:', e)
   }
 }
 
-export function broadcastVoiceState(io: Server) {
-  for (const s of io.sockets.sockets.values()) {
-    sendVoiceStateToSocket(s).catch(() => {})
+// Один снимок членства на весь broadcast. Раньше каждый сокет делал два запроса
+// (каналы + свои сообщества), и событие вроде «кто-то вошёл в голосовой канал»
+// превращалось в 2×N запросов к БД. Теперь канал→сервер и сервер→участники
+// читаются одним запросом, а каждый сокет лишь фильтрует готовую карту в памяти.
+async function loadVoiceStateSnapshot(activeChannelIds: string[]) {
+  const rows = await prisma.$queryRaw<{ channelId: string; serverId: string; userId: string | null }[]>(Prisma.sql`
+    SELECT c.id AS "channelId", c."serverId", m."userId"
+      FROM "Channel" c
+      LEFT JOIN "Membership" m ON m."serverId" = c."serverId"
+     WHERE c.id IN (${Prisma.join(activeChannelIds)})
+  `)
+  const channelToServerMap = new Map<string, string>()
+  const serverMembers = new Map<string, Set<string>>()
+  for (const row of rows) {
+    channelToServerMap.set(row.channelId, row.serverId)
+    if (!row.userId) continue
+    const set = serverMembers.get(row.serverId) ?? new Set<string>()
+    set.add(row.userId)
+    serverMembers.set(row.serverId, set)
   }
+  return { channelToServerMap, serverMembers }
+}
+
+export function broadcastVoiceState(io: Server) {
+  const activeChannelIds = Array.from(voiceRooms.keys())
+  if (activeChannelIds.length === 0) {
+    for (const s of io.sockets.sockets.values()) s.emit('voice_state', {})
+    return
+  }
+  void loadVoiceStateSnapshot(activeChannelIds)
+    .then(({ channelToServerMap, serverMembers }) => {
+      for (const s of io.sockets.sockets.values()) {
+        if (!s.data.user) continue
+        s.emit('voice_state', voiceStateForSocket(s.data.user, channelToServerMap, serverMembers))
+      }
+    })
+    .catch((e) => console.error('Error in broadcastVoiceState:', e))
 }
 
 // Убрать сокет из всех голосовых комнат + уведомить оставшихся (voice_peer_left)

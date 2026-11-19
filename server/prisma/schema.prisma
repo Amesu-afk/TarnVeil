@@ -380,6 +380,10 @@ model DirectMessage {
   // История идёт по паре собеседников ВНУТРИ потока; thread в хвосте индекса
   // оставляет рабочими и старые запросы без потока (префикс совпадает).
   @@index([senderId, recipientId, thread, createdAt])
+  // Сайдбар лички читает последние сообщения отдельно по отправителю и получателю;
+  // составной [senderId, recipientId, createdAt] для ветки «я отправил» не может
+  // отдать порядок по createdAt без сортировки — recipientId стоит в середине.
+  @@index([senderId, createdAt])
   // Ветка recipientId в OR-запросах (сайдбар, /unread): без этого индекса SQLite
   // не может применить OR-оптимизацию и сканирует таблицу целиком.
   @@index([recipientId, createdAt])

@@ -78,14 +78,25 @@ export function retirementData(current: KeyState) {
 // Есть ли что терять. Групповая личка и сообщества не E2EE — они от пары не зависят,
 // поэтому смотрим только на личные сообщения.
 export async function hasEncryptedHistory(userId: string): Promise<boolean> {
-  const found = await prisma.directMessage.findFirst({
-    where: {
-      content: { startsWith: 'e2e:' },
-      OR: [{ senderId: userId }, { recipientId: userId }]
-    },
-    select: { id: true }
-  })
-  return !!found
+  // Проверка нужна перед необратимым сбросом ключа, поэтому она не имеет права
+  // читать всю таблицу DirectMessage: `content LIKE 'e2e:%'` вместе с OR по
+  // двум сторонам раньше уходил в seq scan. Частичные индексы
+  // (senderId/recipientId) WHERE content LIKE 'e2e:%' (см. миграцию
+  // 20261119121000_encrypted_history_index) позволяют каждой ветке ответить
+  // первой же строкой, а UNION ALL обрывается на первом попадании.
+  const found = await prisma.$queryRaw<{ one: number }[]>`
+    SELECT 1 AS one FROM (
+      (SELECT 1 FROM "DirectMessage"
+        WHERE "senderId" = ${userId} AND "content" LIKE 'e2e:%'
+        LIMIT 1)
+      UNION ALL
+      (SELECT 1 FROM "DirectMessage"
+        WHERE "recipientId" = ${userId} AND "content" LIKE 'e2e:%'
+        LIMIT 1)
+    ) AS encrypted
+    LIMIT 1
+  `
+  return found.length > 0
 }
 
 export interface RotationRefusal {

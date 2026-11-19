@@ -29,18 +29,34 @@ export async function dmRoutes(app: FastifyInstance) {
     // функция), а не из «последних 200 сообщений всей лички» — иначе флуд в одном
     // чате выталкивал остальные диалоги из списка. LIMIT 100 — защита размера ответа
     // (диалогов свежее сотого в сайдбаре всё равно никто не листает).
+    //
+    // Окно ограничено последними сообщениями с каждой стороны: оконная функция сама
+    // по себе читала ВСЮ переписку пользователя, и один активный чат на миллион
+    // сообщений растягивал открытие сайдбара на секунды. 5000 последних — это больше,
+    // чем нужно для 100 диалогов, и обе половины идут по индексам (senderId/recipientId,
+    // createdAt), без seq scan по всей таблице.
     // Идентификаторы в кавычках и алиас derived-таблицы — обязательны для PostgreSQL
-    // (незакавыченные имена он приводит к нижнему регистру); SQLite такой синтаксис тоже понимает.
+    // (незакавыченные имена он приводит к нижнему регистру).
     const lastIds = await prisma.$queryRaw<{ id: string }[]>`
       SELECT id FROM (
         SELECT id, "createdAt",
                ROW_NUMBER() OVER (
-                 PARTITION BY CASE WHEN "senderId" = ${user.userId} THEN "recipientId" ELSE "senderId" END,
-                              "thread"
+                 PARTITION BY peer, "thread"
                  ORDER BY "createdAt" DESC, id DESC
                ) AS rn
-        FROM "DirectMessage"
-        WHERE "senderId" = ${user.userId} OR "recipientId" = ${user.userId}
+        FROM (
+          (SELECT id, "createdAt", "thread", "recipientId" AS peer
+             FROM "DirectMessage"
+            WHERE "senderId" = ${user.userId}
+            ORDER BY "createdAt" DESC, id DESC
+            LIMIT 5000)
+          UNION ALL
+          (SELECT id, "createdAt", "thread", "senderId" AS peer
+             FROM "DirectMessage"
+            WHERE "recipientId" = ${user.userId}
+            ORDER BY "createdAt" DESC, id DESC
+            LIMIT 5000)
+        ) AS recent
       ) AS t
       WHERE rn = 1
       ORDER BY "createdAt" DESC

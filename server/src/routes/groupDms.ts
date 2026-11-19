@@ -7,6 +7,7 @@ import { acceptUploadUrl } from '../lib/attachment'
 import { groupDmMessageInclude, groupDmMessageOutput } from '../lib/groupDmMessage'
 import { userCardSelect } from '../lib/userSelect'
 import { anyBlockBetween, blockedIdsFor } from '../lib/blocks'
+import { invalidateGroupDmMembers } from '../lib/groupDmMembers'
 
 class GroupMembershipError extends Error {
   constructor(readonly status: number, message: string) { super(message) }
@@ -206,6 +207,7 @@ export async function groupDmRoutes(app: FastifyInstance) {
         prisma.groupDmMember.delete({ where: { groupId_userId: { groupId, userId: user.userId } } })
       ])
     }
+    invalidateGroupDmMembers(groupId)
     for (const member of group.members) emitToUser(member.userId, 'group_dm_update', { groupId })
     return reply.send({ ok: true })
   })
@@ -292,6 +294,7 @@ export async function groupDmRoutes(app: FastifyInstance) {
       throw error
     }
     const { updatedGroup, changed } = result
+    if (changed) invalidateGroupDmMembers(groupId)
     const realtimeGroup = {
       id: updatedGroup.id,
       name: updatedGroup.name,
@@ -325,6 +328,7 @@ export async function groupDmRoutes(app: FastifyInstance) {
     const member = group.members.find(m => m.userId === userId)
     if (member) {
       await prisma.groupDmMember.delete({ where: { groupId_userId: { groupId, userId } } })
+      invalidateGroupDmMembers(groupId)
       for (const m of group.members) emitToUser(m.userId, 'group_dm_update', { groupId })
     }
     return reply.send({ ok: true })
@@ -343,6 +347,7 @@ export async function groupDmRoutes(app: FastifyInstance) {
     if (group.ownerId !== user.userId) return reply.code(403).send({ error: 'Только владелец может удалить группу' })
     
     await prisma.groupDm.delete({ where: { id: groupId } })
+    invalidateGroupDmMembers(groupId)
     for (const m of group.members) emitToUser(m.userId, 'group_dm_update', { groupId })
     return reply.send({ ok: true })
   })
