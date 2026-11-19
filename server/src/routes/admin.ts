@@ -223,28 +223,61 @@ export async function adminRoutes(app: FastifyInstance) {
     if (!user) return
     if (!isAdmin(user)) return reply.code(403).send({ error: 'Только для администратора' })
 
-    const users = await prisma.user.findMany({
-      orderBy: { createdAt: 'asc' },
-      select: {
-        id: true,
-        username: true,
-        displayName: true,
-        avatarUrl: true,
-        isGuest: true,
-        isGlobalAdmin: true,
-        mustChangePassword: true,
-        createdAt: true,
-        lastSeenAt: true,
-        bannedAt: true,
-        bannedUntil: true,
-        bannedReason: true,
-        // Только признаки, не ключевой материал: администратору надо ЗАРАНЕЕ видеть,
-        // чем кончится сброс пароля, а не узнавать об отсутствии копии постфактум.
-        escrowEncPrivKey: true,
-        recoveryEncPrivKey: true,
-        _count: { select: { messages: true, ownedServers: true, memberships: true } }
-      }
-    })
+    const query = request.query as { limit?: string; offset?: string; search?: string; keyless?: string }
+    const parsedLimit = Number(query.limit)
+    const limit = Number.isFinite(parsedLimit) ? Math.min(200, Math.max(1, Math.floor(parsedLimit))) : 100
+    const parsedOffset = Number(query.offset)
+    const offset = Number.isFinite(parsedOffset) && parsedOffset > 0 ? Math.floor(parsedOffset) : 0
+    const search = typeof query.search === 'string' ? query.search.trim().slice(0, 80) : ''
+    const keyless = query.keyless === '1' || query.keyless === 'true'
+    const where = {
+      ...(search
+        ? {
+            OR: [
+              { username: { contains: search, mode: 'insensitive' as const } },
+              { displayName: { contains: search, mode: 'insensitive' as const } }
+            ]
+          }
+        : {}),
+      ...(keyless
+        ? { isGlobalAdmin: false, escrowEncPrivKey: null, recoveryEncPrivKey: null }
+        : {})
+    }
+    const now = new Date()
+    const [users, total, keylessCount, bannedCount] = await Promise.all([
+      prisma.user.findMany({
+        where,
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        skip: offset,
+        take: limit,
+        select: {
+          id: true,
+          username: true,
+          displayName: true,
+          avatarUrl: true,
+          isGuest: true,
+          isGlobalAdmin: true,
+          mustChangePassword: true,
+          createdAt: true,
+          lastSeenAt: true,
+          bannedAt: true,
+          bannedUntil: true,
+          bannedReason: true,
+          // Только признаки, не ключевой материал: администратору надо ЗАРАНЕЕ видеть,
+          // чем кончится сброс пароля, а не узнавать об отсутствии копии постфактум.
+          escrowEncPrivKey: true,
+          recoveryEncPrivKey: true,
+          _count: { select: { messages: true, ownedServers: true, memberships: true } }
+        }
+      }),
+      prisma.user.count({ where }),
+      prisma.user.count({
+        where: { isGlobalAdmin: false, escrowEncPrivKey: null, recoveryEncPrivKey: null }
+      }),
+      prisma.user.count({
+        where: { bannedAt: { not: null }, OR: [{ bannedUntil: null }, { bannedUntil: { gt: now } }] }
+      })
+    ])
     // Флаг админа считается на сервере по БД — клиенту, чтобы прятать опасные действия.
     return reply.send({
       users: users.map(({ isGlobalAdmin, escrowEncPrivKey, recoveryEncPrivKey, ...publicUser }) => ({
@@ -252,7 +285,11 @@ export async function adminRoutes(app: FastifyInstance) {
         isAdmin: isAdmin({ isGlobalAdmin }),
         hasEscrowBackup: !!escrowEncPrivKey,
         hasRecoveryCode: !!recoveryEncPrivKey
-      }))
+      })),
+      total,
+      nextOffset: offset + users.length < total ? offset + users.length : null,
+      keylessCount,
+      bannedCount
     })
   })
 

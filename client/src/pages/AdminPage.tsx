@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useAppCtx } from '../app/AppContext'
 import { useLastSeenLabel } from '../app/AppData'
@@ -328,6 +328,11 @@ export default function AdminPage() {
   // История для мини-графиков: сюда складывается каждый пришедший замер.
   const [sysHist, setSysHist] = useState<SysHistory>({ cpu: [], mem: [], online: [], rss: [] })
   const [users, setUsers] = useState<AdminUser[] | null>(null)
+  const [usersTotal, setUsersTotal] = useState(0)
+  const [usersNextOffset, setUsersNextOffset] = useState<number | null>(null)
+  const [usersLoading, setUsersLoading] = useState(false)
+  const [keylessCount, setKeylessCount] = useState(0)
+  const [bannedCount, setBannedCount] = useState(0)
   const [reports, setReports] = useState<ReportItem[] | null>(null)
   const [audit, setAudit] = useState<AuditItem[] | null>(null)
   // Список сообществ и id того, у которого прямо сейчас переключают отметку «официальное»
@@ -394,19 +399,56 @@ export default function AdminPage() {
   // для архивных пар.
   const [presetCode, setPresetCode] = useState('')
 
+  const loadUsers = useCallback(
+    async (offset = 0, signal?: AbortSignal) => {
+      setUsersLoading(true)
+      try {
+        const result = await api.adminListUsers(
+          token,
+          { limit: 100, offset, search: q.trim() || undefined, keyless: onlyKeyless },
+          signal
+        )
+        const page = result.users as AdminUser[]
+        setUsers((prev) =>
+          offset === 0 ? page : [...(prev ?? []), ...page.filter((u) => !(prev ?? []).some((p) => p.id === u.id))]
+        )
+        setUsersTotal(Number(result.total) || page.length)
+        setUsersNextOffset(result.nextOffset ?? null)
+        setKeylessCount(Number(result.keylessCount) || 0)
+        setBannedCount(Number(result.bannedCount) || 0)
+      } catch (error) {
+        if (signal?.aborted) return
+        setErr(error instanceof Error ? error.message : 'Не удалось загрузить пользователей')
+      } finally {
+        if (!signal?.aborted) setUsersLoading(false)
+      }
+    },
+    [token, q, onlyKeyless]
+  )
+
+  useEffect(() => {
+    if (!user.isAdmin) return
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => {
+      void loadUsers(0, controller.signal)
+    }, q.trim() ? 250 : 0)
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [user.isAdmin, loadUsers, q])
+
   useEffect(() => {
     if (!user.isAdmin) return
     void (async () => {
       try {
-        const [u, r, a, s, an, srv] = await Promise.all([
-          api.adminListUsers(token),
+        const [r, a, s, an, srv] = await Promise.all([
           api.adminListReports(token),
           api.adminAuditLog(token),
           api.adminStats(token),
           api.listAnnouncements(token),
           api.adminListServers(token)
         ])
-        setUsers(u.users)
         setReports(r.reports)
         setAudit(a.actions)
         setStats(s)
@@ -825,16 +867,12 @@ export default function AdminPage() {
     }
   }
 
-  const ql = q.trim().toLowerCase()
   // Аккаунты без единой копии ключа. Пока такой человек не зашёл в приложение хотя бы
   // раз, первый же забытый им пароль стоит ему всей личной переписки — и сделать с этим
   // задним числом будет нельзя ничего. Их надо видеть списком и звать зайти.
-  const keyless = (users ?? []).filter((u) => !u.isAdmin && !u.hasEscrowBackup && !u.hasRecoveryCode)
-  const shownUsers = (users ?? []).filter((u) => {
-    if (onlyKeyless && !(!u.isAdmin && !u.hasEscrowBackup && !u.hasRecoveryCode)) return false
-    return !ql || u.username.toLowerCase().includes(ql) || (u.displayName ?? '').toLowerCase().includes(ql)
-  })
-  const bannedCount = (users ?? []).filter(banActive).length
+  // Поиск и фильтр «без копии ключа» выполняет сервер: список пользователей
+  // пагинирован, и фильтровать только загруженную страницу было бы неверно.
+  const shownUsers = users ?? []
   const openReports = reports?.length ?? 0
 
   return (
@@ -849,7 +887,7 @@ export default function AdminPage() {
           </div>
           <div className="adm-stats">
             <span className="adm-stat">
-              <b>{users?.length ?? '—'}</b> польз.
+              <b>{users === null ? '—' : usersTotal}</b> польз.
             </span>
             <span className="adm-stat danger">
               <b>{bannedCount}</b> в бане
@@ -1138,14 +1176,14 @@ export default function AdminPage() {
                 <Icon name="search" size={18} />
                 <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Поиск по имени или логину" />
               </div>
-              {keyless.length > 0 && (
+              {keylessCount > 0 && (
                 <button
                   type="button"
                   className={cx('ghost-btn small', onlyKeyless && 'active')}
                   onClick={() => setOnlyKeyless((v) => !v)}
                   title="Ни копии ключа у администратора, ни своего кода: забудут пароль — переписка пропадёт безвозвратно. Попросите их зайти в приложение."
                 >
-                  Без копии ключа: {keyless.length}
+                  Без копии ключа: {keylessCount}
                 </button>
               )}
             </div>
@@ -1217,6 +1255,18 @@ export default function AdminPage() {
                     </div>
                   )
                 })}
+              </div>
+            )}
+            {usersNextOffset !== null && (
+              <div style={{ display: 'flex', justifyContent: 'center', marginTop: 'var(--sp-3)' }}>
+                <button
+                  type="button"
+                  className="ghost-btn small"
+                  disabled={usersLoading}
+                  onClick={() => void loadUsers(usersNextOffset)}
+                >
+                  {usersLoading ? 'Загрузка…' : 'Показать ещё'}
+                </button>
               </div>
             )}
           </>

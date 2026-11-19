@@ -43,7 +43,10 @@ export interface Server {
   rules?: string | null
   channels: Channel[]
   categories?: Category[]
+  // Первые MEMBERS_PREVIEW_LIMIT участников. Полный состав — /servers/:id/members.
   members: Membership[]
+  memberCount?: number
+  myRole?: 'owner' | 'admin' | 'moderator' | 'member'
 }
 
 // Находка глобального поиска: человек, которого нет в друзьях (карточка профиля
@@ -234,6 +237,9 @@ async function request(path: string, options: RequestInit = {}, token: string | 
   try {
     res = await fetchWithBaseFallback(path, (signal) => ({ ...options, headers, signal }), options.signal)
   } catch (err) {
+    // Отмена вызывающим — не таймаут сервера: вызывающий ждёт именно AbortError,
+    // чтобы не показывать ошибку и не применять устаревший ответ.
+    if (options.signal?.aborted) throw new DOMException('Request cancelled', 'AbortError')
     if (err instanceof DOMException && err.name === 'AbortError') {
       throw new ApiError('Сервер слишком долго не отвечает', 0)
     }
@@ -390,7 +396,7 @@ export const api = {
     return data as { url: string; name: string; type: string; size: number }
   },
 
-  getServers: (token: string) => request('/servers', {}, token),
+  getServers: (token: string, signal?: AbortSignal) => request('/servers', { signal }, token),
 
   searchContent: (q: string, token: string) => request(`/search?q=${encodeURIComponent(q)}`, {}, token),
 
@@ -451,6 +457,18 @@ export const api = {
     request(`/servers/${serverId}`, { method: 'PATCH', body: JSON.stringify(data) }, token),
   transferServerOwner: (serverId: string, newOwnerId: string, token: string) =>
     request(`/servers/${serverId}/transfer-owner`, { method: 'POST', body: JSON.stringify({ newOwnerId }) }, token),
+  listServerMembers: (
+    serverId: string,
+    token: string,
+    params: { limit?: number; cursor?: string; search?: string } = {},
+    signal?: AbortSignal,
+  ) => {
+    const query = new URLSearchParams()
+    if (params.limit) query.set('limit', String(params.limit))
+    if (params.cursor) query.set('cursor', params.cursor)
+    if (params.search) query.set('search', params.search)
+    return request(`/servers/${serverId}/members${query.size ? `?${query}` : ''}`, { signal }, token)
+  },
   addServerMembers: (serverId: string, memberIds: string[], token: string) =>
     request(`/servers/${serverId}/members`, { method: 'POST', body: JSON.stringify({ memberIds }) }, token),
   removeServerMember: (serverId: string, userId: string, token: string) =>
@@ -485,7 +503,18 @@ export const api = {
     }>,
 
   // --- Администрирование (доступно только админу) ---
-  adminListUsers: (token: string) => request('/admin/users', {}, token),
+  adminListUsers: (
+    token: string,
+    params: { limit?: number; offset?: number; search?: string; keyless?: boolean } = {},
+    signal?: AbortSignal,
+  ) => {
+    const query = new URLSearchParams()
+    if (params.limit) query.set('limit', String(params.limit))
+    if (params.offset) query.set('offset', String(params.offset))
+    if (params.search) query.set('search', params.search)
+    if (params.keyless) query.set('keyless', '1')
+    return request(`/admin/users${query.size ? `?${query}` : ''}`, { signal }, token)
+  },
 
   adminDeleteUser: (userId: string, token: string) =>
     request(`/admin/users/${userId}`, { method: 'DELETE' }, token),
@@ -584,7 +613,7 @@ export const api = {
     request('/version', {}, token) as Promise<{ version: string; commit: string | null; startedAt: string }>,
 
   // --- Объявления «что нового» ---
-  listAnnouncements: (token: string) => request('/announcements', {}, token),
+  listAnnouncements: (token: string, signal?: AbortSignal) => request('/announcements', { signal }, token),
   markAnnouncementsSeen: (token: string) => request('/announcements/seen', { method: 'POST', body: JSON.stringify({}) }, token),
   adminCreateAnnouncement: (title: string, body: string, token: string) =>
     request('/admin/announcements', { method: 'POST', body: JSON.stringify({ title, body }) }, token),
@@ -592,12 +621,12 @@ export const api = {
     request(`/admin/announcements/${id}`, { method: 'DELETE' }, token),
 
   // --- Оповещения безопасности (вход в аккаунт) ---
-  listSecurityAlerts: (token: string) => request('/security-alerts', {}, token),
+  listSecurityAlerts: (token: string, signal?: AbortSignal) => request('/security-alerts', { signal }, token),
   markSecurityAlertsSeen: (token: string) =>
     request('/security-alerts/seen', { method: 'POST', body: JSON.stringify({}) }, token),
 
   // --- Избранное (друзья/сообщества) ---
-  getFavorites: (token: string) => request('/favorites', {}, token),
+  getFavorites: (token: string, signal?: AbortSignal) => request('/favorites', { signal }, token),
   addFavorite: (targetId: string, token: string) =>
     request(`/favorites/${targetId}`, { method: 'POST', body: JSON.stringify({}) }, token),
   removeFavorite: (targetId: string, token: string) =>
@@ -656,7 +685,7 @@ export const api = {
   keysOf: (userId: string, token: string) => request(`/keys/${userId}`, {}, token),
 
   // --- Блокировки ---
-  listBlocks: (token: string) => request('/blocks', {}, token),
+  listBlocks: (token: string, signal?: AbortSignal) => request('/blocks', { signal }, token),
   blockUser: (userId: string, token: string) =>
     request(`/blocks/${userId}`, { method: 'POST', body: JSON.stringify({}) }, token),
   unblockUser: (userId: string, token: string) =>
@@ -667,8 +696,8 @@ export const api = {
     request('/reports', { method: 'POST', body: JSON.stringify({ targetType, targetId, reason }) }, token),
 
   // --- Друзья ---
-  listFriends: (token: string) => request('/friends', {}, token),
-  listFriendRequests: (token: string) => request('/friends/requests', {}, token),
+  listFriends: (token: string, signal?: AbortSignal) => request('/friends', { signal }, token),
+  listFriendRequests: (token: string, signal?: AbortSignal) => request('/friends/requests', { signal }, token),
   sendFriendRequest: (username: string, token: string) =>
     request('/friends/requests', { method: 'POST', body: JSON.stringify({ username }) }, token),
   acceptFriendRequest: (id: string, token: string) =>
@@ -679,33 +708,47 @@ export const api = {
     request(`/friends/${userId}`, { method: 'DELETE' }, token),
 
   // Персональные ники для друзей (видны только мне)
-  getNicknames: (token: string) => request('/friends/nicknames', {}, token),
+  getNicknames: (token: string, signal?: AbortSignal) => request('/friends/nicknames', { signal }, token),
   setNickname: (userId: string, nickname: string, token: string) =>
     request('/friends/nickname', { method: 'POST', body: JSON.stringify({ userId, nickname }) }, token),
 
   // --- Личные сообщения ---
-  listConversations: (token: string) => request('/dm', {}, token),
+  listConversations: (token: string, signal?: AbortSignal) => request('/dm', { signal }, token),
   deleteDmConversation: (userId: string, token: string, thread?: 'main' | 'secret') =>
     request(`/dm/${userId}${thread ? `?thread=${thread}` : ''}`, { method: 'DELETE' }, token),
-  getDmMessages: (userId: string, token: string, before?: string, limit = 50, thread: 'main' | 'secret' = 'main') => {
+  getDmMessages: (
+    userId: string,
+    token: string,
+    before?: string,
+    limit = 50,
+    thread: 'main' | 'secret' = 'main',
+    signal?: AbortSignal,
+  ) => {
     const params = new URLSearchParams({ limit: String(limit), thread })
     if (before) params.set('before', before)
-    return request(`/dm/${userId}/messages?${params}`, {}, token)
+    return request(`/dm/${userId}/messages?${params}`, { signal }, token)
   },
-  getCommonServers: (userId: string, token: string) => request(`/dm/${userId}/common-servers`, {}, token),
-  getPinnedDms: (userId: string, token: string, thread: 'main' | 'secret' = 'main') =>
-    request(`/dm/${userId}/pinned?thread=${thread}`, {}, token),
+  getCommonServers: (userId: string, token: string, signal?: AbortSignal) =>
+    request(`/dm/${userId}/common-servers`, { signal }, token),
+  getPinnedDms: (userId: string, token: string, thread: 'main' | 'secret' = 'main', signal?: AbortSignal) =>
+    request(`/dm/${userId}/pinned?thread=${thread}`, { signal }, token),
   togglePinDm: (messageId: string, token: string) =>
     request(`/dm/messages/${messageId}/pin`, { method: 'POST', body: JSON.stringify({}) }, token),
 
   // --- Малые групповые диалоги ---
-  listGroupDms: (token: string) => request('/group-dms', {}, token),
+  listGroupDms: (token: string, signal?: AbortSignal) => request('/group-dms', { signal }, token),
   createGroupDm: (name: string, memberIds: string[], token: string) =>
     request('/group-dms', { method: 'POST', body: JSON.stringify({ name, memberIds }) }, token),
-  getGroupDmMessages: (groupId: string, token: string, before?: string, limit = 50) => {
+  getGroupDmMessages: (
+    groupId: string,
+    token: string,
+    before?: string,
+    limit = 50,
+    signal?: AbortSignal,
+  ) => {
     const params = new URLSearchParams({ limit: String(limit) })
     if (before) params.set('before', before)
-    return request(`/group-dms/${groupId}/messages?${params}`, {}, token)
+    return request(`/group-dms/${groupId}/messages?${params}`, { signal }, token)
   },
   markGroupDmRead: (groupId: string, token: string) =>
     request(`/group-dms/${groupId}/read`, { method: 'POST', body: JSON.stringify({}) }, token),
@@ -736,7 +779,8 @@ export const api = {
     request('/push/web/unsubscribe', { method: 'POST', body: JSON.stringify({ endpoint }) }, authToken),
 
   // --- Форум (обсуждения / посты / реакции) ---
-  listDiscussions: (serverId: string, token: string) => request(`/servers/${serverId}/discussions`, {}, token),
+  listDiscussions: (serverId: string, token: string, signal?: AbortSignal) =>
+    request(`/servers/${serverId}/discussions`, { signal }, token),
   createDiscussion: (
     serverId: string,
     data: { title: string; content?: string; tags?: string[] },
@@ -777,7 +821,7 @@ export const api = {
   invitePreview: (code: string, token: string) => request(`/invites/${encodeURIComponent(code)}`, {}, token),
 
   // --- Непрочитанное ---
-  getUnread: (token: string) => request('/unread', {}, token),
+  getUnread: (token: string, signal?: AbortSignal) => request('/unread', { signal }, token),
   markRead: (kind: 'dm' | 'dm_secret' | 'discussion', refId: string, token: string) =>
     request('/read', { method: 'POST', body: JSON.stringify({ kind, refId }) }, token)
 }
