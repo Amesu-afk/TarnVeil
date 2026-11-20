@@ -9,3 +9,4 @@ index.html linguist-vendored
 *.apk     linguist-vendored
 *.png     linguist-vendored
 *.svg     linguist-vendored
+# linguist: пересчёт языковой статистики
