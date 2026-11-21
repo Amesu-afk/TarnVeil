@@ -220,10 +220,12 @@ echo "-- статика: index.html -> $ASSET (200)"
 # а сервер — продолжить раздавать старый dist.
 for SEO_PAGE in \
   '/about.html' \
+  '/manifest.html' \
   '/web-messenger.html' \
   '/communities.html' \
   '/voice-and-video.html' \
   '/en/about.html' \
+  '/en/manifest.html' \
   '/en/web-messenger.html' \
   '/en/communities.html' \
   '/en/voice-and-video.html' \
@@ -249,10 +251,12 @@ SITEMAP=$(curl -fsS "$SITE/sitemap.xml" || true)
 for SEO_URL in \
   "$SITE/" \
   "$SITE/about.html" \
+  "$SITE/manifest.html" \
   "$SITE/web-messenger.html" \
   "$SITE/communities.html" \
   "$SITE/voice-and-video.html" \
   "$SITE/en/about.html" \
+  "$SITE/en/manifest.html" \
   "$SITE/en/web-messenger.html" \
   "$SITE/en/communities.html" \
   "$SITE/en/voice-and-video.html" \
@@ -279,10 +283,12 @@ echo "-- SEO: sitemap содержит все индексируемые стр�
 
 for METRIKA_PAGE in \
   '/about.html' \
+  '/manifest.html' \
   '/web-messenger.html' \
   '/communities.html' \
   '/voice-and-video.html' \
   '/en/about.html' \
+  '/en/manifest.html' \
   '/en/web-messenger.html' \
   '/en/communities.html' \
   '/en/voice-and-video.html' \
