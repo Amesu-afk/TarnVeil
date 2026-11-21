@@ -261,7 +261,21 @@ export default defineConfig({
       // Rust rebuilds independently; Vite should not watch Cargo output/source files.
       // Атомарная замена файлов идёт через временную папку .<файл>.<pid>.tmpdir: вотчер
       // успевал схватить исчезающий файл и ронял dev-сервер с EBUSY. Такие папки не смотрим.
-      ignored: ['**/src-tauri/**', '**/.*.tmpdir/**']
+      // Тяжёлые бинарники (ONNX-модели, wasm) раздаются отдельными middleware и в HMR не
+      // участвуют: файл держал другой процесс, fs.watch падал с EBUSY и убивал dev-сервер.
+      ignored: [
+        '**/src-tauri/**',
+        '**/.*.tmpdir/**',
+        '**/smartnet-native-assets/**',
+        '**/smartnet-assets/**',
+        '**/dfn3-assets/**',
+        '**/gtcrn-assets/**',
+        '**/gtcrn-testdata/**',
+        '**/release/**',
+        '**/release-*/**',
+        '**/dist/**',
+        '**/android/**'
+      ]
     }
   },
   test: {
