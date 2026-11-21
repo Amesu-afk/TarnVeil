@@ -18,7 +18,7 @@
       link.href = url.href
     }
   }
-  const publicGoals = new Set(['windows_download', 'android_download', 'demo_opened', 'demo_played', 'demo_compared', 'audio_check_started', 'audio_check_succeeded', 'demo_to_app', 'app_opened'])
+  const publicGoals = new Set(['windows_download', 'android_download', 'demo_opened', 'demo_played', 'demo_compared', 'audio_check_started', 'audio_check_succeeded', 'demo_to_app', 'app_opened', 'manifest_viewed', 'manifest_to_open'])
   window.tarnveilGoal = goal => {
     if (!analyticsOff && publicGoals.has(goal) && typeof window.ym === 'function') window.ym(COUNTER_ID, 'reachGoal', goal)
   }

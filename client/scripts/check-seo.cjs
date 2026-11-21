@@ -10,6 +10,8 @@ const pages = [
   { file: path.join(publicRoot, 'microphone-help.html'), url: '/microphone-help.html' },
   { file: path.join(publicRoot, 'voice-room-guide.html'), url: '/voice-room-guide.html' },
   { file: path.join(publicRoot, 'about.html'), url: '/about.html' },
+  { file: path.join(publicRoot, 'manifest.html'), url: '/manifest.html' },
+  { file: path.join(publicRoot, 'en', 'manifest.html'), url: '/en/manifest.html' },
   { file: path.join(publicRoot, 'web-messenger.html'), url: '/web-messenger.html' },
   { file: path.join(publicRoot, 'communities.html'), url: '/communities.html' },
   { file: path.join(publicRoot, 'voice-and-video.html'), url: '/voice-and-video.html' },
