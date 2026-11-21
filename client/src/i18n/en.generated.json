@@ -1,4 +1,5 @@
 {
+  "— если GitHub недоступен.": "— if GitHub is unreachable.",
   "— создайте первую.": "- create the first one.",
   ", без защиты": ", no protection",
   ". Новый код заменит прежний.": ". The new code will replace the old one.",
@@ -640,6 +641,7 @@
   "Здесь появится лента ваших сообществ": "Your communities feed will appear here",
   "Здесь появятся ваши диалоги": "Your dialogues will appear here",
   "Зелёный": "Green",
+  "Зеркало на tarnveil.ru": "Mirror on tarnveil.ru",
   "Знакомство с сообществом": "Meet the Community",
   "Играю": "Playing",
   "идёт": "is on",
@@ -1935,6 +1937,7 @@
   "Установлена версия {0}": "Version {0} installed",
   "Установлена:": "Installed:",
   "Установщик скачается и запустится автоматически — приложение закроется на время установки.": "The installer will download and run automatically — the application will close during installation.",
+  "Установщики приходят с GitHub Releases официального репозитория.": "Installers are served from the official repository's GitHub Releases.",
   "Устройства": "Devices",
   "Устройства и обработка микрофона": "Microphone devices and processing",
   "Устройства не найдены": "No devices found",

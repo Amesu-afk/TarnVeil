@@ -138,5 +138,8 @@
   "Не удалось загрузить пользователей": "Could not load users",
   "Не удалось загрузить участников": "Could not load members",
   "Неизвестная ошибка": "Unknown error",
-  "Эта страница не открылась": "This page failed to open"
+  "Эта страница не открылась": "This page failed to open",
+  "— если GitHub недоступен.": "— if GitHub is unreachable.",
+  "Зеркало на tarnveil.ru": "Mirror on tarnveil.ru",
+  "Установщики приходят с GitHub Releases официального репозитория.": "Installers are served from the official repository's GitHub Releases."
 }
