@@ -5,7 +5,7 @@ import { useAppCtx } from '../app/AppContext'
 import { useAppData } from '../app/AppData'
 import Avatar from '../components/ui/Avatar'
 import { Icon } from '../components/ui/Icon'
-import { fileUrl } from '../lib/net/api'
+import { ANDROID_APK_DOWNLOAD_URL, WINDOWS_SETUP_DOWNLOAD_URL } from '../lib/updateSource'
 // Логотип импортом через сборщик, а не src="/logo-ghost.svg": абсолютный путь
 // ломается в упакованном Electron (страница открыта с file://, корень — корень диска)
 import logoUrl from '../assets/logo-ghost.svg'
@@ -403,8 +403,7 @@ export default function TopNav() {
                 <div className="download-menu-title">Скачать TarnVeil</div>
                 <a
                   className="download-menu-item"
-                  href={fileUrl('/download/tarnveil.apk')}
-                  download
+                  href={ANDROID_APK_DOWNLOAD_URL}
                   role="menuitem"
                   onClick={() => setDownloadOpen(false)}
                 >
@@ -417,8 +416,7 @@ export default function TopNav() {
                 </a>
                 <a
                   className="download-menu-item"
-                  href={fileUrl('/download/tarnveil-tauri-setup.exe')}
-                  download
+                  href={WINDOWS_SETUP_DOWNLOAD_URL}
                   role="menuitem"
                   onClick={() => setDownloadOpen(false)}
                 >

@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { api, fileUrl, setMediaToken, appOrigin, IS_DESKTOP } from '../lib/net/api'
+import { api, setMediaToken, appOrigin, IS_DESKTOP } from '../lib/net/api'
+import {
+  ANDROID_APK_DOWNLOAD_URL,
+  WINDOWS_SETUP_DOWNLOAD_URL,
+  WINDOWS_SETUP_MIRROR_URL,
+} from '../lib/updateSource'
 import logoUrl from '../assets/logo-ghost.svg'
 import {
   bootstrapWithPassword,
@@ -670,8 +675,7 @@ export default function Login({ onAuth }: Props) {
         {!isNative && !IS_DESKTOP && (
           <a
             className="download-app windows"
-            href={fileUrl('/download/tarnveil-tauri-setup.exe')}
-            download
+            href={WINDOWS_SETUP_DOWNLOAD_URL}
             onClick={() => reachMarketingGoal('windows_download')}
           >
             <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
@@ -683,8 +687,7 @@ export default function Login({ onAuth }: Props) {
         {!isNative && (
           <a
             className="download-app"
-            href={fileUrl('/download/tarnveil.apk')}
-            download
+            href={ANDROID_APK_DOWNLOAD_URL}
             onClick={() => reachMarketingGoal('android_download')}
           >
             <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
@@ -693,6 +696,12 @@ export default function Login({ onAuth }: Props) {
             </svg>
             Скачать приложение для Android
           </a>
+        )}
+        {!isNative && (
+          <p className="auth-hint">
+            Установщики приходят с GitHub Releases официального репозитория.{' '}
+            <a href={WINDOWS_SETUP_MIRROR_URL}>Зеркало на tarnveil.ru</a> — если GitHub недоступен.
+          </p>
         )}
 
         {/* Абсолютный адрес: в Electron/Android страница открыта не с прод-домена,

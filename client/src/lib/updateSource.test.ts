@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { parseUpdateDownloadUrl } from './updateSource'
+import {
+  ANDROID_APK_DOWNLOAD_URL,
+  WINDOWS_SETUP_DOWNLOAD_URL,
+  WINDOWS_SETUP_MIRROR_URL,
+  parseUpdateDownloadUrl,
+} from './updateSource'
 
 describe('GitHub release download policy', () => {
   it('accepts version-specific packages from our GitHub release', () => {
@@ -21,5 +26,13 @@ describe('GitHub release download policy', () => {
   ])('rejects an untrusted manifest URL: %s', url => expect(parseUpdateDownloadUrl(url)).toBeNull())
   it('keeps the legacy download path valid during migration', () => {
     expect(parseUpdateDownloadUrl('/download/tarnveil.apk')).toBe('https://tarnveil.ru/download/tarnveil.apk')
+  })
+  it('points the primary download buttons at the official GitHub release', () => {
+    expect(WINDOWS_SETUP_DOWNLOAD_URL).toBe('https://github.com/Amesu-afk/TarnVeil/releases/latest/download/tarnveil-tauri-setup.exe')
+    expect(ANDROID_APK_DOWNLOAD_URL).toBe('https://github.com/Amesu-afk/TarnVeil/releases/latest/download/tarnveil.apk')
+  })
+  it('keeps the tarnveil.ru mirror reachable for manual downloads', () => {
+    expect(WINDOWS_SETUP_MIRROR_URL).toBe('https://tarnveil.ru/download/tarnveil-tauri-setup.exe')
+    expect(parseUpdateDownloadUrl(WINDOWS_SETUP_MIRROR_URL)).toBe(WINDOWS_SETUP_MIRROR_URL)
   })
 })

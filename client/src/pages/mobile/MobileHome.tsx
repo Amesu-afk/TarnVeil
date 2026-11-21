@@ -9,7 +9,8 @@ import ThemePicker from '../../shell/ThemePicker'
 import { Capacitor } from '@capacitor/core'
 import { NotificationsList, useNotifCount } from '../../shell/Notifications'
 import { useSettingsModal } from '../../shell/SettingsModalProvider'
-import { api, fileUrl } from '../../lib/net/api'
+import { api } from '../../lib/net/api'
+import { ANDROID_APK_DOWNLOAD_URL } from '../../lib/updateSource'
 import { cx } from '../../lib/ui'
 import { formatAgo, formatEventWhen, plural, convoTime } from '../../lib/format'
 import ConversationPreview from '../../components/chat/ConversationPreview'
@@ -156,7 +157,7 @@ export default function MobileHome() {
         <Icon name="search" size={20} />
       </button>
       {!Capacitor.isNativePlatform() && (
-        <a className="m-iconbtn download" href={fileUrl('/download/tarnveil.apk')} download aria-label="Скачать для Android">
+        <a className="m-iconbtn download" href={ANDROID_APK_DOWNLOAD_URL} aria-label="Скачать для Android">
           <Icon name="download" size={20} />
         </a>
       )}
