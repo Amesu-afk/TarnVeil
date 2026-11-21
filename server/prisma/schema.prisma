@@ -55,6 +55,9 @@ model User {
   // пароль пользователю не известен). Снимается через /auth/claim — гость задаёт свои
   // логин и пароль. Пока флаг стоит, клиент показывает баннер «аккаунт временный».
   isGuest Boolean @default(false)
+  // Бот/вебхук: аккаунт без входа (пароль сгенерирован и не показывается).
+  // Такие пользователи пишут в форум от имени вебхука сообщества.
+  isBot   Boolean @default(false)
 
   // Сквозное шифрование лички (E2EE). pubKey — открытый ключ (SPKI, base64), лежит открыто:
   // по нему другие шифруют сообщения мне. encPrivKey — мой приватный ключ (PKCS8),
@@ -197,6 +200,7 @@ model User {
   // Форум (Фаза 2): мои обсуждения, посты и реакции
   discussions            Discussion[]             @relation("DiscussionAuthor")
   forumPosts             Post[]                   @relation("PostAuthor")
+  webhookBots            Webhook[]                @relation("WebhookBot")
   reactions              Reaction[]
   // События (Фаза 2)
   events                 Event[]                  @relation("EventOrganizer")
@@ -233,6 +237,28 @@ model Session {
   @@index([lastSeenAt])
 }
 
+// Одноразовый тикет QR-входа. В QR лежат id и секрет; сервер хранит только хеш
+// секрета. Короткий код — для ввода вручную на телефоне. envelope — ключ переписки,
+// зашифрованный телефоном на эфемерный ECDH-ключ устройства, которое просит вход;
+// сервер не может его открыть и не видит сам ключ.
+model QrLoginTicket {
+  id           String    @id @default(cuid())
+  secretHash   String
+  shortCode    String    @unique
+  ephPub       String
+  status       String    @default("pending") // pending | approved | claimed
+  userId       String?
+  envelope     String?
+  requestingIp String?
+  requestingUa String?
+  expiresAt    DateTime
+  createdAt    DateTime  @default(now())
+  approvedAt   DateTime?
+  claimedAt    DateTime?
+
+  @@index([expiresAt])
+}
+
 // Сервер (как «гильдия» в Discord) — контейнер для каналов
 model Server {
   id                String   @id @default(cuid())
@@ -263,6 +289,7 @@ model Server {
   invites     Invite[]
   discussions Discussion[]
   events      Event[]
+  webhooks    Webhook[]
 
   @@index([avatarUrl])
   @@index([bannerUrl])
@@ -582,6 +609,7 @@ model Discussion {
   server Server @relation(fields: [serverId], references: [id], onDelete: Cascade)
   author User   @relation("DiscussionAuthor", fields: [authorId], references: [id], onDelete: Cascade)
   posts  Post[]
+  webhooks Webhook[]
 
   @@index([serverId, updatedAt])
 }
@@ -604,6 +632,11 @@ model Post {
   attachmentType String?
   attachmentSize Int?
 
+  // Необязательная карточка (embed) от вебхука: JSON ≤ 4 КБ, см. lib/embed.ts.
+  // У обычных постов null; без этого поля самое важное из ботов — форматированные
+  // объявления — пришлось бы рисовать голым текстом.
+  embed String?
+
   discussion Discussion @relation(fields: [discussionId], references: [id], onDelete: Cascade)
   author     User       @relation("PostAuthor", fields: [authorId], references: [id], onDelete: Cascade)
   parent     Post?      @relation("PostReplies", fields: [parentId], references: [id], onDelete: Cascade)
@@ -612,6 +645,28 @@ model Post {
 
   @@index([discussionId, createdAt])
   @@index([attachmentUrl])
+}
+
+// Вебхук сообщества (Этап 1 Bot API): внешний сервис постит в обсуждение форума
+// от имени «бота». Токен показывается один раз и хранится хешем; сам бот — обычный
+// User с isBot, поэтому наследует членство, мьюты и модерацию.
+model Webhook {
+  id           String    @id @default(cuid())
+  serverId     String
+  discussionId String
+  name         String
+  tokenHash    String    @unique
+  avatarUrl    String?
+  botUserId    String    @unique
+  createdBy    String
+  createdAt    DateTime  @default(now())
+  revokedAt    DateTime?
+
+  server     Server     @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  discussion Discussion @relation(fields: [discussionId], references: [id], onDelete: Cascade)
+  botUser    User       @relation("WebhookBot", fields: [botUserId], references: [id], onDelete: Cascade)
+
+  @@index([serverId])
 }
 
 // Реакция на пост (эмодзи). Один и тот же эмодзи от юзера к посту — только раз.
