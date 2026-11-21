@@ -6,8 +6,8 @@ import AvatarCropModal, { type ImageFitMode } from '../../components/AvatarCropM
 import Modal from '../../components/ui/Modal'
 import InviteModal from '../../components/ui/InviteModal'
 import { Icon } from '../../components/ui/Icon'
-import { cx } from '../../lib/ui'
-import { api, fileUrl } from '../../lib/net/api'
+import { cx, copyText } from '../../lib/ui'
+import { api, appOrigin, fileUrl } from '../../lib/net/api'
 import { useAppCtx } from '../../app/AppContext'
 import { useAppData } from '../../app/AppData'
 import { useIsMobile } from '../../hooks/useIsMobile'
@@ -47,7 +47,7 @@ export default function CommunityLayout({ settingsOnlyFor, onSettingsClose }: { 
   const [editOnboardingEnabled, setEditOnboardingEnabled] = useState(false)
   const [editIsDiscoverable, setEditIsDiscoverable] = useState(true)
   const [editRules, setEditRules] = useState('')
-  const [settingsTab, setSettingsTab] = useState<'general' | 'onboarding'>('general')
+  const [settingsTab, setSettingsTab] = useState<'general' | 'onboarding' | 'webhooks'>('general')
   const [isUpdating, setIsUpdating] = useState(false)
   const [uploadingMedia, setUploadingMedia] = useState<CommunityMediaKind | null>(null)
   const [preparingMedia, setPreparingMedia] = useState<CommunityMediaKind | null>(null)
@@ -58,6 +58,27 @@ export default function CommunityLayout({ settingsOnlyFor, onSettingsClose }: { 
   const groupBannerRef = useRef<HTMLInputElement>(null)
   const mobileTabsRef = useRef<HTMLElement | null>(null)
   const [tabsScrollState, setTabsScrollState] = useState({ canScrollPrev: false, canScrollNext: false })
+
+  // Вебхуки (вкладка настроек): список, форма создания и одноразовый токен.
+  const [webhooks, setWebhooks] = useState<{ id: string; name: string; avatarUrl?: string | null; discussionId: string; discussionTitle: string }[] | null>(null)
+  const [webhookDiscussions, setWebhookDiscussions] = useState<{ id: string; title: string }[]>([])
+  const [webhookName, setWebhookName] = useState('')
+  const [webhookDiscussionId, setWebhookDiscussionId] = useState('')
+  const [webhookBusy, setWebhookBusy] = useState(false)
+  const [webhookError, setWebhookError] = useState('')
+  const [freshWebhook, setFreshWebhook] = useState<{ id: string; name: string; token: string } | null>(null)
+  const [webhookCopied, setWebhookCopied] = useState<'token' | 'curl' | null>(null)
+  // Редактирование существующего вебхука: имя, аватар, обсуждение и перенос
+  // в другое сообщество (токен при этом не меняется).
+  const [editingWebhook, setEditingWebhook] = useState<{ id: string; name: string; avatarUrl: string | null; discussionId: string; serverId: string } | null>(null)
+  const [editWebhookName, setEditWebhookName] = useState('')
+  const [editWebhookAvatar, setEditWebhookAvatar] = useState<string | null>(null)
+  const [editWebhookServerId, setEditWebhookServerId] = useState('')
+  const [editWebhookDiscussionId, setEditWebhookDiscussionId] = useState('')
+  const [editWebhookDiscussions, setEditWebhookDiscussions] = useState<{ id: string; title: string }[]>([])
+  const [editWebhookBusy, setEditWebhookBusy] = useState(false)
+  const [editWebhookError, setEditWebhookError] = useState('')
+  const webhookAvatarInput = useRef<HTMLInputElement>(null)
 
   // Показывать ли стрелки прокрутки у мобильных вкладок. Объявлено ЗДЕСЬ, а не ниже
   // по файлу: эффект прокрутки вызывает эту функцию, а она стояла после раннего
@@ -81,6 +102,30 @@ export default function CommunityLayout({ settingsOnlyFor, onSettingsClose }: { 
   }, [])
 
   const community = servers.find((s) => s.id === id)
+
+  // Данные вкладки грузим лениво: до открытия «Вебхуков» лишних запросов нет.
+  useEffect(() => {
+    if (!settingsOpen || settingsTab !== 'webhooks' || !community) return
+    let cancelled = false
+    setWebhookError('')
+    void Promise.all([
+      api.listWebhooks(community.id, token),
+      api.listDiscussions(community.id, token),
+    ])
+      .then(([hooks, discs]) => {
+        if (cancelled) return
+        setWebhooks(hooks.webhooks ?? [])
+        const list = ((discs.discussions ?? []) as { id: string; title: string }[]).map((d) => ({ id: d.id, title: d.title }))
+        setWebhookDiscussions(list)
+        setWebhookDiscussionId((prev) => prev || list[0]?.id || '')
+      })
+      .catch((error) => {
+        if (!cancelled) setWebhookError(error instanceof Error ? error.message : 'Не удалось загрузить вебхуки')
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [settingsOpen, settingsTab, community, token])
 
   useEffect(() => {
     if (!isMobile) {
@@ -170,10 +215,10 @@ export default function CommunityLayout({ settingsOnlyFor, onSettingsClose }: { 
 
   const activeCommunity = community
   const base = `/communities/${id}`
-  const myRole = community.members.find((member) => member.id === user.id)?.role
+  const myRole = community.myRole ?? community.members.find((member) => member.id === user.id)?.role
   const myRulesAccepted = community.members.find((member) => member.id === user.id)?.rulesAccepted
   const isOwner = community.ownerId === user.id
-  const canManageCommunity = isOwner || !!user.isAdmin || myRole === 'admin'
+  const canManageCommunity = isOwner || !!user.isAdmin || myRole === 'admin' || myRole === 'owner'
   const needsOnboarding = community.onboardingEnabled && myRole !== 'owner' && myRole !== 'admin' && myRole !== 'moderator' && myRulesAccepted === false
 
   const sections = [
@@ -344,6 +389,142 @@ export default function CommunityLayout({ settingsOnlyFor, onSettingsClose }: { 
     setSettingsOpen(true)
   }
 
+  async function createWebhook() {
+    if (!community) return
+    const name = webhookName.trim()
+    if (!name || !webhookDiscussionId) return
+    setWebhookError('')
+    setWebhookBusy(true)
+    try {
+      const created = await api.createWebhook(community.id, token, { name, discussionId: webhookDiscussionId })
+      setFreshWebhook({ id: created.id, name: created.name, token: created.token })
+      setWebhookCopied(null)
+      setWebhookName('')
+      setWebhooks((prev) => [
+        ...(prev ?? []),
+        { id: created.id, name: created.name, avatarUrl: created.avatarUrl ?? null, discussionId: created.discussionId, discussionTitle: created.discussionTitle },
+      ])
+    } catch (error) {
+      setWebhookError(error instanceof Error ? error.message : 'Не удалось создать вебхук')
+    } finally {
+      setWebhookBusy(false)
+    }
+  }
+
+  async function revokeWebhook(webhookId: string) {
+    if (!community) return
+    if (!window.confirm('Отозвать вебхук? Посты останутся, отправка прекратится.')) return
+    setWebhookError('')
+    try {
+      await api.revokeWebhook(community.id, webhookId, token)
+      setWebhooks((prev) => (prev ?? []).filter((w) => w.id !== webhookId))
+      setFreshWebhook((prev) => (prev?.id === webhookId ? null : prev))
+    } catch (error) {
+      setWebhookError(error instanceof Error ? error.message : 'Не удалось отозвать вебхук')
+    }
+  }
+
+  function webhookCurl(id: string, hookToken: string): string {
+    return `curl -X POST ${appOrigin()}/api/v1/webhooks/${id}/${hookToken} -H "Content-Type: application/json" -d '{"content":"Привет из внешнего сервиса","embed":{"title":"Заголовок","description":"Текст карточки","color":"#a998ff"}}'`
+  }
+
+  async function copyWebhook(value: string, kind: 'token' | 'curl') {
+    if (await copyText(value)) setWebhookCopied(kind)
+  }
+
+  function canManageCommunityInList(c: (typeof servers)[number]): boolean {
+    return c.ownerId === user.id || !!user.isAdmin || c.myRole === 'owner' || c.myRole === 'admin'
+  }
+
+  async function loadWebhookDiscussions(serverId: string, keepId?: string) {
+    const discs = await api.listDiscussions(serverId, token)
+    const list = ((discs.discussions ?? []) as { id: string; title: string }[]).map((d) => ({ id: d.id, title: d.title }))
+    setEditWebhookDiscussions(list)
+    setEditWebhookDiscussionId(
+      keepId && list.some((d) => d.id === keepId) ? keepId : (list[0]?.id ?? '')
+    )
+  }
+
+  function startEditWebhook(w: { id: string; name: string; avatarUrl?: string | null; discussionId: string }) {
+    if (!community) return
+    setEditingWebhook({
+      id: w.id,
+      name: w.name,
+      avatarUrl: w.avatarUrl ?? null,
+      discussionId: w.discussionId,
+      serverId: community.id,
+    })
+    setEditWebhookName(w.name)
+    setEditWebhookAvatar(w.avatarUrl ?? null)
+    setEditWebhookServerId(community.id)
+    setEditWebhookError('')
+    void loadWebhookDiscussions(community.id, w.discussionId).catch((error) => {
+      setEditWebhookError(error instanceof Error ? error.message : 'Не удалось загрузить обсуждения')
+    })
+  }
+
+  async function changeEditWebhookCommunity(serverId: string) {
+    setEditWebhookServerId(serverId)
+    setEditWebhookError('')
+    try {
+      await loadWebhookDiscussions(serverId)
+    } catch (error) {
+      setEditWebhookError(error instanceof Error ? error.message : 'Не удалось загрузить обсуждения')
+    }
+  }
+
+  async function uploadEditWebhookAvatar(file: File | undefined) {
+    if (!file) return
+    setEditWebhookBusy(true)
+    setEditWebhookError('')
+    try {
+      const uploaded = await api.uploadFile(file, token)
+      setEditWebhookAvatar(uploaded.url)
+    } catch (error) {
+      setEditWebhookError(error instanceof Error ? error.message : 'Не удалось загрузить аватар')
+    } finally {
+      setEditWebhookBusy(false)
+    }
+  }
+
+  async function saveEditWebhook() {
+    if (!editingWebhook || !community) return
+    const name = editWebhookName.trim()
+    if (!name || !editWebhookDiscussionId) return
+    setEditWebhookBusy(true)
+    setEditWebhookError('')
+    try {
+      const updated = await api.updateWebhook(editingWebhook.serverId, editingWebhook.id, token, {
+        name,
+        avatarUrl: editWebhookAvatar,
+        discussionId: editWebhookDiscussionId,
+        serverId: editWebhookServerId,
+      })
+      // Переехал в другое сообщество — из списка этого убираем; остальные поля обновляем.
+      setWebhooks((prev) => {
+        if (updated.serverId !== community.id) {
+          return (prev ?? []).filter((w) => w.id !== editingWebhook.id)
+        }
+        return (prev ?? []).map((w) =>
+          w.id === editingWebhook.id
+            ? {
+                id: w.id,
+                name: updated.name,
+                avatarUrl: updated.avatarUrl,
+                discussionId: updated.discussionId,
+                discussionTitle: updated.discussionTitle,
+              }
+            : w
+        )
+      })
+      setEditingWebhook(null)
+    } catch (error) {
+      setEditWebhookError(error instanceof Error ? error.message : 'Не удалось сохранить вебхук')
+    } finally {
+      setEditWebhookBusy(false)
+    }
+  }
+
   function renderSettingsModal() {
     return (
       <>
@@ -374,6 +555,16 @@ export default function CommunityLayout({ settingsOnlyFor, onSettingsClose }: { 
             >
               <Icon name="friends" size={17} />
               <span>Онбординг</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={settingsTab === 'webhooks'}
+              className={cx('cmu-settings-tab', settingsTab === 'webhooks' && 'active')}
+              onClick={() => setSettingsTab('webhooks')}
+            >
+              <Icon name="link" size={17} />
+              <span>Вебхуки</span>
             </button>
           </div>
 
@@ -520,7 +711,7 @@ export default function CommunityLayout({ settingsOnlyFor, onSettingsClose }: { 
                 <i />
               </label>
             </div>
-          ) : (
+          ) : settingsTab === 'onboarding' ? (
             <div className="cmu-settings-pane">
               <div className="cmu-settings-section-head">
                 <div>
@@ -544,13 +735,244 @@ export default function CommunityLayout({ settingsOnlyFor, onSettingsClose }: { 
                 </div>
               )}
             </div>
+          ) : null}
+
+          {settingsTab === 'webhooks' && (
+            <div
+              className="cmu-settings-pane"
+              onKeyDown={(e) => {
+                // Форма обёртки сохраняет сообщество по Enter — на вкладке вебхуков
+                // Enter не должен молча сохранять карточку сообщества.
+                if (e.key === 'Enter') e.preventDefault()
+              }}
+            >
+              <div className="cmu-settings-section-head">
+                <div>
+                  <h3>Вебхуки</h3>
+                  <p>Внешние сервисы публикуют посты в выбранное обсуждение от имени бота.</p>
+                </div>
+              </div>
+
+              <div className="cmu-set-field">
+                <label className="cmu-set-label" htmlFor="webhook-name">
+                  <span>Имя бота</span>
+                  <small>{webhookName.length}/80</small>
+                </label>
+                <input
+                  id="webhook-name"
+                  className="cmu-set-input"
+                  value={webhookName}
+                  onChange={(e) => setWebhookName(e.target.value)}
+                  maxLength={80}
+                  placeholder="Например, Объявления"
+                />
+              </div>
+
+              <div className="cmu-set-field">
+                <label className="cmu-set-label" htmlFor="webhook-discussion">
+                  <span>Обсуждение</span>
+                </label>
+                <select
+                  id="webhook-discussion"
+                  className="cmu-set-input"
+                  value={webhookDiscussionId}
+                  onChange={(e) => setWebhookDiscussionId(e.target.value)}
+                >
+                  {webhookDiscussions.length === 0 && <option value="">Нет обсуждений</option>}
+                  {webhookDiscussions.map((d) => (
+                    <option key={d.id} value={d.id}>{d.title}</option>
+                  ))}
+                </select>
+              </div>
+
+              <button
+                type="button"
+                className="fr-btn"
+                disabled={webhookBusy || !webhookName.trim() || !webhookDiscussionId}
+                onClick={() => void createWebhook()}
+              >
+                {webhookBusy ? 'Создаём…' : 'Создать вебхук'}
+              </button>
+
+              {webhookError && <div className="add-friend-msg">{webhookError}</div>}
+
+              {freshWebhook && (
+                <div className="cmu-webhook-token">
+                  <b>Токен «{freshWebhook.name}» — сохраните его, второй раз он не покажется</b>
+                  <code>{freshWebhook.token}</code>
+                  <div className="cmu-webhook-token-actions">
+                    <button
+                      type="button"
+                      className="cmu-media-action"
+                      onClick={() => void copyWebhook(freshWebhook.token, 'token')}
+                    >
+                      {webhookCopied === 'token' ? 'Скопировано ✓' : 'Копировать токен'}
+                    </button>
+                    <button
+                      type="button"
+                      className="cmu-media-action"
+                      onClick={() => void copyWebhook(webhookCurl(freshWebhook.id, freshWebhook.token), 'curl')}
+                    >
+                      {webhookCopied === 'curl' ? 'Скопировано ✓' : 'Копировать curl'}
+                    </button>
+                  </div>
+                  <p className="settings-hint">
+                    POST {appOrigin()}/api/v1/webhooks/{freshWebhook.id}/{freshWebhook.token}
+                  </p>
+                </div>
+              )}
+
+              <h4 className="cmu-webhook-list-title">Активные вебхуки</h4>
+              {webhooks === null && <div className="settings-hint">Загрузка…</div>}
+              {webhooks !== null && webhooks.length === 0 && (
+                <div className="settings-hint">Пока нет вебхуков. Создайте первый — токен покажется один раз.</div>
+              )}
+              {webhooks !== null && webhooks.length > 0 && (
+                <div className="admin-user-list">
+                  {webhooks.map((w) => (
+                    <div className="admin-user-row" key={w.id}>
+                      <Avatar name={w.name} url={w.avatarUrl} size={28} />
+                      <div className="au-meta">
+                        <div className="au-name">{w.name}</div>
+                        <div className="au-stats">публикует в «{w.discussionTitle}»</div>
+                      </div>
+                      <div className="cmu-webhook-row-actions">
+                        <button type="button" className="ghost-btn small" onClick={() => startEditWebhook(w)}>
+                          Изменить
+                        </button>
+                        <button type="button" className="ghost-btn small" onClick={() => void revokeWebhook(w.id)}>
+                          Отозвать
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {editingWebhook && (
+                <div className="cmu-webhook-edit">
+                  <div className="cmu-settings-section-head">
+                    <div>
+                      <h3>Изменить «{editingWebhook.name}»</h3>
+                      <p>Токен останется прежним — интеграцию перенастраивать не нужно.</p>
+                    </div>
+                  </div>
+
+                  <div className="cmu-webhook-avatar-row">
+                    <Avatar name={editWebhookName || editingWebhook.name} url={editWebhookAvatar} size={46} />
+                    <div className="cmu-webhook-avatar-actions">
+                      <input
+                        type="file"
+                        hidden
+                        accept="image/png, image/jpeg, image/webp"
+                        ref={webhookAvatarInput}
+                        onChange={(e) => {
+                          void uploadEditWebhookAvatar(e.target.files?.[0])
+                          e.target.value = ''
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="cmu-media-action"
+                        disabled={editWebhookBusy}
+                        onClick={() => webhookAvatarInput.current?.click()}
+                      >
+                        <Icon name="image" size={16} />
+                        {editWebhookAvatar ? 'Заменить аватар' : 'Загрузить аватар'}
+                      </button>
+                      {editWebhookAvatar && (
+                        <button
+                          type="button"
+                          className="cmu-media-action danger"
+                          disabled={editWebhookBusy}
+                          onClick={() => setEditWebhookAvatar(null)}
+                        >
+                          <Icon name="trash" size={16} />
+                          Убрать
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="cmu-set-field">
+                    <label className="cmu-set-label" htmlFor="webhook-edit-name">
+                      <span>Имя бота</span>
+                      <small>{editWebhookName.length}/80</small>
+                    </label>
+                    <input
+                      id="webhook-edit-name"
+                      className="cmu-set-input"
+                      value={editWebhookName}
+                      maxLength={80}
+                      onChange={(e) => setEditWebhookName(e.target.value)}
+                    />
+                  </div>
+
+                  <div className="cmu-set-field">
+                    <label className="cmu-set-label" htmlFor="webhook-edit-server">
+                      <span>Сообщество</span>
+                    </label>
+                    <select
+                      id="webhook-edit-server"
+                      className="cmu-set-input"
+                      value={editWebhookServerId}
+                      onChange={(e) => void changeEditWebhookCommunity(e.target.value)}
+                    >
+                      {servers.filter(canManageCommunityInList).map((c) => (
+                        <option key={c.id} value={c.id}>{c.name}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="cmu-set-field">
+                    <label className="cmu-set-label" htmlFor="webhook-edit-discussion">
+                      <span>Обсуждение</span>
+                    </label>
+                    <select
+                      id="webhook-edit-discussion"
+                      className="cmu-set-input"
+                      value={editWebhookDiscussionId}
+                      onChange={(e) => setEditWebhookDiscussionId(e.target.value)}
+                    >
+                      {editWebhookDiscussions.length === 0 && <option value="">Нет обсуждений</option>}
+                      {editWebhookDiscussions.map((d) => (
+                        <option key={d.id} value={d.id}>{d.title}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {editWebhookError && <div className="add-friend-msg">{editWebhookError}</div>}
+
+                  <div className="cmu-webhook-edit-actions">
+                    <button
+                      type="button"
+                      className="fr-btn"
+                      disabled={editWebhookBusy}
+                      onClick={() => setEditingWebhook(null)}
+                    >
+                      Отмена
+                    </button>
+                    <button
+                      type="button"
+                      className="fr-btn-primary"
+                      disabled={editWebhookBusy || !editWebhookName.trim() || !editWebhookDiscussionId}
+                      onClick={() => void saveEditWebhook()}
+                    >
+                      {editWebhookBusy ? 'Сохраняем…' : 'Сохранить'}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           )}
 
           <div className="cmu-set-footer">
             <button type="button" className="fr-btn" onClick={closeSettings}>Отмена</button>
-            <button type="submit" className="fr-btn-primary" disabled={isUpdating || uploadingMedia !== null || preparingMedia !== null || editName.trim().length < 2}>
-              {isUpdating ? 'Сохраняем…' : uploadingMedia ? 'Загружаем файл…' : preparingMedia ? 'Открываем изображение…' : 'Сохранить изменения'}
-            </button>
+            {settingsTab !== 'webhooks' && (
+              <button type="submit" className="fr-btn-primary" disabled={isUpdating || uploadingMedia !== null || preparingMedia !== null || editName.trim().length < 2}>
+                {isUpdating ? 'Сохраняем…' : uploadingMedia ? 'Загружаем файл…' : preparingMedia ? 'Открываем изображение…' : 'Сохранить изменения'}
+              </button>
+            )}
           </div>
         </form>
       </Modal>
@@ -696,7 +1118,7 @@ export default function CommunityLayout({ settingsOnlyFor, onSettingsClose }: { 
     <>
     <div className="cmu-layout cmq-detail-layout">
       <aside className="cmu-nav cmq-detail-nav">
-        <CommunitySidebar selectedId={community.id} tab={sidebarTab} query={sidebarQuery} onTabChange={setSidebarTab} onQueryChange={setSidebarQuery} onSelect={(selectedId) => { void nav(communityHubPath(selectedId)) }} onJoin={() => setJoinOpen(true)} />
+        <CommunitySidebar selectedId={community.id} tab={sidebarTab} query={sidebarQuery} onTabChange={setSidebarTab} onQueryChange={setSidebarQuery} onSelect={(selectedId) => { void nav(communityHubPath(selectedId)) }} onJoin={() => setJoinOpen(true)} onSettings={(selectedId) => { void nav(`/communities?community=${encodeURIComponent(selectedId)}&settings=general`) }} />
       </aside>
       <div className="cmu-body">
         <div className="subpage-fade" key={location.pathname}>

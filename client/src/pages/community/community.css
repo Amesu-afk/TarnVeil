@@ -3356,7 +3356,7 @@
 /* Вкладки в настройках */
 .cmu-settings-tabs {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
   gap: 5px;
   padding: 5px;
   background: var(--surface-inset);
@@ -3806,4 +3806,95 @@
   .cmu-settings-preview-name {
     max-width: 220px;
   }
+}
+
+/* Вкладка «Вебхуки» в настройках сообщества. Токен показывается один раз,
+   поэтому блок с ним визуально выделен, а не сливается с формой. */
+.cmu-webhook-token {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  margin: 14px 0 4px;
+  padding: 14px;
+  border: 1px solid var(--brand-ring);
+  border-radius: var(--r-md);
+  background: var(--brand-soft);
+}
+
+.cmu-webhook-token code {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.28);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-all;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.cmu-webhook-token .settings-hint {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.cmu-webhook-token-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cmu-webhook-token-actions > * {
+  min-width: 0;
+  flex: 1 1 180px;
+}
+
+.cmu-webhook-list-title {
+  margin: 18px 0 8px;
+  color: var(--text-bright);
+  font-size: var(--fs-sm);
+}
+
+.cmu-webhook-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.cmu-webhook-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 16px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.cmu-webhook-avatar-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.cmu-webhook-avatar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cmu-webhook-edit-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
 }

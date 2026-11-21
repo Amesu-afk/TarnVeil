@@ -11,6 +11,7 @@ import { requireActiveUser } from '../lib/requireActiveUser'
 import { userCardSelect } from '../lib/userSelect'
 import { blockedIdsFor } from '../lib/blocks'
 import { discussionPage, InvalidDiscussionPageQuery } from '../lib/discussionPage'
+import { embedForClient } from '../lib/embed'
 
 // Поля вложения поста — общий select, чтобы не дублировать
 const POST_ATTACH = { attachmentUrl: true, attachmentName: true, attachmentType: true, attachmentSize: true }
@@ -162,6 +163,7 @@ export async function discussionsRoutes(app: FastifyInstance) {
             content: true,
             createdAt: true,
             editedAt: true,
+            embed: true,
             ...POST_ATTACH,
             author: { select: userCardSelect },
             reactions: { select: { emoji: true, userId: true } }
@@ -213,6 +215,7 @@ export async function discussionsRoutes(app: FastifyInstance) {
           attachmentName: p.attachmentName,
           attachmentType: p.attachmentType,
           attachmentSize: p.attachmentSize,
+          embed: embedForClient(p.embed),
           author: p.author,
           // Реакции заблокированных тоже не считаются: иначе от них оставался бы след
           // в виде счётчика, под которым не видно кто.

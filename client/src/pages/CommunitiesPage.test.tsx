@@ -107,11 +107,11 @@ describe('быстрый вход в сообщества', () => {
     fireEvent.change(screen.getByRole('searchbox', { name: 'Найти сообщество' }), { target: { value: '' } })
     fireEvent.click(screen.getByRole('button', { name: /^Управляю/ }))
     expect(screen.queryByRole('button', { name: 'Выбрать сообщество TestServer' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Настройки сообщества' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Настройки сообщества Libreco' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: /^Непрочитанное/ })).toBeNull()
     fireEvent.click(within(screen.getByRole('navigation', { name: 'Фильтры сообществ' })).getByRole('button', { name: /^Все/ }))
     expect(screen.getByRole('heading', { level: 1, name: 'TestServer' })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Настройки сообщества' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Настройки сообщества TestServer' })).toBeNull()
   })
 
   it('не переносит поздний ответ обсуждений из предыдущего сообщества', async () => {
@@ -547,9 +547,8 @@ describe('быстрый вход в сообщества', () => {
   })
 
   it('редактирует настройки поверх общего экрана и не сбрасывает черновик при обновлении данных', async () => {
-    mocks.search = '?community=second'
+    mocks.search = '?community=second&settings=general'
     const view = render(<CommunitiesPage />)
-    fireEvent.click(screen.getByRole('button', { name: 'Настройки сообщества' }))
     await screen.findByRole('dialog', { name: 'Настройки сообщества' })
     fireEvent.change(screen.getByDisplayValue('Libreco'), { target: { value: 'Моё название' } })
     data.servers = [first, { ...second, description: 'Обновление с сервера' }]
@@ -561,18 +560,15 @@ describe('быстрый вход в сообщества', () => {
     await waitFor(() => expect(mocks.updateServer).toHaveBeenCalledWith('second', expect.objectContaining({ name: 'Моё название' }), 'test-token'))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(mocks.reloadServers).toHaveBeenCalledOnce()
-    expect(mocks.navigate).not.toHaveBeenCalled()
+    // Закрытие настроек, открытых из адреса (?settings=general), убирает параметр.
+    expect(mocks.navigate).toHaveBeenCalledWith('/communities?community=second', { replace: true })
   })
 
-  it('показывает журнал только управляющему сообществом', async () => {
-    const view = render(<CommunitiesPage />)
-    expect(screen.queryByRole('button', { name: 'Журнал сообщества' })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Выбрать сообщество Libreco' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Журнал сообщества' }))
-    expect(mocks.navigate).toHaveBeenLastCalledWith('/communities/second/audit')
-    await screen.findByText('Текстовых каналов пока нет.')
-    mocks.search = '?community=first&settings=general'
-    view.rerender(<CommunitiesPage />)
-    expect(screen.queryByRole('dialog')).toBeNull()
+  it('шестерёнка настроек есть только у управляющих сообществом', async () => {
+    render(<CommunitiesPage />)
+    expect(screen.queryByRole('button', { name: 'Настройки сообщества TestServer' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Настройки сообщества Libreco' }))
+    await screen.findByRole('dialog', { name: 'Настройки сообщества' })
+    expect(mocks.navigate).toHaveBeenCalledWith('/communities?community=second&settings=general', { replace: true })
   })
 })

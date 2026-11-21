@@ -34,6 +34,15 @@ interface ReactionAgg {
   count: number
   mine: boolean
 }
+// Карточка от вебхука (сервер валидирует схему в lib/embed.ts).
+interface EmbedCard {
+  title?: string
+  description?: string
+  color?: string
+  image?: string
+  url?: string
+  footer?: string
+}
 interface ThreadPost {
   id: string
   parentId: string | null
@@ -44,6 +53,7 @@ interface ThreadPost {
   attachmentName?: string | null
   attachmentType?: string | null
   attachmentSize?: number | null
+  embed?: EmbedCard | null
   author: PersonRef
   reactions: ReactionAgg[]
   parent?: { id: string; content: string; author: PersonRef } | null
@@ -552,6 +562,41 @@ export default function Thread() {
                 <Icon name="download" size={16} /> {p.attachmentName || 'файл'}
               </a>
             ))}
+          {p.embed && (
+            <div
+              className="th-embed"
+              style={p.embed.color ? { borderLeftColor: p.embed.color } : undefined}
+            >
+              {p.embed.title && (
+                <div className="th-embed-title">
+                  {p.embed.url ? (
+                    <a href={p.embed.url} target="_blank" rel="noreferrer">
+                      {p.embed.title}
+                    </a>
+                  ) : (
+                    p.embed.title
+                  )}
+                </div>
+              )}
+              {p.embed.description && <div className="th-embed-desc">{p.embed.description}</div>}
+              {p.embed.image && (
+                <a
+                  className="th-embed-image-link"
+                  href={p.embed.url || p.embed.image}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <img
+                    className="th-embed-image"
+                    src={p.embed.image.startsWith('/') ? fileUrl(p.embed.image) : p.embed.image}
+                    alt=""
+                    loading="lazy"
+                  />
+                </a>
+              )}
+              {p.embed.footer && <div className="th-embed-footer">{p.embed.footer}</div>}
+            </div>
+          )}
           <div className="th-post-actions">
             {p.reactions.map((r) => (
               <button

@@ -31,6 +31,8 @@ import { emojiRoutes } from './routes/emoji'
 import { versionRoutes } from './routes/version'
 import { securityAlertRoutes } from './routes/securityAlerts'
 import { welcomeRoutes } from './routes/welcome'
+import { qrLoginRoutes } from './routes/qrLogin'
+import { webhookRoutes } from './routes/webhooks'
 import { setupSocket } from './socket'
 import { uploadsGuard } from './lib/uploadsAcl'
 import fastifyStatic from '@fastify/static'
@@ -199,6 +201,8 @@ export async function buildApp() {
   fastify.register(versionRoutes) // /version (версия и коммит сборки — «О приложении»)
   fastify.register(securityAlertRoutes) // /security-alerts (вход с нового устройства)
   fastify.register(welcomeRoutes) // /welcome, /welcome/join (экран первого входа)
+  fastify.register(qrLoginRoutes) // /auth/qr/* (вход по QR: тикет, подтверждение, обмен)
+  fastify.register(webhookRoutes) // /servers/:id/webhooks, /api/v1/webhooks/:id/:token (боты)
 
   // Раздаём загруженные вложения по /uploads/<имя>. Папка должна существовать до регистрации.
   // Раздача ПРИВАТНАЯ: uploadsGuard пускает только с валидным медиа-токеном (?t=) и правами

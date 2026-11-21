@@ -8,7 +8,7 @@ import { cx } from '../../lib/ui'
 import '../communities.css'
 import '../communityQuick.css'
 
-export default function CommunitySidebar({ selectedId, tab, query, onTabChange, onQueryChange, onSelect, onJoin }: {
+export default function CommunitySidebar({ selectedId, tab, query, onTabChange, onQueryChange, onSelect, onJoin, onSettings }: {
   selectedId: string | null
   tab: CommunityTab
   query: string
@@ -16,6 +16,7 @@ export default function CommunitySidebar({ selectedId, tab, query, onTabChange, 
   onQueryChange: (query: string) => void
   onSelect: (id: string) => void
   onJoin: () => void
+  onSettings: (id: string) => void
 }) {
   const { user } = useAppCtx()
   const { servers, favorites, unreadByServer, voiceState, dataReady } = useAppData()
@@ -25,17 +26,41 @@ export default function CommunitySidebar({ selectedId, tab, query, onTabChange, 
     const unread = unreadByServer[community.id] || 0
     const rooms = community.channels.filter((channel) => channel.type === 'voice')
     const occupants = new Set(rooms.flatMap((channel) => (voiceState[channel.id] || []).map((member) => member.userId))).size
-    return <button type="button" className={cx('cmq-server', selectedId === community.id && 'active')} key={community.id} onClick={() => onSelect(community.id)} aria-pressed={selectedId === community.id} aria-label={`Выбрать сообщество ${community.name}`}>
-      <Avatar name={community.name} url={community.avatarUrl} size={36} />
-      <span className="cmq-server-info">
-        <span className="cmq-server-name" data-i18n-skip title={community.name}>{community.name}</span>
-        <span className="cmq-server-meta">{rooms.length} {plural(rooms.length, 'комната', 'комнаты', 'комнат')}{community.ownerId === user.id && <Icon name="shield" size={12} />}</span>
-      </span>
-      <span className="cmq-server-badges">
-        {unread > 0 && <span className="cm-unread" aria-label={`Непрочитанных: ${unread}`}>{unread > 99 ? '99+' : unread}</span>}
-        {occupants > 0 && <span className="cmq-voice-count" title={`${occupants} в голосовых комнатах`}><Icon name="headphones" size={12} />{occupants}</span>}
-      </span>
-    </button>
+    // Шестерёнка — только тем, кто действительно может открыть настройки:
+    // владельцу, админу сообщества или глобальному админу. Роль берём из myRole:
+    // в предпросмотре участников текущего человека может не быть (он вступил позже
+    // первых двенадцати), и тогда права потерялись бы у админа большого сервера.
+    const canManage =
+      community.ownerId === user.id ||
+      !!user.isAdmin ||
+      community.myRole === 'owner' ||
+      community.myRole === 'admin'
+    return (
+      <div className={cx('cmq-server-row', selectedId === community.id && 'active')} key={community.id}>
+        <button type="button" className={cx('cmq-server', selectedId === community.id && 'active')} onClick={() => onSelect(community.id)} aria-pressed={selectedId === community.id} aria-label={`Выбрать сообщество ${community.name}`}>
+          <Avatar name={community.name} url={community.avatarUrl} size={36} />
+          <span className="cmq-server-info">
+            <span className="cmq-server-name" data-i18n-skip title={community.name}>{community.name}</span>
+            <span className="cmq-server-meta">{rooms.length} {plural(rooms.length, 'комната', 'комнаты', 'комнат')}{community.ownerId === user.id && <Icon name="shield" size={12} />}</span>
+          </span>
+          <span className="cmq-server-badges">
+            {unread > 0 && <span className="cm-unread" aria-label={`Непрочитанных: ${unread}`}>{unread > 99 ? '99+' : unread}</span>}
+            {occupants > 0 && <span className="cmq-voice-count" title={`${occupants} в голосовых комнатах`}><Icon name="headphones" size={12} />{occupants}</span>}
+          </span>
+        </button>
+        {canManage && (
+          <button
+            type="button"
+            className="cmq-server-gear"
+            title="Настройки сообщества"
+            aria-label={`Настройки сообщества ${community.name}`}
+            onClick={() => onSettings(community.id)}
+          >
+            <Icon name="gear" size={15} />
+          </button>
+        )}
+      </div>
+    )
   }
 
   return <div className="cm-side cmq-side">

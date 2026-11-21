@@ -43,6 +43,18 @@
 .cmq-server-list { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 0 2px; margin-top: var(--sp-4); }
 .cmq-list-label { display: flex; align-items: center; gap: 6px; margin: 18px 7px 8px; color: var(--text-muted); font-size: var(--fs-xs); }
 .cmq-list-label:first-child { margin-top: 0; }
+.cmq-server-row { position: relative; display: flex; align-items: center; margin-bottom: 4px; }
+.cmq-server-row .cmq-server { margin-bottom: 0; }
+.cmq-server-row .cmq-server-gear + .cmq-server,
+.cmq-server-row:has(.cmq-server-gear) .cmq-server { padding-right: 38px; }
+.cmq-server-gear { position: absolute; top: 50%; right: 6px; display: grid; width: 28px; height: 28px; place-items: center; transform: translateY(-50%); border: 0; border-radius: 8px; background: transparent; color: var(--text-muted); cursor: pointer; opacity: 0; transition: opacity var(--t-fast), background var(--t-fast), color var(--t-fast); }
+.cmq-server-row:hover .cmq-server-gear,
+.cmq-server-row:focus-within .cmq-server-gear,
+.cmq-server-row.active .cmq-server-gear { opacity: 1; }
+.cmq-server-gear:hover, .cmq-server-gear:focus-visible { background: rgba(255, 255, 255, 0.08); color: var(--text-bright); }
+@media (hover: none) {
+  .cmq-server-gear { opacity: 1; }
+}
 .cmq-server { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; padding: 11px 9px; margin-bottom: 4px; border: 1px solid transparent; border-radius: var(--r-md); text-align: left; color: var(--text); transition: background var(--t-fast), border-color var(--t-fast); }
 .cmq-server:hover { background: var(--surface-2); }
 .cmq-server.active { background: var(--brand-soft); border-color: var(--brand-ring); }

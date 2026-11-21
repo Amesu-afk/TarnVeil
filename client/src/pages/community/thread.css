@@ -577,3 +577,49 @@
   flex-wrap: wrap;
   gap: 6px;
 }
+
+/* Карточка (embed) от вебхука: единственный «богатый» блок в форуме.
+   Полоса слева окрашивается цветом из embed, фон — едва заметный, чтобы
+   карточка не спорила с текстом поста. */
+.th-embed {
+  max-width: 520px;
+  margin-top: 8px;
+  padding: 10px 14px;
+  border-left: 3px solid var(--brand);
+  border-radius: 0 10px 10px 0;
+  background: rgba(255, 255, 255, 0.04);
+}
+.th-embed-title {
+  color: var(--text-bright);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+}
+.th-embed-title a {
+  color: inherit;
+  text-decoration: none;
+}
+.th-embed-title a:hover {
+  text-decoration: underline;
+}
+.th-embed-desc {
+  margin-top: 4px;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.th-embed-image-link {
+  display: block;
+  margin-top: 8px;
+}
+.th-embed-image {
+  display: block;
+  max-width: 100%;
+  border-radius: 8px;
+}
+.th-embed-footer {
+  margin-top: 6px;
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}

@@ -3,6 +3,7 @@ import { prisma } from './prisma'
 import { blockedIdsFor } from './blocks'
 import { userCardSelect } from './userSelect'
 import { summarizeReactions } from './reactions'
+import { embedForClient } from './embed'
 
 type Cursor = { time: string; id: string }
 type PageQuery = { limit?: string; after?: string; before?: string; start?: string; latest?: string }
@@ -39,7 +40,7 @@ export async function discussionPage(discussionId: string, userId: string, query
   const parentSelect = { id: true, parentId: true, discussionId: true, content: true, authorId: true, author: { select: userCardSelect } } as const
   const [rows, totalPosts, authors] = await Promise.all([
     prisma.post.findMany({ where: { ...where, ...range }, orderBy: [{ createdAt: descending ? 'desc' : 'asc' }, { id: descending ? 'desc' : 'asc' }], take: limit,
-      select: { id: true, parentId: true, content: true, createdAt: true, editedAt: true,
+      select: { id: true, parentId: true, content: true, createdAt: true, editedAt: true, embed: true,
         attachmentUrl: true, attachmentName: true, attachmentType: true, attachmentSize: true,
         author: { select: userCardSelect }, reactions: { select: { emoji: true, userId: true } }, parent: { select: parentSelect } } }),
     prisma.post.count({ where }),
@@ -77,9 +78,10 @@ export async function discussionPage(discussionId: string, userId: string, query
   return {
     totalPosts, participantCount: authors.length, participants,
     pageInfo: { hasPrevious: !!previous, hasNext: !!next, firstCursor: first ? encode(first) : null, lastCursor: last ? encode(last) : null },
-    posts: rows.map(({ parent: _parent, reactions, ...p }) => {
+    posts: rows.map(({ parent: _parent, reactions, embed, ...p }) => {
       const parent = visibleParent(p.parentId)
       return { ...p, parentId: parent?.id ?? null, parent,
+        embed: embedForClient(embed),
         reactions: summarizeReactions(reactions.filter(r => !blocked.has(r.userId)), userId) }
     }),
   }

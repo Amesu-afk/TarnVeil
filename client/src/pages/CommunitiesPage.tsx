@@ -80,8 +80,12 @@ function DesktopCommunities() {
   const unavailable = dataReady && !!requestedId && !servers.some((s) => s.id === requestedId)
   const selected = unavailable ? null : shown.find((s) => s.id === selectedId) || pinned[0] || others[0] || null
   const inviteCommunity = servers.find((s) => s.id === inviteId)
-  const selectedRole = selected?.members.find((member) => member.id === user.id)?.role
-  const canManageSelected = !!selected && (selected.ownerId === user.id || !!user.isAdmin || selectedRole === 'admin')
+  const canManageSelected = !!selected && (
+    selected.ownerId === user.id ||
+    !!user.isAdmin ||
+    selected.myRole === 'owner' ||
+    selected.myRole === 'admin'
+  )
 
   function selectCommunity(id: string) {
     setSelectedId(id)
@@ -124,7 +128,14 @@ function DesktopCommunities() {
     } catch (error) { alert(error instanceof Error ? error.message : 'Ошибка') }
   }
 
-  const sidebar = <CommunitySidebar selectedId={selected?.id || null} tab={tab} query={query} onTabChange={setTab} onQueryChange={setQuery} onSelect={selectCommunity} onJoin={() => setFlow('join')} />
+  const sidebar = <CommunitySidebar selectedId={selected?.id || null} tab={tab} query={query} onTabChange={setTab} onQueryChange={setQuery} onSelect={selectCommunity} onJoin={() => setFlow('join')} onSettings={(id) => {
+    // Шестерёнка в списке: сразу открываем настройки этого сообщества, не
+    // переключая сначала центр. query-параметры — существующий путь CommunityLayout.
+    setSelectedId(id)
+    setRightOpen(false)
+    setSettingsOpen(true)
+    void nav(`/communities?community=${encodeURIComponent(id)}&settings=general`, { replace: true })
+  }} />
 
   let right = undefined
   if (selected) {
@@ -166,10 +177,6 @@ function DesktopCommunities() {
         <section className="cmq-context-section">
           <h2>Быстрые действия</h2>
           <button type="button" className="cmq-context-action" onClick={() => setInviteId(selected.id)}><Icon name="user-plus" size={17} />Пригласить участника</button>
-          {canManageSelected && <>
-            <button type="button" className="cmq-context-action" onClick={() => setSettingsOpen(true)}><Icon name="gear" size={17} />Настройки сообщества</button>
-            <button type="button" className="cmq-context-action" onClick={() => nav(`/communities/${selected.id}/audit`)}><Icon name="shield" size={17} />Журнал сообщества</button>
-          </>}
           <details className="cmq-management">
             <summary>Управление сообществом</summary>
             {selected.ownerId !== user.id && <button type="button" className="cmq-context-action danger" onClick={() => { void leaveSelected() }}><Icon name="leave" size={17} />Выйти из сообщества</button>}
