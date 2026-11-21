@@ -19,8 +19,10 @@ const pages = [
   { file: path.join(publicRoot, 'for-streamers.html'), url: '/for-streamers.html' },
   { file: path.join(publicRoot, 'for-study.html'), url: '/for-study.html' },
   { file: path.join(publicRoot, 'for-teams.html'), url: '/for-teams.html' },
-  { file: path.join(publicRoot, 'privacy.html'), url: '/privacy.html' },
-  { file: path.join(publicRoot, 'en', 'privacy.html'), url: '/en/privacy.html' },
+  // Юридические страницы остаются доступными по ссылкам, но не участвуют в поиске:
+  // иначе политика встаёт в выдаче раньше страницы входа.
+  { file: path.join(publicRoot, 'privacy.html'), url: '/privacy.html', noindex: true },
+  { file: path.join(publicRoot, 'en', 'privacy.html'), url: '/en/privacy.html', noindex: true },
   ...['about', 'web-messenger', 'communities', 'voice-and-video'].map(name => ({
     file: path.join(publicRoot, 'en', `${name}.html`), url: `/en/${name}.html`,
   })),
@@ -51,7 +53,11 @@ for (const page of pages) {
   if (!h1) errors.push(`${relative}: нет текстового <h1>`)
   if ([...html.matchAll(/<h1(?:\s[^>]*)?>/gi)].length !== 1) errors.push(`${relative}: нужен ровно один <h1>`)
   const robots = first(html, /<meta\s+name="robots"\s+content="([^"]+)"/i)
-  if (!robots || /\bnoindex\b/i.test(robots)) errors.push(`${relative}: публичная страница должна разрешать индексирование`)
+  if (page.noindex) {
+    if (!/\bnoindex\b/i.test(robots)) errors.push(`${relative}: юридическая страница должна быть noindex`)
+  } else if (!robots || /\bnoindex\b/i.test(robots)) {
+    errors.push(`${relative}: публичная страница должна разрешать индексирование`)
+  }
   const languages = new Map()
   for (const match of html.matchAll(/<link\s+rel="alternate"\s+hreflang="([^"]+)"\s+href="([^"]+)"\s*\/?>/gi)) {
     if (languages.has(match[1])) errors.push(`${relative}: повторяется hreflang ${match[1]}`)
@@ -118,9 +124,12 @@ for (const page of pages) {
 const sitemap = fs.readFileSync(path.join(publicRoot, 'sitemap.xml'), 'utf8')
 const sitemapUrls = new Set([...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]))
 for (const url of sitemapUrls) {
-  if (!pages.some(page => `${origin}${page.url}` === url)) errors.push(`sitemap.xml: страница не проверяется: ${url}`)
+  const known = pages.find(page => `${origin}${page.url}` === url)
+  if (!known) errors.push(`sitemap.xml: страница не проверяется: ${url}`)
+  else if (known.noindex) errors.push(`sitemap.xml: noindex-страница ${url} не должна попадать в sitemap`)
 }
 for (const page of pages) {
+  if (page.noindex) continue
   const expected = page.url === '/' ? `${origin}/` : `${origin}${page.url}`
   if (!sitemapUrls.has(expected)) errors.push(`sitemap.xml: нет ${expected}`)
 }
@@ -136,4 +145,4 @@ if (errors.length) {
   process.exit(1)
 }
 
-console.log(`SEO-проверка пройдена: ${pages.length} страниц, уникальные title и canonical, sitemap и перелинковка в порядке.`)
+console.log(`SEO-проверка пройдена: ${pages.filter(page => !page.noindex).length} индексируемых страниц, уникальные title и canonical, sitemap и перелинковка в порядке.`)

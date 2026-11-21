@@ -262,12 +262,20 @@ for SEO_URL in \
   "$SITE/for-gamers.html" \
   "$SITE/for-streamers.html" \
   "$SITE/for-study.html" \
-  "$SITE/for-teams.html" \
-  "$SITE/privacy.html" \
-  "$SITE/en/privacy.html"; do
+  "$SITE/for-teams.html"; do
   echo "$SITEMAP" | grep -Fq "<loc>$SEO_URL</loc>" || fail "sitemap.xml не содержит $SEO_URL"
 done
-echo "-- SEO: sitemap содержит все 18 публичных страниц"
+# Политика конфиденциальности — не точка входа: она помечена noindex и поэтому
+# не должна попадать в sitemap. Иначе поисковик получает противоречивые сигналы
+# и продолжает показывать её раньше страницы входа.
+for NOINDEX_URL in "$SITE/privacy.html" "$SITE/en/privacy.html"; do
+  if echo "$SITEMAP" | grep -Fq "<loc>$NOINDEX_URL</loc>"; then
+    fail "sitemap.xml не должен содержать $NOINDEX_URL (страница помечена noindex)"
+  fi
+  NOINDEX_HTML=$(curl -fsS "$NOINDEX_URL" || true)
+  grep -Eq '<meta name="robots" content="noindex' <<<"$NOINDEX_HTML" || fail "на $NOINDEX_URL нет robots noindex"
+done
+echo "-- SEO: sitemap содержит все индексируемые страницы, политика закрыта noindex и из sitemap убрана"
 
 for METRIKA_PAGE in \
   '/about.html' \

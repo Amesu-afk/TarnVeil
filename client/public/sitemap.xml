@@ -65,20 +65,8 @@
     <loc>https://tarnveil.ru/for-teams.html</loc>
     <lastmod>2026-10-29</lastmod>
   </url>
-  <url>
-    <loc>https://tarnveil.ru/privacy.html</loc>
-    <lastmod>2026-08-16</lastmod>
-    <xhtml:link rel="alternate" hreflang="ru" href="https://tarnveil.ru/privacy.html" />
-    <xhtml:link rel="alternate" hreflang="en" href="https://tarnveil.ru/en/privacy.html" />
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://tarnveil.ru/privacy.html" />
-  </url>
-  <url>
-    <loc>https://tarnveil.ru/en/privacy.html</loc>
-    <lastmod>2026-08-16</lastmod>
-    <xhtml:link rel="alternate" hreflang="ru" href="https://tarnveil.ru/privacy.html" />
-    <xhtml:link rel="alternate" hreflang="en" href="https://tarnveil.ru/en/privacy.html" />
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://tarnveil.ru/privacy.html" />
-  </url>
+  <!-- Политика конфиденциальности намеренно не в sitemap: обе страницы помечены
+       noindex, чтобы не конкурировать с главной в поиске. -->
   <url>
     <loc>https://tarnveil.ru/en/about.html</loc>
     <lastmod>2026-10-29</lastmod>
