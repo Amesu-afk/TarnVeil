@@ -1,0 +1,9 @@
+import {readFile,mkdir} from 'node:fs/promises'
+import {registerHooks} from 'node:module'
+import {resolve} from 'node:path'
+import {readWav} from '../wav.mjs'
+import {atomicWrite} from './checkpoint.mjs'
+registerHooks({resolve(s,c,next){try{return next(s,c)}catch(e){if(!s.startsWith('.'))throw e;return next(s+'.ts',c)}}})
+const {LinearReturnEcho:Old}=await import('./fast-return-echo.ts'),{LinearReturnEcho:New}=await import('./reliable-delay-return.ts'),folder=resolve('output/voice-quiet-20261019/subsets/p259'),id='p259-from-p260-room-240ms-quiet',manifest=JSON.parse(await readFile(resolve(folder,'cases.json'))),c=manifest.cases.find(x=>x.id===id),input=readWav(await readFile(resolve(folder,c.input))).samples,reference=readWav(await readFile(resolve(folder,c.reference))).samples,runs=[]
+for(const [name,Filter]of [['old',Old],['guard',New]]){const f=new Filter(),out=new Float32Array(480),events=[],state=f.stable,original=state.refineDelay.bind(state);state.refineDelay=()=>{const before={delay:state.delaySamples,floor:state.residualFloor,updates:state.updates,rejected:state.rejectedDelayMoves},candidate=original();events.push({time:state.total/48000,before,candidate,rejected:state.rejectedDelayMoves,pending:state.pendingDelay});return candidate};for(let at=0;at<input.length;at+=480)f.process(reference.subarray(at,at+480),input.subarray(at,at+480),out);runs.push({name,events})}
+const out=resolve('output/voice-residual-reference-20261021');await mkdir(out,{recursive:true});await atomicWrite(resolve(out,'delay-candidate-diagnostic.json'),JSON.stringify({id,runs,boundary:'Diagnostic method wrapper calls original refineDelay exactly once and only records its state/result. No target loaded.'},null,2));console.log(JSON.stringify(runs.map(r=>({name:r.name,events:r.events.filter((e,i)=>e.before.delay!==r.events[i-1]?.before.delay||e.rejected!==e.before.rejected).slice(0,25)}))))

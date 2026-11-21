@@ -1,0 +1,17 @@
+[package]
+name = "tarnveil-aec-linear-research-probe"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+sonora = { path = "../../../../output/voice-robustness-20261018/sonora-linear-source" }
+
+[[bin]]
+name = "tarnveil-aec-linear-research-probe"
+path = "../sonora-probe/src/main.rs"
+
+[profile.release]
+opt-level = 3

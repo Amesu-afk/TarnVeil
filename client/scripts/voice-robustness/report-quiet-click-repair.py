@@ -1,0 +1,38 @@
+"""Keep both fixed repair experiments, listening scope and failed gates visible."""
+import hashlib,json
+from pathlib import Path
+import numpy as np
+import soundfile as sf
+repo=Path(__file__).resolve().parents[3];first=repo/'output/voice-quiet-click-repair-20261021';root=repo/'output/voice-quiet-click-repair-v2-20261021';corpus=first/'development/click';load=lambda p:json.loads(p.read_text(encoding='utf-8'));sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest();db=lambda v:float(20*np.log10(max(abs(float(v)),1e-20)))
+models=[('shipping','smartnet-v54-psa'),('accepted quiet','quiet-encoder800'),('repair400','quiet-repair400'),('repair1600','quiet-repair1600')];manifest=load(corpus/'cases.json');runs={name:load(corpus/name/'run.json')for label,name in models};signals={};controls=[]
+def read(path):
+ x,sr=sf.read(path,dtype='float64');assert sr==48000 and np.isfinite(x).all();return x
+for scene in manifest['cases']:
+ ident=scene['id'];wave={}
+ for label,name in models:
+  path=corpus/name/(ident+'.wav');record=next(r for r in runs[name]['rows']if r['id']==ident);assert sha(path)==record['sha256']and sha(Path(scene['input']))==record['inputSha256'];wave[name]=read(path)
+ if scene['kind']=='control':
+  target=read(Path(scene['target']));row={'id':ident,'attenuationDb':scene['attenuationDb'],'models':{}}
+  for label,name in models:
+   segments=[]
+   for at in range(144000,336000,4800):
+    x=target[at:at+4800];y=wave[name][at:at+4800];energy=float(x@x)
+    if np.sqrt(energy/len(x))<1e-4*10**(-scene['attenuationDb']/20):continue
+    projection=float(y@x)/energy;correlation=float(y@x)/max(float(np.linalg.norm(x)*np.linalg.norm(y)),1e-20);segments.append({'start':at/48000,'projectionDb':db(projection),'correlation':correlation})
+   row['models'][name]={'segments':segments,'minProjectionDb':min(s['projectionDb']for s in segments),'minCorrelation':min(s['correlation']for s in segments)}
+  controls.append(row)
+ if ident=='p268-mouse1-a0':signals=wave
+screens={'repair400':load(first/'repair-screen.json'),'repair1600':load(root/'repair-screen.json')};normalEvent={label:db(np.max(abs(signals[name][61952-480:61952+5760])))for label,name in models};feedback=load(root/'human-feedback.json');checks={'repair400':load(first/'model-checks.json'),'repair1600':load(root/'model-checks.json')};strict=load(corpus/'quiet-repair1600/screen.json')['summary'];selection=load(root/'selection.json')
+assert all(not s['summary']['passesRepairGate']for s in screens.values()),'If pass, execute the predeclared reserved validation before reporting completion'
+assert not (root/'fresh/click/cases.json').exists()
+summary={'humanFeedback':feedback,'experiments':{name:s['summary']for name,s in screens.items()},'normalProblemEventPeakDbfs':normalEvent,'normalProblemEventImprovementVsAcceptedDb':normalEvent['accepted quiet']-normalEvent['repair1600'],'strictOriginalGate':strict,'modelChecks':checks,'freshReserveUsed':False,'runtimeModels':1,'extraLookaheadSamples':0,'deploymentChanged':False,'status':'partial: repair candidates remain experimental; neither fixed repair gate passes. No general speech acceptance for new repair weights.','additionalCleanDiagnosticsBoundary':'Target-active100ms correlations/projections are additional diagnostics, not new pass criteria or proof that all consonants survive.'}
+(root/'summary.json').write_text(json.dumps(summary,ensure_ascii=False,indent=2),encoding='utf-8');(root/'clean-segment-diagnostics.json').write_text(json.dumps(controls,indent=2),encoding='utf-8')
+lines=['# Quiet click repair after positive speech feedback','',f'User confirmed **{feedback["userQuote"]}** for the exact v2 encoder800 clean p268 and mixed p269 clips. Their hashes are in human-feedback.json. This feedback does not apply automatically to new weights.','', 'Two fixed experiments: first400 steps from v2, then1600 steps from repair400 with an eightfold quiet-retention weight. Both preserve one original NN architecture, fixed causal grids and original GRU/decoder/mask weights. Two teachers exist only during training. Runtime input gain and added lookahead remain absent.','','## Why the repair changes training','', 'Earlier tuning had a normal-level speech/mixture teacher anchor but no explicit normal-level noise-only branch. Both repair runs train clean, noise-only and overlap examples at normal and quiet levels, with teacher residual normalization and extra weight on short frame errors. This addresses a coverage gap; it does not establish that this alone caused all failures.','','## Known normal pause regression','', '| Model | Peak dBFS |','|---|---:|']
+for label,value in normalEvent.items():lines.append(f'| {label} | {value:.3f} |')
+lines+=['','The same source event is at1.291s in mouse1; it repeats before speech for p268/p269/p270. These repetitions are not three independent source recordings.','','## Fixed development gates','', '| Repair | Normal pause worst gain vs shipping dB | Normal overlap worst error gain dB | Quiet pause median gain vs shipping dB | Worst quiet clean error gain vs accepted dB | Passed |','|---|---:|---:|---:|---:|---|']
+for name,screen in screens.items():
+ s=screen['summary'];lines.append(f'| {name} | {s["normalPauseVsShipping"]["min"]:.3f} | {s["normalSpeechVsShipping"]["min"]:.3f} | {s["quietPauseVsShipping"]["median"]:.3f} | {s["worstQuietCleanErrorGainVsAcceptedDb"]:.3f} | {s["passesRepairGate"]} |')
+lines+=['','All38 scenes are reused development:8 earlier scenes plus30 previously frozen v2 validation scenes whose outcomes are now known. That earlier validation remains evidence for v2, not fresh evidence for these repair models. No test waveforms were used as training examples. The next three speakers/four mouse files remain reserved and ungenerated because neither repair gate passes. Original-v54/older experimental exposure is unknown.','', 'Original stricter clean100ms and full-speech error gates remain separately failed. Under-speech error mixes residual noise and speech distortion. No thresholds were relaxed or failures relabelled as passes. Clean per100ms correlation/projection diagnostics are supplemental only.','','## Checks and remaining limits','', 'Both ONNX exports pass native streaming agreement, frozen non-encoder weights, causality and current browser STFT-grid checks. The prior six exact browser replays belong to v2 encoder800; these NEW repairs have not been certified in a browser, physical microphone/AEC, codec, network or call. No source/application/shipping-model changes or deployment.','', 'The latest repair still needs speech listening and further ordinary-level repair; it remains isolated. The post-model comfort-noise floor is unchanged, so these NN-plus-guard files are not whole-call demos.','','## Matched listening','', 'Normal pause ABC: A shipping, B accepted quiet v2, C repair1600. Speech AB: A accepted quiet v2, B repair1600. One shared gain in each comparison, no branch normalization.']
+for name in ['01-normal-pause','02-quiet-clean','03-quiet-overlap','04-first-quiet-positive']:
+ file='ABC-shipping-accepted-repair.wav'if name=='01-normal-pause'else'AB-accepted-repair.wav';path=root/'listening'/name/file;lines.append(f'- [{name}]({path.as_posix()})')
+(root/'report.md').write_text('\n'.join(lines)+'\n',encoding='utf-8');(first/'report.md').write_text('First fixed400-step repair failed all declared repair gates. Full two-experiment report: '+str(root/'report.md')+'\n',encoding='utf-8');print(json.dumps({'normalEvent':normalEvent,'improvementVsAcceptedDb':summary['normalProblemEventImprovementVsAcceptedDb'],'passesRepairGate':screens['repair1600']['summary']['passesRepairGate']},indent=2))

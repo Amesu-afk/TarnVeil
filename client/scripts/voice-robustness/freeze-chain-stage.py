@@ -1,0 +1,11 @@
+"""Freeze the integration graph before preparing/evaluating new local voices."""
+import hashlib,json
+from datetime import datetime,timezone
+from pathlib import Path
+root=Path(__file__).resolve().parents[3];scripts=Path(__file__).resolve().parent;out=root/'output/voice-chain-20261019';p=out/'selection.json'
+if p.exists():raise RuntimeError('Already frozen')
+sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
+names=['fast-return-echo.ts','fast-spectral-return-presence.ts','stable-return-echo.ts','return-presence.ts','reference-evidence.ts','phase-aec-worklet.mjs','chain-browser.mjs','chain-probe-runtime.mjs','serve-chain-probe.mjs','run-chain-offline.mjs','score-chain-browser.py','checkpoint.mjs','prepare.py']
+production=['smartnet.ts','smartnetWorker.ts','smartnetWorklet.ts','smartnetDsp.ts','smartnetPlayout.ts','smartnetQuietProtection.ts','smartnetDiagnostics.ts','smartnetNativeRuntime.ts','smartnetNativeBridge.ts','audioTuning.ts','workletLoader.ts','gtcrnDsp.ts']
+data={'frozenAtUtc':datetime.now(timezone.utc).isoformat(),'sources':{n:sha(scripts/n)for n in names},'productionSources':{n:sha(root/'client/src/lib/audio'/n)for n in production},'modelSha256':sha(root/'client/smartnet-assets/smartnet-v54-psa.onnx'),'profile':'protect12-bounded-v1','speakers':['p255','p256','p257'],'conditions':['no-echo','direct-80ms','room-240ms','echo-disappears'],'extraQuietConditions':['no-echo','direct-80ms'],'quietScale':.03,'browserCases':[['p255','p256',1,'disappears'],['p256','p257',.03,'direct'],['p257','p255',.03,'room'],['p255','p256',.03,'no-echo']],'checks':{'noNewFullErrorRegressionDb':-.2,'speechProjectedGainMinDb':-1,'minimumDirectSpeechErrorGainDb':5,'minimumRoomSpeechErrorGainDb':3,'runtimeFailures':0,'runtimeBypassSamples':0,'stableModelDelayRequired':True},'boundary':'Actual SmartNet Worker/Worklet alongside frozen FastAEC. New local voices after source freeze, not proof of exclusion from historical SmartNet training. Main RTP synthetic mixture is not passed through native capture AEC. Separate fake-device API/processing check is compatibility evidence only. No physical microphone, acoustic AEC, external SFU or production acceptance.'}
+p.write_text(json.dumps(data,indent=2),encoding='utf-8');print(p)

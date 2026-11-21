@@ -1,0 +1,11 @@
+"""Freeze the faster release before new independent local voices/captures."""
+import hashlib,json
+from datetime import datetime,timezone
+from pathlib import Path
+root=Path(__file__).resolve().parents[3];scripts=Path(__file__).resolve().parent;out=root/'output/voice-robustness-20261018'
+p=out/'iteration6-selection.json'
+if p.exists():raise RuntimeError('Already frozen')
+sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
+names=['fast-return-echo.ts','fast-spectral-return-presence.ts','stable-return-echo.ts','return-presence.ts','reference-evidence.ts','paired-return-echo.ts','spectral-return-presence.ts','sender-return-echo.ts','linear-return-echo.ts','paired-aec-worklet.mjs','serve-fast-aec.mjs','sender-aec-browser.mjs','checkpoint.mjs','run-fast-echo.mjs','replay-fast-sender.mjs','score.py','score-sender-aec.py','prepare.py']
+data={'frozenAtUtc':datetime.now(timezone.utc).isoformat(),'mode':'linear-reference-fast-v6','sources':{n:sha(scripts/n) for n in names},'dspSha256':sha(root/'client/src/lib/audio/gtcrnDsp.ts'),'freshSpeakers':['p252','p253','p254'],'freshConditions':['no-echo','direct-80ms','room-240ms','echo-disappears','double-talk-start','dense-room','gain-change','changing-delay'],'browserCases':[['p252','p253',1,'disappears'],['p253','p254',.03,'direct'],['p254','p252',.03,'room'],['p252','p253',.03,'no-echo']],'checks':{'regressionThresholdDb':-.2,'directDoubleTalkErrorImprovementDb':15,'roomDoubleTalkErrorImprovementDb':10,'quietProjectedGainMinDb':-1,'newTransitionReleaseLagMaxSeconds':.5,'noEcho':'bit exact synchronous sender taps','developmentWindowGainMinDb':20,'developmentPostWindowSeconds':[10.5,13.5]},'developmentCapture':'sender-paired-20261019-disappears','knownLimitations':['v5 coded scene regression0.209dB vs v3 may persist','disappearance cannot be known before sufficient causal evidence; first transient is shortened, not eliminated','no physical microphone or native AEC plus SmartNet acceptance'],'boundary':'Fixed sources before preparation/evaluation of p252/p253/p254. These are new local test voices, not guaranteed absent from historical SmartNet training. Earlier p249-p251 and existing browser captures are development evidence.'}
+p.write_text(json.dumps(data,indent=2),encoding='utf-8');print(p)

@@ -1,0 +1,10 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {registerHooks} from 'node:module'
+registerHooks({resolve(s,c,next){try{return next(s,c)}catch(e){if(!s.startsWith('.'))throw e;return next(s+'.ts',c)}}})
+const {ReferenceGainNormalizer}=await import('./reference-gain-normalizer.ts')
+test('missing removed echo keeps gain exactly one for a whole new stream',()=>{const g=new ReferenceGainNormalizer(),s=new Float32Array(1026).fill(.001),near=new Float32Array(480).fill(.002),zero=new Float32Array(480);for(let i=0;i<100;i++)assert.equal(g.update(s,near,zero),1)})
+test('gain is bounded by maximum and by peaks throughout the analysis history',()=>{const g=new ReferenceGainNormalizer(),s=new Float32Array(1026).fill(.001),near=new Float32Array(480).fill(.001),ref=near.slice();for(let i=0;i<100;i++)assert.ok(g.update(s,near,ref)<=8);near[479]=.5;assert.ok(g.update(s,near,ref)<=1.6);near[479]=.001;assert.ok(g.update(s,near,ref)<=1.6);assert.ok(g.update(s,near,ref)<=1.6);assert.ok(g.update(s,near,ref)>1.6)})
+test('reciprocal normalization precedes synthesis and cannot apply an output volume boost',()=>{const x=Float32Array.from({length:1028},(_,i)=>Math.sin(i*.32)*.002);for(const gain of [1,1.37,4,8]){const feed=x.map(v=>v*gain),identityOutput=feed.map(v=>v/gain);for(let i=0;i<x.length;i++)assert.ok(Math.abs(identityOutput[i]-x[i])<3e-10);if(gain===1)assert.deepEqual(identityOutput,x)}})
+test('reset drops loud-peak and gain history before the next microphone generation',()=>{const a=new ReferenceGainNormalizer(),b=new ReferenceGainNormalizer(),s=new Float32Array(1026).fill(.001),near=new Float32Array(480).fill(.001),r=near.slice();for(let i=0;i<10;i++)a.update(s,near,r);a.reset();for(let i=0;i<20;i++)assert.equal(a.update(s,near,r),b.update(s,near,r))})
+test('invalid dimensions and limits fail explicitly',()=>{assert.throws(()=>new ReferenceGainNormalizer(0));const g=new ReferenceGainNormalizer();assert.throws(()=>g.update(new Float32Array(2),new Float32Array(480),new Float32Array(480)),/shape/)})

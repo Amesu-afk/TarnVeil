@@ -1,0 +1,5 @@
+// Raw local diagnostic capture. No model, network, loopback playback or future data.
+class MicClickCapture extends AudioWorkletProcessor{
+ constructor(){super();this.active=false;this.count=0;this.first=null;this.chunk=new Float32Array(4800);this.at=0;this.port.onmessage=e=>{if(e.data==='start'){this.active=true;this.count=0;this.first=null;this.at=0}}}
+ process(inputs,outputs){outputs[0][0].fill(0);if(!this.active)return true;if(this.first===null)this.first=currentFrame;const channels=inputs[0];for(let i=0;i<128&&this.count<576000;i++){let value=0;for(const c of channels)value+=c[i]??0;value/=Math.max(1,channels.length);this.chunk[this.at++]=value;this.count++;if(this.at===4800){const chunk=this.chunk;this.port.postMessage({chunk,frames:this.count},[chunk.buffer]);this.chunk=new Float32Array(4800);this.at=0}}if(this.count===576000){this.active=false;this.port.postMessage({done:true,firstFrame:this.first,frames:this.count})}return true}
+}registerProcessor('mic-click-capture',MicClickCapture)

@@ -1,0 +1,24 @@
+// Additional diagnostic, retaining the failed relative phase-gain check unchanged.
+import {readFile} from 'node:fs/promises'
+import {registerHooks} from 'node:module'
+import {resolve} from 'node:path'
+import {pathToFileURL} from 'node:url'
+import {readWav} from '../wav.mjs'
+import {atomicWrite,digest} from './checkpoint.mjs'
+registerHooks({resolve(s,c,next){try{return next(s,c)}catch(e){if(!s.startsWith('.'))throw e;return next(s+'.ts',c)}}})
+const {SmartNetMultiresStft}=await import('../../src/lib/audio/smartnetDsp.ts'),{SmartNetQuietProtection}=await import('../../src/lib/audio/smartnetQuietProtection.ts'),{SmartNetImpulseReleaseV3}=await import('./smartnet-impulse-release-v3.ts'),ort=await import('../../node_modules/onnxruntime-web/dist/ort.wasm.min.mjs')
+ort.env.wasm.wasmPaths=pathToFileURL(resolve('client/node_modules/onnxruntime-web/dist')+'/').href;ort.env.wasm.numThreads=1;ort.env.logLevel='error'
+const root=resolve(process.argv[2]),plan=JSON.parse(await readFile(resolve(root,'evaluation-before-inference.json'))),previous=JSON.parse(await readFile(resolve(root,'phase-reset-checks.json'))),manifest=JSON.parse(await readFile(resolve(plan.corpus,'cases.json'))),id='p268-mouse0-a18',phases=[0,1,120,240,360],path=resolve(root,'phase-absolute-details.json')
+let exists=false;try{await readFile(path);exists=true}catch{}if(exists)throw Error('Never overwrite diagnostic')
+if(digest(await readFile(plan.releaseSource))!==plan.releaseSourceSha256)throw Error('Release changed')
+await atomicWrite(resolve(root,'absolute-before-inference.json'),JSON.stringify({phases,id,releaseSourceSha256:plan.releaseSourceSha256,previousResultSha256:digest(await readFile(resolve(root,'phase-reset-checks.json'))),scope:'Additional absolute residual measurements. Failed all-phase6dB EXTRA gain criterion remains failed; this does not revise any gate or establish acceptance. Check whether zero extra gain is due to an already quiet baseline or a missed loud click.'},null,2))
+const session=await ort.InferenceSession.create(await readFile(plan.candidateModel),{executionProviders:['wasm'],graphOptimizationLevel:'all'}),width=session.inputMetadata[session.inputNames.indexOf('hidden')].shape.at(-1),scene=manifest.cases.find(c=>c.id===id),bytes=await readFile(scene.input),original=readWav(bytes).samples,rows=[]
+const peak=x=>x.reduce((m,v)=>Math.max(m,Math.abs(v)),0),db=x=>20*Math.log10(Math.max(Math.abs(x),1e-20)),rawPeakDbfs=db(peak(original.subarray(48000,144000)))
+try{for(const shift of phases){
+ const n=Math.ceil((original.length+shift+48000)/480)*480,input=new Float32Array(n);input.set(original,shift)
+ const analysis=new SmartNetMultiresStft(),aSynth=new SmartNetMultiresStft(),bSynth=new SmartNetMultiresStft(),aGuard=new SmartNetQuietProtection('protect12-bounded-v1'),bGuard=new SmartNetQuietProtection('protect12-bounded-v1'),release=new SmartNetImpulseReleaseV3(),spectrum=new Float32Array(1026),fine=new Float32Array(1028),pcm=new Float32Array(480),aWave=new Float32Array(n),bWave=new Float32Array(n);let hidden=new Float32Array(width),previousLog=new Float32Array(513)
+ for(let at=0;at<n;at+=480){analysis.analyze(input.subarray(at,at+480),spectrum,fine);const r=await session.run({spectrum:new ort.Tensor('float32',spectrum,[1,1,513,2]),fine_spectrum:new ort.Tensor('float32',fine,[1,1,2,257,2]),hidden:new ort.Tensor('float32',hidden,[1,1,width]),previous_log_magnitude:new ort.Tensor('float32',previousLog,[1,513])},['enhanced','hidden_out','log_magnitude_out']);hidden=r.hidden_out.data;previousLog=r.log_magnitude_out.data;const a=r.enhanced.data.slice(),b=r.enhanced.data;release.apply(fine,b);aGuard.apply(fine,a);bGuard.apply(fine,b);aSynth.synthesize(a,pcm);aWave.set(pcm,at);bSynth.synthesize(b,pcm);bWave.set(pcm,at)}
+ const a=aWave.subarray(304+shift+48000,304+shift+144000),b=bWave.subarray(304+shift+48000,304+shift+144000),beforePeakDbfs=db(peak(a)),afterPeakDbfs=db(peak(b)),gain=beforePeakDbfs-afterPeakDbfs,old=previous.rows.find(r=>r.id===id&&r.shift===shift);if(Math.abs(gain-old.pausePeakGainDb)>1e-7)throw Error('Prior phase result mismatch')
+ const row={shift,rawPeakDbfs,beforePeakDbfs,afterPeakDbfs,extraGainDb:gain,totalRawAttenuationDb:rawPeakDbfs-afterPeakDbfs,matchesPriorRelativeResult:true};rows.push(row);console.log(JSON.stringify(row))
+}}finally{await session.release()}
+await atomicWrite(path,JSON.stringify({releaseSourceSha256:plan.releaseSourceSha256,scriptSha256:digest(await readFile(new URL('./measure-click-release-v3-absolute.mjs',import.meta.url))),rows,minimumTotalRawAttenuationDb:Math.min(...rows.map(r=>r.totalRawAttenuationDb)),priorRelativePhaseGateStillFailed:!previous.summary.allHardPhasesPass,boundary:'Diagnostic only. Same repeated public development source and model. No changed thresholds, reserve, private input or deployment.'},null,2))
