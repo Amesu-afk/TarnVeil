@@ -282,6 +282,21 @@ export const api = {
   // не показывается; нужен здесь для настройки ключей E2EE при входе)
   guest: (password: string) => request('/auth/guest', { method: 'POST', body: JSON.stringify({ password }) }),
 
+  // --- Вход по QR-коду (docs/qr-login-draft.md) ---
+  // Секрет тикета всегда в теле, а не в адресе: URL попадает в журналы доступа.
+  qrStart: (ephPub: string) =>
+    request('/auth/qr/start', { method: 'POST', body: JSON.stringify({ ephPub }) }),
+  qrStatus: (id: string, secret: string) =>
+    request('/auth/qr/status', { method: 'POST', body: JSON.stringify({ id, secret }) }),
+  qrLookup: (data: { id?: string; secret?: string; code?: string }, token: string) =>
+    request('/auth/qr/lookup', { method: 'POST', body: JSON.stringify(data) }, token),
+  qrApprove: (
+    data: { id?: string; secret?: string; code?: string; envelope?: string | null },
+    token: string
+  ) => request('/auth/qr/approve', { method: 'POST', body: JSON.stringify(data) }, token),
+  qrClaim: (id: string, secret: string) =>
+    request('/auth/qr/claim', { method: 'POST', body: JSON.stringify({ id, secret }) }),
+
   // «Закрепить аккаунт»: гость задаёт свои логин и пароль, флаг isGuest снимается
   claimAccount: (
     username: string,
@@ -825,6 +840,24 @@ export const api = {
   pinDiscussion: (id: string, token: string) =>
     request(`/discussions/${id}/pin`, { method: 'POST', body: JSON.stringify({}) }, token),
   deleteDiscussion: (id: string, token: string) => request(`/discussions/${id}`, { method: 'DELETE' }, token),
+
+  // Вебхуки сообщества (Bot API). Токен возвращается только при создании.
+  listWebhooks: (serverId: string, token: string) =>
+    request(`/servers/${serverId}/webhooks`, {}, token),
+  createWebhook: (
+    serverId: string,
+    token: string,
+    data: { name: string; discussionId: string; avatarUrl?: string | null }
+  ) => request(`/servers/${serverId}/webhooks`, { method: 'POST', body: JSON.stringify(data) }, token),
+  revokeWebhook: (serverId: string, webhookId: string, token: string) =>
+    request(`/servers/${serverId}/webhooks/${webhookId}`, { method: 'DELETE' }, token),
+  updateWebhook: (
+    serverId: string,
+    webhookId: string,
+    token: string,
+    data: { name?: string; avatarUrl?: string | null; discussionId?: string; serverId?: string }
+  ) =>
+    request(`/servers/${serverId}/webhooks/${webhookId}`, { method: 'PATCH', body: JSON.stringify(data) }, token),
   deletePost: (id: string, token: string) => request(`/posts/${id}`, { method: 'DELETE' }, token),
   editPost: (id: string, content: string, token: string) =>
     request(`/posts/${id}`, { method: 'PATCH', body: JSON.stringify({ content }) }, token),

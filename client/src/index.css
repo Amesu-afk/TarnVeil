@@ -205,26 +205,27 @@ summary,
 .auth-features {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  margin-top: 28px;
+  gap: 20px 28px;
+  margin-top: 26px;
   list-style: none;
 }
 
+/* Без плиток-«пузырей»: строка отделена тонкой линией сверху. Фон и рамка по
+   кругу на тёмной теме добавляли уровень вложенности, который ничего не
+   группировал. */
 .auth-features li {
   display: flex;
-  min-height: 104px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: rgba(30, 30, 30, 0.76);
-  transition: border-color 120ms ease, background-color 120ms ease, transform 120ms ease;
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+  transition: border-color 120ms ease;
 }
 
-/* Ссылкой сделана вся карточка, а не заголовок: попасть в неё легче, и на тач-экране
-   цель остаётся размером с плитку. Padding живёт здесь же — иначе поля карточки
-   оказались бы вне кликабельной области. */
+/* Ссылкой сделана вся строка, а не заголовок: попасть в неё легче, и на
+   тач-экране цель остаётся размером со строку. Отступы живут здесь же —
+   иначе поля оказались бы вне кликабельной области. */
 .auth-features li > a {
   flex: 1;
-  padding: 16px;
+  padding: 4px 0 6px;
   color: inherit;
   text-decoration: none;
 }
@@ -232,8 +233,6 @@ summary,
 @media (hover: hover) {
   .auth-features li:hover {
     border-color: var(--brand, #7c5cff);
-    background: rgba(38, 34, 52, 0.86);
-    transform: translateY(-1px);
   }
 
   .auth-features li:hover strong {
@@ -247,8 +246,7 @@ summary,
 
 .auth-features li > a:focus-visible {
   outline: 2px solid var(--brand, #7c5cff);
-  outline-offset: 2px;
-  border-radius: 12px;
+  outline-offset: 4px;
 }
 
 .auth-features strong,
@@ -266,6 +264,151 @@ summary,
   color: var(--text-muted);
   font-size: 13px;
   line-height: 1.45;
+}
+
+/* Вход по QR-коду: QR на белой подложке (сканерам нужен контраст), под ним —
+   короткий код и таймер. Панель живёт внутри .auth-card. */
+.auth-qr-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  margin: 6px 0 2px;
+  text-align: center;
+}
+
+.auth-qr-image {
+  display: block;
+  width: 232px;
+  height: 232px;
+  padding: 8px;
+  border-radius: 14px;
+  background: #fff;
+}
+
+.auth-qr-placeholder {
+  display: grid;
+  width: 232px;
+  height: 232px;
+  place-items: center;
+  border: 1px dashed var(--border);
+  border-radius: 14px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.auth-qr-hint {
+  max-width: 300px;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.auth-qr-code {
+  margin: 0;
+  color: var(--text);
+  font-size: 14px;
+}
+
+.auth-qr-code b { letter-spacing: 0.08em; }
+
+.auth-qr-timer {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.auth-qr-status {
+  margin: 12px 0 4px;
+  color: var(--text);
+  font-size: 15px;
+}
+
+/* Подтверждение QR-входа на устройстве с сессией (#/qr). */
+.qr-approve {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding: 28px 16px 40px;
+}
+
+.qr-approve h1 {
+  margin: 0;
+  font-size: 22px;
+  text-align: center;
+}
+
+.qr-approve-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(420px, 100%);
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--card);
+}
+
+.qr-approve-lead {
+  margin: 0;
+  color: var(--text);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.qr-approve-device {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 14px;
+}
+
+.qr-approve-device span {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.qr-approve-warning {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(255, 176, 32, 0.1);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.qr-approve-note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.qr-approve-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.qr-approve-video {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: 12px;
+  background: #000;
+  object-fit: cover;
+}
+
+.qr-approve-video.hidden { display: none; }
+
+.qr-approve-label {
+  color: var(--text-muted);
+  font-size: 12px;
 }
 
 .auth-intro-actions {

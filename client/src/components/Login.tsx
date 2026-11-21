@@ -23,6 +23,7 @@ import { Capacitor } from '@capacitor/core'
 import { finishMarketingConversion, reachMarketingGoal, stopMetrika } from '../lib/metrics'
 import LanguageSwitcher from '../i18n/LanguageSwitcher'
 import { privacyPolicyPath, useLanguage } from '../i18n/LanguageProvider'
+import QrLogin from './QrLogin'
 import './loginMarketing.css'
 
 interface BeforeInstallPromptEvent extends Event {
@@ -81,7 +82,7 @@ function randomGuestPassword(): string {
 
 export default function Login({ onAuth }: Props) {
   const { language } = useLanguage()
-  const [mode, setMode] = useState<'login' | 'register' | 'recover'>('login')
+  const [mode, setMode] = useState<'login' | 'register' | 'recover' | 'qr'>('login')
   const [username, setUsername] = useState('')
   const [displayName, setDisplayName] = useState('')
   const [password, setPassword] = useState('')
@@ -463,7 +464,7 @@ export default function Login({ onAuth }: Props) {
           </div>
         </section>
       )}
-      <form className="auth-card" onSubmit={mode === 'recover' ? submitRecovery : submit}>
+      <form className="auth-card" onSubmit={mode === 'qr' ? (e) => e.preventDefault() : mode === 'recover' ? submitRecovery : submit}>
         {/* Логотип в карточке: в приложении (native) и в мобильном вебе, где карточка идёт
             первой. На десктоп-вебе логотип уже в левом интро — там скрыт через CSS. */}
         {!IS_DESKTOP && (
@@ -475,7 +476,13 @@ export default function Login({ onAuth }: Props) {
         </div>
         {isInstalledApp ? <h1 className="logo">TarnVeil</h1> : <div className="logo">TarnVeil</div>}
         <p className="subtitle">
-          {mode === 'login' ? 'Вход в аккаунт' : mode === 'register' ? 'Создай аккаунт' : 'Возврат доступа'}
+          {mode === 'login'
+            ? 'Вход в аккаунт'
+            : mode === 'register'
+              ? 'Создай аккаунт'
+              : mode === 'qr'
+                ? 'Вход по QR-коду'
+                : 'Возврат доступа'}
         </p>
 
         {mode === 'recover' && (
@@ -490,6 +497,8 @@ export default function Login({ onAuth }: Props) {
             логин уходил бы в запись Вебвизора посимвольно. Пароль Метрика маскирует
             сама (type="password"), но класс ставим и там: на случай, если поле когда-то
             станет переключаемым «показать пароль». */}
+        {mode !== 'qr' && (
+          <>
         <label>{mode === 'register' ? 'Логин (для входа)' : 'Имя пользователя'}</label>
         <input
           className="ym-disable-keys"
@@ -573,6 +582,18 @@ export default function Login({ onAuth }: Props) {
             />
           </>
         )}
+          </>
+        )}
+
+        {mode === 'qr' && (
+          <QrLogin
+            onDone={(token, qrUser, mediaToken) => {
+              setMediaToken(mediaToken)
+              stopMetrika()
+              onAuth(token, qrUser)
+            }}
+          />
+        )}
 
         {error && <div className="error">{error}</div>}
         {/* Ссылка «Нет аккаунта? Создать» стоит в самом низу — на телефоне, повёрнутом
@@ -594,15 +615,17 @@ export default function Login({ onAuth }: Props) {
           </p>
         )}
 
-        <button type="submit" className="primary" disabled={busy}>
-          {busy
-            ? 'Подождите…'
-            : mode === 'login'
-              ? 'Войти'
-              : mode === 'register'
-                ? 'Зарегистрироваться'
-                : 'Вернуть доступ'}
-        </button>
+        {mode !== 'qr' && (
+          <button type="submit" className="primary" disabled={busy}>
+            {busy
+              ? 'Подождите…'
+              : mode === 'login'
+                ? 'Войти'
+                : mode === 'register'
+                  ? 'Зарегистрироваться'
+                  : 'Вернуть доступ'}
+          </button>
+        )}
 
         {/* Ссылка живёт прямо под кнопкой входа: человек ищет её ровно в тот момент,
             когда пароль не подошёл, и искать её среди прочих ссылок внизу он не станет. */}
@@ -619,11 +642,24 @@ export default function Login({ onAuth }: Props) {
           </button>
         )}
 
+        {mode === 'login' && (
+          <button
+            type="button"
+            className="link"
+            onClick={() => {
+              setMode('qr')
+              setError('')
+            }}
+          >
+            Войти по QR-коду с телефона
+          </button>
+        )}
+
         {/* Гостевой вход — вторичная кнопка сразу под основной: новичок с инвайт-ссылки
             должен увидеть путь «попробовать без регистрации», не выискивая его в ссылках */}
         {/* На экране возврата доступа гостевой вход не предлагаем: человек пришёл
             за СВОИМ аккаунтом, и «зайти гостем» тут не ответ, а увод в сторону. */}
-        {mode !== 'recover' && (
+        {mode !== 'recover' && mode !== 'qr' && (
           <>
             <div className="auth-divider">
               <span>или</span>
@@ -652,7 +688,7 @@ export default function Login({ onAuth }: Props) {
             setError('')
           }}
         >
-          {mode === 'login' ? 'Нет аккаунта? Создать' : 'Уже есть аккаунт? Войти'}
+          {mode === 'login' ? 'Нет аккаунта? Создать' : mode === 'qr' ? 'Войти паролем' : 'Уже есть аккаунт? Войти'}
         </button>
 
         {mode === 'recover' && (

@@ -1802,6 +1802,18 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                 Здесь видно, откуда выполнен вход в аккаунт. Если какое-то устройство вам
                 незнакомо — завершите его вход и смените пароль.
               </div>
+              <div className="settings-actions">
+                <button
+                  type="button"
+                  className="ghost-btn settings-action-btn"
+                  onClick={() => {
+                    onClose()
+                    void nav('/qr')
+                  }}
+                >
+                  Подключить устройство по QR-коду
+                </button>
+              </div>
               {sessions === null && <div className="settings-hint">Загрузка…</div>}
               {sessions !== null && sessions.length === 0 && (
                 <div className="settings-hint">Активных входов не найдено</div>

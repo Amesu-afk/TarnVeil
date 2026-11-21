@@ -21,6 +21,7 @@ const CommunityMembers = lazy(() => import('../pages/community/Members'))
 const CommunityAudit = lazy(() => import('../pages/community/Audit'))
 const AdminPage = lazy(() => import('../pages/AdminPage'))
 const JoinPage = lazy(() => import('../pages/JoinPage'))
+const QrApprovePage = lazy(() => import('../pages/QrApprovePage'))
 
 function PushNavigation() {
   const navigate = useNavigate()
@@ -84,6 +85,7 @@ export default function AppRoutes({
             </Route>
             <Route path="/admin" element={<AdminPage />} />
             <Route path="/join/:code" element={<JoinPage />} />
+            <Route path="/qr" element={<QrApprovePage />} />
           </Route>
 
           <Route path="*" element={<Navigate to="/" replace />} />

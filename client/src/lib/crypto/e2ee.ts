@@ -326,6 +326,45 @@ export function hasMasterKey(): boolean {
   return !!myMaster
 }
 
+// --- Передача ключей между устройствами (QR-вход) ---
+//
+// Экспорт возможен, только пока Master Key в памяти: после перезагрузки без
+// пароля его нечем открыть. Возвращаем null — вызывающий подтвердит вход без
+// переноса ключей, и новый девайс честно покажет замки на личной переписке.
+
+export async function exportMasterKeyB64(): Promise<string | null> {
+  try {
+    await ensureLoaded()
+    if (!myMaster) return null
+    return b64encode(await subtle().exportKey('raw', myMaster))
+  } catch {
+    return null
+  }
+}
+
+// Принять Master Key, зашифрованный подтвердившим устройством, и снова открыть
+// из него ключ переписки. Открытый ключ сверяем с опубликованным: авторитет —
+// сервер, а не blob, который удалось расшифровать.
+export async function adoptMasterKeyB64(rawB64: string): Promise<boolean> {
+  try {
+    const umk = await importMasterKey(ab(b64decode(rawB64)))
+    const master = await api.keysMaster(token)
+    if (!master.mkEncPrivKey) return false
+    const priv = await unwrapPrivWithMaster(master.mkEncPrivKey, umk)
+    if (master.pubKey && !(await publicKeyMatchesPrivate(priv, master.pubKey))) return false
+    myMaster = umk
+    myPriv = priv
+    myPubB64 = master.pubKey ?? null
+    await saveMasterSecurely(meId, umk)
+    await saveKeySecurely(meId, priv)
+    await syncNativeKey()
+    loadPromise = Promise.resolve()
+    return true
+  } catch {
+    return false
+  }
+}
+
 // Завести Master Key, если его ещё нет, либо дополнить недостающие обёртки.
 // Вызывается при входе — там пароль и ключ переписки доступны одновременно.
 export async function ensureMasterKey(password: string, ownCode?: string | null): Promise<void> {

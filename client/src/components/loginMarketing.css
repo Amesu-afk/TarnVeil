@@ -6,9 +6,7 @@
 .auth-preview { margin: 24px 0 0; }
 .auth-preview img { display: block; width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--border); }
 .auth-preview figcaption { margin-top: 7px; color: var(--text-muted); font-size: 11px; }
-.auth-page:not(.auth-page--compact) .auth-features { margin-top: 18px; gap: 8px; }
-.auth-page:not(.auth-page--compact) .auth-features li { min-height: 0; }
-.auth-page:not(.auth-page--compact) .auth-features li > a { padding: 12px; }
+.auth-page:not(.auth-page--compact) .auth-features { margin-top: 18px; gap: 14px 24px; }
 .auth-page:not(.auth-page--compact) .auth-intro-logo { width: 56px; height: 56px; margin-bottom: 16px; }
 .auth-hero-actions :focus-visible { outline: 2px solid #bdadff; outline-offset: 4px; }
 @media (max-width: 940px) {
