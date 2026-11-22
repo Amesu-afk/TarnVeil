@@ -37,6 +37,16 @@ DEPLOY_COMMIT=$(git -C "$ROOT" rev-parse --verify "${DEPLOY_REF:-HEAD}^{commit}"
 COMMIT=$(git -C "$ROOT" rev-parse --short "$DEPLOY_COMMIT")
 echo "== Деплой коммита $COMMIT на $SITE =="
 
+# Проверки ниже гоняются по рабочей копии (HEAD), а на сервер уезжает git archive
+# $DEPLOY_COMMIT. При откате через DEPLOY_REF это разные деревья: на прод ушёл бы
+# код, который никто не проверял. Если отличаются проверяемые каталоги — требуем
+# явного разрешения, а не тихо выкатываем непроверенное.
+if [ "$DEPLOY_COMMIT" != "$(git -C "$GIT_ROOT" rev-parse HEAD)" ] \
+   && [ "${ALLOW_UNVERIFIED_DEPLOY_REF:-0}" != 1 ] \
+   && ! git -C "$GIT_ROOT" diff --quiet "$DEPLOY_COMMIT" HEAD -- server client tarnmedia; then
+  fail "DEPLOY_REF=$COMMIT: server/client/tarnmedia отличаются от проверяемого HEAD. Проверь именно этот коммит или разреши явно: ALLOW_UNVERIFIED_DEPLOY_REF=1"
+fi
+
 # Рантайм onnxruntime намеренно не лежит в Git и не входит в установщики. Без него
 # «Умное» шумоподавление молча откатится на браузерное, поэтому релиз не должен
 # продолжаться с пустой папкой ассетов.
@@ -135,7 +145,11 @@ npm ci --no-audit --no-fund
 npm run build
 
 # Миграции: PostgreSQL умеет DDL на живую, но stop → бэкап → migrate оставлен намеренно —
-# схема меняется без запросов приложения поверх, а бэкап гарантированно свежий
+# схема меняется без запросов приложения поверх, а бэкап гарантированно свежий.
+# Любой сбой после остановки API не должен оставлять прод лежать до ручного pm2 start:
+# trap возвращает процесс на любом set -e-фейле и подсказывает проверить логи.
+RESTARTED=0
+trap 'status=$?; if [ "$RESTARTED" = 0 ]; then echo "!! сбой деплоя после остановки API — возвращаю pm2, проверь логи" >&2; pm2 restart voxgrid --update-env >/dev/null 2>&1 || true; fi; exit $status' ERR
 STATUS=$(npx prisma migrate status 2>&1 || true)
 if echo "$STATUS" | grep -q "Database schema is up to date"; then
   echo "-- Миграции: схема актуальна, пропускаю"
@@ -161,6 +175,12 @@ if [ -n "$LEGACY_ADMIN_USERS" ]; then
   sed -i '/^ADMIN_USERS=/d' .env
 fi
 
+# Новый API уже собран (npm run build выше), схема готова, bootstrap выполнен —
+# поднимаем его СРАЗУ, не дожидаясь клиентской сборки. npm ci + vite build клиента
+# занимают минуты, и раньше всё это время прод стоял остановленным.
+pm2 restart voxgrid --update-env
+RESTARTED=1
+
 if [ "${TARNVEIL_DEPLOY_SERVER_ONLY:-0}" = 0 ]; then
 cd "$APP/client"
 ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --no-audit --no-fund
@@ -185,7 +205,10 @@ mv dist-next dist
 rm -rf dist-prev
 fi
 
-pm2 restart voxgrid --update-env
+# Страховка: если ранний рестарт выше когда-нибудь уберут, API всё равно поднимется.
+if [ "$RESTARTED" = 0 ]; then
+  pm2 restart voxgrid --update-env
+fi
 
 if [ "${TARNVEIL_DEPLOY_SERVER_ONLY:-0}" = 0 ]; then
 id tarnmedia >/dev/null 2>&1 || { echo "tarnmedia user is missing; run deploy/setup.sh first" >&2; exit 1; }
@@ -311,13 +334,18 @@ echo "-- Метрика: подключена на всех 17 публичны�
 
 # DeepFilterNet загружается уже после входа в звонок, поэтому успешная сборка
 # клиента сама по себе не доказывает, что сильный фильтр не уйдёт в fallback.
-# Проверяем оба ассета отдельными HEAD-запросами, не скачивая 24 МБ при каждом deploy.
-for DFN_ASSET in \
-  '/dfn3/v3/pkg/df_bg.wasm' \
-  '/dfn3/v3/models/DeepFilterNet3_onnx.tar.gz'; do
+# Оба ассета закреплены по SHA-256: wasm исполняется в браузере, модель гоняет ONNX —
+# подмена или битая копия на сервере не должна проходить молча (как у SmartNet).
+for DFN_PIN in \
+  "/dfn3/v3/pkg/df_bg.wasm 440b5d12b6ea7d95008736f844221d7874ee15de5cb10d3015002470fdba0432" \
+  "/dfn3/v3/models/DeepFilterNet3_onnx.tar.gz c94d91f70911001c946e0fabb4aa9adc37045f45a03b56008cb0c8244cb63616"; do
+  DFN_ASSET=${DFN_PIN% *}
+  DFN_SHA=${DFN_PIN#* }
   DFN_CODE=$(curl -fsSI -o /dev/null -w '%{http_code}' "$SITE$DFN_ASSET" || true)
   [ "$DFN_CODE" = 200 ] || fail "DeepFilter asset $DFN_ASSET returned $DFN_CODE, expected 200"
-  echo "-- DeepFilter: $DFN_ASSET (200)"
+  DFN_PUBLIC_SHA=$(curl -fsS "$SITE$DFN_ASSET" | sha256sum | cut -d' ' -f1)
+  [ "$DFN_PUBLIC_SHA" = "$DFN_SHA" ] || fail "DeepFilter $DFN_ASSET не совпадает с закреплённым SHA-256"
+  echo "-- DeepFilter: $DFN_ASSET (200, SHA256 совпадает)"
 done
 
 for ORT_ASSET in \

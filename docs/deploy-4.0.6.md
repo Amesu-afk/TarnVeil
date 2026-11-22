@@ -85,13 +85,21 @@ SERVER_TESTS_ALREADY_PASSED=1 bash deploy/deploy.sh --dirty-ok
 2. кросс-сборка TarnMedia `linux/amd64`;
 3. `git archive` HEAD → `/opt/voxgrid`, удаление орфанов;
 4. `npm ci && npm run build` сервера;
-5. при неприменённых миграциях: `pm2 stop voxgrid` → `backup.sh` →
-   `prisma migrate deploy` → `prisma generate`;
-6. сборка клиента в `dist-next`, перенос старых assets, публикация установщиков,
-   атомарная замена `dist`;
-7. `pm2 restart voxgrid --update-env`;
+5. при неприменённых миграциях: `pm2 stop voxgrid` → `backup.sh` (с проверкой места и
+   `pg_restore --list`) → `prisma migrate deploy` → `prisma generate`; `trap` на сбой
+   возвращает pm2, чтобы прод не остался остановленным;
+6. `pm2 restart voxgrid --update-env` **сразу** после миграций и bootstrap — новый API
+   поднимается до клиентской сборки (раньше простой длился все минуты `npm ci` +
+   `vite build`);
+7. сборка клиента в `dist-next`, перенос старых assets, публикация установщиков
+   (только при `RELEASE_ARTIFACTS_VERSION`), атомарная замена `dist`;
 8. установка бинарника и `systemctl restart tarnmedia`;
-9. смоук-тест и проверка отсутствия рестарт-лупа.
+9. смоук-тест (включая закреплённые SHA-256 у SmartNet и DFN3-ассетов) и проверка
+   отсутствия рестарт-лупа.
+
+Установщики 4.0.6 опубликованы в GitHub Releases; legacy-site на `tarnveil.ru/download/`
+по решению от 22.11.2026 не выкладывается — клиенты 4.0.2+ обновляются с GitHub
+(`releases/latest`), более старые не поддерживаются.
 
 Порядок рестарта: **API (`pm2 restart voxgrid`) → SFU (`systemctl restart
 tarnmedia`)**. Протокол simulcast аддитивный: старый SFU и новый API совместимы

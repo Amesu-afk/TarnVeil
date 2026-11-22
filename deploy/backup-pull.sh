@@ -33,4 +33,8 @@ done
 # Локальные копии старше KEEP_DAYS дней — чистим (dev.db.* — SQLite-эпоха до 2026-07-18)
 find "$DEST" -maxdepth 1 \( -name 'db.dump.*' -o -name 'dev.db.*' -o -name 'files.*.tar.gz' \) -mtime +$KEEP_DAYS -delete
 
+# Лог не должен расти вечно: оставляем последние 2000 записей.
+if [ -f "$DEST/pull.log" ]; then
+  tail -n 2000 "$DEST/pull.log" > "$DEST/pull.log.tmp" && mv "$DEST/pull.log.tmp" "$DEST/pull.log"
+fi
 echo "[$(date -Iseconds)] pull ok: $(basename "$LATEST_DB") + $(basename "${LATEST_FILES:-—}")" >> "$DEST/pull.log"

@@ -11,6 +11,7 @@
 
 import { mkdir, writeFile, stat } from 'node:fs/promises'
 import { brotliCompress, constants } from 'node:zlib'
+import { createHash } from 'node:crypto'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
@@ -18,11 +19,22 @@ import { promisify } from 'node:util'
 const compress = promisify(brotliCompress)
 
 const SOURCE = 'https://cdn.mezon.ai/AI/models/datas/noise_suppression/deepfilternet3'
+// sha256 закреплены: wasm исполняется в браузере, а модель из .tar.gz гоняет ONNX.
+// Подмена на CDN или битый ответ не должны тихо доехать до прод-статика — как у
+// SmartNet, где веса проверяются по хэшу и на сборке, и в смоук-тесте деплоя.
 const FILES = [
   // wasm сжимаем сами: чужой CDN отдаёт его без сжатия все 16 МБ, brotli делает ~3,2 МБ.
-  { path: 'v3/pkg/df_bg.wasm', brotli: true },
+  {
+    path: 'v3/pkg/df_bg.wasm',
+    brotli: true,
+    sha256: '440b5d12b6ea7d95008736f844221d7874ee15de5cb10d3015002470fdba0432'
+  },
   // модель уже .tar.gz — сжимать повторно нечего.
-  { path: 'v3/models/DeepFilterNet3_onnx.tar.gz', brotli: false },
+  {
+    path: 'v3/models/DeepFilterNet3_onnx.tar.gz',
+    brotli: false,
+    sha256: 'c94d91f70911001c946e0fabb4aa9adc37045f45a03b56008cb0c8244cb63616'
+  },
 ]
 
 const root = resolve(fileURLToPath(new URL('.', import.meta.url)), '..')
@@ -31,29 +43,36 @@ const root = resolve(fileURLToPath(new URL('.', import.meta.url)), '..')
 const target = process.argv[2] ? resolve(process.argv[2]) : join(root, 'dfn3-assets')
 
 const mb = (bytes) => `${(bytes / 1024 / 1024).toFixed(1)} МБ`
+const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex')
 
-async function alreadyThere(file, expected) {
+async function alreadyThere(file, expected, expectedSha) {
   try {
-    return (await stat(file)).size === expected
+    if ((await stat(file)).size !== expected) return false
+    const { readFile } = await import('node:fs/promises')
+    return sha256(await readFile(file)) === expectedSha
   } catch {
     return false
   }
 }
 
 console.log(`Ассеты DeepFilterNet 3 → ${target}`)
-for (const { path, brotli } of FILES) {
+for (const { path, brotli, sha256: expectedSha } of FILES) {
   const dest = join(target, path)
   await mkdir(dirname(dest), { recursive: true })
 
   const response = await fetch(`${SOURCE}/${path}`)
   if (!response.ok) throw new Error(`${path}: HTTP ${response.status}`)
   const bytes = Buffer.from(await response.arrayBuffer())
+  const actualSha = sha256(bytes)
+  if (actualSha !== expectedSha) {
+    throw new Error(`${path}: SHA-256 не совпал с закреплённым (${actualSha}); файл не записан`)
+  }
 
-  if (await alreadyThere(dest, bytes.length)) {
-    console.log(`  = ${path} (${mb(bytes.length)}, уже на месте)`)
+  if (await alreadyThere(dest, bytes.length, expectedSha)) {
+    console.log(`  = ${path} (${mb(bytes.length)}, уже на месте, SHA-256 ок)`)
   } else {
     await writeFile(dest, bytes)
-    console.log(`  + ${path} (${mb(bytes.length)})`)
+    console.log(`  + ${path} (${mb(bytes.length)}, SHA-256 ок)`)
   }
 
   if (brotli) {
