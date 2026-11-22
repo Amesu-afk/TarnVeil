@@ -43,9 +43,13 @@ const (
 	maxControlMessageBytes = 8 << 10
 	signalRateWindow       = 10 * time.Second
 	maxSignalsPerWindow    = 240
-	websocketPongWait      = 45 * time.Second
-	websocketPingPeriod    = 15 * time.Second
-	revocationRetention    = 10 * time.Minute
+	// ICE candidates sent before the peer's remote description arrives. A real
+	// browser gathers a handful; an authenticated client that never sends its
+	// offer could otherwise grow this slice for as long as it keeps the socket.
+	maxPendingRemoteCandidates = 64
+	websocketPongWait          = 45 * time.Second
+	websocketPingPeriod        = 15 * time.Second
+	revocationRetention        = 10 * time.Minute
 	// A key frame costs roughly ten delta frames and is paid for by the publisher's
 	// uplink and by every subscriber. In a full room a burst of subscribers can each
 	// ask for one at the same moment, so requests are collapsed per uplink: one key
@@ -1996,6 +2000,12 @@ func (p *peer) handleSignal(message signalMessage) error {
 		}
 		p.signalMu.Lock()
 		if p.pc.RemoteDescription() == nil {
+			// Bounded: a client that never sends its offer must not grow this
+			// queue forever over one long-lived signaling socket.
+			if len(p.pendingRemoteCandidates) >= maxPendingRemoteCandidates {
+				p.signalMu.Unlock()
+				return errors.New("too many pending ICE candidates")
+			}
 			p.pendingRemoteCandidates = append(p.pendingRemoteCandidates, candidate)
 			p.signalMu.Unlock()
 			return nil
