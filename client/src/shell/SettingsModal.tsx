@@ -12,11 +12,14 @@ import { MAX_IMAGE_UPLOAD_BYTES, imageTooLargeMessage } from '../lib/uploadLimit
 import {
   countRetiredOnServer,
   createRecoveryCode,
+  hasSecretKeysLocally,
   inspectRewrapOutlook,
   prepareRewrapForNewPassword,
   recoverWithCode,
   recoveryCodeFileContents,
   retiredKeyCount,
+  rotateSecretRecoveryCode,
+  secretRecoveryCodeFileContents,
   unlockRetiredKeys,
   type RewrapOutlook
 } from '../lib/crypto/e2ee'
@@ -165,6 +168,54 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
   const [avatarBusy, setAvatarBusy] = useState(false)
   const [avatarCropFile, setAvatarCropFile] = useState<File | null>(null)
   const avatarInput = useRef<HTMLInputElement>(null)
+
+  // Ключ секретных чатов на этом устройстве: без него перевыпуск кода восстановления
+  // недоступен — бэкап пересобирается из SMK, которого локально нет.
+  const [secretKeysHere, setSecretKeysHere] = useState<boolean | null>(null)
+  const [rotatingSecret, setRotatingSecret] = useState(false)
+  const [secretCodeError, setSecretCodeError] = useState('')
+  const [rotatedSecretCode, setRotatedSecretCode] = useState('')
+  const [secretCodeCopied, setSecretCodeCopied] = useState(false)
+
+  useEffect(() => {
+    if (tab !== 'privacy') return
+    let cancelled = false
+    void hasSecretKeysLocally()
+      .then((has) => !cancelled && setSecretKeysHere(has))
+      .catch(() => !cancelled && setSecretKeysHere(false))
+    return () => {
+      cancelled = true
+    }
+  }, [tab])
+
+  async function rotateSecretCode() {
+    if (rotatingSecret) return
+    if (!window.confirm('Старый код перестанет работать. Новый код показываем один раз — сохраните его.')) return
+    setRotatingSecret(true)
+    setSecretCodeError('')
+    try {
+      setRotatedSecretCode(await rotateSecretRecoveryCode())
+      setSecretCodeCopied(false)
+    } catch (error) {
+      setSecretCodeError(error instanceof Error ? error.message : 'Не удалось перевыпустить код')
+    } finally {
+      setRotatingSecret(false)
+    }
+  }
+
+  function downloadSecretCode() {
+    const blob = new Blob([secretRecoveryCodeFileContents(rotatedSecretCode, user.username)], {
+      type: 'text/plain;charset=utf-8'
+    })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `tarnveil-secret-recovery-${user.username}.txt`
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    window.setTimeout(() => URL.revokeObjectURL(url), 10_000)
+  }
 
   const [mics, setMics] = useState<MediaDeviceInfo[]>([])
   const [spks, setSpks] = useState<MediaDeviceInfo[]>([])
@@ -1468,6 +1519,58 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                     </div>
                   ))}
                 </div>
+              )}
+
+              <label className="settings-label">Секретные чаты</label>
+              {secretKeysHere === null && (
+                <div className="settings-hint">Проверяем ключ на этом устройстве…</div>
+              )}
+              {secretKeysHere === false && (
+                <div className="settings-hint">
+                  Ключа секретных чатов на этом устройстве нет. Откройте его кодом восстановления в
+                  секретном чате — после этого код можно будет перевыпустить здесь.
+                </div>
+              )}
+              {secretKeysHere && !rotatedSecretCode && (
+                <>
+                  <div className="settings-hint">
+                    Код восстановления открывает резервную копию ключа секретных чатов. Если старый код
+                    мог попасть к другим, перевыпустите его: прежний перестанет работать, а ключ и
+                    переписка останутся прежними.
+                  </div>
+                  <button
+                    type="button"
+                    className="ghost-btn small"
+                    disabled={rotatingSecret}
+                    onClick={() => void rotateSecretCode()}
+                  >
+                    {rotatingSecret ? 'Перевыпускаем…' : 'Перевыпустить код восстановления'}
+                  </button>
+                </>
+              )}
+              {secretCodeError && <div className="ms-secret-error">{secretCodeError}</div>}
+              {rotatedSecretCode && (
+                <>
+                  <div className="settings-hint">
+                    Новый код показан один раз и уже заменил прежний. Сохраните его — на сервере кода нет.
+                  </div>
+                  <code className="auth-recovery-code">{rotatedSecretCode}</code>
+                  <div className="auth-recovery-actions">
+                    <button type="button" className="primary" onClick={downloadSecretCode}>
+                      Сохранить файл
+                    </button>
+                    <button
+                      type="button"
+                      className="auth-guest-btn"
+                      onClick={async () => {
+                        await copyText(rotatedSecretCode)
+                        setSecretCodeCopied(true)
+                      }}
+                    >
+                      {secretCodeCopied ? 'Скопировано' : 'Скопировать код'}
+                    </button>
+                  </div>
+                </>
               )}
 
               <label className="settings-label">О приложении</label>

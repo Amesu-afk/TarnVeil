@@ -6,31 +6,11 @@ import {
   extractRecoveryCode,
   SecretKeyExistsError,
   restoreSecretKeys,
+  secretRecoveryCodeFileContents,
   setupSecretKeys
 } from '../lib/crypto/e2ee'
 
 type Mode = 'create' | 'restore'
-
-function secretRecoveryFile(code: string, username: string): string {
-  return (
-    '\uFEFF' +
-    [
-      'Код восстановления секретных чатов TarnVeil',
-      '',
-      `Пользователь: ${username}`,
-      `Дата: ${new Date().toLocaleString('ru-RU')}`,
-      '',
-      code,
-      '',
-      'Этот код открывает резервную копию ключа секретных чатов.',
-      'Он не даёт доступа к аккаунту и обычной переписке.',
-      '',
-      'Храните файл отдельно от устройства. Без кода секретную переписку',
-      'на новом устройстве восстановить нельзя — сервер её не открывает.',
-      ''
-    ].join('\r\n')
-  )
-}
 
 export default function SecretKeySetupModal({
   mode: initialMode,
@@ -86,7 +66,7 @@ export default function SecretKeySetupModal({
   }
 
   function download() {
-    const blob = new Blob([secretRecoveryFile(freshCode, username)], { type: 'text/plain;charset=utf-8' })
+    const blob = new Blob([secretRecoveryCodeFileContents(freshCode, username)], { type: 'text/plain;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url

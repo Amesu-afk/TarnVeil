@@ -1749,6 +1749,37 @@ export async function rotateSecretRecoveryCode(): Promise<string> {
   return code
 }
 
+// Есть ли расшифрованный ключ секретных чатов на этом устройстве. От него зависит,
+// доступен ли перевыпуск кода восстановления: бэкап пересобирается из SMK, которого
+// без локального ключа на устройстве просто нет.
+export async function hasSecretKeysLocally(): Promise<boolean> {
+  await loadSecretState()
+  return !!secretSmk
+}
+
+// Файл с кодом восстановления секретных чатов — тот же, что предлагает модалка
+// первичной настройки; общий, чтобы перевыпуск из настроек не расходился с ним.
+export function secretRecoveryCodeFileContents(code: string, username: string): string {
+  return (
+    '\uFEFF' +
+    [
+      'Код восстановления секретных чатов TarnVeil',
+      '',
+      `Пользователь: ${username}`,
+      `Дата: ${new Date().toLocaleString('ru-RU')}`,
+      '',
+      code,
+      '',
+      'Этот код открывает резервную копию ключа секретных чатов.',
+      'Он не даёт доступа к аккаунту и обычной переписке.',
+      '',
+      'Храните файл отдельно от устройства. Без кода секретную переписку',
+      'на новом устройстве восстановить нельзя — сервер её не открывает.',
+      ''
+    ].join('\r\n')
+  )
+}
+
 export function isEncrypted(stored: string): boolean {
   return typeof stored === 'string' && stored.startsWith(E2E_PREFIX)
 }
