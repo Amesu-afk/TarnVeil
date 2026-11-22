@@ -837,7 +837,10 @@ export default function DmPage() {
         : null,
       content: openText,
       thread,
-      encrypted: thread === 'secret',
+      // Оптимистичный пузырь ещё не отправлен: флаг «зашифровано» придёт из ответа
+      // сервера. Секретный поток шифруется до отправки и fail-closed, но рисовать
+      // замок на неотправленном сообщении — обещание, которого пока нет.
+      encrypted: false,
       createdAt: new Date().toISOString(),
       senderId: meId,
       recipientId: userId,

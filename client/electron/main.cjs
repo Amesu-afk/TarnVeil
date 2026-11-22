@@ -11,14 +11,23 @@ const { safeEncrypt, safeDecrypt } = require('./safeStorage.cjs')
 const { registerSmartNetNative } = require('./smartnetNative.cjs')
 const { fileURLToPath } = require('node:url')
 
+// Единственный доверенный кадр — главное окно с нашим index.html. Им пользуются
+// мосты SmartNet и хранилище ключей: sandbox-iframe или навигация на чужой file://
+// не должны получать доступ к IPC с секретами.
+function isTrustedRenderer(event) {
+  if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame) return false
+  const url = event.senderFrame.url
+  if (!app.isPackaged && url.startsWith('http://127.0.0.1:5173')) return true
+  try {
+    return url.startsWith('file:') && fileURLToPath(url) === path.join(__dirname, '..', 'dist', 'index.html')
+  } catch {
+    return false
+  }
+}
+
 registerSmartNetNative({ app, ipcMain, MessageChannelMain, utilityProcess,
   assets: app.isPackaged ? path.join(process.resourcesPath, 'smartnet-native') : path.join(__dirname, '..', 'smartnet-native-assets'),
-  trusted: event => {
-    if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame) return false
-    const url=event.senderFrame.url
-    if (!app.isPackaged && url.startsWith('http://127.0.0.1:5173/')) return true
-    try { return url.startsWith('file:') && fileURLToPath(url) === path.join(__dirname, '..', 'dist', 'index.html') } catch { return false }
-  }
+  trusted: isTrustedRenderer
 })
 
 const NOISE_DATASET_ROOT = 'E:\\TarnVeil_GTCRN_Training\\smartnet\\real-noise'
@@ -287,9 +296,17 @@ function createWindow() {
     return { action: 'deny' }
   })
   // Не даём окну уйти с приложения на внешний адрес (если ссылка откроется в самом фрейме).
+  // file:// разрешён только для собственного index.html: любой другой локальный HTML
+  // загрузился бы с привилегиями окна и активным preload (мост хранилища ключей).
   win.webContents.on('will-navigate', (e, url) => {
-    const allowed = url.startsWith('file://') || (!app.isPackaged && url.startsWith('http://127.0.0.1:5173'))
-    if (!allowed) {
+    const dev = !app.isPackaged && url.startsWith('http://127.0.0.1:5173')
+    let ownApp = false
+    try {
+      ownApp = url.startsWith('file:') && fileURLToPath(url) === path.join(__dirname, '..', 'dist', 'index.html')
+    } catch {
+      ownApp = false
+    }
+    if (!dev && !ownApp) {
       e.preventDefault()
       if (url.startsWith('http')) shell.openExternal(url)
     }
@@ -341,11 +358,20 @@ app.on('window-all-closed', () => {
 
 // IPC-обработчики безопасного шифрования ключей (safeStorage).
 // Сама логика (fail-closed + версия блоба) живёт в safeStorage.cjs — там её покрывает тест.
-ipcMain.handle('safe-encrypt', async (event, plaintext) => safeEncrypt(safeStorage, plaintext))
+// Проверяем кадр-отправитель, как у мостов SmartNet: без этого к хранилищу ключей
+// дотянулся бы любой кадр внутри окна.
+ipcMain.handle('safe-encrypt', async (event, plaintext) => {
+  if (!isTrustedRenderer(event)) throw new Error('Forbidden')
+  return safeEncrypt(safeStorage, plaintext)
+})
 
-ipcMain.handle('safe-decrypt', async (event, stored) => safeDecrypt(safeStorage, stored))
+ipcMain.handle('safe-decrypt', async (event, stored) => {
+  if (!isTrustedRenderer(event)) throw new Error('Forbidden')
+  return safeDecrypt(safeStorage, stored)
+})
 
-ipcMain.handle('safe-is-available', async () => {
+ipcMain.handle('safe-is-available', async (event) => {
+  if (!isTrustedRenderer(event)) throw new Error('Forbidden')
   return safeStorage.isEncryptionAvailable()
 })
 

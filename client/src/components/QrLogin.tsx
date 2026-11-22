@@ -26,7 +26,7 @@ interface QrSession {
   expiresAt: number
 }
 
-type Phase = 'starting' | 'waiting' | 'confirmed' | 'expired' | 'error'
+type Phase = 'starting' | 'waiting' | 'confirmed' | 'expired' | 'error' | 'warning'
 
 function formatCode(code: string): string {
   return `${code.slice(0, 3)}-${code.slice(3)}`
@@ -43,6 +43,8 @@ export default function QrLogin({
   const [secondsLeft, setSecondsLeft] = useState(120)
   const [error, setError] = useState('')
   const pairRef = useRef<DeviceKeypair | null>(null)
+  // Завершение входа после предупреждения о неперенесённом ключе.
+  const pendingDoneRef = useRef<(() => void) | null>(null)
   const aliveRef = useRef(true)
   // StrictMode в разработке монтирует компонент дважды: без этого счётчика
   // запоздавший ответ первого start перетирал бы тикет, который видит человек.
@@ -55,11 +57,21 @@ export default function QrLogin({
         const claimed = await api.qrClaim(current.id, current.secret)
         if (!aliveRef.current) return
         activate(claimed.token, claimed.user.id)
+        let transferFailed = false
         if (claimed.envelope && pairRef.current) {
           const master = await openMasterKeyEnvelope(claimed.envelope, pairRef.current.privateKey)
           if (master) await adoptMasterKeyB64(master)
+          // Конверт был, но не открылся — молчать нельзя: человек войдёт без ключа
+          // секретных чатов и узнает об этом только по замкам на истории.
+          else transferFailed = true
         }
-        onDone(claimed.token, claimed.user, claimed.mediaToken ?? null)
+        const done = () => onDone(claimed.token, claimed.user, claimed.mediaToken ?? null)
+        if (transferFailed) {
+          pendingDoneRef.current = done
+          setPhase('warning')
+          return
+        }
+        done()
       } catch (err) {
         if (!aliveRef.current) return
         setError(err instanceof Error ? err.message : 'Не удалось завершить вход')
@@ -166,6 +178,21 @@ export default function QrLogin({
         <p className="auth-qr-status">Код истёк — это нормально, он живёт две минуты.</p>
         <button type="button" className="primary" onClick={() => void start()}>
           Обновить QR-код
+        </button>
+      </div>
+    )
+  }
+
+  if (phase === 'warning') {
+    return (
+      <div className="auth-qr-panel">
+        <p className="auth-qr-status">Вход выполнен, но ключ секретных чатов не перенёсся.</p>
+        <p className="auth-qr-hint">
+          Секретная переписка на этом устройстве недоступна, пока вы не введёте код
+          восстановления в секретном чате. Обычные чаты работают как обычно.
+        </p>
+        <button type="button" className="primary" onClick={() => pendingDoneRef.current?.()}>
+          Продолжить
         </button>
       </div>
     )

@@ -18,6 +18,15 @@ import EmojiImg from '../../components/EmojiImg'
 import { formatAgo, formatSize, renderContent, displayOf, plural } from '../../lib/format'
 import { useIsMobile, useMobileActionsHost } from '../../hooks/useIsMobile'
 import { useAppCtx } from '../../app/AppContext'
+
+// Адрес из embed-карточки: только https или наша раздача /uploads/. Сервер
+// валидирует то же самое, но клиент не должен зависеть от одного валидатора:
+// рассинхрон версий не превратит href в javascript:/data:.
+function embedHref(value?: string | null): string | null {
+  if (!value) return null
+  if (value.startsWith('/uploads/')) return fileUrl(value)
+  return /^https:\/\//i.test(value) ? value : null
+}
 import { useAppData, type Community } from '../../app/AppData'
 import { communityHubPath } from '../../lib/communityNavigation'
 import './discussions.css'
@@ -474,6 +483,8 @@ export default function Thread() {
   const canManage = canPin || canDelete
 
   function renderPost(p: ThreadPost, isReply: boolean): ReactNode {
+    const embedLink = embedHref(p.embed?.url)
+    const embedImageLink = embedHref(p.embed?.url || p.embed?.image)
     return (
       <div className={cx('th-post', isReply && 'reply')} key={p.id} data-post-id={p.id}>
         <ProfileAvatar user={p.author} size={isReply ? 30 : 38} />
@@ -544,7 +555,7 @@ export default function Thread() {
                 className="th-post-img"
                 src={fileUrl(p.attachmentUrl)}
                 alt=""
-                onClick={() => window.open(fileUrl(p.attachmentUrl!), '_blank')}
+                onClick={() => window.open(fileUrl(p.attachmentUrl!), '_blank', 'noopener,noreferrer')}
               />
             ) : (
               <a
@@ -569,8 +580,8 @@ export default function Thread() {
             >
               {p.embed.title && (
                 <div className="th-embed-title">
-                  {p.embed.url ? (
-                    <a href={p.embed.url} target="_blank" rel="noreferrer">
+                  {embedLink ? (
+                    <a href={embedLink} target="_blank" rel="noreferrer">
                       {p.embed.title}
                     </a>
                   ) : (
@@ -582,9 +593,10 @@ export default function Thread() {
               {p.embed.image && (
                 <a
                   className="th-embed-image-link"
-                  href={p.embed.url || p.embed.image}
+                  href={embedImageLink || '#'}
                   target="_blank"
                   rel="noreferrer"
+                  onClick={embedImageLink ? undefined : (event) => event.preventDefault()}
                 >
                   <img
                     className="th-embed-image"
