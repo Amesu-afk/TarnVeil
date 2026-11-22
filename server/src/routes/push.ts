@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import { prisma } from '../lib/prisma'
 import { requireActiveUser } from '../lib/requireActiveUser'
+import { canContact } from '../lib/friendship'
 import { decryptDM, encryptDM } from '../lib/dmCrypto'
 import { parseDmThread } from '../lib/dmThread'
 import { emitToUser } from '../lib/realtime'
@@ -72,17 +73,12 @@ export async function pushRoutes(app: FastifyInstance) {
     // Быстрый ответ из шторки тоже не должен превращать секретный чат в облачный.
     if (thread === 'secret' && !isE2E) return reply.code(400).send({ error: 'Секретный чат требует сквозного шифрования' })
 
-    const friendship = await prisma.friendship.findFirst({
-      where: {
-        status: 'accepted',
-        OR: [
-          { requesterId: user.userId, addresseeId: recipient },
-          { requesterId: recipient, addresseeId: user.userId }
-        ]
-      },
-      select: { id: true }
-    })
-    if (!friendship) return reply.code(403).send({ error: 'Личные сообщения доступны только друзьям' })
+    // Быстрый ответ из шторки идёт тем же правилом, что и обычная отправка:
+    // дружба и отсутствие блокировки в любую сторону (canContact). Проверять только
+    // дружбу нельзя — после блокировки переписка не должна оживать снова.
+    if (!(await canContact(user.userId, recipient))) {
+      return reply.code(403).send({ error: 'Личные сообщения доступны только друзьям' })
+    }
 
     const existing = await prisma.directMessage.findUnique({
       where: { senderId_clientId: { senderId: user.userId, clientId } },

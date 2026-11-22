@@ -245,6 +245,20 @@ describe('вебхуки сообществ', () => {
     expect(wrongDiscussion.statusCode).toBe(404)
   })
 
+  it('нельзя удалить обсуждение с активным вебхуком — сначала отзовите', async () => {
+    // Вебхук2 смотрит в A2: удаление молча стёрло бы интеграцию каскадом.
+    const blocked = await app.inject({
+      method: 'DELETE',
+      url: `/discussions/${discussionA2}`,
+      headers: authHeader(owner)
+    })
+    expect(blocked.statusCode).toBe(409)
+    // Обсуждение без вебхука удаляется как обычно.
+    const clean = await prisma.discussion.create({ data: { serverId: serverA, title: 'Без вебхука', authorId: owner.id } })
+    const removed = await app.inject({ method: 'DELETE', url: `/discussions/${clean.id}`, headers: authHeader(owner) })
+    expect(removed.statusCode).toBe(200)
+  })
+
   it('мют бота глушит отправку, отзыв прекращает её навсегда', async () => {
     // Мют — это способ приглушить интеграцию, не отзывая токен.
     const punishment = await prisma.punishment.create({

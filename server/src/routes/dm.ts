@@ -257,12 +257,16 @@ export async function dmRoutes(app: FastifyInstance) {
     if (msg.senderId !== user.userId && msg.recipientId !== user.userId)
       return reply.code(403).send({ error: 'Нет доступа' })
 
-    const updated = await prisma.directMessage.update({
-      where: { id },
-      data: { pinned: !msg.pinned },
-      select: { id: true, pinned: true }
+    const updated = await prisma.directMessage.updateMany({
+      where: { id, pinned: msg.pinned },
+      data: { pinned: !msg.pinned }
     })
-    return reply.send(updated)
+    if (updated.count === 0) {
+      // Параллельный тоггл уже переключил — отдаём актуальное состояние, а не спорим.
+      const current = await prisma.directMessage.findUnique({ where: { id }, select: { id: true, pinned: true } })
+      return reply.send(current ?? { id, pinned: !msg.pinned })
+    }
+    return reply.send({ id, pinned: !msg.pinned })
   })
 
   // Закреплённые сообщения переписки (для инфо-панели; без лимита истории в 50)

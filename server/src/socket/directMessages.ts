@@ -271,9 +271,15 @@ export function registerDirectMessageHandlers({ io, user, displayName, on }: Soc
       const key = { messageId_userId_emoji: { messageId, userId: user.userId, emoji } }
       const existing = await prisma.directMessageReaction.findUnique({ where: key, select: { id: true } })
       if (existing) {
-        await prisma.directMessageReaction.delete({ where: { id: existing.id } })
+        // deleteMany вместо delete: параллельный тоггл мог уже снять её.
+        await prisma.directMessageReaction.deleteMany({ where: { id: existing.id } })
       } else {
-        await prisma.directMessageReaction.create({ data: { messageId, userId: user.userId, emoji } })
+        try {
+          await prisma.directMessageReaction.create({ data: { messageId, userId: user.userId, emoji } })
+        } catch (error) {
+          // Двойной клик: вторая вставка упирается в уникальный индекс — реакция уже стоит.
+          if ((error as { code?: string }).code !== 'P2002') throw error
+        }
       }
 
       const rows = await prisma.directMessageReaction.findMany({

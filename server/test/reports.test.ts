@@ -14,6 +14,7 @@ describe('снапшот содержимого жалобы', () => {
   let admin: TestUser
   let author: TestUser
   let reporter: TestUser
+  let stranger: TestUser
   let postId: string
 
   beforeAll(async () => {
@@ -25,10 +26,14 @@ describe('снапшот содержимого жалобы', () => {
     await promoteToGlobalAdmin(admin)
     author = await registerUser(app)
     reporter = await registerUser(app)
+    stranger = await registerUser(app)
 
     // Сервер/обсуждение/пост — напрямую через Prisma, вне охвата HTTP-роутов создания форума
     // (это не тест форума, а тест снапшота жалобы), как и dm.test.ts создаёт DM-сообщение напрямую.
-    const server = await prisma.server.create({ data: { name: 'Сервер для жалоб', ownerId: author.id } })
+    // Репортёр — участник: снапшот делается только для того, что он мог видеть сам.
+    const server = await prisma.server.create({
+      data: { name: 'Сервер для жалоб', ownerId: author.id, memberships: { create: [{ userId: reporter.id }] } }
+    })
     const discussion = await prisma.discussion.create({
       data: { serverId: server.id, title: 'Обсуждение', authorId: author.id }
     })
@@ -81,6 +86,24 @@ describe('снапшот содержимого жалобы', () => {
 
     const stored = await prisma.report.findFirst({ where: { targetType: 'user', targetId: author.id } })
     expect(stored?.contentSnapshot).toBeNull()
+  })
+
+  // Снапшот — путь положить в админ-очередь контент, которого репортёр не видел.
+  // Чужой пост из закрытого сообщества копироваться не должен.
+  it('жалоба постороннего не копирует контент чужого сообщества', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/reports',
+      headers: authHeader(stranger),
+      payload: { targetType: 'post', targetId: postId, reason: 'подсовываю контент' }
+    })
+    expect(res.statusCode).toBe(201)
+
+    const stored = await prisma.report.findFirst({
+      where: { reporterId: stranger.id, targetId: postId }
+    })
+    expect(stored?.contentSnapshot).toBeNull()
+    expect(stored?.authorNameSnapshot).toBeNull()
   })
 
   it('GET /admin/reports отдаёт снапшот администратору', async () => {

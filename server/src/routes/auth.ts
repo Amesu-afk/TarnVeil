@@ -18,7 +18,7 @@ import { banActive, banMessage } from '../lib/ban'
 import { requireActiveUser } from '../lib/requireActiveUser'
 import { hasEncryptedHistory, isRotation, retirementData, rotationRefusal } from '../lib/keyRotation'
 import { createSession, describeDevice, reportNewLogin, reportPasswordRecovered } from '../lib/sessions'
-import { disconnectSessionSockets, disconnectUserStaleSockets } from '../lib/realtime'
+import { disconnectSessionSockets, disconnectUser, disconnectUserStaleSockets } from '../lib/realtime'
 import { revokeTarnMediaUser } from '../lib/tarnmediaAdmin'
 
 interface AuthBody {
@@ -761,6 +761,10 @@ export async function authRoutes(app: FastifyInstance) {
     } catch (error) {
       request.log.error({ error, userId: user.id }, 'failed to revoke TarnMedia sessions before account deletion')
     }
+
+    // Удалённый аккаунт не должен продолжать получать события: живые сокеты держат
+    // комнаты user:/server: до истечения токена. Рвём сразу, как и админ-удаление.
+    disconnectUser(user.id)
 
     await prisma.$transaction([
       prisma.server.deleteMany({ where: { ownerId: user.id } }),

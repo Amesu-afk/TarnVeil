@@ -83,6 +83,20 @@ describe('Android notification inline reply', () => {
     expect(res.statusCode).toBe(403)
   })
 
+  // Блокировка важнее дружбы: быстрый ответ из шторки не должен оживлять
+  // переписку, которую человек закрыл блоком.
+  it('rejects a reply after the recipient blocked the sender', async () => {
+    await prisma.block.create({ data: { blockerId: recipient.id, blockedId: sender.id } })
+    const res = await app.inject({
+      method: 'POST',
+      url: '/push/reply',
+      headers: authHeader(sender),
+      payload: { recipientId: recipient.id, content: 'напишу в обход', clientId: 'native-reply-blocked' }
+    })
+    expect(res.statusCode).toBe(403)
+    await prisma.block.deleteMany({ where: { blockerId: recipient.id, blockedId: sender.id } })
+  })
+
   it('upgrades an existing token to the notification-actions capability', async () => {
     const token = `push-token-${Date.now()}`
     await app.inject({

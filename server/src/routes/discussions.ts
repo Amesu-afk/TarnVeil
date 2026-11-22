@@ -5,7 +5,7 @@ import { canModerateServer } from '../lib/perms'
 import { isUserMuted } from '../lib/perms'
 import { emitToServer, emitToUser } from '../lib/realtime'
 import { sendPushToUser } from '../lib/push'
-import { summarizeReactions } from '../lib/reactions'
+import { REACTION_EMOJIS, summarizeReactions } from '../lib/reactions'
 import { sanitizeAttachment } from '../lib/attachment'
 import { requireActiveUser } from '../lib/requireActiveUser'
 import { userCardSelect } from '../lib/userSelect'
@@ -331,6 +331,8 @@ export async function discussionsRoutes(app: FastifyInstance) {
     const { id } = request.params as { id: string }
     const emoji = ((request.body as { emoji?: string }).emoji || '').trim().slice(0, 16)
     if (!emoji) return reply.code(400).send({ error: 'Нет эмодзи' })
+    // Тот же белый список, что в личке и группах: иначе сервер принимал любую строку.
+    if (!REACTION_EMOJIS.has(emoji)) return reply.code(400).send({ error: 'Недоступная реакция' })
 
     const post = await prisma.post.findUnique({
       where: { id },
@@ -344,10 +346,18 @@ export async function discussionsRoutes(app: FastifyInstance) {
       where: { postId_userId_emoji: { postId: id, userId: user.userId, emoji } }
     })
     if (existing) {
-      await prisma.reaction.delete({ where: { id: existing.id } })
+      // deleteMany, а не delete: параллельный тоггл уже мог снять её — для клиента
+      // это тот же результат, а 500 на гонке не нужен.
+      await prisma.reaction.deleteMany({ where: { id: existing.id } })
       return reply.send({ reacted: false })
     }
-    await prisma.reaction.create({ data: { postId: id, userId: user.userId, emoji } })
+    try {
+      await prisma.reaction.create({ data: { postId: id, userId: user.userId, emoji } })
+    } catch (error) {
+      // Гонка двух тогглов: вторая вставка упирается в уникальный индекс. Реакция
+      // уже стоит — отвечаем как на успех, а не ошибкой.
+      if ((error as { code?: string }).code !== 'P2002') throw error
+    }
     return reply.send({ reacted: true })
   })
 
@@ -362,7 +372,16 @@ export async function discussionsRoutes(app: FastifyInstance) {
     })
     if (!d) return reply.code(404).send({ error: 'Не найдено' })
     if (!(await canModerateServer(user, d.serverId))) return reply.code(403).send({ error: 'Нет прав' })
-    await prisma.discussion.update({ where: { id }, data: { pinned: !d.pinned } })
+    // Переключение по прочитанному значению: два устройства не «залипают» — вторая
+    // запись с тем же исходным pinned не найдёт строку и вернёт актуальное состояние.
+    const toggled = await prisma.discussion.updateMany({
+      where: { id, pinned: d.pinned },
+      data: { pinned: !d.pinned }
+    })
+    if (toggled.count === 0) {
+      const current = await prisma.discussion.findUnique({ where: { id }, select: { pinned: true } })
+      return reply.send({ pinned: current?.pinned ?? !d.pinned })
+    }
     return reply.send({ pinned: !d.pinned })
   })
 
@@ -378,6 +397,14 @@ export async function discussionsRoutes(app: FastifyInstance) {
     if (!d) return reply.code(404).send({ error: 'Не найдено' })
     const canDelete = d.authorId === user.userId || (await canModerateServer(user, d.serverId))
     if (!canDelete) return reply.code(403).send({ error: 'Нет прав' })
+    // Вебхуки привязаны к обсуждению каскадом: удаление молча стирало бы строки
+    // интеграций, а посты в них начинали бы отвечать 404. Сначала отзовите их явно.
+    const webhooks = await prisma.webhook.count({ where: { discussionId: id, revokedAt: null } })
+    if (webhooks > 0) {
+      return reply.code(409).send({
+        error: `К обсуждению привязано вебхуков: ${webhooks}. Сначала отзовите их или перенесите в другое обсуждение.`
+      })
+    }
     await prisma.discussion.delete({ where: { id } }) // каскадом удалит посты и реакции
     return reply.send({ ok: true })
   })

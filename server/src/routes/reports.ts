@@ -17,31 +17,53 @@ interface Snapshot {
 // расшифровки, да и UI подачи жалобы на dm-сообщение пока не существует.
 // 'user' пропускаем: GET /admin/reports и так живым джойном показывает АКТУАЛЬНОЕ имя цели,
 // что полезнее замороженного снимка для жалобы на аккаунт.
-async function captureSnapshot(targetType: string, targetId: string): Promise<Snapshot> {
+// Снапшот делается только для контента, который репортёр мог видеть сам: иначе
+// жалоба с произвольным id подсовывала бы админам содержимое чужих каналов.
+async function canSeeReportedContent(userId: string, serverId: string, admin: boolean): Promise<boolean> {
+  if (admin) return true
+  const member = await prisma.membership.findUnique({
+    where: { userId_serverId: { userId, serverId } },
+    select: { userId: true }
+  })
+  return !!member
+}
+
+async function captureSnapshot(targetType: string, targetId: string, userId: string, admin: boolean): Promise<Snapshot> {
   const empty: Snapshot = { contentSnapshot: null, authorNameSnapshot: null }
   try {
     if (targetType === 'post') {
       const post = await prisma.post.findUnique({
         where: { id: targetId },
-        select: { content: true, author: { select: { username: true, displayName: true } } }
+        select: {
+          content: true,
+          author: { select: { username: true, displayName: true } },
+          discussion: { select: { serverId: true } }
+        }
       })
       if (!post) return empty
+      if (!(await canSeeReportedContent(userId, post.discussion.serverId, admin))) return empty
       return { contentSnapshot: post.content.slice(0, 2000), authorNameSnapshot: post.author.displayName || post.author.username }
     }
     if (targetType === 'message') {
       const message = await prisma.message.findUnique({
         where: { id: targetId },
-        select: { content: true, author: { select: { username: true, displayName: true } } }
+        select: {
+          content: true,
+          author: { select: { username: true, displayName: true } },
+          channel: { select: { serverId: true } }
+        }
       })
       if (!message) return empty
+      if (!(await canSeeReportedContent(userId, message.channel.serverId, admin))) return empty
       return { contentSnapshot: message.content.slice(0, 2000), authorNameSnapshot: message.author.displayName || message.author.username }
     }
     if (targetType === 'discussion') {
       const discussion = await prisma.discussion.findUnique({
         where: { id: targetId },
-        select: { title: true, author: { select: { username: true, displayName: true } } }
+        select: { title: true, serverId: true, author: { select: { username: true, displayName: true } } }
       })
       if (!discussion) return empty
+      if (!(await canSeeReportedContent(userId, discussion.serverId, admin))) return empty
       return { contentSnapshot: discussion.title.slice(0, 2000), authorNameSnapshot: discussion.author.displayName || discussion.author.username }
     }
     return empty
@@ -62,7 +84,7 @@ export async function reportsRoutes(app: FastifyInstance) {
     if (!TARGET_TYPES.has(targetType) || !targetId) {
       return reply.code(400).send({ error: 'Некорректная жалоба' })
     }
-    const snapshot = await captureSnapshot(targetType, targetId)
+    const snapshot = await captureSnapshot(targetType, targetId, user.userId, isAdmin(user))
     await prisma.report.create({
       data: { reporterId: user.userId, targetType, targetId, reason, ...snapshot }
     })

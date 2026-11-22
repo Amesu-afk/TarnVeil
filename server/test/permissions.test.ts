@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { FastifyInstance } from 'fastify'
-import { authHeader, closeApp, makeApp, registerUser, type TestUser } from './helpers'
+import { authHeader, closeApp, makeApp, prisma, registerUser, type TestUser } from './helpers'
 
 // Тесты в этом файле идут ПОСЛЕДОВАТЕЛЬНО и намеренно делят состояние (роль "outsider"
 // меняется по ходу файла: чужой → обычный участник) — так удаётся уложиться в лимит
@@ -117,5 +117,18 @@ describe('права доступа в сообществе (участник/м
       payload: { role: 'admin' }
     })
     expect(res.statusCode).toBe(403)
+  })
+
+  // Владелец уходит: владение переходит старшему по роли (admin), а не случайному
+  // участнику, который оказался первым в списке.
+  it('выход владельца передаёт владение админу, а не первому участнику', async () => {
+    const res = await app.inject({
+      method: 'DELETE',
+      url: `/servers/${serverId}/members/${owner.id}`,
+      headers: authHeader(owner)
+    })
+    expect(res.statusCode).toBe(200)
+    const server = await prisma.server.findUnique({ where: { id: serverId }, select: { ownerId: true } })
+    expect(server?.ownerId).toBe(admin.id)
   })
 })

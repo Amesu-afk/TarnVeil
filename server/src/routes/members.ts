@@ -176,8 +176,13 @@ export async function memberRoutes(app: FastifyInstance) {
     const member = server.memberships.find(m => m.userId === userId)
     if (member) {
       if (userId === server.ownerId) {
-        // Передача владельца
-        const remaining = server.memberships.filter(m => m.userId !== userId)
+        // Передача владельца: не «первому в списке», а старшему по роли (admin →
+        // moderator → member), при равенстве — кто раньше вступил. Иначе случайный
+        // новый участник получал полный контроль над сообществом.
+        const rank = (role: string) => (role === 'admin' ? 3 : role === 'moderator' ? 2 : 1)
+        const remaining = server.memberships
+          .filter(m => m.userId !== userId)
+          .sort((a, b) => rank(b.role) - rank(a.role) || a.joinedAt.getTime() - b.joinedAt.getTime())
         if (remaining.length === 0) {
           await prisma.server.delete({ where: { id: serverId } })
         } else {

@@ -74,30 +74,49 @@ export async function friendsRoutes(app: FastifyInstance) {
       return reply.code(403).send({ error: 'Действие недоступно' })
     }
 
-    // Уже есть дружба/заявка в любую сторону?
-    const existing = await prisma.friendship.findFirst({
-      where: {
-        OR: [
-          { requesterId: user.userId, addresseeId: target.id },
-          { requesterId: target.id, addresseeId: user.userId }
-        ]
+    // Уже есть дружба/заявка в любую сторону? Проверка и создание — в Serializable-
+    // транзакции: два одновременных встречных запроса иначе создавали по строке
+    // (уникальность стоит только на направление). Проигравшая транзакция (P2034)
+    // повторяется, видит уже созданную встречную заявку и принимает её.
+    type Outcome = { code: number; body: Record<string, unknown>; accepted?: boolean; created?: boolean }
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const result = await prisma.$transaction(
+          async (tx): Promise<Outcome> => {
+            const existing = await tx.friendship.findFirst({
+              where: {
+                OR: [
+                  { requesterId: user.userId, addresseeId: target.id },
+                  { requesterId: target.id, addresseeId: user.userId }
+                ]
+              }
+            })
+            if (existing) {
+              if (existing.status === 'accepted') return { code: 400, body: { error: 'Вы уже друзья' } }
+              // Встречная заявка от него — сразу принимаем (как в Discord)
+              if (existing.addresseeId === user.userId) {
+                await tx.friendship.update({ where: { id: existing.id }, data: { status: 'accepted' } })
+                return { code: 200, body: { status: 'accepted' }, accepted: true }
+              }
+              return { code: 400, body: { error: 'Заявка уже отправлена' } }
+            }
+            await tx.friendship.create({ data: { requesterId: user.userId, addresseeId: target.id } })
+            return { code: 201, body: { status: 'pending' }, created: true }
+          },
+          { isolationLevel: 'Serializable' }
+        )
+        if (result.accepted) {
+          emitToUser(target.id, 'friend_update', {})
+          emitToUser(user.userId, 'friend_update', {})
+        }
+        if (result.created) emitToUser(target.id, 'friend_request', { from: user.username })
+        return reply.code(result.code).send(result.body)
+      } catch (error) {
+        // Конфликт сериализации: повторяем чтение — второй запрос увидит первую заявку.
+        if ((error as { code?: string }).code === 'P2034' && attempt < 3) continue
+        throw error
       }
-    })
-    if (existing) {
-      if (existing.status === 'accepted') return reply.code(400).send({ error: 'Вы уже друзья' })
-      // Встречная заявка от него — сразу принимаем (как в Discord)
-      if (existing.addresseeId === user.userId) {
-        await prisma.friendship.update({ where: { id: existing.id }, data: { status: 'accepted' } })
-        emitToUser(target.id, 'friend_update', {})
-        emitToUser(user.userId, 'friend_update', {})
-        return reply.send({ status: 'accepted' })
-      }
-      return reply.code(400).send({ error: 'Заявка уже отправлена' })
     }
-
-    await prisma.friendship.create({ data: { requesterId: user.userId, addresseeId: target.id } })
-    emitToUser(target.id, 'friend_request', { from: user.username })
-    return reply.code(201).send({ status: 'pending' })
   })
 
   // Принять заявку (только адресат)

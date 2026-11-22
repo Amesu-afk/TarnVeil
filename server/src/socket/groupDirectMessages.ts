@@ -31,9 +31,14 @@ export function registerGroupDmHandlers({ io, user, displayName, on }: SocketCon
       if (!current.group.members.some((member) => member.userId === user.userId)) return fail('Нет доступа к группе')
       if (current.deletedAt) return fail('Удалённое сообщение нельзя закрепить')
 
-      const message = await prisma.groupDmMessage.update({
+      // Переключение по прочитанному значению: параллельный тоггл с другого устройства
+      // не «залипает», а просто перестаёт быть вторым — ниже отправляем актуальное.
+      await prisma.groupDmMessage.updateMany({
+        where: { id: messageId, pinned: current.pinned },
+        data: { pinned: !current.pinned }
+      })
+      const message = await prisma.groupDmMessage.findUniqueOrThrow({
         where: { id: messageId },
-        data: { pinned: !current.pinned },
         include: groupDmMessageInclude
       })
       const hidden = await blocksWithinGroup(current.group.members.map((member) => member.userId))
@@ -254,8 +259,16 @@ export function registerGroupDmHandlers({ io, user, displayName, on }: SocketCon
 
       const key = { messageId_userId_emoji: { messageId, userId: user.userId, emoji } }
       const existing = await prisma.groupDmMessageReaction.findUnique({ where: key, select: { id: true } })
-      if (existing) await prisma.groupDmMessageReaction.delete({ where: { id: existing.id } })
-      else await prisma.groupDmMessageReaction.create({ data: { messageId, userId: user.userId, emoji } })
+      if (existing) {
+        // deleteMany вместо delete: параллельный тоггл мог уже снять её.
+        await prisma.groupDmMessageReaction.deleteMany({ where: { id: existing.id } })
+      } else {
+        try {
+          await prisma.groupDmMessageReaction.create({ data: { messageId, userId: user.userId, emoji } })
+        } catch (error) {
+          if ((error as { code?: string }).code !== 'P2002') throw error
+        }
+      }
 
       const rows = await prisma.groupDmMessageReaction.findMany({
         where: { messageId },
