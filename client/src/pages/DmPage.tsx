@@ -1519,14 +1519,18 @@ export default function DmPage() {
     const prepared = await downscaleImage(file)
     const previewUrl = prepared.type.startsWith('image/') ? URL.createObjectURL(prepared) : null
     try {
-      // Шифруем файл только в секретном чате: обычный поток — облачный, вложения
-      // живут на сервере как у групп и сообществ, зато их можно показывать превью.
-      if (thread === 'secret' && threadE2eStatus === 'active') {
-        // Шифруем файл одноразовым ключом ДО загрузки — сервер увидит только шифротекст.
+      // Секретный поток — только шифротекст: файл шифруется одноразовым ключом ДО
+      // загрузки, сервер видит только шифроблоб. Условия на «статус active» здесь
+      // намеренно НЕТ: статус мог ещё не догрузиться или поменяться во время загрузки,
+      // и тогда файл уехал бы на сервер открытым текстом при отклонённом сообщении.
+      // Ключа нет — encryptFile упадёт, и до загрузки дело не дойдёт (fail-closed).
+      if (thread === 'secret') {
         const { blob, keyB64 } = await encryptFile(prepared)
         const attachment = await api.uploadFile(new File([blob], prepared.name, { type: prepared.type }), token)
         return { attachment, fileKey: keyB64, previewUrl }
       }
+      // Обычный поток — облачный: вложения живут на сервере как у групп и сообществ,
+      // зато их можно показывать превью.
       const attachment = await api.uploadFile(prepared, token)
       return { attachment, fileKey: null, previewUrl }
     } catch (error) {
@@ -1537,6 +1541,12 @@ export default function DmPage() {
 
   async function uploadAttachments(files: File[]) {
     if (uploading || files.length === 0) return
+    // В секретном чате без ключа вложение не загружаем вовсе: файл на сервере
+    // открытым текстом не отозвать, поэтому отказываем до выбора «загрузить».
+    if (thread === 'secret' && threadE2eStatus !== 'active') {
+      setUploadError('Секретный чат недоступен: у собеседника нет ключа сквозного шифрования.')
+      return
+    }
     const available = MAX_PENDING_ATTACHMENTS - pendingFilesRef.current.length
     if (available <= 0) {
       setUploadError(`Можно отправить не больше ${MAX_PENDING_ATTACHMENTS} файлов за раз`)
@@ -1694,7 +1704,13 @@ export default function DmPage() {
     try {
       let res: Attachment
       let fileKey: string | undefined
-      if (thread === 'secret' && threadE2eStatus === 'active') {
+      // В секретном потоке — всегда шифруем; если ключа нет, отказываем ДО загрузки,
+      // чтобы запись не легла на сервер открытым аудио.
+      if (thread === 'secret' && threadE2eStatus !== 'active') {
+        setUploadError('Секретный чат недоступен: у собеседника нет ключа сквозного шифрования.')
+        return
+      }
+      if (thread === 'secret') {
         const enc = await encryptFile(file)
         res = await api.uploadFile(new File([enc.blob], file.name, { type: file.type }), token)
         fileKey = enc.keyB64
@@ -1820,7 +1836,12 @@ export default function DmPage() {
     try {
       let res: Attachment
       let fileKey: string | undefined
-      if (thread === 'secret' && threadE2eStatus === 'active') {
+      // Как и у голосового: без ключа кружок не грузим открытым, отказываем сразу.
+      if (thread === 'secret' && threadE2eStatus !== 'active') {
+        setUploadError('Секретный чат недоступен: у собеседника нет ключа сквозного шифрования.')
+        return
+      }
+      if (thread === 'secret') {
         const enc = await encryptFile(file)
         res = await api.uploadFile(new File([enc.blob], file.name, { type: file.type }), token)
         fileKey = enc.keyB64

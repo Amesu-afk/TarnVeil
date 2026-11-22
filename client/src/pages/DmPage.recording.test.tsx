@@ -11,6 +11,8 @@ const controls = vi.hoisted(() => ({
   sendDm: vi.fn(),
   createCircleCapture: vi.fn(),
   switchCamera: vi.fn(),
+  secretStatus: 'peer-not-ready' as 'active' | 'peer-not-ready' | 'not-configured' | 'unavailable',
+  encryptFile: vi.fn(),
 }))
 const me = { id: 'u1', username: 'me', avatarUrl: null, isAdmin: false }
 const peer = { id: 'u2', username: 'anna', avatarUrl: null }
@@ -59,6 +61,9 @@ vi.mock('../lib/net/api', () => ({
 }))
 vi.mock('../lib/crypto/e2ee', () => ({
   getStatus: vi.fn(async () => 'peer-not-ready'),
+  secretStatusFor: vi.fn(async () => controls.secretStatus),
+  safetyCode: vi.fn(async () => null),
+  encryptFile: controls.encryptFile,
   decryptList: vi.fn(async (_peer: string, messages: unknown[]) => messages),
 }))
 vi.mock('../lib/platform/keyboardScroll', () => ({ pinChatToBottomDuringLayout: vi.fn() }))
@@ -106,8 +111,8 @@ function pointer(target: Window | Element, type: string, values: Record<string, 
 async function advance(ms = 0) {
   await act(async () => { await vi.advanceTimersByTimeAsync(ms) })
 }
-async function draw() {
-  const view = render(<MemoryRouter><DmPage /></MemoryRouter>)
+async function draw(path = '/messages/u2') {
+  const view = render(<MemoryRouter initialEntries={[path]}><DmPage /></MemoryRouter>)
   await advance()
   return view
 }
@@ -133,6 +138,11 @@ beforeEach(() => {
   }))
   controls.uploadFile.mockReset().mockImplementation(async (file: File) => ({
     url: '/uploads/recording.webm', name: file.name, type: file.type, size: file.size,
+  }))
+  controls.secretStatus = 'peer-not-ready'
+  controls.encryptFile.mockReset().mockImplementation(async () => ({
+    blob: new Blob(['encrypted-media'], { type: 'image/png' }),
+    keyB64: 'secret-file-key',
   }))
   controls.sendDm.mockReset().mockImplementation(async (_peer, content: string) => ({
     id: 'sent-1', senderId: 'u1', recipientId: 'u2', content, createdAt: new Date().toISOString(),
@@ -515,5 +525,41 @@ describe('mobile DM recordings', () => {
     expect(controls.sendDm).toHaveBeenCalledTimes(1)
     fireEvent.contextMenu(screen.getByRole('button', { name: 'Записать голосовое (правый клик — видео)' }))
     expect(screen.getByRole('button', { name: 'Записать видео (правый клик — голосовое)' })).toBeTruthy()
+  })
+})
+
+// Дыра из аудита: вложение в секретном чате шифровалось только при status ===
+// 'active', а иначе уходило на сервер открытым текстом — при этом сообщение потом
+// отклонялось, и пользователь не знал, что файл уже лежит на сервере.
+describe('secret DM attachments', () => {
+  const screenshot = () => new File(['screenshot'], 'image.png', { type: 'image/png' })
+  const paste = () =>
+    fireEvent.paste(screen.getByPlaceholderText('Сообщение…'), {
+      clipboardData: { files: [screenshot()], items: [] },
+    })
+
+  it('does not upload a pasted file while secret keys are not active', async () => {
+    controls.secretStatus = 'peer-not-ready'
+    const { container } = await draw('/messages/u2?thread=secret')
+    paste()
+    await advance()
+    expect(controls.encryptFile).not.toHaveBeenCalled()
+    expect(controls.uploadFile).not.toHaveBeenCalled()
+    // Текст тот же, что в баннере статуса, поэтому смотрим именно блок ошибки загрузки.
+    expect(container.querySelector('.ms-attach-err')?.textContent).toBe(
+      'Секретный чат недоступен: у собеседника нет ключа сквозного шифрования.'
+    )
+  })
+
+  it('encrypts the file before upload when secret keys are active', async () => {
+    controls.secretStatus = 'active'
+    await draw('/messages/u2?thread=secret')
+    paste()
+    await advance()
+    expect(controls.encryptFile).toHaveBeenCalledTimes(1)
+    const uploaded = controls.uploadFile.mock.calls[0][0] as File
+    expect(uploaded.name).toBe('image.png')
+    // На сервер ушёл шифроблоб, а не исходные байты файла.
+    expect(await uploaded.text()).toBe('encrypted-media')
   })
 })
