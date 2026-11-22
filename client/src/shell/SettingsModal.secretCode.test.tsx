@@ -96,7 +96,7 @@ function openPrivacy() {
 describe('код восстановления секретных чатов в настройках', () => {
   it('перевыпускает код и показывает новый один раз', async () => {
     openPrivacy()
-    const button = await screen.findByRole('button', { name: 'Перевыпустить код восстановления' })
+    const button = await screen.findByRole('button', { name: 'Перевыпустить ключ восстановления' })
     fireEvent.click(button)
 
     await waitFor(() => expect(controls.rotate).toHaveBeenCalledTimes(1))
@@ -112,13 +112,13 @@ describe('код восстановления секретных чатов в �
     controls.hasKeys = false
     openPrivacy()
     expect(await screen.findByText(/Ключа секретных чатов на этом устройстве нет/)).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Перевыпустить код восстановления' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Перевыпустить ключ восстановления' })).toBeNull()
   })
 
   it('ошибка перевыпуска видна, а не проглатывается', async () => {
     controls.rotate.mockRejectedValue(new Error('Сначала восстановите ключ секретных чатов'))
     openPrivacy()
-    fireEvent.click(await screen.findByRole('button', { name: 'Перевыпустить код восстановления' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Перевыпустить ключ восстановления' }))
     expect(await screen.findByText('Сначала восстановите ключ секретных чатов')).toBeTruthy()
     expect(screen.queryByText('AAAAA-BBBBB-CCCCC-DDDDD-EEEEE')).toBeNull()
   })

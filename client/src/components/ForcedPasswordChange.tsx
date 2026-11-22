@@ -114,7 +114,7 @@ export default function ForcedPasswordChange({
       const willRotate = !!current && current.hasHistory && !current.keepsHistory
       const rescue = willRotate && !!current && (current.canUseCode || current.hasEscrowBackup)
       if (rescue && !recoveryCode.trim() && !acceptLoss) {
-        setError('Введите код восстановления или подтвердите, что продолжаете без него')
+        setError('Введите код восстановления аккаунта или подтвердите, что продолжаете без него')
         return
       }
 
@@ -225,7 +225,7 @@ export default function ForcedPasswordChange({
           {codeOpen || rescuePossible ? (
             <>
               <label>
-                <span>Код восстановления</span>
+                <span>Код восстановления аккаунта</span>
                 <input
                   type="text"
                   value={recoveryCode}
@@ -257,7 +257,7 @@ export default function ForcedPasswordChange({
             </>
           ) : (
             <button type="button" className="forced-password-linkbtn" onClick={() => setCodeOpen(true)} disabled={busy}>
-              У меня есть код восстановления
+              У меня есть код восстановления аккаунта
             </button>
           )}
 
@@ -285,8 +285,8 @@ export default function ForcedPasswordChange({
               </p>
               <p>
                 {outlook?.canUseCode
-                  ? 'Введите код восстановления в поле выше — история вернётся целиком.'
-                  : 'Попросите администратора выдать код восстановления и введите его в поле выше — история вернётся целиком.'}
+                  ? 'Введите код восстановления аккаунта в поле выше — история вернётся целиком.'
+                  : 'Попросите администратора выдать код восстановления аккаунта и введите его в поле выше — история вернётся целиком.'}
               </p>
               <label className="forced-password-accept">
                 <input
@@ -306,7 +306,7 @@ export default function ForcedPasswordChange({
           ) : (
             <div className="forced-password-warning">
               На прежнем устройстве ключ личной переписки будет сохранён, и старые сообщения останутся
-              читаемыми. На новом устройстве историю вернёт код восстановления — либо администратор,
+              читаемыми. На новом устройстве историю вернёт код восстановления аккаунта — либо администратор,
               если он восстановил ключ вместе со сбросом. Без того и другого прежняя переписка
               расшифрована не будет.
             </div>

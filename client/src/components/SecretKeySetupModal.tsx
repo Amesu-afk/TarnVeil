@@ -43,7 +43,7 @@ export default function SecretKeySetupModal({
     } catch (reason) {
       if (reason instanceof SecretKeyExistsError) {
         setMode('restore')
-        setError('Ключ уже создан. Введите код восстановления, чтобы открыть его на этом устройстве.')
+        setError('Ключ уже создан. Введите ключ восстановления секретных чатов, чтобы открыть его на этом устройстве.')
       } else {
         setError(reason instanceof Error ? reason.message : 'Не удалось создать ключ секретных чатов')
       }
@@ -82,7 +82,7 @@ export default function SecretKeySetupModal({
     if (!file) return
     const found = extractRecoveryCode(await file.text())
     if (!found) {
-      setError('В этом файле не найден код восстановления')
+      setError('В этом файле не найден ключ восстановления секретных чатов')
       return
     }
     setError('')
@@ -94,15 +94,15 @@ export default function SecretKeySetupModal({
       <Modal
         title="Ключ секретных чатов создан"
         onClose={() => {
-          if (!saved && !window.confirm('Код восстановления не сохранён. Закрыть без копии?')) return
+          if (!saved && !window.confirm('Ключ восстановления не сохранён. Закрыть без копии?')) return
           onClose()
         }}
         closeOnBackdrop={false}
         width={460}
       >
         <p className="e2ee-verify-text">
-          Сохраните код восстановления. Он понадобится, чтобы открыть секретный чат на новом
-          устройстве. На сервере кода нет, и восстановить его нельзя.
+          Сохраните ключ восстановления секретных чатов. Он понадобится, чтобы открыть секретный
+          чат на новом устройстве. На сервере ключа нет, и восстановить его нельзя.
         </p>
         <code className="auth-recovery-code">{freshCode}</code>
         <div className="auth-recovery-actions">
@@ -122,7 +122,7 @@ export default function SecretKeySetupModal({
         </div>
         <label className="ms-secret-confirm">
           <input type="checkbox" checked={saved} onChange={(event) => setSaved(event.target.checked)} />
-          <span>Я сохранил код. Понимаю, что без него секретную переписку не восстановить.</span>
+          <span>Я сохранил ключ. Понимаю, что без него секретную переписку не восстановить.</span>
         </label>
         <div className="e2ee-verify-actions">
           <button type="button" className="primary small" disabled={!saved} onClick={onReady}>
@@ -142,7 +142,7 @@ export default function SecretKeySetupModal({
       <p className="e2ee-verify-text">
         {mode === 'create'
           ? `Секретный чат с ${peerName} будет шифроваться отдельным ключом. Администратор сервиса не сможет его открыть.`
-          : 'Введите код восстановления секретных чатов, сохранённый при настройке на другом устройстве.'}
+          : 'Введите ключ восстановления секретных чатов, сохранённый при настройке на другом устройстве.'}
       </p>
 
       {error && <div className="ms-secret-error">{error}</div>}
@@ -187,7 +187,7 @@ export default function SecretKeySetupModal({
         <>
           <ul className="ms-secret-list">
             <li>Сервер не получит ключ и не сможет прочитать секретный чат.</li>
-            <li>Код восстановления показывается один раз. Сохраните его в менеджере паролей или файле.</li>
+            <li>Ключ восстановления секретных чатов показывается один раз. Сохраните его в менеджере паролей или файле.</li>
             <li>У собеседника тоже должен быть ключ секретных чатов.</li>
           </ul>
           <div className="e2ee-verify-actions">

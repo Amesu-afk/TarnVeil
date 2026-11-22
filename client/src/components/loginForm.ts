@@ -42,7 +42,7 @@ export function recoverFormError(
   if (!username.trim()) return 'Укажите логин'
   // Код разбираем нормализатором: он прощает регистр, пробелы и пропущенные дефисы,
   // а пустой ответ означает, что символов не хватает.
-  if (!normalizeRecoveryCode(code)) return 'Код восстановления введён не полностью'
+  if (!normalizeRecoveryCode(code)) return 'Код восстановления аккаунта введён не полностью'
   if (newPassword.length < 6) return 'Новый пароль — минимум 6 символов'
   if (new TextEncoder().encode(newPassword).length > 72) return 'Новый пароль слишком длинный (максимум 72 байта)'
   if (newPassword !== confirmation) return 'Пароли не совпадают'

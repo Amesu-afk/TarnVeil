@@ -1534,8 +1534,8 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
               {secretKeysHere && !rotatedSecretCode && (
                 <>
                   <div className="settings-hint">
-                    Код восстановления открывает резервную копию ключа секретных чатов. Если старый код
-                    мог попасть к другим, перевыпустите его: прежний перестанет работать, а ключ и
+                    Ключ восстановления секретных чатов открывает резервную копию их ключей. Если старый
+                    ключ мог попасть к другим, перевыпустите его: прежний перестанет работать, а ключ и
                     переписка останутся прежними.
                   </div>
                   <button
@@ -1544,7 +1544,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                     disabled={rotatingSecret}
                     onClick={() => void rotateSecretCode()}
                   >
-                    {rotatingSecret ? 'Перевыпускаем…' : 'Перевыпустить код восстановления'}
+                    {rotatingSecret ? 'Перевыпускаем…' : 'Перевыпустить ключ восстановления'}
                   </button>
                 </>
               )}
@@ -1552,7 +1552,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
               {rotatedSecretCode && (
                 <>
                   <div className="settings-hint">
-                    Новый код показан один раз и уже заменил прежний. Сохраните его — на сервере кода нет.
+                    Новый ключ показан один раз и уже заменил прежний. Сохраните его — на сервере ключа нет.
                   </div>
                   <code className="auth-recovery-code">{rotatedSecretCode}</code>
                   <div className="auth-recovery-actions">
@@ -1773,9 +1773,9 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                 </>
               ) : (
                 <>
-                  <label className="settings-label">Код восстановления</label>
+                  <label className="settings-label">Код восстановления аккаунта</label>
                   <div className="settings-hint">
-                    Открывает вашу личную переписку, если пароль забыт и вы заходите с нового
+                    Открывает доступ и вашу личную переписку, если пароль забыт и вы заходите с нового
                     устройства. Показывается один раз — сохраните его вне приложения. Сервер код
                     не видит и подобрать не может.
                   </div>
@@ -1807,8 +1807,8 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                       {recoveryBusy
                         ? 'Создаём…'
                         : hasRecoveryCode
-                          ? 'Создать новый код (прежний перестанет работать)'
-                          : 'Создать код восстановления'}
+                          ? 'Создать новый код аккаунта (прежний перестанет работать)'
+                          : 'Создать код восстановления аккаунта'}
                     </button>
                   )}
                   {recoveryMsg && <div className="add-friend-msg">{recoveryMsg}</div>}

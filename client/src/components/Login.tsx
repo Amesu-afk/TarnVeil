@@ -361,7 +361,7 @@ export default function Login({ onAuth }: Props) {
         <LanguageSwitcher className="language-switcher--auth" />
         <section className="auth-card auth-recovery" aria-labelledby="auth-recovery-title">
           <img className="auth-intro-logo" src={logoUrl} alt="" width={64} height={64} />
-          <h1 id="auth-recovery-title">Сохраните код восстановления</h1>
+          <h1 id="auth-recovery-title">Сохраните код восстановления аккаунта</h1>
           {freshCode.afterRecovery ? (
             <p className="auth-recovery-lead">
               Доступ возвращён, пароль изменён. Прежний код больше не действует — сохраните
@@ -487,7 +487,7 @@ export default function Login({ onAuth }: Props) {
 
         {mode === 'recover' && (
           <p className="auth-hint">
-            Введите код восстановления — тот, что выдавался при первом входе. Он вернёт и доступ,
+            Введите код восстановления аккаунта — тот, что выдавался при первом входе. Он вернёт и доступ,
             и переписку. Все прежние сеансы будут завершены.
           </p>
         )}
@@ -524,7 +524,7 @@ export default function Login({ onAuth }: Props) {
 
         {mode === 'recover' ? (
           <>
-            <label>Код восстановления</label>
+            <label>Код восстановления аккаунта</label>
             <input
               className="ym-disable-keys"
               value={recoveryCode}

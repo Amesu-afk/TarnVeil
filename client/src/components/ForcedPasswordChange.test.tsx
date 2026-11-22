@@ -149,11 +149,11 @@ describe('восстановление доступа: ключ личной п�
         onTokenUpdate={onTokenUpdate}
       />
     )
-    fireEvent.click(screen.getByRole('button', { name: 'У меня есть код восстановления' }))
+    fireEvent.click(screen.getByRole('button', { name: 'У меня есть код восстановления аккаунта' }))
     fireEvent.change(screen.getByLabelText('Временный пароль'), { target: { value: 'temporary-42' } })
     fireEvent.change(screen.getByLabelText('Новый пароль'), { target: { value: 'my-new-password' } })
     fireEvent.change(screen.getByLabelText('Повторите новый пароль'), { target: { value: 'my-new-password' } })
-    fireEvent.change(screen.getByLabelText('Код восстановления'), { target: { value: 'k7mfp-2xqva-9hbnr-3ewzt-8cdju' } })
+    fireEvent.change(screen.getByLabelText('Код восстановления аккаунта'), { target: { value: 'k7mfp-2xqva-9hbnr-3ewzt-8cdju' } })
     fireEvent.click(screen.getByRole('button', { name: 'Сохранить новый пароль' }))
 
     await waitFor(() => expect(recoverWithCode).toHaveBeenCalledWith('k7mfp-2xqva-9hbnr-3ewzt-8cdju'))
@@ -173,11 +173,11 @@ describe('восстановление доступа: ключ личной п�
         onTokenUpdate={onTokenUpdate}
       />
     )
-    fireEvent.click(screen.getByRole('button', { name: 'У меня есть код восстановления' }))
+    fireEvent.click(screen.getByRole('button', { name: 'У меня есть код восстановления аккаунта' }))
     fireEvent.change(screen.getByLabelText('Временный пароль'), { target: { value: 'temporary-42' } })
     fireEvent.change(screen.getByLabelText('Новый пароль'), { target: { value: 'my-new-password' } })
     fireEvent.change(screen.getByLabelText('Повторите новый пароль'), { target: { value: 'my-new-password' } })
-    fireEvent.change(screen.getByLabelText('Код восстановления'), { target: { value: 'wrong-code-here-xxxxx-yyyyy' } })
+    fireEvent.change(screen.getByLabelText('Код восстановления аккаунта'), { target: { value: 'wrong-code-here-xxxxx-yyyyy' } })
     fireEvent.click(screen.getByRole('button', { name: 'Сохранить новый пароль' }))
 
     expect((await screen.findByRole('alert')).textContent).toMatch(/Код не подошёл/)
