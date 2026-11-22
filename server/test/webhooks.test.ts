@@ -162,6 +162,28 @@ describe('вебхуки сообществ', () => {
     expect((await post(webhook1, { content: 'x'.repeat(4001) })).statusCode).toBe(400)
   })
 
+  it('чужая квота не выбивается: лимит считается на вебхук и источник', async () => {
+    // 30 запросов с мусорным токеном с чужого адреса — их собственное ведро.
+    for (let i = 0; i < 30; i++) {
+      const spam = await app.inject({
+        method: 'POST',
+        url: `/api/v1/webhooks/${webhook1.id}/wrong-token`,
+        remoteAddress: '203.0.113.9',
+        payload: { content: 'spam' }
+      })
+      expect(spam.statusCode).toBe(404)
+    }
+    const overflow = await app.inject({
+      method: 'POST',
+      url: `/api/v1/webhooks/${webhook1.id}/wrong-token`,
+      remoteAddress: '203.0.113.9',
+      payload: { content: 'spam' }
+    })
+    expect(overflow.statusCode).toBe(429)
+    // Владелец вебхука с обычного адреса этой атакой не задет.
+    expect((await post(webhook1, { content: 'живой пост' })).statusCode).toBe(200)
+  })
+
   it('правка: имя и аватар переезжают боту, чужое сообщество запрещено', async () => {
     const noRights = await app.inject({
       method: 'PATCH',

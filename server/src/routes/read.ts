@@ -4,6 +4,7 @@ import { prisma } from '../lib/prisma'
 import { emitToUser } from '../lib/realtime'
 import { fetchLinkPreview, linkPreviewCacheKey, type LinkPreviewData } from '../lib/linkPreview'
 import { requireActiveUser } from '../lib/requireActiveUser'
+import { canContact } from '../lib/friendship'
 import { join } from 'node:path'
 import { LinkPreviewCache } from '../lib/linkPreviewCache'
 
@@ -169,11 +170,16 @@ export async function readRoutes(app: FastifyInstance) {
     // kind различает обычный и секретный поток.
     // У обсуждения адресата нет: «прочитано» там никому не показывают.
     if (kind === 'dm' || kind === 'dm_secret') {
-      emitToUser(refId, 'dm_read', {
-        byUserId: user.userId,
-        at: now.toISOString(),
-        thread: kind === 'dm_secret' ? 'secret' : 'main'
-      })
+      // Отметка уходит только реальному собеседнику: refId приходит от клиента, и
+      // без проверки любой мог бы слать «прочитано» произвольному пользователю,
+      // включая секретный поток. Своё состояние прочтения записываем в любом случае.
+      if (await canContact(user.userId, refId)) {
+        emitToUser(refId, 'dm_read', {
+          byUserId: user.userId,
+          at: now.toISOString(),
+          thread: kind === 'dm_secret' ? 'secret' : 'main'
+        })
+      }
     }
     return reply.send({ ok: true })
   })

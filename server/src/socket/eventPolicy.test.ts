@@ -60,11 +60,11 @@ describe('разбор событий сокета', () => {
   })
 
   it('отправка и приглашение в звонок ограничены, а завершение звонка — нет', () => {
-    for (const event of ['dm_send', 'group_dm_send', 'call_invite', 'call_invite_group']) {
+    for (const event of ['dm_send', 'group_dm_send', 'call_invite', 'call_invite_group', 'voice_join', 'spatial_join']) {
       expect(RATE_LIMITED_EVENTS.has(event)).toBe(true)
     }
     // Потерянное завершение оставляет звонок висеть у обоих — это хуже лишнего вызова.
-    for (const event of ['call_end', 'call_accept', 'call_decline', 'disconnect']) {
+    for (const event of ['call_end', 'call_accept', 'call_decline', 'disconnect', 'voice_leave', 'spatial_leave']) {
       expect(RATE_LIMITED_EVENTS.has(event)).toBe(false)
     }
   })

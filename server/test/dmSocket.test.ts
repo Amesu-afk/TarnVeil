@@ -210,4 +210,47 @@ describe('отправка личных сообщений по сокету', (
     await prisma.directMessage.delete({ where: { id: secret.id } })
     senderSocket.close()
   })
+
+  // Отметка «прочитано» — событие, которое получает ДРУГОЙ человек. refId приходит
+  // от клиента, и без проверки собеседника любой мог бы подделывать «прочитал»
+  // произвольному пользователю, включая секретный поток.
+  it('не доставляет «прочитано» постороннему', async () => {
+    const senderSocket = await connect(sender)
+    const strangerSocket = await connect(stranger)
+
+    // Контроль: реальный собеседник событие получает.
+    const realEvent = new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => resolve(false), 3000)
+      senderSocket.once('dm_read', () => {
+        clearTimeout(timer)
+        resolve(true)
+      })
+    })
+    const realRead = await app.inject({
+      method: 'POST',
+      url: '/read',
+      headers: { authorization: `Bearer ${friend.token}` },
+      payload: { kind: 'dm', refId: sender.id },
+    })
+    expect(realRead.statusCode).toBe(200)
+    expect(await realEvent).toBe(true)
+
+    // Подделка: тот же пользователь шлёт «прочитано» постороннему — событие не приходит.
+    let spurious = false
+    strangerSocket.once('dm_read', () => {
+      spurious = true
+    })
+    const fakeRead = await app.inject({
+      method: 'POST',
+      url: '/read',
+      headers: { authorization: `Bearer ${friend.token}` },
+      payload: { kind: 'dm', refId: stranger.id },
+    })
+    expect(fakeRead.statusCode).toBe(200)
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(spurious).toBe(false)
+
+    senderSocket.close()
+    strangerSocket.close()
+  })
 })

@@ -335,8 +335,16 @@ export async function webhookRoutes(app: FastifyInstance) {
         rateLimit: {
           max: 30,
           timeWindow: '1 minute',
-          keyGenerator: (req: { params?: unknown; ip?: string }) =>
-            `webhook:${String((req.params as { webhookId?: string } | undefined)?.webhookId ?? req.ip ?? '')}`
+          keyGenerator: (req: { params?: unknown; ip?: string }) => {
+            const params = (req.params as { webhookId?: string } | undefined) ?? {}
+            const id = String(params.webhookId ?? '')
+            // Квоту считаем на пару «вебхук + IP вызывающего», а не только по id:
+            // id не секрет (он в адресе интеграции и её логах), и без привязки к
+            // вызывающему посторонний 30 мусорными запросами в минуту выбивал бы
+            // квоту легитимного вебхука. Разные вебхуки и разные источники друг
+            // другу по-прежнему не мешают.
+            return `webhook:${id}:${String(req.ip ?? '')}`
+          }
         }
       }
     },
