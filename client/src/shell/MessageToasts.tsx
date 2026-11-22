@@ -66,7 +66,7 @@ function ToastCard({ toast }: { toast: MessageToast }) {
   const inCallWithSender = voice.callPeer?.id === toast.user.id && voice.callExpanded
 
   function open() {
-    markDmRead(toast.user.id)
+    markDmRead(toast.user.id, toast.thread)
     dismissMessageToast(toast.id)
     // Пишет тот, с кем сейчас говоришь? Его переписка есть прямо в звонке — открываем
     // её там. Ронять ради одной строчки весь экран звонка (и уходить со звонка на
@@ -81,7 +81,9 @@ function ToastCard({ toast }: { toast: MessageToast }) {
     // маршрут не менялся, звонок оставался во весь экран, и нажатие на плашку выглядело
     // как «ничего не произошло».
     voice.setCallExpanded(false)
-    void nav(`/messages/${toast.user.id}`)
+    // Секретное сообщение открывает именно секретный поток: без ?thread=secret
+    // маршрут сваливается в обычный чат, и ответ оттуда уходит открытым текстом.
+    void nav(`/messages/${toast.user.id}${toast.thread === 'secret' ? '?thread=secret' : ''}`)
   }
 
   async function send() {
@@ -90,9 +92,11 @@ function ToastCard({ toast }: { toast: MessageToast }) {
     setSending(true)
     setFailed(null)
     try {
-      await sendDm(toast.user, text)
+      // Поток тот же, откуда пришло сообщение: ответ на секретное сообщение
+      // шифруется и уходит в секретный поток, а не открытым текстом в main.
+      await sendDm(toast.user, text, undefined, undefined, undefined, undefined, toast.thread)
       // Ответили — значит прочитали: держать диалог непрочитанным после этого странно.
-      markDmRead(toast.user.id)
+      markDmRead(toast.user.id, toast.thread)
       setReply('')
       setSent(true)
     } catch (error) {
@@ -160,7 +164,7 @@ function ToastCard({ toast }: { toast: MessageToast }) {
         type="button"
         className="toast-read"
         onClick={() => {
-          markDmRead(toast.user.id)
+          markDmRead(toast.user.id, toast.thread)
           setLeaving(true)
         }}
       >

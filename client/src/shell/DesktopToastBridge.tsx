@@ -38,11 +38,12 @@ export default function DesktopToastBridge() {
         return
       }
       if (action.action === 'read') {
-        markDmRead(action.userId)
+        markDmRead(action.userId, action.thread === 'secret' ? 'secret' : 'main')
         return
       }
       if (action.action === 'open') {
-        markDmRead(action.userId)
+        const thread = action.thread === 'secret' ? 'secret' : 'main'
+        markDmRead(action.userId, thread)
         // Пишет собеседник по звонку — его переписка открывается прямо в звонке.
         if (voice.callPeer?.id === action.userId && voice.callExpanded) {
           voice.setCallChatOpen(true)
@@ -51,16 +52,20 @@ export default function DesktopToastBridge() {
         // Иначе как и у плашки внутри приложения: полноэкранный звонок сворачивается по
         // СМЕНЕ маршрута, а переписка нередко та же самая — просто спрятана за звонком.
         voice.setCallExpanded(false)
-        void nav(`/messages/${action.userId}`)
+        // Секретное сообщение — в секретный поток, иначе маршрут откроет обычный чат.
+        void nav(`/messages/${action.userId}${thread === 'secret' ? '?thread=secret' : ''}`)
         return
       }
       if (action.action === 'reply' && action.text.trim() && peer) {
-        void sendDm(peer, action.text.trim())
-          .then(() => markDmRead(action.userId))
+        const thread = action.thread === 'secret' ? 'secret' : 'main'
+        void sendDm(peer, action.text.trim(), undefined, undefined, undefined, undefined, thread)
+          .then(() => markDmRead(action.userId, thread))
           .catch(() => {
             // Ответ не ушёл (нет связи, не открыт ключ) — открываем переписку, чтобы
-            // человек увидел это сам, а не считал сообщение отправленным.
-            void nav(`/messages/${action.userId}`)
+            // человек увидел это сам, а не считал сообщение отправленным. Тоже в свой
+            // поток: после неудачного секретного ответа человек продолжает писать
+            // открытый текст уже осознанно, видя перед собой секретный чат.
+            void nav(`/messages/${action.userId}${thread === 'secret' ? '?thread=secret' : ''}`)
           })
       }
     }

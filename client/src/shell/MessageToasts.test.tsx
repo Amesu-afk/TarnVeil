@@ -16,7 +16,11 @@ const toast: MessageToast = {
   text: 'Привет! Ты сегодня свободен вечером?',
   attachment: '',
   at: new Date('2026-08-09T12:00:00Z').toISOString(),
+  thread: 'main',
 }
+// То же сообщение, но из секретного потока: плашка показывает вместо текста замок,
+// и ответ обязан уйти зашифрованным в секретный поток, а не открытым текстом в main.
+const secretToast: MessageToast = { ...toast, id: 'm2', text: '🔒 Новое сообщение', thread: 'secret' }
 
 const sendDm = vi.fn()
 const markDmRead = vi.fn()
@@ -84,10 +88,35 @@ describe('плашка «пришло сообщение»', () => {
     fireEvent.change(screen.getByPlaceholderText('Ответить…'), { target: { value: 'Да, после семи' } })
     fireEvent.click(screen.getByLabelText('Отправить'))
 
-    await waitFor(() => expect(sendDm).toHaveBeenCalledWith(peer, 'Да, после семи'))
+    await waitFor(() =>
+      expect(sendDm).toHaveBeenCalledWith(peer, 'Да, после семи', undefined, undefined, undefined, undefined, 'main')
+    )
     // Ответил — значит прочитал: оставлять диалог непрочитанным после этого странно
-    await waitFor(() => expect(markDmRead).toHaveBeenCalledWith('u1'))
+    await waitFor(() => expect(markDmRead).toHaveBeenCalledWith('u1', 'main'))
     expect(await screen.findByText('Ответ отправлен')).toBeTruthy()
+  })
+
+  it('ответ на СЕКРЕТНОЕ сообщение уходит в секретный поток, а не открытым текстом', async () => {
+    toasts = [secretToast]
+    show()
+    fireEvent.change(screen.getByPlaceholderText('Ответить…'), { target: { value: 'Секретный ответ' } })
+    fireEvent.click(screen.getByLabelText('Отправить'))
+
+    // Тот самый баг аудита: sendDm без thread молча падал в 'main' — реплика
+    // из плашки секретного чата ложилась на сервер читаемой.
+    await waitFor(() =>
+      expect(sendDm).toHaveBeenCalledWith(peer, 'Секретный ответ', undefined, undefined, undefined, undefined, 'secret')
+    )
+    await waitFor(() => expect(markDmRead).toHaveBeenCalledWith('u1', 'secret'))
+    expect(await screen.findByText('Ответ отправлен')).toBeTruthy()
+  })
+
+  it('плашка секретного сообщения открывает секретный поток', () => {
+    toasts = [secretToast]
+    show()
+    fireEvent.click(screen.getByTitle('Открыть переписку'))
+    expect(navigate).toHaveBeenCalledWith('/messages/u1?thread=secret')
+    expect(markDmRead).toHaveBeenCalledWith('u1', 'secret')
   })
 
   it('пустой ответ отправить нельзя', () => {
@@ -110,7 +139,7 @@ describe('плашка «пришло сообщение»', () => {
   it('«отметить прочитанным» гасит непрочитанное, не открывая переписку', () => {
     show()
     fireEvent.click(screen.getByText('Отметить прочитанным'))
-    expect(markDmRead).toHaveBeenCalledWith('u1')
+    expect(markDmRead).toHaveBeenCalledWith('u1', 'main')
     expect(navigate).not.toHaveBeenCalled()
   })
 
@@ -160,6 +189,6 @@ describe('плашка «пришло сообщение»', () => {
     show()
     fireEvent.click(screen.getByTitle('Открыть переписку'))
     expect(navigate).toHaveBeenCalledWith('/messages/u1')
-    expect(markDmRead).toHaveBeenCalledWith('u1')
+    expect(markDmRead).toHaveBeenCalledWith('u1', 'main')
   })
 })

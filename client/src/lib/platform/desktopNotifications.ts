@@ -74,6 +74,9 @@ export interface DesktopToast {
   name: string
   avatarUrl: string | null
   text: string
+  // Поток лички: плашка сама ничего не шифрует, но обязана передать его главному
+  // окну с каждым действием — иначе ответ на секретное сообщение уйдёт открытым.
+  thread?: 'main' | 'secret'
 }
 
 /**
@@ -109,6 +112,8 @@ export interface DesktopToastAction {
   action: 'reply' | 'read' | 'open' | 'accept' | 'decline'
   userId: string
   text: string
+  // Каким потоком исполнять ответ/«прочитано»: приходит из данных плашки.
+  thread?: 'main' | 'secret'
 }
 
 /** Подписаться на действия из плашки. Выполняет их главное окно — там сессия и ключи. */

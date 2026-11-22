@@ -47,12 +47,16 @@ export interface FriendRequest {
 
 // Плашка «пришло сообщение» поверх интерфейса. Живёт только в памяти вкладки:
 // это подсказка о происходящем ПРЯМО СЕЙЧАС, а не список — историю держит переписка.
+// thread обязателен: ответ и «прочитано» из плашки обязаны попасть в тот же поток,
+// откуда пришло сообщение, — ответ на секретное сообщение открытым текстом в обычный
+// чат был бы нарушением всего смысла секретного потока.
 export interface MessageToast {
   id: string
   user: PersonUser
   text: string
   attachment: string
   at: string
+  thread: 'main' | 'secret'
 }
 
 // Больше трёх плашек разом закрывают собой интерфейс, ради которого их и показывают.
@@ -759,7 +763,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     sock.on('dm_message', async (m: DMMessage) => {
       const other = m.senderId === meId ? m.recipient : m.sender
       if (!other) return
-      const thread = m.thread === 'secret' ? 'secret' : 'main'
+      const thread: 'main' | 'secret' = m.thread === 'secret' ? 'secret' : 'main'
       // содержимое может быть E2E-шифроблобом — расшифровываем для превью в списке диалогов
       // (у системных отметок вроде пропущенного звонка содержимого нет вовсе)
       const preview = m.kind === 'missed_call' ? '' : await decryptDmContent(other.id, m.content, thread)
@@ -793,18 +797,28 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
           if (!appIsInFocus() && desktopNotificationsAvailable()) {
             // Десктоп и приложения не видно — СВОЯ плашка отдельным окном поверх
             // остальных: с аватаркой, ответом и «прочитано», как в приложении.
+            // thread едет вместе с данными: окно-плашка само ничего не шифрует,
+            // ответ исполняет главное окно — и обязано знать, в какой поток.
             void showDesktopToast({
               id: m.id,
               userId: other.id,
               name: nameOfRef.current(other),
               avatarUrl: other.avatarUrl ?? null,
               text,
+              thread,
             })
           } else if (!document.hidden) {
             // Плашка внутри приложения — только когда окно на виду. В скрытой вкладке её
             // показывать некому: пока до неё доберутся, сообщение успеет устареть.
             setMessageToasts((prev) => [
-              { id: m.id, user: other, text: toastText, attachment: thread === 'secret' ? '' : attachmentPreview(m), at: m.createdAt },
+              {
+                id: m.id,
+                user: other,
+                text: toastText,
+                attachment: thread === 'secret' ? '' : attachmentPreview(m),
+                at: m.createdAt,
+                thread,
+              },
               ...prev.filter((t) => t.user.id !== other.id),
             ].slice(0, MAX_MESSAGE_TOASTS))
           }

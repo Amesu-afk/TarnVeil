@@ -17,6 +17,7 @@ interface ToastData {
   name: string
   avatarUrl: string | null
   text: string
+  thread?: 'main' | 'secret'
 }
 
 const SHOW_MS = 8000
@@ -77,7 +78,9 @@ export default function NotificationWindow() {
   if (!toast) return null
 
   function act(action: string, text?: string) {
-    void call('notify_action', { action: { action, userId: toast!.userId, text: text ?? '' } })
+    void call('notify_action', {
+      action: { action, userId: toast!.userId, text: text ?? '', thread: toast!.thread ?? 'main' }
+    })
   }
 
   function open() {
