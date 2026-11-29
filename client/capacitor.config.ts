@@ -5,6 +5,13 @@ const config: CapacitorConfig = {
   appId: 'ru.tarnveil.app',
   appName: 'TarnVeil',
   webDir: 'dist',
+  android: {
+    // Capacitor falls back to addJavascriptInterface when WEB_MESSAGE_LISTENER is
+    // unavailable. Chromium 100 is a conservative floor for the origin-scoped
+    // bridge; MainActivity also fails closed before Capacitor can install it.
+    minWebViewVersion: 100,
+    useLegacyBridge: false
+  },
   server: {
     // Отдаём страницу с https://localhost: getUserMedia (микрофон для голоса)
     // требует secure context, и так нет mixed-content при запросах к https-серверу.

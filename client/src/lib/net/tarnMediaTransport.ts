@@ -826,13 +826,17 @@ export class TarnMediaTransport {
       request.transmitMode,
       request.vadThreshold,
       neuralActive,
+      // neuralActive = «модель реально поднялась»: во fallback интегрированные в неё
+      // фильтры возвращаются на тумблеры, и граф поднимается уже под них.
       effectiveOwnVoiceGate(
         request.audioProcessing.noiseSuppression,
         request.audioProcessing.ownVoiceOnly,
+        neuralActive,
       ),
       effectiveClickSuppression(
         request.audioProcessing.noiseSuppression,
         request.audioProcessing.clickSuppression,
+        neuralActive,
       ),
     )
   }
@@ -1151,8 +1155,9 @@ export class TarnMediaTransport {
   }
 
   // Узел подавителя щелчков или null — «работаем без него». На Android графа нет.
-  private async prepareClickSuppressor(processing: AudioProcessingOptions): Promise<AudioWorkletNode | null> {
-    if (!effectiveClickSuppression(processing.noiseSuppression, processing.clickSuppression)
+  // denoiserActive — поднялась ли нейросеть: во fallback подавитель слушает тумблер.
+  private async prepareClickSuppressor(processing: AudioProcessingOptions, denoiserActive: boolean): Promise<AudioWorkletNode | null> {
+    if (!effectiveClickSuppression(processing.noiseSuppression, processing.clickSuppression, denoiserActive)
       || this.options.androidAudioPath) return null
     const ctx = this.getAudioContext()
     if (!ctx) return null
@@ -1177,7 +1182,7 @@ export class TarnMediaTransport {
     let stream: MediaStream
     try {
       if (this.closedByClient) throw new DOMException('Подключение TarnMedia отменено', 'AbortError')
-      clickSuppressor = await this.prepareClickSuppressor(request.audioProcessing)
+      clickSuppressor = await this.prepareClickSuppressor(request.audioProcessing, !!denoiser)
       if (this.closedByClient) throw new DOMException('Подключение TarnMedia отменено', 'AbortError')
       stream = await navigator.mediaDevices.getUserMedia({
         audio: mediaConstraints(
@@ -1239,6 +1244,7 @@ export class TarnMediaTransport {
         clickSuppressorActive: effectiveClickSuppression(
           request.audioProcessing.noiseSuppression,
           request.audioProcessing.clickSuppression,
+          !!denoiser,
         ) && !this.options.androidAudioPath ? false : null,
         clickSuppressorBeforeDenoiser: false,
         inputNoiseHintsDispose: null,
@@ -1268,6 +1274,7 @@ export class TarnMediaTransport {
         clickSuppressorActive: effectiveClickSuppression(
           request.audioProcessing.noiseSuppression,
           request.audioProcessing.clickSuppression,
+          !!denoiser,
         ) && !this.options.androidAudioPath ? false : null,
         clickSuppressorBeforeDenoiser: false,
         inputNoiseHintsDispose: null,
@@ -1320,6 +1327,7 @@ export class TarnMediaTransport {
     const ownVoiceGate = effectiveOwnVoiceGate(
       request.audioProcessing.noiseSuppression,
       request.audioProcessing.ownVoiceOnly,
+      !!denoiser,
     ) ? createOwnVoiceGate(ctx) : null
     // Шумодав ставим ПЕРЕД усилением: модель обучена на сигнале в исходном масштабе, а
     // усиливать уже вычищенный звук правильнее, чем поднимать шум вместе с голосом.
@@ -1337,6 +1345,7 @@ export class TarnMediaTransport {
       clickSuppressorActive: effectiveClickSuppression(
         request.audioProcessing.noiseSuppression,
         request.audioProcessing.clickSuppression,
+        !!denoiser,
       ) && !this.options.androidAudioPath
         ? !!clickSuppressor
         : null,
@@ -1481,6 +1490,17 @@ export class TarnMediaTransport {
     ) ?? null
   }
 
+  // Пуст ли захват относительно фильтров, которые интегрирует модель. Модель
+  // мертва (smartnetRuntimeDisabled выставлен до вызова), поэтому effective*
+  // с denoiserActive=false отдают тумблер: если тумблер просит фильтр, а в
+  // захвате его узла нет — захват нужно пересобрать.
+  private captureMissesFallbackFilters(capture: CapturedMicrophone): boolean {
+    const processing = this.options.audioProcessing
+    const wantsClick = effectiveClickSuppression(capture.denoiserMode, processing.clickSuppression, false)
+    const wantsGate = effectiveOwnVoiceGate(capture.denoiserMode, processing.ownVoiceOnly, false)
+    return (wantsClick && !capture.clickSuppressor) || (wantsGate && !capture.ownVoiceGate)
+  }
+
   private handleDenoiserRuntimeFailure(capture: CapturedMicrophone): void {
     if (this.microphoneCapture !== capture) return
     const failureRevision = this.microphoneRestartRevision
@@ -1518,6 +1538,16 @@ export class TarnMediaTransport {
           void this.restartMicrophone(this.options.micId, this.options.audioProcessing).catch(() => {})
         }
       })
+      // Этот захват собирался под модель: подавитель щелчков и гейт «только мой
+      // голос» в нём не создавались — их интегрирует именно модель. Без неё они
+      // снова по тумблерам, а захват их не содержит. Пересобираем: replaceTrack
+      // не рвёт звук, а новый захват строится уже без мёртвой модели
+      // (smartnetRuntimeDisabled) — с фильтрами по тумблерам и браузерным NS.
+      if (!replacementPending && this.microphoneCapture === capture
+        && this.microphoneRestartRevision === failureRevision
+        && this.captureMissesFallbackFilters(capture)) {
+        void this.restartMicrophone(this.options.micId, this.options.audioProcessing).catch(() => {})
+      }
       return
     }
     // Bypass the failed node immediately, including a processorerror that has

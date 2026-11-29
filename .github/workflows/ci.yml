@@ -99,6 +99,37 @@ jobs:
       - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
         working-directory: tarnmedia
 
+  # Релизные PowerShell-гейты (Authenticode, отпечаток APK-ключа, загрузчик Tauri-ключа)
+  # исполняются только на win32: в release-hardening.test.cjs кейсы помечены
+  # `process.platform === 'win32' ? test : test.skip`, и на ubuntu-latest они
+  # молча скипаются. Этот джоб запускает их по-настоящему — иначе «гейт в CI» был бы
+  # декоративным и не поймал бы регрессию в самих скриптах.
+  release-gates:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: client
+      # test:release = prepare-github-release.test.cjs + release-hardening.test.cjs;
+      # последние на win32 перестают скипать поведенческие кейсы и реально дёргают pwsh.
+      - run: npm run test:release
+        working-directory: client
+      # Парсинг самих скриптов (даже если какой-то кейс закручен на другую ОС-префикс).
+      - name: Parse release PowerShell scripts
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($path in Get-ChildItem -Path client/scripts -Filter *.ps1) {
+            $tokens = $null; $parseErrors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($path.FullName, [ref]$tokens, [ref]$parseErrors) | Out-Null
+            if ($parseErrors) { throw "Failed to parse $($path.Name): $($parseErrors[0].Message)" }
+          }
+
   android-debug:
     runs-on: ubuntu-latest
     steps:

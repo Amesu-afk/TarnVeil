@@ -1,7 +1,7 @@
 import type { Server, Socket } from 'socket.io'
 import { Prisma } from '@prisma/client'
 import { prisma } from '../lib/prisma'
-import { isAdmin } from '../lib/auth'
+import { resolveChannelAccess, type ChannelAccessUser } from '../lib/channelAccess'
 import { hasMediaPresence, revokeMediaPresence } from '../lib/mediaPresence'
 import { removeUserFromMediaRoom } from '../lib/mediaAdmin'
 
@@ -32,20 +32,39 @@ export function clamp01(n: unknown): number {
   return x < 0 ? 0 : x > 1 ? 1 : x
 }
 
-// Состояние голосовых каналов: { channelId: [{socketId, userId, username, displayName}] }
-// Приватная рассылка: пользователь видит участников голосовых каналов только тех серверов,
-// членом которых он является (или если он админ).
-function voiceStateForSocket(
-  sUser: { userId: string; isGlobalAdmin: boolean },
-  channelToServerMap: Map<string, string>,
-  serverMembers: Map<string, Set<string>>
-) {
-  const isUserAdmin = isAdmin(sUser)
-  const obj: Record<string, { socketId: string; userId: string; username: string; displayName: string }[]> = {}
+export interface VoiceParticipant {
+  socketId: string
+  userId: string
+  username: string
+  displayName: string
+}
+
+export interface VoiceChannelSnapshot {
+  id: string
+  serverId: string
+  type: string
+  isPrivate: boolean
+  ownerId: string
+}
+
+export interface VoiceStateSnapshot {
+  channels: Map<string, VoiceChannelSnapshot>
+  // serverId -> userId -> Membership.role. Владелец вычисляется из Server.ownerId.
+  serverMembers: Map<string, Map<string, string>>
+}
+
+export type VoiceState = Record<string, VoiceParticipant[]>
+
+// Снимок уже содержит владельца, приватность и роли всех участников активных
+// серверов. Поэтому фильтрация каждого сокета — только работа в памяти, без N+1.
+export function voiceStateForSocket(sUser: ChannelAccessUser, snapshot: VoiceStateSnapshot): VoiceState {
+  const obj: VoiceState = {}
   for (const [channelId, members] of voiceRooms) {
-    const serverId = channelToServerMap.get(channelId)
-    const allowed = isUserAdmin || (serverId ? serverMembers.get(serverId)?.has(sUser.userId) === true : false)
-    if (!allowed) continue
+    const channel = snapshot.channels.get(channelId)
+    if (!channel || channel.type !== 'voice') continue
+    const membershipRole = snapshot.serverMembers.get(channel.serverId)?.get(sUser.userId) ?? null
+    const access = resolveChannelAccess(sUser, channel, membershipRole)
+    if (!access.ok) continue
     obj[channelId] = Array.from(members.entries()).map(([socketId, v]) => ({
       socketId,
       userId: v.userId,
@@ -57,56 +76,58 @@ function voiceStateForSocket(
 }
 
 export async function sendVoiceStateToSocket(socket: Socket) {
-  const sUser = socket.data.user
+  const sUser = socket.data.user as ChannelAccessUser | undefined
   if (!sUser) return
   try {
     const activeChannelIds = Array.from(voiceRooms.keys())
-    const channels = await prisma.channel.findMany({
-      where: { id: { in: activeChannelIds } },
-      select: { id: true, serverId: true }
-    })
-    const channelToServerMap = new Map(channels.map(c => [c.id, c.serverId]))
-
-    // На подключении список сообществ уже пришёл вместе с авторизацией сокета.
-    // Для остальных вызовов (редких) читаем его отдельно.
-    const knownServerIds = socket.data.serverIds as string[] | undefined
-    const serverIds = knownServerIds ?? (await prisma.membership.findMany({
-      where: { userId: sUser.userId },
-      select: { serverId: true }
-    })).map((m) => m.serverId)
-    const serverMembers = new Map<string, Set<string>>()
-    for (const serverId of serverIds) {
-      const set = serverMembers.get(serverId) ?? new Set<string>()
-      set.add(sUser.userId)
-      serverMembers.set(serverId, set)
+    if (activeChannelIds.length === 0) {
+      socket.emit('voice_state', {})
+      return
     }
-    socket.emit('voice_state', voiceStateForSocket(sUser, channelToServerMap, serverMembers))
+    const snapshot = await loadVoiceStateSnapshot(activeChannelIds)
+    socket.emit('voice_state', voiceStateForSocket(sUser, snapshot))
   } catch (e) {
     console.error('Error in sendVoiceStateToSocket:', e)
   }
 }
 
-// Один снимок членства на весь broadcast. Раньше каждый сокет делал два запроса
-// (каналы + свои сообщества), и событие вроде «кто-то вошёл в голосовой канал»
-// превращалось в 2×N запросов к БД. Теперь канал→сервер и сервер→участники
-// читаются одним запросом, а каждый сокет лишь фильтрует готовую карту в памяти.
-async function loadVoiceStateSnapshot(activeChannelIds: string[]) {
-  const rows = await prisma.$queryRaw<{ channelId: string; serverId: string; userId: string | null }[]>(Prisma.sql`
-    SELECT c.id AS "channelId", c."serverId", m."userId"
+// Один снимок членства на весь broadcast: канал→сервер/владелец/приватность и
+// сервер→участники/роли читаются одним запросом, а каждый сокет лишь фильтрует
+// готовую карту в памяти. Роли обязательны: membership без admin/moderator не
+// открывает приватный voice-канал.
+async function loadVoiceStateSnapshot(activeChannelIds: string[]): Promise<VoiceStateSnapshot> {
+  const rows = await prisma.$queryRaw<{
+    channelId: string
+    serverId: string
+    type: string
+    isPrivate: boolean
+    ownerId: string
+    userId: string | null
+    role: string | null
+  }[]>(Prisma.sql`
+    SELECT c.id AS "channelId", c."serverId", c.type, c."isPrivate",
+           s."ownerId", m."userId", m.role
       FROM "Channel" c
+      INNER JOIN "Server" s ON s.id = c."serverId"
       LEFT JOIN "Membership" m ON m."serverId" = c."serverId"
      WHERE c.id IN (${Prisma.join(activeChannelIds)})
   `)
-  const channelToServerMap = new Map<string, string>()
-  const serverMembers = new Map<string, Set<string>>()
+  const channels = new Map<string, VoiceChannelSnapshot>()
+  const serverMembers = new Map<string, Map<string, string>>()
   for (const row of rows) {
-    channelToServerMap.set(row.channelId, row.serverId)
-    if (!row.userId) continue
-    const set = serverMembers.get(row.serverId) ?? new Set<string>()
-    set.add(row.userId)
-    serverMembers.set(row.serverId, set)
+    channels.set(row.channelId, {
+      id: row.channelId,
+      serverId: row.serverId,
+      type: row.type,
+      isPrivate: row.isPrivate,
+      ownerId: row.ownerId,
+    })
+    if (!row.userId || row.role === null) continue
+    const members = serverMembers.get(row.serverId) ?? new Map<string, string>()
+    members.set(row.userId, row.role)
+    serverMembers.set(row.serverId, members)
   }
-  return { channelToServerMap, serverMembers }
+  return { channels, serverMembers }
 }
 
 export function broadcastVoiceState(io: Server) {
@@ -116,10 +137,11 @@ export function broadcastVoiceState(io: Server) {
     return
   }
   void loadVoiceStateSnapshot(activeChannelIds)
-    .then(({ channelToServerMap, serverMembers }) => {
+    .then((snapshot) => {
       for (const s of io.sockets.sockets.values()) {
-        if (!s.data.user) continue
-        s.emit('voice_state', voiceStateForSocket(s.data.user, channelToServerMap, serverMembers))
+        const user = s.data.user as ChannelAccessUser | undefined
+        if (!user) continue
+        s.emit('voice_state', voiceStateForSocket(user, snapshot))
       }
     })
     .catch((e) => console.error('Error in broadcastVoiceState:', e))
@@ -211,7 +233,13 @@ export function ejectUserFromVoiceAndSpatial(io: Server, userId: string, current
   return changed
 }
 
-export function ejectUserFromServerVoice(io: Server, userId: string, serverId: string, channelIds: string[]) {
+export function ejectUserFromServerVoice(
+  io: Server,
+  userId: string,
+  serverId: string,
+  channelIds: string[],
+  reason: 'kicked' | 'role_changed' | 'muted' = 'kicked'
+) {
   const allowedChannels = new Set(channelIds)
   let voiceChanged = false
   for (const [channelId, members] of voiceRooms) {
@@ -220,27 +248,36 @@ export function ejectUserFromServerVoice(io: Server, userId: string, serverId: s
       if (member.userId !== userId) continue
       members.delete(socketId)
       revokeMediaPresence(channelId, member.userId, socketId)
-      io.to(socketId).emit('voice_force_leave', { channelId, reason: 'kicked' })
+      if (!hasMediaPresence(channelId, member.userId)) {
+        void removeUserFromMediaRoom(channelId, member.userId, member.username)
+      }
+      io.to(socketId).emit('voice_force_leave', { channelId, reason })
+      const targetSocket = io.sockets.sockets.get(socketId)
+      void targetSocket?.leave(`channel:${channelId}`)
       voiceChanged = true
     }
     if (members.size === 0) voiceRooms.delete(channelId)
   }
 
-  const spatialRoom = `spatial:${serverId}`
-  const spatialMembers = spatialRooms.get(spatialRoom)
-  if (spatialMembers) {
-    for (const [socketId, member] of spatialMembers) {
-      if (member.userId !== userId) continue
-      spatialMembers.delete(socketId)
-      revokeMediaPresence(spatialRoom, member.userId, socketId)
-      const targetSocket = io.sockets.sockets.get(socketId)
-      if (targetSocket) {
-        targetSocket.data.spatialRoom = undefined
-        targetSocket.leave(`spatialroom:${spatialRoom}`)
+  // Полный kick/ban выгоняет и из пространственной комнаты сервера. Понижение
+  // роли отзывает только private voice: spatial остаётся доступен участнику.
+  if (reason !== 'role_changed') {
+    const spatialRoom = `spatial:${serverId}`
+    const spatialMembers = spatialRooms.get(spatialRoom)
+    if (spatialMembers) {
+      for (const [socketId, member] of spatialMembers) {
+        if (member.userId !== userId) continue
+        spatialMembers.delete(socketId)
+        revokeMediaPresence(spatialRoom, member.userId, socketId)
+        const targetSocket = io.sockets.sockets.get(socketId)
+        if (targetSocket) {
+          targetSocket.data.spatialRoom = undefined
+          void targetSocket.leave(`spatialroom:${spatialRoom}`)
+        }
+        io.to(`spatialroom:${spatialRoom}`).emit('spatial_left', { userId })
       }
-      io.to(`spatialroom:${spatialRoom}`).emit('spatial_left', { userId })
+      if (spatialMembers.size === 0) spatialRooms.delete(spatialRoom)
     }
-    if (spatialMembers.size === 0) spatialRooms.delete(spatialRoom)
   }
   if (voiceChanged) broadcastVoiceState(io)
 }

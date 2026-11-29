@@ -3,7 +3,7 @@ import type { Server } from 'socket.io'
 // Маленький мост, чтобы обычные HTTP-роуты могли слать события через сокет,
 // не таская с собой инстанс io. setupSocket кладёт сюда io при старте.
 let io: Server | null = null
-let ejectServerVoice: ((userId: string, serverId: string, channelIds: string[]) => void) | null = null
+let ejectServerVoice: ((userId: string, serverId: string, channelIds: string[], reason?: 'kicked' | 'role_changed' | 'muted') => void) | null = null
 let closeChannelVoice: ((channelId: string) => void) | null = null
 let callEnder: ((a: string, b: string) => void) | null = null
 
@@ -12,7 +12,7 @@ export function setIO(server: Server) {
 }
 
 export function setRealtimeVoiceHandlers(handlers: {
-  ejectUser: (userId: string, serverId: string, channelIds: string[]) => void
+  ejectUser: (userId: string, serverId: string, channelIds: string[], reason?: 'kicked' | 'role_changed' | 'muted') => void
   closeChannel: (channelId: string) => void
 }) {
   ejectServerVoice = handlers.ejectUser
@@ -107,8 +107,19 @@ export function joinUserToServer(userId: string, serverId: string) {
 export function ejectUserFromServer(userId: string, serverId: string, channelIds: string[]) {
   const rooms = [`server:${serverId}`, ...channelIds.map((id) => `channel:${id}`)]
   io?.to(`user:${userId}`).emit('server_access_revoked', { serverId })
-  ejectServerVoice?.(userId, serverId, channelIds)
+  ejectServerVoice?.(userId, serverId, channelIds, 'kicked')
   io?.in(`user:${userId}`).socketsLeave(rooms)
+}
+
+// Понижение роли не отзывает доступ к серверу целиком: выселяем только из
+// голосовых каналов, ставших приватными для участника, не трогая server-room.
+export function ejectUserFromServerVoice(
+  userId: string,
+  serverId: string,
+  channelIds: string[],
+  reason: 'kicked' | 'role_changed' | 'muted' = 'kicked'
+) {
+  ejectServerVoice?.(userId, serverId, channelIds, reason)
 }
 
 export function closeVoiceChannel(channelId: string) {

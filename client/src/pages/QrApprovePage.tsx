@@ -164,7 +164,9 @@ export default function QrApprovePage() {
       const master = await exportMasterKeyB64()
       let envelope: string | null = null
       if (master && preview?.ephPub) {
-        envelope = await sealMasterKeyForDevice(master, preview.ephPub)
+        // id тикета в конверте (v2): сервер не сможет подменить конверт между
+        // approve и claim — он откроется только этому сеансу входа.
+        envelope = await sealMasterKeyForDevice(master, preview.ephPub, preview.id)
       }
       await api.qrApprove({ ...ticket, envelope }, token)
       setKeysTransferred(!!envelope)

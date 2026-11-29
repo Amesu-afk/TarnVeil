@@ -2,6 +2,7 @@ type TarnMediaControlCommand =
   | { action: 'closeRoom'; room: string; revokedBeforeMs: number }
   | { action: 'evictUser'; room: string; userId: string; revokedBeforeMs: number }
   | { action: 'revokeUser'; userId: string; revokedBeforeMs: number; sessionVersion?: number }
+  | { action: 'revokeSession'; userId: string; sessionId: string; revokedBeforeMs: number }
 
 function controlConfiguration(): { url: string; secret: string } | null {
   const secret = process.env.TARNMEDIA_CONTROL_SECRET?.trim() ?? ''
@@ -87,6 +88,10 @@ export async function removeUserFromTarnMediaRooms(
   channelIds: string[]
 ): Promise<void> {
   await Promise.all([...channelIds, `spatial:${serverId}`].map((room) => removeUserFromTarnMediaRoom(room, userId)))
+}
+
+export async function revokeTarnMediaSession(userId: string, sessionId: string): Promise<void> {
+  await sendControl({ action: 'revokeSession', userId, sessionId, revokedBeforeMs: Date.now() }, true)
 }
 
 /**

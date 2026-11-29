@@ -8,6 +8,8 @@ describe('приглашения в сообщество', () => {
   let userA: TestUser
   let userB: TestUser
   let serverId: string
+  let publicChannelId: string
+  let privateChannelId: string
 
   beforeAll(async () => {
     app = await makeApp()
@@ -22,6 +24,14 @@ describe('приглашения в сообщество', () => {
       payload: { name: 'Сообщество с приглашениями' }
     })
     serverId = (createRes.json() as { server: { id: string } }).server.id
+    const publicChannel = await prisma.channel.create({
+      data: { name: 'Публичный', type: 'text', isPrivate: false, serverId },
+    })
+    const privateChannel = await prisma.channel.create({
+      data: { name: 'Приватный', type: 'text', isPrivate: true, serverId },
+    })
+    publicChannelId = publicChannel.id
+    privateChannelId = privateChannel.id
   })
 
   afterAll(async () => {
@@ -93,5 +103,50 @@ describe('приглашения в сообщество', () => {
       headers: authHeader(userB)
     })
     expect(secondJoin.statusCode).toBe(403)
+  })
+
+  it('join-ответ скрывает приватные каналы от нового и существующего участника', async () => {
+    const inviteRes = await app.inject({
+      method: 'POST',
+      url: `/servers/${serverId}/invites`,
+      headers: authHeader(owner),
+      payload: {},
+    })
+    const { code } = inviteRes.json() as { code: string }
+
+    const firstJoin = await app.inject({
+      method: 'POST',
+      url: `/invites/${code}/join`,
+      headers: authHeader(userB),
+    })
+    expect(firstJoin.statusCode).toBe(200)
+    expect((firstJoin.json() as { server: { channels: Array<{ id: string }> } }).server.channels.map((channel) => channel.id))
+      .toEqual([publicChannelId])
+
+    // Повторный join идемпотентен, но не должен раскрыть канал по membership-факту.
+    const repeatedJoin = await app.inject({
+      method: 'POST',
+      url: `/invites/${code}/join`,
+      headers: authHeader(userB),
+    })
+    expect(repeatedJoin.statusCode).toBe(200)
+    expect((repeatedJoin.json() as { server: { channels: Array<{ id: string }> } }).server.channels.map((channel) => channel.id))
+      .toEqual([publicChannelId])
+
+    const promoted = await app.inject({
+      method: 'POST',
+      url: `/servers/${serverId}/members/${userB.id}/role`,
+      headers: authHeader(owner),
+      payload: { role: 'moderator' },
+    })
+    expect(promoted.statusCode).toBe(200)
+    const moderatorJoin = await app.inject({
+      method: 'POST',
+      url: `/invites/${code}/join`,
+      headers: authHeader(userB),
+    })
+    expect(moderatorJoin.statusCode).toBe(200)
+    expect((moderatorJoin.json() as { server: { channels: Array<{ id: string }> } }).server.channels.map((channel) => channel.id))
+      .toEqual([publicChannelId, privateChannelId])
   })
 })

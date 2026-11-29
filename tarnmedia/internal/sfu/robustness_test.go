@@ -194,7 +194,7 @@ func TestValidateSessionRetriesTransientFailure(t *testing.T) {
 
 	mediaServer := newValidationServer(t, validator.URL)
 	mediaServer.authHTTP = validator.Client()
-	if err := mediaServer.validateSession(auth.Claims{UserID: "user-1", SessionVersion: 1}); err != nil {
+	if err := mediaServer.validateSession(auth.Claims{UserID: "user-1", SessionID: "session-1", SessionVersion: 1}); err != nil {
 		t.Fatalf("validateSession after a transient failure: %v", err)
 	}
 	if got := calls.Load(); got != 2 {
@@ -212,7 +212,7 @@ func TestValidateSessionFailsClosedOnRefusal(t *testing.T) {
 
 	mediaServer := newValidationServer(t, validator.URL)
 	mediaServer.authHTTP = validator.Client()
-	err := mediaServer.validateSession(auth.Claims{UserID: "user-1", SessionVersion: 1})
+	err := mediaServer.validateSession(auth.Claims{UserID: "user-1", SessionID: "session-1", SessionVersion: 1})
 	if !errors.Is(err, errSessionInactive) {
 		t.Fatalf("validateSession error = %v, want errSessionInactive", err)
 	}

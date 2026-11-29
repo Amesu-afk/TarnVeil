@@ -44,8 +44,10 @@ public class NotificationBridgePlugin extends Plugin {
         JSObject data = new JSObject();
         data.put("type", type);
         data.put("fromUserId", intent.getStringExtra("from_user_id"));
+        data.put("thread", TarnVeilMessagingService.normalizeThread(intent.getStringExtra(TarnVeilMessagingService.EXTRA_THREAD)));
         notifyListeners("notificationAction", data, true);
         intent.removeExtra("notification_type");
         intent.removeExtra("from_user_id");
+        intent.removeExtra(TarnVeilMessagingService.EXTRA_THREAD);
     }
 }

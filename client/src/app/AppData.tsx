@@ -11,7 +11,7 @@ import {
 import type { Socket } from 'socket.io-client'
 import { api } from '../lib/net/api'
 import { connectSocket, disconnectSocket } from '../lib/net/socket'
-import { activate as e2eeActivate, configure as e2eeConfigure, encryptDmContent, decryptDmContent, decryptList } from '../lib/crypto/e2ee'
+import { activate as e2eeActivate, configure as e2eeConfigure, encryptDmContent, decryptDmContent, decryptList, getStatus as getE2eeStatus, isEncrypted } from '../lib/crypto/e2ee'
 import { formatLastSeen } from '../lib/format'
 import { attachmentPreview } from '../lib/messagePreview'
 import { playNotification } from '../lib/sounds'
@@ -300,7 +300,8 @@ interface AppData {
     attachmentKey?: string,
     clientId?: string,
     replyToId?: string,
-    thread?: 'main' | 'secret'
+    thread?: 'main' | 'secret',
+    forceEncrypted?: boolean
   ) => Promise<DMMessage>
   editDm: (peer: PersonUser, messageId: string, content: string, thread?: 'main' | 'secret') => Promise<DMMessage>
   deleteDm: (peer: PersonUser, messageId: string) => Promise<DMMessage>
@@ -770,6 +771,19 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       // Ключ активного диалога различает потоки: иначе секретный чат считался бы
       // открытым, пока открыт обычный с тем же собеседником.
       const conversationKey = thread === 'secret' ? `secret:${other.id}` : other.id
+      // Read receipt only after the content was actually readable. A device without
+      // the secret key must not clear the sender's unread state.
+      if (m.senderId !== meId && activeDmRef.current === conversationKey) {
+        let readable = !isEncrypted(m.content)
+        if (!readable) {
+          try {
+            readable = (await getE2eeStatus(other.id, thread)) === 'active'
+          } catch {
+            readable = false
+          }
+        }
+        if (readable) api.markRead(thread === 'secret' ? 'dm_secret' : 'dm', other.id, token).catch(() => {})
+      }
       // поднимаем диалог наверх списка
       setConversations((prev) => [
         {
@@ -1233,7 +1247,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       attachmentKey?: string,
       clientId?: string,
       replyToId?: string,
-      thread: 'main' | 'secret' = 'main'
+      thread: 'main' | 'secret' = 'main',
+      forceEncrypted = false
     ): Promise<DMMessage> => {
       const text = content.trim()
       if (!text && !attachment) throw new Error('Пустое сообщение')
@@ -1244,7 +1259,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       // attachmentKey — ключ уже зашифрованного файла старого E2EE-сообщения: его
       // конверт обязан остаться зашифрованным в любом потоке.
       let payload = text
-      if (thread === 'secret' || attachmentKey) {
+      if (thread === 'secret' || attachmentKey || forceEncrypted) {
         const envelope = attachmentKey ? JSON.stringify({ t: text, fk: attachmentKey }) : text
         const outcome = await encryptDmContent(peer.id, envelope, thread)
         if (!outcome.ok || !outcome.encrypted) {

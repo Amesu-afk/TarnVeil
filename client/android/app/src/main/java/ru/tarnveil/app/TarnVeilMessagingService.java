@@ -27,6 +27,7 @@ public class TarnVeilMessagingService extends FirebaseMessagingService {
     static final String EXTRA_FROM_USER_ID = "from_user_id";
     static final String EXTRA_PEER_PUBLIC_KEY = "peer_public_key";
     static final String EXTRA_ENCRYPTED = "encrypted";
+    static final String EXTRA_THREAD = "thread";
     static final String EXTRA_NOTIFICATION_ID = "notification_id";
     static final String REMOTE_INPUT_REPLY = "inline_reply";
 
@@ -50,6 +51,7 @@ public class TarnVeilMessagingService extends FirebaseMessagingService {
         String fromUserId = value(data, "fromUserId");
         String title = fallback(value(data, "title"), "TarnVeil");
         boolean encrypted = "1".equals(data.get("encrypted"));
+        String thread = threadOf(data);
         String peerPublicKey = value(data, "senderPubKey");
         String preview = preview(data, encrypted, peerPublicKey);
         int notificationId = notificationId(fromUserId);
@@ -57,6 +59,7 @@ public class TarnVeilMessagingService extends FirebaseMessagingService {
         Intent openIntent = new Intent(this, MainActivity.class)
             .putExtra("notification_type", "dm")
             .putExtra(EXTRA_FROM_USER_ID, fromUserId)
+            .putExtra(EXTRA_THREAD, thread)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent openPendingIntent = PendingIntent.getActivity(
             this,
@@ -65,7 +68,7 @@ public class TarnVeilMessagingService extends FirebaseMessagingService {
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
 
-        Intent readIntent = actionIntent(ACTION_READ, fromUserId, peerPublicKey, encrypted, notificationId);
+        Intent readIntent = actionIntent(ACTION_READ, fromUserId, peerPublicKey, encrypted, thread, notificationId);
         PendingIntent readPendingIntent = PendingIntent.getBroadcast(
             this,
             requestCode(notificationId, 2),
@@ -83,8 +86,8 @@ public class TarnVeilMessagingService extends FirebaseMessagingService {
             .setContentIntent(openPendingIntent)
             .setStyle(new NotificationCompat.BigTextStyle().bigText(preview));
 
-        if (canReply(encrypted, peerPublicKey)) {
-            Intent replyIntent = actionIntent(ACTION_REPLY, fromUserId, peerPublicKey, encrypted, notificationId);
+        if (canReply(encrypted, peerPublicKey, thread)) {
+            Intent replyIntent = actionIntent(ACTION_REPLY, fromUserId, peerPublicKey, encrypted, thread, notificationId);
             int replyFlags = PendingIntent.FLAG_UPDATE_CURRENT;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) replyFlags |= PendingIntent.FLAG_MUTABLE;
             PendingIntent replyPendingIntent = PendingIntent.getBroadcast(
@@ -113,13 +116,26 @@ public class TarnVeilMessagingService extends FirebaseMessagingService {
         }
     }
 
-    private Intent actionIntent(String action, String fromUserId, String peerPublicKey, boolean encrypted, int notificationId) {
+    private Intent actionIntent(String action, String fromUserId, String peerPublicKey, boolean encrypted, String thread, int notificationId) {
         return new Intent(this, NotificationActionReceiver.class)
             .setAction(action)
             .putExtra(EXTRA_FROM_USER_ID, fromUserId)
             .putExtra(EXTRA_PEER_PUBLIC_KEY, peerPublicKey)
             .putExtra(EXTRA_ENCRYPTED, encrypted)
+            .putExtra(EXTRA_THREAD, thread)
             .putExtra(EXTRA_NOTIFICATION_ID, notificationId);
+    }
+
+    static String threadOf(Map<String, String> data) {
+        return normalizeThread(data.get("thread"));
+    }
+
+    static String normalizeThread(String thread) {
+        return "secret".equals(thread) ? "secret" : "main";
+    }
+
+    static boolean supportsInlineReply(String thread) {
+        return !"secret".equals(thread);
     }
 
     private String preview(Map<String, String> data, boolean encrypted, String peerPublicKey) {
@@ -130,8 +146,15 @@ public class TarnVeilMessagingService extends FirebaseMessagingService {
             PrivateKey mine = SecureSessionStore.privateKey(this);
             if (mine == null) return "🔒 Откройте TarnVeil для просмотра сообщения";
             PublicKey peer = E2ECodec.publicKey(Base64.decode(peerPublicKey, Base64.DEFAULT));
-            byte[] envelope = Base64.decode(content.substring(E2ECodec.PREFIX.length()), Base64.DEFAULT);
-            String plaintext = new String(E2ECodec.decrypt(mine, peer, envelope), StandardCharsets.UTF_8);
+            byte[] plaintextBytes;
+            if (content.startsWith(E2ECodec.PREFIX_V2)) {
+                byte[] envelope = Base64.decode(content.substring(E2ECodec.PREFIX_V2.length()), Base64.DEFAULT);
+                plaintextBytes = E2ECodec.decryptV2(mine, peer, envelope);
+            } else {
+                byte[] envelope = Base64.decode(content.substring(E2ECodec.PREFIX.length()), Base64.DEFAULT);
+                plaintextBytes = E2ECodec.decrypt(mine, peer, envelope);
+            }
+            String plaintext = new String(plaintextBytes, StandardCharsets.UTF_8);
             try {
                 JSONObject parsed = new JSONObject(plaintext);
                 String text = parsed.optString("t", "");
@@ -144,7 +167,8 @@ public class TarnVeilMessagingService extends FirebaseMessagingService {
         }
     }
 
-    private boolean canReply(boolean encrypted, String peerPublicKey) {
+    private boolean canReply(boolean encrypted, String peerPublicKey, String thread) {
+        if (!supportsInlineReply(thread)) return false;
         if (!encrypted) return true;
         if (peerPublicKey.isEmpty()) return false;
         try {

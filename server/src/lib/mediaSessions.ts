@@ -13,6 +13,7 @@ export function createTarnMediaSession(room: string, user: ActiveUser, profile: 
   // handshake. Do not issue a media token when that fail-closed path cannot
   // authenticate the SFU first.
   if (controlSecret.length < 32) throw new Error('TARNMEDIA_CONTROL_SECRET должен содержать минимум 32 символа')
+  if (!user.sessionId) throw new Error('Медиа-сессия требует активной сессии устройства')
 
   const participantId = `${user.userId}__${randomUUID()}`
   const issuedAtMs = Date.now()
@@ -20,6 +21,7 @@ export function createTarnMediaSession(room: string, user: ActiveUser, profile: 
     room,
     participantId,
     userId: user.userId,
+    sessionId: user.sessionId,
     sessionVersion: user.sessionVersion,
     username: user.username,
     displayName: profile.displayName,
@@ -38,7 +40,7 @@ export function createTarnMediaSession(room: string, user: ActiveUser, profile: 
     token,
     url,
     protocolVersion: 1,
-    iceServers: createClientIceServers(user.userId),
+    iceServers: createClientIceServers(user),
   }
 }
 
@@ -49,7 +51,7 @@ interface ClientIceServer {
   credentialType?: 'password'
 }
 
-function createClientIceServers(userId: string): ClientIceServer[] {
+function createClientIceServers(user: ActiveUser): ClientIceServer[] {
   const urls = (process.env.TARNMEDIA_TURN_URLS ?? '')
     .split(',')
     .map((value) => value.trim())
@@ -78,11 +80,11 @@ function createClientIceServers(userId: string): ClientIceServer[] {
     if (secret.length < 32) {
       throw new Error('TARNMEDIA_TURN_SECRET must contain at least 32 characters when TURN is enabled')
     }
-    // coturn REST credentials: the expiry timestamp is part of the username and
-    // the password is HMAC-SHA1(shared-secret, username). Nothing permanent is
-    // exposed to the client, and an intercepted credential expires automatically.
-    const expiresAt = Math.floor(Date.now() / 1000) + 60 * 60
-    const username = `${expiresAt}:${userId}`
+    // Coturn REST credentials remain short-lived and are scoped to the exact
+    // device session for diagnostics. Coturn itself cannot revoke an already
+    // issued HMAC credential, so the TTL is deliberately only five minutes.
+    const expiresAt = Math.floor(Date.now() / 1000) + 5 * 60
+    const username = `${expiresAt}:${user.userId}:${user.sessionVersion}:${user.sessionId}`
     const credential = createHmac('sha1', secret).update(username).digest('base64')
     servers.push({ urls: turnUrls, username, credential, credentialType: 'password' })
   }

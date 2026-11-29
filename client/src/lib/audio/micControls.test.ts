@@ -13,8 +13,8 @@ const base: AudioProcessingOptions = {
   clickSuppression: false,
 }
 
-const titles = (ap: AudioProcessingOptions, androidAudioPath = false) =>
-  micToggles(ap, { androidAudioPath, clickStatus: null }).map((t) => t.title)
+const titles = (ap: AudioProcessingOptions, androidAudioPath = false, denoiserStatus?: boolean | null) =>
+  micToggles(ap, { androidAudioPath, clickStatus: null, denoiserStatus }).map((t) => t.title)
 
 describe('micControls — общий набор настроек микрофона', () => {
   it('обычный тракт даёт все четыре тумблера', () => {
@@ -28,6 +28,24 @@ describe('micControls — общий набор настроек микрофо�
 
   it('«Умное» ведёт гейт и щелчки само — отдельных тумблеров нет', () => {
     expect(titles({ ...base, noiseSuppression: 'smartnet' })).toEqual(['Эхоподавление', 'Автоусиление громкости'])
+    // Статус «модель работает» — тумблеры тоже скрыты.
+    expect(titles({ ...base, noiseSuppression: 'smartnet' }, false)).toEqual(['Эхоподавление', 'Автоусиление громкости'])
+  })
+
+  it('упавшая модель возвращает тумблеры: фильтры слушают их во fallback', () => {
+    const failed = titles({ ...base, noiseSuppression: 'smartnet' }, false, false)
+    expect(failed).toEqual([
+      'Приглушать дальние голоса (экспериментально)',
+      'Подавление щелчков',
+      'Эхоподавление',
+      'Автоусиление громкости',
+    ])
+    // checked щелчков во fallback — это тумблер, а не состояние модели.
+    const toggles = micToggles(
+      { ...base, noiseSuppression: 'smartnet', clickSuppression: true },
+      { androidAudioPath: false, clickStatus: true, denoiserStatus: false },
+    )
+    expect(toggles.find((t) => t.key === 'clickSuppression')?.checked).toBe(true)
   })
 
   it('«Сильное» тумблеры сохраняет', () => {

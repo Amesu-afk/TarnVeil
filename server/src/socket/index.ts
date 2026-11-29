@@ -123,7 +123,7 @@ export function setupSocket(io: Server) {
   startPresenceReporting(io)
 
   setRealtimeVoiceHandlers({
-    ejectUser: (userId, serverId, channelIds) => ejectUserFromServerVoice(io, userId, serverId, channelIds),
+    ejectUser: (userId, serverId, channelIds, reason) => ejectUserFromServerVoice(io, userId, serverId, channelIds, reason),
     closeChannel: (channelId) => closeVoiceChannelState(io, channelId)
   })
   setRealtimeCallHandler((a, b) => endCallsBetween(io, a, b))
@@ -229,11 +229,12 @@ export function setupSocket(io: Server) {
     // Restore only the authenticated session's briefly interrupted call transport.
     resumeCallsAfterReconnect(ctx)
     // То же для голосового канала: членство и медиа-разрешение переезжают на новый
-    // сокет до того, как клиент успеет повторить voice_join.
-    resumeVoiceAfterReconnect(ctx)
+    // сокет до того, как клиент успеет повторить voice_join. Асинхронно (сверка прав
+    // из БД внутри); сбой не должен ронять подключение.
+    void resumeVoiceAfterReconnect(ctx).catch((e) => console.error('voice resume:', e))
     // Та же логика для spatial: запись участника и позиция переезжают на новый
     // сокет, чтобы смена сети не выбрасывала из пространственной комнаты.
-    resumeSpatialAfterReconnect(ctx)
+    void resumeSpatialAfterReconnect(ctx).catch((e) => console.error('spatial resume:', e))
 
     // Персональная комната — для личных событий (личка, заявки в друзья)
     socket.join(`user:${user.userId}`)

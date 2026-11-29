@@ -3,6 +3,7 @@ import { getMessaging, type MulticastMessage } from 'firebase-admin/messaging'
 import { readFileSync, existsSync } from 'fs'
 import { join } from 'path'
 import { prisma } from './prisma'
+import { banActive } from './ban'
 
 // Push-уведомления через Firebase Cloud Messaging (FCM).
 // Сервис-аккаунт берём из файла: путь в FIREBASE_SERVICE_ACCOUNT или ./firebase-service-account.json
@@ -36,6 +37,11 @@ export async function hasPushTarget(userId: string): Promise<boolean> {
   // не отправляются, и считать их «куда постучаться» значило бы держать звонящего
   // на гудках у человека, до которого звонок всё равно не дойдёт.
   if (!enabled) return false
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { bannedAt: true, bannedUntil: true }
+  })
+  if (!user || banActive(user)) return false
   return (await prisma.pushToken.count({ where: { userId } })) > 0
 }
 
@@ -58,8 +64,8 @@ const ANDROID_CHANNEL: Record<PushCategory, string> = {
   event: 'messages_v2',
   security: 'messages_v2'
 }
-// Какое поле User проверять для категории (dndEnabled проверяется отдельно, для всех разом).
-// Групповая личка идёт под настройкой лички: для пользователя это тот же раздел «Сообщения».
+// Какое поле User проверять для категории. DND применяется ко всем категориям,
+// кроме security; групповая личка идёт под настройкой лички.
 // null — у категории нет тумблера: вход в аккаунт нельзя «отключить в настройках», иначе
 // тот, кто увёл пароль, первым делом выключил бы себе слежку.
 const PREF_FIELD: Record<PushCategory, 'notifyDm' | 'notifyMention' | 'notifyCall' | 'notifyEvent' | null> = {
@@ -72,8 +78,8 @@ const PREF_FIELD: Record<PushCategory, 'notifyDm' | 'notifyMention' | 'notifyCal
 }
 
 // Отправить push на все устройства пользователя, если у него включена эта категория
-// уведомлений и не включено общее "не беспокоить". Мёртвые токены (приложение удалено /
-// токен протух) сами вычищаются из БД.
+// уведомлений, аккаунт не забанен и не включено общее "не беспокоить". Security-уведомления
+// проходят даже при DND. Мёртвые токены (приложение удалено / токен протух) сами вычищаются из БД.
 //
 // Вызывается fire-and-forget из socket/ (не везде на вызывающей стороне есть .catch()),
 // поэтому ВСЁ тело — в одном try/catch: необработанный reject уронил бы весь процесс
@@ -84,6 +90,8 @@ export async function sendPushToUser(userId: string, payload: PushPayload, categ
     const me = await prisma.user.findUnique({
       where: { id: userId },
       select: {
+        bannedAt: true,
+        bannedUntil: true,
         dndEnabled: true,
         notifyDm: true,
         notifyMention: true,
@@ -93,7 +101,7 @@ export async function sendPushToUser(userId: string, payload: PushPayload, categ
       }
     })
     const prefField = PREF_FIELD[category]
-    if (!me || me.dndEnabled || (prefField !== null && !me[prefField])) return
+    if (!me || banActive(me) || (category !== 'security' && me.dndEnabled) || (prefField !== null && !me[prefField])) return
 
     // Открытый ключ отправителя нужен Android-приложению: сам текст сервер прочитать
     // не может, а показать сообщение в уведомлении хочется — расшифровка происходит

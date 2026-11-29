@@ -67,12 +67,24 @@ export function noiseSuppressionHint(
 
 export function micToggles(
   ap: AudioProcessingOptions,
-  { androidAudioPath, clickStatus }: { androidAudioPath: boolean; clickStatus: FilterStatus },
+  {
+    androidAudioPath,
+    clickStatus,
+    denoiserStatus,
+  }: {
+    androidAudioPath: boolean
+    clickStatus: FilterStatus
+    // Статус нейросети: false — «режим выбран, но модель не поднялась». В этом
+    // состоянии effective* возвращают тумблер, и показывать его надо — иначе
+    // фильтр работает (или молча не работает) без единого средства управления.
+    denoiserStatus?: FilterStatus
+  },
 ): MicToggle[] {
   const toggles: MicToggle[] = []
   // Гейт дальних голосов и подавитель щелчков живут в графе Web Audio, мимо которого
-  // идёт мобильный микрофон, а «Умное» ведёт оба само (см. audioTuning).
-  const separateFilters = !androidAudioPath && !hasIntegratedNoiseFeatures(ap.noiseSuppression)
+  // идёт мобильный микрофон, а «Умное» ведёт оба само — пока модель действительно работает.
+  const modelOwnsFilters = hasIntegratedNoiseFeatures(ap.noiseSuppression) && denoiserStatus !== false
+  const separateFilters = !androidAudioPath && !modelOwnsFilters
   if (separateFilters) {
     toggles.push({
       key: 'ownVoiceOnly',
@@ -87,7 +99,7 @@ export function micToggles(
       key: 'clickSuppression',
       title: 'Подавление щелчков',
       sub: clickSuppressionHint(ap.noiseSuppression, clickStatus),
-      checked: effectiveClickSuppression(ap.noiseSuppression, ap.clickSuppression),
+      checked: effectiveClickSuppression(ap.noiseSuppression, ap.clickSuppression, denoiserStatus !== false),
       disabled: false,
     })
   }

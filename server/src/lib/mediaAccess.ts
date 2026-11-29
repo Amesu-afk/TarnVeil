@@ -1,5 +1,7 @@
 import { isAdmin } from './auth'
 import { canAccessCallRoom } from './callGrants'
+import { authorizeChannelAccess } from './channelAccess'
+import { isUserMuted } from './perms'
 import { prisma } from './prisma'
 import type { ActiveUser } from './requireActiveUser'
 
@@ -19,6 +21,10 @@ export async function authorizeMediaRoom(room: string, user: ActiveUser): Promis
     return { ok: false, status: 400, error: 'Некорректная комната звонка' }
   }
 
+  // Сообщество, чей мут обязан закрыть и выдачу media-токена: voice-каналы и
+  // spatial. Личный звонок (dmcall) к сообществу не привязан — его мут не касается.
+  let mutedScopeServerId: string | null = null
+
   if (room.startsWith('dmcall:')) {
     if (!canAccessCallRoom(room, user.userId, user.sessionId)) {
       return { ok: false, status: 403, error: 'Нет доступа к этому звонку' }
@@ -26,6 +32,7 @@ export async function authorizeMediaRoom(room: string, user: ActiveUser): Promis
   } else if (room.startsWith('spatial:')) {
     const serverId = room.slice('spatial:'.length)
     if (!serverId) return { ok: false, status: 400, error: 'Некорректная комната' }
+    mutedScopeServerId = serverId
     if (!isAdmin(user)) {
       const member = await prisma.membership.findUnique({
         where: { userId_serverId: { userId: user.userId, serverId } },
@@ -33,20 +40,20 @@ export async function authorizeMediaRoom(room: string, user: ActiveUser): Promis
       if (!member) return { ok: false, status: 403, error: 'Нет доступа к этой комнате' }
     }
   } else {
-    const channel = await prisma.channel.findUnique({
-      where: { id: room },
-      select: { serverId: true, type: true },
-    })
-    if (!channel) return { ok: false, status: 404, error: 'Канал не найден' }
-    if (channel.type !== 'voice') {
+    const access = await authorizeChannelAccess(room, user)
+    if (!access.ok) {
+      return { ok: false, status: access.status, error: access.error }
+    }
+    if (access.type !== 'voice') {
       return { ok: false, status: 400, error: 'Канал не является голосовым' }
     }
-    if (!isAdmin(user)) {
-      const member = await prisma.membership.findUnique({
-        where: { userId_serverId: { userId: user.userId, serverId: channel.serverId } },
-      })
-      if (!member) return { ok: false, status: 403, error: 'Нет доступа к этому каналу' }
-    }
+    mutedScopeServerId = access.serverId
+  }
+
+  // Тот же мут, который запрещает вход в voice/spatial, запрещает и media-токен:
+  // иначе «заглушить» обходилась бы прямым запросом /media/session.
+  if (mutedScopeServerId && (await isUserMuted(user.userId, mutedScopeServerId)).muted) {
+    return { ok: false, status: 403, error: 'Вас заглушили в этом сообществе' }
   }
 
   const profile = await prisma.user.findUnique({

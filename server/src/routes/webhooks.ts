@@ -2,10 +2,12 @@ import type { FastifyInstance } from 'fastify'
 import { createHash, randomBytes, timingSafeEqual } from 'crypto'
 import { prisma } from '../lib/prisma'
 import { hashPassword, normalizeUsername } from '../lib/auth'
-import { canManageServer, isUserMuted, logAudit } from '../lib/perms'
+import { canManageServer, isUserBanned, isUserMuted, logAudit } from '../lib/perms'
 import { requireActiveUser } from '../lib/requireActiveUser'
-import { emitToServer } from '../lib/realtime'
+import { emitToServer, ejectUserFromServer } from '../lib/realtime'
 import { validateEmbed } from '../lib/embed'
+import { acceptUploadUrl } from '../lib/attachment'
+import { banActive } from '../lib/ban'
 
 // Вебхуки сообществ — Этап 1 Bot API (docs/bot-api-plan-draft.md).
 //
@@ -35,9 +37,22 @@ function newToken(): string {
   return `tvwh_${randomBytes(24).toString('base64url')}`
 }
 
-// Аватар — только https или собственная раздача /uploads/ (там подпись ?u=…).
-function safeAvatarUrl(value: string): boolean {
+// Схема URL проверяется заранее, а доказательство владения локальным файлом —
+// только после появления botUserId: подпись привязана именно к боту вебхука.
+function hasAllowedAvatarScheme(value: string): boolean {
   return value.startsWith('https://') || value.startsWith('/uploads/')
+}
+
+class InvalidWebhookAvatarError extends Error {}
+
+// «Вебхук уже отозван» изнутри транзакции — чтобы отличить гонку двух отзыва от
+// прочих ошибок БД и отдать понятные 409, а не 500.
+class WebhookAlreadyRevokedError extends Error {}
+
+function acceptWebhookAvatarUrl(value: string, botUserId: string, current: string | null): string | null {
+  if (value.startsWith('https://')) return value
+  if (value.startsWith('/uploads/')) return acceptUploadUrl(value, botUserId, current)
+  return null
 }
 
 // Имя бота в общей таблице пользователей: короткое, уникальное, без кириллицы
@@ -70,7 +85,7 @@ export async function webhookRoutes(app: FastifyInstance) {
       if (avatarUrl && avatarUrl.length > 500) {
         return reply.code(400).send({ error: 'Слишком длинная ссылка на аватар' })
       }
-      if (avatarUrl && !safeAvatarUrl(avatarUrl)) {
+      if (avatarUrl && !hasAllowedAvatarScheme(avatarUrl)) {
         return reply.code(400).send({ error: 'Аватар: разрешены только https:// и /uploads/' })
       }
 
@@ -85,45 +100,64 @@ export async function webhookRoutes(app: FastifyInstance) {
         return reply.code(409).send({ error: `Не больше ${MAX_WEBHOOKS_PER_SERVER} вебхуков на сообщество` })
       }
 
-      // Бот-пользователь: пароль сгенерирован и никому не показывается — войти
-      // под этим аккаунтом нельзя, он существует только чтобы автор поста был
-      // настоящей сущностью (муты, баны, аватары, упоминания).
-      let bot = null
-      for (let attempt = 0; attempt < 3 && !bot; attempt++) {
-        const username = botUsername()
-        try {
-          bot = await prisma.user.create({
+      // Все шаги — одной транзакцией: раньше bot+аватар писались в своей tx, а
+      // membership (:следующий шаг) и сам webhook — снаружи, и падение между ними
+      // оставляло «осиротевшего» бота-участника без вебхука: его нельзя было ни
+      // увидеть в списке, ни отозвать. Бот-пользователь: пароль сгенерирован и
+      // никому не показывается — войти под этим аккаунтом нельзя, он существует
+      // только чтобы автор поста был настоящей сущностью (муты, баны, упоминания).
+      const token = newToken()
+      let webhook: { id: string; createdAt: Date; botUserId: string }
+      try {
+        webhook = await prisma.$transaction(async (tx) => {
+          const username = botUsername()
+          const passwordHash = await hashPassword(randomBytes(24).toString('hex'))
+          const bot = await tx.user.create({
             data: {
               username,
               usernameLower: normalizeUsername(username),
               displayName: name,
-              avatarUrl,
-              passwordHash: await hashPassword(randomBytes(24).toString('hex')),
+              avatarUrl: null,
+              passwordHash,
               isBot: true
             },
             select: { id: true }
           })
-        } catch (error) {
-          if ((error as { code?: string }).code !== 'P2002') throw error
+          // Локальный аватар обязан нести HMAC владельца-бота. Проверяем proof
+          // до записи avatarUrl; при отказе транзакция откатывает и самого бота.
+          const acceptedAvatar = avatarUrl
+            ? acceptWebhookAvatarUrl(avatarUrl, bot.id, null)
+            : null
+          if (avatarUrl && !acceptedAvatar) throw new InvalidWebhookAvatarError()
+          if (acceptedAvatar) {
+            await tx.user.update({ where: { id: bot.id }, data: { avatarUrl: acceptedAvatar } })
+          }
+          await tx.membership.create({ data: { userId: bot.id, serverId, role: 'member' } })
+          return tx.webhook.create({
+            data: {
+              serverId,
+              discussionId,
+              name,
+              tokenHash: sha256(token),
+              avatarUrl: acceptedAvatar,
+              botUserId: bot.id,
+              createdBy: user.userId
+            },
+            select: { id: true, createdAt: true, botUserId: true }
+          })
+        })
+      } catch (error) {
+        if (error instanceof InvalidWebhookAvatarError) {
+          return reply.code(400).send({ error: 'Аватар: разрешены только https:// и /uploads/ с подписью бота' })
         }
+        // Имя бота в общей таблице может пересечься с существующим — это редкость,
+        // пусть клиент повторит создание, а мы не перебираем имена в цикле с
+        // половинчатыми записями.
+        if ((error as { code?: string }).code === 'P2002') {
+          return reply.code(409).send({ error: 'Не удалось создать бота вебхука, попробуйте ещё раз' })
+        }
+        throw error
       }
-      if (!bot) return reply.code(500).send({ error: 'Не удалось создать бота вебхука' })
-
-      await prisma.membership.create({ data: { userId: bot.id, serverId, role: 'member' } })
-
-      const token = newToken()
-      const webhook = await prisma.webhook.create({
-        data: {
-          serverId,
-          discussionId,
-          name,
-          tokenHash: sha256(token),
-          avatarUrl,
-          botUserId: bot.id,
-          createdBy: user.userId
-        },
-        select: { id: true, createdAt: true }
-      })
 
       await logAudit(
         serverId,
@@ -179,7 +213,11 @@ export async function webhookRoutes(app: FastifyInstance) {
     })
   })
 
-  // Отозвать: посты и бот остаются (историю не стираем), отправка прекращается.
+  // Отозвать: посты и бот-аккаунт остаются (историю не стираем), отправка
+  // прекращается. Токен больше не проходит (revokedAt перечитывается на каждый
+  // выстрел), а membership бота удаляется той же транзакцией — иначе в составе
+  // навсегда оставалась «матрёшка»-участник, которую больше нельзя ни увидеть,
+  // ни исключить из интерфейса.
   app.delete('/servers/:serverId/webhooks/:webhookId', async (request, reply) => {
     const user = await requireActiveUser(request, reply)
     if (!user) return
@@ -187,14 +225,31 @@ export async function webhookRoutes(app: FastifyInstance) {
     if (!(await canManageServer(user, serverId))) {
       return reply.code(403).send({ error: 'Недостаточно прав' })
     }
-    const webhook = await prisma.webhook.findFirst({ where: { id: webhookId, serverId, revokedAt: null } })
-    if (!webhook) return reply.code(404).send({ error: 'Вебхук не найден' })
-    // updateMany, чтобы два одновременных отзыва не спорили за строку.
-    const revoked = await prisma.webhook.updateMany({
-      where: { id: webhook.id, revokedAt: null },
-      data: { revokedAt: new Date() }
+    const webhook = await prisma.webhook.findFirst({
+      where: { id: webhookId, serverId, revokedAt: null },
+      select: { id: true, name: true, botUserId: true }
     })
-    if (revoked.count === 0) return reply.code(409).send({ error: 'Вебхук уже отозван' })
+    if (!webhook) return reply.code(404).send({ error: 'Вебхук не найден' })
+    try {
+      await prisma.$transaction(async (tx) => {
+        // updateMany, чтобы два одновременных отзыва не спорили за строку.
+        const revoked = await tx.webhook.updateMany({
+          where: { id: webhook.id, revokedAt: null },
+          data: { revokedAt: new Date() }
+        })
+        if (revoked.count === 0) throw new WebhookAlreadyRevokedError()
+        await tx.membership.deleteMany({ where: { userId: webhook.botUserId, serverId } })
+      })
+    } catch (error) {
+      if (error instanceof WebhookAlreadyRevokedError) return reply.code(409).send({ error: 'Вебхук уже отозван' })
+      throw error
+    }
+    // Сокетов у бота нет, но событие «доступ отозван» и очистка комнат — дешёвая
+    // страховка на случай, если какой-то клиент успел представиться этим botUserId.
+    ejectUserFromServer(webhook.botUserId, serverId, [])
+    // Состав участников изменился (бота больше нет в membership) — список на клиентах
+    // должен переехать, а не показывать «матрёшку» до перезагрузки страницы.
+    emitToServer(serverId, 'server_structure_changed', { serverId })
     await logAudit(serverId, user.userId, user.username, 'webhook_revoke', 'webhook', webhook.id, webhook.name)
     return reply.send({ ok: true })
   })
@@ -279,10 +334,16 @@ export async function webhookRoutes(app: FastifyInstance) {
           avatarUrl = null
         } else if (typeof body.avatarUrl === 'string') {
           const trimmed = body.avatarUrl.trim()
-          if (trimmed && (!safeAvatarUrl(trimmed) || trimmed.length > 500)) {
-            return reply.code(400).send({ error: 'Аватар: разрешены только https:// и /uploads/' })
+          if (trimmed.length > 500) {
+            return reply.code(400).send({ error: 'Слишком длинная ссылка на аватар' })
           }
-          avatarUrl = trimmed || null
+          const accepted = trimmed
+            ? acceptWebhookAvatarUrl(trimmed, webhook.botUserId, webhook.avatarUrl)
+            : null
+          if (trimmed && !accepted) {
+            return reply.code(400).send({ error: 'Аватар: разрешены только https:// и /uploads/ с подписью бота' })
+          }
+          avatarUrl = accepted
         } else {
           return reply.code(400).send({ error: 'Некорректная ссылка на аватар' })
         }
@@ -357,6 +418,7 @@ export async function webhookRoutes(app: FastifyInstance) {
           tokenHash: true,
           revokedAt: true,
           botUserId: true,
+          botUser: { select: { bannedAt: true, bannedUntil: true } },
           discussionId: true,
           serverId: true,
           discussion: { select: { title: true } }
@@ -368,6 +430,21 @@ export async function webhookRoutes(app: FastifyInstance) {
         return reply.code(404).send({ error: 'Вебхук не найден' })
       }
       if (webhook.revokedAt) return reply.code(410).send({ error: 'Вебхук отозван' })
+      if (banActive(webhook.botUser)) {
+        return reply.code(403).send({ error: 'Бот вебхука заблокирован' })
+      }
+
+      // Токен не заменяет членство и модерацию: после server ban membership
+      // удаляется, поэтому старый интеграционный URL больше не создаёт посты.
+      const [membership, ban] = await Promise.all([
+        prisma.membership.findUnique({
+          where: { userId_serverId: { userId: webhook.botUserId, serverId: webhook.serverId } },
+          select: { id: true }
+        }),
+        isUserBanned(webhook.botUserId, webhook.serverId)
+      ])
+      if (!membership) return reply.code(403).send({ error: 'Бот вебхука не состоит в сообществе' })
+      if (ban.banned) return reply.code(403).send({ error: 'Бот вебхука забанен в сообществе' })
 
       // Мют бота — это мют канала: владелец может приглушить интеграцию, не
       // отзывая токен.

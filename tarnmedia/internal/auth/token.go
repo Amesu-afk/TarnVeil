@@ -19,6 +19,7 @@ type Claims struct {
 	Room           string `json:"room"`
 	ParticipantID  string `json:"participantId"`
 	UserID         string `json:"userId"`
+	SessionID      string `json:"sessionId"`
 	SessionVersion int    `json:"sessionVersion"`
 	Username       string `json:"username"`
 	DisplayName    string `json:"displayName"`
@@ -63,6 +64,9 @@ func Parse(raw, secret, issuer string) (Claims, error) {
 	}
 	if claims.SessionVersion < 0 {
 		return Claims{}, errors.New("media token has an invalid session version")
+	}
+	if !validIdentifier(claims.SessionID, 100) {
+		return Claims{}, errors.New("media token has no valid session id")
 	}
 	if !validIdentifier(claims.Room, 180) || !validIdentifier(claims.ParticipantID, 180) {
 		return Claims{}, errors.New("invalid room or participant identifier")

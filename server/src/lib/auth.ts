@@ -121,10 +121,13 @@ export function renewedToken(
   return signToken({ userId: user.userId, username: user.username, sessionVersion: user.sessionVersion, sid: user.sessionId })
 }
 
-// Проверяем токен; если он невалиден/просрочен — возвращаем null
+// Проверяем токен; если он невалиден/просрочен — возвращаем null.
+// algorithms явно: без пина jsonwebtoken принимал бы подписи HS384/HS512 тем же
+// секретом (и любой другой алгоритм, который он умеет), а выпуск у нас только
+// HS256 — лишние варианты только расширяют поверхность атаки на приёмнике.
 export function verifyToken(token: string): TokenPayload | null {
   try {
-    return jwt.verify(token, JWT_SECRET) as TokenPayload
+    return jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] }) as TokenPayload
   } catch {
     return null
   }
@@ -151,27 +154,29 @@ function signatureMatches(actual: string, expected: string): boolean {
 
 // --- Медиа-токен: авторизация запросов к /uploads/ через query-параметр ?t= ---
 // <img src> не умеет слать Authorization-заголовок, поэтому право смотреть файлы
-// подтверждается этой подписью. Привязан к sessionVersion — смена пароля или бан
-// отзывают его вместе с JWT. Срок выровнен по 12-часовым окнам: внутри окна токен
-// (а значит и URL файла) стабилен, и браузерный кэш картинок продолжает работать.
+// подтверждается этой подписью. v2 привязан к sessionVersion И конкретной Session:
+// завершение одного устройства немедленно обесценивает сохранённые media URL.
+// Срок выровнен по 12-часовым окнам для стабильного браузерного кэша.
 const MEDIA_TOKEN_WINDOW_MS = 12 * 60 * 60 * 1000
 
-export function issueMediaToken(userId: string, sessionVersion: number): string {
+export function issueMediaToken(userId: string, sessionVersion: number, sessionId: string | null): string | null {
+  if (!sessionId) return null
   // +2 окна: живёт от 12 до 24 часов в зависимости от момента выпуска
   const exp = (Math.floor(Date.now() / MEDIA_TOKEN_WINDOW_MS) + 2) * MEDIA_TOKEN_WINDOW_MS
-  return `${userId}.${sessionVersion}.${exp}.${hmacSign(`media:${userId}:${sessionVersion}:${exp}`)}`
+  const sig = hmacSign(`media:v2:${userId}:${sessionVersion}:${sessionId}:${exp}`)
+  return `v2.${userId}.${sessionVersion}.${sessionId}.${exp}.${sig}`
 }
 
-export function verifyMediaToken(token: string): { userId: string; sessionVersion: number } | null {
+export function verifyMediaToken(token: string): { userId: string; sessionVersion: number; sessionId: string } | null {
   const parts = token.split('.')
-  if (parts.length !== 4) return null
-  const [userId, svRaw, expRaw, sig] = parts
+  if (parts.length !== 6 || parts[0] !== 'v2') return null
+  const [, userId, svRaw, sessionId, expRaw, sig] = parts
   const sessionVersion = Number(svRaw)
   const exp = Number(expRaw)
-  if (!userId || !Number.isInteger(sessionVersion) || !Number.isFinite(exp)) return null
+  if (!userId || !/^[A-Za-z0-9_-]{1,100}$/.test(sessionId) || !Number.isInteger(sessionVersion) || !Number.isFinite(exp)) return null
   if (exp < Date.now()) return null
-  if (!signatureMatches(sig, hmacSign(`media:${userId}:${sessionVersion}:${exp}`))) return null
-  return { userId, sessionVersion }
+  if (!signatureMatches(sig, hmacSign(`media:v2:${userId}:${sessionVersion}:${sessionId}:${exp}`))) return null
+  return { userId, sessionVersion, sessionId }
 }
 
 // --- Подпись загрузки: доказательство «этот файл загрузил именно этот пользователь» ---

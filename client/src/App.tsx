@@ -25,7 +25,13 @@ interface User {
   dndEnabled?: boolean
 }
 
+function isQrLoginLocation(): boolean {
+  const route = window.location.hash.replace(/^#/, '')
+  return route === '/qr' || route.startsWith('/qr?') || route.startsWith('/qr/')
+}
+
 export default function App() {
+  const [qrLoginRoute, setQrLoginRoute] = useState(isQrLoginLocation)
   const [token, setToken] = useState<string | null>(() => localStorage.getItem('token'))
   const [user, setUser] = useState<User | null>(null)
   const [loading, setLoading] = useState(true)
@@ -52,9 +58,14 @@ export default function App() {
   // читается синхронно при инициализации состояния, поэтому у вернувшегося пользователя
   // счётчик не поднимется ни на кадр. Момент самого входа закрывает handleAuth.
   useEffect(() => {
-    if (token) stopMetrika()
+    const onHashChange = () => setQrLoginRoute(isQrLoginLocation())
+    window.addEventListener('hashchange', onHashChange)
+    return () => window.removeEventListener('hashchange', onHashChange)
+  }, [])
+  useEffect(() => {
+    if (token || qrLoginRoute) stopMetrika()
     else startMetrika()
-  }, [token])
+  }, [token, qrLoginRoute])
 
   // При старте/смене токена проверяем его на сервере.
   // ВАЖНО: на экран входа уходим ТОЛЬКО при честном 401 (токен невалиден).
@@ -157,8 +168,11 @@ export default function App() {
   }
 
   function handleLogout() {
-    if (token) void stopPush(token)
-    if (token) void detachWebPush(token)
+    if (token) {
+      void stopPush(token)
+      void detachWebPush(token)
+      void api.logout(token).catch(() => {})
+    }
     localStorage.removeItem('token')
     setToken(null)
     setUser(null)

@@ -12,7 +12,9 @@ import SettingsModal from './SettingsModal'
 
 const controls = vi.hoisted(() => ({
   hasKeys: true,
+  hasRecovery: false,
   rotate: vi.fn(),
+  createRecovery: vi.fn(),
   copyText: vi.fn(),
 }))
 
@@ -20,6 +22,18 @@ vi.mock('../app/AppContext', () => ({
   useAppCtx: () => ({ user: { id: 'rot-test', username: 'rot-test' }, token: 'local-test' })
 }))
 vi.mock('../app/AppData', () => ({ useAppData: () => ({ statusOf: () => '', setStatus: vi.fn() }) }))
+vi.mock('../lib/net/api', () => ({
+  api: {
+    keysMe: vi.fn(async () => ({ recoveryEncPrivKey: controls.hasRecovery ? 'wrapper' : null })),
+    listBlocks: vi.fn(async () => ({ blocked: [] })),
+    getSessions: vi.fn(async () => ({ sessions: [] })),
+  },
+  appOrigin: () => 'https://tarnveil.test',
+  setMediaToken: vi.fn(),
+  IS_DESKTOP: false,
+  IS_ELECTRON: false,
+  IS_TAURI: false,
+}))
 vi.mock('../components/AndroidUpdatePrompt', () => ({ useAndroidUpdate: () => ({}) }))
 vi.mock('../components/DesktopUpdatePrompt', () => ({ useDesktopUpdate: () => ({}) }))
 vi.mock('../i18n/LanguageProvider', () => ({
@@ -62,9 +76,9 @@ vi.mock('../app/VoiceProvider', async () => {
 })
 vi.mock('../lib/crypto/e2ee', () => ({
   countRetiredOnServer: vi.fn(async () => 0),
-  createRecoveryCode: vi.fn(),
+  createRecoveryCode: controls.createRecovery,
   hasSecretKeysLocally: vi.fn(async () => controls.hasKeys),
-  inspectRewrapOutlook: vi.fn(),
+  inspectRewrapOutlook: vi.fn(async () => null),
   prepareRewrapForNewPassword: vi.fn(),
   recoverWithCode: vi.fn(),
   recoveryCodeFileContents: vi.fn(() => ''),
@@ -76,7 +90,9 @@ vi.mock('../lib/crypto/e2ee', () => ({
 
 beforeEach(() => {
   controls.hasKeys = true
+  controls.hasRecovery = false
   controls.rotate.mockReset().mockResolvedValue('AAAAA-BBBBB-CCCCC-DDDDD-EEEEE')
+  controls.createRecovery.mockReset().mockResolvedValue('FFFFF-GGGGG-HHHHH-JJJJJ-KKKKK')
   controls.copyText.mockReset()
   vi.stubGlobal('confirm', vi.fn(() => true))
 })
@@ -121,5 +137,40 @@ describe('код восстановления секретных чатов в �
     fireEvent.click(await screen.findByRole('button', { name: 'Перевыпустить ключ восстановления' }))
     expect(await screen.findByText('Сначала восстановите ключ секретных чатов')).toBeTruthy()
     expect(screen.queryByText('AAAAA-BBBBB-CCCCC-DDDDD-EEEEE')).toBeNull()
+  })
+})
+
+describe('подтверждение паролем кода восстановления аккаунта', () => {
+  function openAccount() {
+    render(
+      <MemoryRouter>
+        <SettingsModal onClose={vi.fn()} initialTab="account" />
+      </MemoryRouter>
+    )
+  }
+
+  it('запрашивает текущий пароль inline, передаёт его в API и стирает поле', async () => {
+    openAccount()
+    fireEvent.click(await screen.findByRole('button', { name: 'Создать код восстановления аккаунта' }))
+    expect(controls.createRecovery).not.toHaveBeenCalled()
+
+    const input = screen.getByLabelText('Текущий пароль') as HTMLInputElement
+    fireEvent.change(input, { target: { value: 'Current-Password!' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Подтвердить и создать' }))
+
+    await waitFor(() => expect(controls.createRecovery).toHaveBeenCalledWith('Current-Password!'))
+    expect(await screen.findByText('FFFFF-GGGGG-HHHHH-JJJJJ-KKKKK')).toBeTruthy()
+    expect(screen.queryByLabelText('Текущий пароль')).toBeNull()
+  })
+
+  it('не сохраняет введённый пароль после ошибки', async () => {
+    controls.createRecovery.mockRejectedValue(new Error('Неверный текущий пароль'))
+    openAccount()
+    fireEvent.click(await screen.findByRole('button', { name: 'Создать код восстановления аккаунта' }))
+    fireEvent.change(screen.getByLabelText('Текущий пароль'), { target: { value: 'Wrong-Password!' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Подтвердить и создать' }))
+
+    expect(await screen.findByText('Неверный текущий пароль')).toBeTruthy()
+    expect(screen.queryByLabelText('Текущий пароль')).toBeNull()
   })
 })

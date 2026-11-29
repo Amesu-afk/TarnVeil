@@ -19,7 +19,7 @@ import { requireActiveUser } from '../lib/requireActiveUser'
 import { hasEncryptedHistory, isRotation, retirementData, rotationRefusal } from '../lib/keyRotation'
 import { createSession, describeDevice, reportNewLogin, reportPasswordRecovered } from '../lib/sessions'
 import { disconnectSessionSockets, disconnectUser, disconnectUserStaleSockets } from '../lib/realtime'
-import { revokeTarnMediaUser } from '../lib/tarnmediaAdmin'
+import { revokeTarnMediaSession, revokeTarnMediaUser } from '../lib/tarnmediaAdmin'
 
 interface AuthBody {
   username?: string
@@ -159,7 +159,7 @@ export async function authRoutes(app: FastifyInstance) {
     return reply.code(201).send({
       token,
       // Подпись для просмотра файлов /uploads/ (в <img> нельзя передать Authorization)
-      mediaToken: issueMediaToken(user.id, user.sessionVersion),
+      mediaToken: issueMediaToken(user.id, user.sessionVersion, sid),
       user: {
         id: user.id,
         username: user.username,
@@ -202,7 +202,7 @@ export async function authRoutes(app: FastifyInstance) {
     const token = signToken({ userId: user.id, username: user.username, sessionVersion: user.sessionVersion, sid })
     return reply.code(201).send({
       token,
-      mediaToken: issueMediaToken(user.id, user.sessionVersion),
+      mediaToken: issueMediaToken(user.id, user.sessionVersion, sid),
       user: {
         id: user.id,
         username: user.username,
@@ -301,7 +301,7 @@ export async function authRoutes(app: FastifyInstance) {
     const { sessionVersion: _sv, ...me } = updated
     return reply.send({
       token,
-      mediaToken: issueMediaToken(updated.id, updated.sessionVersion),
+      mediaToken: issueMediaToken(updated.id, updated.sessionVersion, sid),
       user: publicUser(me),
       mediaRevocationPending
     })
@@ -342,7 +342,7 @@ export async function authRoutes(app: FastifyInstance) {
       token,
       // Временная recovery-сессия не получает даже подпись на /uploads/: до
       // обязательной смены пароля доступны только собственные E2EE-ключи.
-      mediaToken: user.mustChangePassword ? null : issueMediaToken(user.id, user.sessionVersion),
+      mediaToken: user.mustChangePassword ? null : issueMediaToken(user.id, user.sessionVersion, sid),
       user: {
         id: user.id,
         username: user.username,
@@ -360,9 +360,9 @@ export async function authRoutes(app: FastifyInstance) {
   // «письмо со ссылкой» здесь невозможен в принципе: код и есть тот второй секрет.
   //
   // Что тут происходит: сервер сверяет ОТПЕЧАТОК кода (см. deriveRecoveryVerifier на
-  // клиенте — сам код сюда не приходит), ставит новый пароль и рвёт все сессии. Вернуть
-  // переписку сервер не может и не пытается: её вернёт клиент, открыв кодом свою обёртку
-  // ключа и перешифровав её новым паролем.
+  // клиенте — сам код сюда не приходит), гасит совпавший отпечаток, ставит новый пароль
+  // и рвёт все сессии. Вернуть переписку сервер не может и не пытается: её вернёт клиент,
+  // открыв кодом свою обёртку ключа и перешифровав её новым паролем.
   //
   // Лимит жёстче, чем у входа: подбирать тут пробуют не пароль, а ключ от всего аккаунта.
   app.post('/auth/recover', { config: { rateLimit: { max: 5, timeWindow: '15 minutes' } } }, async (request, reply) => {
@@ -387,36 +387,44 @@ export async function authRoutes(app: FastifyInstance) {
     // Подходит и собственный код человека, и выданный администратором из эскроу-копии:
     // для владельца аккаунта это один и тот же лист бумаги, и заставлять его помнить,
     // откуда код взялся, — значит упереть его в отказ на ровном месте.
-    const hashes = [user.recoveryCodeHash, user.adminRecoveryCodeHash].filter(
-      (hash): hash is string => !!hash
-    )
-    if (!hashes.length) return reply.code(401).send(denied)
-    let matched = false
-    for (const hash of hashes) {
-      if (await verifyPassword(recoveryVerifier, hash)) {
-        matched = true
-        break
-      }
+    let matchedHash: string | null = null
+    let matchedOwnCode = false
+    if (user.recoveryCodeHash && (await verifyPassword(recoveryVerifier, user.recoveryCodeHash))) {
+      matchedHash = user.recoveryCodeHash
+      matchedOwnCode = true
+    } else if (user.adminRecoveryCodeHash && (await verifyPassword(recoveryVerifier, user.adminRecoveryCodeHash))) {
+      matchedHash = user.adminRecoveryCodeHash
     }
-    if (!matched) return reply.code(401).send(denied)
+    if (!matchedHash) return reply.code(401).send(denied)
     // Забаненного код не возвращает: иначе восстановление стало бы обходом блокировки.
     if (banActive(user)) return reply.code(403).send({ error: banMessage(user), code: 'banned' })
 
-    const updated = await prisma.user.update({
-      where: { id: user.id },
+    // Гасим ТОТ ЖЕ отпечаток, который совпал, в той же атомарной записи, что меняет
+    // пароль. Условие по прежнему хэшу закрывает гонку двух запросов с одним кодом:
+    // только один сможет им воспользоваться. Независимый код остаётся нетронутым.
+    const consumed = await prisma.user.updateMany({
+      where: {
+        id: user.id,
+        ...(matchedOwnCode ? { recoveryCodeHash: matchedHash } : { adminRecoveryCodeHash: matchedHash })
+      },
       data: {
         passwordHash: await hashPassword(newPassword),
         // Все прежние токены недействительны — в том числе у того, кто мог сидеть
         // в аккаунте, пока хозяин не мог войти.
         sessionVersion: { increment: 1 },
         // Временный пароль от администратора, если он был, больше не актуален.
-        mustChangePassword: false
+        mustChangePassword: false,
+        ...(matchedOwnCode ? { recoveryCodeHash: null } : { adminRecoveryCodeHash: null })
       }
     })
+    if (consumed.count !== 1) return reply.code(401).send(denied)
+    const updated = await prisma.user.findUniqueOrThrow({ where: { id: user.id } })
 
+    let mediaRevocationPending = false
     try {
       await revokeTarnMediaUser(updated.id, updated.sessionVersion)
     } catch (error) {
+      mediaRevocationPending = true
       request.log.error({ error, userId: updated.id }, 'failed to revoke TarnMedia sessions after recovery')
     }
     await prisma.session.deleteMany({ where: { userId: updated.id } })
@@ -432,7 +440,8 @@ export async function authRoutes(app: FastifyInstance) {
     })
     return reply.send({
       token,
-      mediaToken: issueMediaToken(updated.id, updated.sessionVersion),
+      mediaToken: issueMediaToken(updated.id, updated.sessionVersion, sid),
+      mediaRevocationPending,
       user: {
         id: updated.id,
         username: updated.username,
@@ -456,11 +465,45 @@ export async function authRoutes(app: FastifyInstance) {
     if (!u) return reply.code(401).send({ error: 'Не авторизован' })
     return reply.send({
       user: publicUser(u),
-      mediaToken: u.mustChangePassword ? null : issueMediaToken(user.userId, user.sessionVersion),
+      mediaToken: u.mustChangePassword ? null : issueMediaToken(user.userId, user.sessionVersion, user.sessionId),
       // Продление сессии: /auth/me клиент зовёт при каждом запуске — этого хватает, чтобы
       // заходящий хоть раз в TOKEN_TTL_DAYS никогда не вылетал на экран входа.
       renewedToken: renewedToken(request.headers.authorization, user) ?? undefined
     })
+  })
+
+  // Выйти на этом устройстве: удаляем только текущую Session. requireActiveUser
+  // уже проверил токен и сессию; повторный вызов с тем же JWT получит 401.
+  app.post('/auth/logout', async (request, reply) => {
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
+    let mediaRevocationPending = false
+    if (user.sessionId) {
+      await prisma.session.deleteMany({ where: { id: user.sessionId, userId: user.userId } })
+      disconnectSessionSockets(user.sessionId)
+      try {
+        await revokeTarnMediaSession(user.userId, user.sessionId)
+      } catch (error) {
+        mediaRevocationPending = true
+        request.log.error({ error, userId: user.userId, sessionId: user.sessionId }, 'failed to revoke TarnMedia session after logout')
+      }
+    } else {
+      // Legacy JWT без sid невозможно отозвать точечно. Поднимаем версию, чтобы
+      // logout не был декоративным для таких токенов.
+      const updated = await prisma.user.update({
+        where: { id: user.userId },
+        data: { sessionVersion: { increment: 1 } },
+        select: { sessionVersion: true }
+      })
+      disconnectUserStaleSockets(user.userId, updated.sessionVersion)
+      try {
+        await revokeTarnMediaUser(user.userId, updated.sessionVersion)
+      } catch (error) {
+        mediaRevocationPending = true
+        request.log.error({ error, userId: user.userId }, 'failed to revoke TarnMedia sessions after legacy logout')
+      }
+    }
+    return reply.send({ ok: true, mediaRevocationPending })
   })
 
   // Свежий медиа-токен для /uploads/ — клиент периодически обновляет его в фоне
@@ -471,7 +514,7 @@ export async function authRoutes(app: FastifyInstance) {
     // Долгоживущая вкладка или свёрнутое в трей приложение /auth/me повторно не зовут —
     // продлеваем и здесь, на фоновом обновлении медиа-токена.
     return reply.send({
-      mediaToken: issueMediaToken(user.userId, user.sessionVersion),
+      mediaToken: issueMediaToken(user.userId, user.sessionVersion, user.sessionId),
       renewedToken: renewedToken(request.headers.authorization, user) ?? undefined
     })
   })
@@ -601,7 +644,7 @@ export async function authRoutes(app: FastifyInstance) {
     return reply.send({
       ok: true,
       token,
-      mediaToken: issueMediaToken(updated.id, updated.sessionVersion),
+      mediaToken: issueMediaToken(updated.id, updated.sessionVersion, sid),
       user: publicUser(me),
       mediaRevocationPending
     })
@@ -710,7 +753,14 @@ export async function authRoutes(app: FastifyInstance) {
     const deleted = await prisma.session.deleteMany({ where: { id, userId: user.userId } })
     if (deleted.count === 0) return reply.code(404).send({ error: 'Сессия не найдена' })
     disconnectSessionSockets(id)
-    return reply.send({ ok: true })
+    let mediaRevocationPending = false
+    try {
+      await revokeTarnMediaSession(user.userId, id)
+    } catch (error) {
+      mediaRevocationPending = true
+      request.log.error({ error, userId: user.userId, sessionId: id }, 'failed to revoke TarnMedia session')
+    }
+    return reply.send({ ok: true, mediaRevocationPending })
   })
 
   // «Выйти на всех других устройствах». Текущую сессию не трогаем — пользователь
@@ -725,7 +775,14 @@ export async function authRoutes(app: FastifyInstance) {
     })
     await prisma.session.deleteMany({ where: { id: { in: others.map((s) => s.id) } } })
     for (const s of others) disconnectSessionSockets(s.id)
-    return reply.send({ ok: true, revoked: others.length })
+    const revocations = await Promise.allSettled(
+      others.map((s) => revokeTarnMediaSession(user.userId, s.id))
+    )
+    const mediaRevocationPending = revocations.some((result) => result.status === 'rejected')
+    if (mediaRevocationPending) {
+      request.log.error({ userId: user.userId, count: revocations.filter((result) => result.status === 'rejected').length }, 'failed to revoke some TarnMedia sessions')
+    }
+    return reply.send({ ok: true, revoked: others.length, mediaRevocationPending })
   })
 
   // Удалить СВОЙ аккаунт со всеми данными (право пользователя на удаление — требование

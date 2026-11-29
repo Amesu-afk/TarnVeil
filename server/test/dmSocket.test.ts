@@ -9,6 +9,9 @@ import { closeApp, makeApp, prisma, registerUser, type TestUser } from './helper
 
 type SendResult = { ok: true; message: { id: string; content: string } } | { ok: false; error: string }
 
+const E2EE_BLOB = 'e2e:v1:' + Buffer.alloc(64).toString('base64')
+const LONG_E2EE_BLOB = 'e2e:v1:' + Buffer.alloc(1900).toString('base64')
+
 describe('отправка личных сообщений по сокету', () => {
   let app: FastifyInstance
   let url: string
@@ -34,6 +37,15 @@ describe('отправка личных сообщений по сокету', (
     new Promise((resolve) => {
       const timer = setTimeout(() => resolve({ ok: false, error: 'без ответа' }), 4000)
       socket.emit('dm_send', payload, (result: SendResult) => {
+        clearTimeout(timer)
+        resolve(result)
+      })
+    })
+
+  const edit = (socket: Socket, payload: Record<string, unknown>): Promise<SendResult> =>
+    new Promise((resolve) => {
+      const timer = setTimeout(() => resolve({ ok: false, error: 'без ответа' }), 4000)
+      socket.emit('dm_edit', payload, (result: SendResult) => {
         clearTimeout(timer)
         resolve(result)
       })
@@ -111,8 +123,32 @@ describe('отправка личных сообщений по сокету', (
   // поэтому для него лимит выше.
   it('пропускает длинное E2E-сообщение, которое не прошло бы как открытый текст', async () => {
     const senderSocket = await connect(sender)
-    const result = await send(senderSocket, { recipientId: friend.id, content: 'e2e:' + 'A'.repeat(2500) })
+    const result = await send(senderSocket, { recipientId: friend.id, content: LONG_E2EE_BLOB })
     expect(result.ok).toBe(true)
+    senderSocket.close()
+  })
+
+  it('считает обычный текст с похожим префиксом обычным текстом', async () => {
+    const senderSocket = await connect(sender)
+    for (const content of ['e2e:обычный текст', 'e2e:v1:AAA', 'e2e:v1:' + '!'.repeat(40)]) {
+      const result = await send(senderSocket, { recipientId: friend.id, content })
+      expect(result.ok).toBe(true)
+      if (!result.ok) throw new Error(result.error)
+      expect(result.message.content).toBe(content)
+      const stored = await prisma.directMessage.findUniqueOrThrow({ where: { id: result.message.id } })
+      expect(stored.content).not.toBe(content)
+      expect(stored.content.startsWith('enc:v1:')).toBe(true)
+    }
+    senderSocket.close()
+  })
+
+  it('не позволяет обойти лимит обычного текста неверным E2EE-префиксом', async () => {
+    const senderSocket = await connect(sender)
+    const result = await send(senderSocket, {
+      recipientId: friend.id,
+      content: 'e2e:v1:' + 'A'.repeat(2500) + '!'
+    })
+    expect(result).toMatchObject({ ok: false })
     senderSocket.close()
   })
 
@@ -178,9 +214,26 @@ describe('отправка личных сообщений по сокету', (
 
   // Секретный поток живёт отдельно от обычного: сообщение не должно попасть
   // в облачную историю и не должно шифроваться сервером повторно.
+  it('отвергает неверный E2EE-префикс в секретном потоке', async () => {
+    const senderSocket = await connect(sender)
+    const before = await prisma.directMessage.count({
+      where: { senderId: sender.id, recipientId: friend.id, thread: 'secret' }
+    })
+    const result = await send(senderSocket, {
+      recipientId: friend.id,
+      content: 'e2e:v1:AAA',
+      thread: 'secret',
+    })
+    expect(result).toMatchObject({ ok: false })
+    expect(
+      await prisma.directMessage.count({ where: { senderId: sender.id, recipientId: friend.id, thread: 'secret' } })
+    ).toBe(before)
+    senderSocket.close()
+  })
+
   it('хранит E2EE-сообщение в отдельном потоке как есть', async () => {
     const senderSocket = await connect(sender)
-    const blob = 'e2e:v1:' + 'A'.repeat(120)
+    const blob = E2EE_BLOB
     const result = await send(senderSocket, { recipientId: friend.id, content: blob, thread: 'secret' })
     expect(result.ok).toBe(true)
 
@@ -195,9 +248,61 @@ describe('отправка личных сообщений по сокету', (
 
   // Цитата не должна перетаскивать текст между потоками: обычный чат не увидит
   // секретное сообщение и наоборот.
+  it('принимает корректный E2EE v1 при редактировании', async () => {
+    // Окно write-rate-limit — см. комментарий у следующего теста.
+    await new Promise((resolve) => setTimeout(resolve, 1100))
+    const senderSocket = await connect(sender)
+    const sent = await send(senderSocket, { recipientId: friend.id, content: 'до редактирования' })
+    expect(sent.ok).toBe(true)
+    if (!sent.ok) throw new Error(sent.error)
+
+    const edited = await edit(senderSocket, { messageId: sent.message.id, content: LONG_E2EE_BLOB })
+    expect(edited.ok).toBe(true)
+    if (!edited.ok) throw new Error(edited.error)
+    expect(edited.message.content).toBe(LONG_E2EE_BLOB)
+    expect((await prisma.directMessage.findUniqueOrThrow({ where: { id: sent.message.id } })).content).toBe(LONG_E2EE_BLOB)
+    senderSocket.close()
+  })
+
+  it('при редактировании неверный E2EE-префикс считается обычным текстом', async () => {
+    // Как и у следующего сценария: предудущие тесты делают много записей подряд,
+    // а ведро write-rateLimit общее на пользователя — ждём окно, иначе иногда
+    // ловим throttle вместо проверяемого поведения (flaky в полном прогоне).
+    await new Promise((resolve) => setTimeout(resolve, 1100))
+    const senderSocket = await connect(sender)
+    const sent = await send(senderSocket, { recipientId: friend.id, content: 'до редактирования' })
+    expect(sent.ok, sent.ok ? '' : sent.error).toBe(true)
+    if (!sent.ok) throw new Error(sent.error)
+
+    const content = 'e2e:v1:AAA'
+    const edited = await edit(senderSocket, { messageId: sent.message.id, content })
+    expect(edited.ok, edited.ok ? '' : 'error' in edited ? edited.error : '').toBe(true)
+    if (!edited.ok) throw new Error(edited.error)
+    expect(edited.message.content).toBe(content)
+    const stored = await prisma.directMessage.findUniqueOrThrow({ where: { id: sent.message.id } })
+    expect(stored.content).not.toBe(content)
+    expect(stored.content.startsWith('enc:v1:')).toBe(true)
+    senderSocket.close()
+  })
+
+  it('не позволяет заменить секретный E2EE-текст неверным префиксом', async () => {
+    // Предыдущие сценарии намеренно делают много записей подряд; ждём окно
+    // socket write-rate-limit, чтобы проверять именно E2EE, а не throttle.
+    await new Promise((resolve) => setTimeout(resolve, 1100))
+    const senderSocket = await connect(sender)
+    const sent = await send(senderSocket, { recipientId: friend.id, content: E2EE_BLOB, thread: 'secret' })
+    expect(sent.ok, sent.ok ? '' : sent.error).toBe(true)
+    if (!sent.ok) throw new Error(sent.error)
+
+    const edited = await edit(senderSocket, { messageId: sent.message.id, content: 'e2e:v1:AAA' })
+    expect(edited).toMatchObject({ ok: false })
+    expect((await prisma.directMessage.findUniqueOrThrow({ where: { id: sent.message.id } })).content).toBe(E2EE_BLOB)
+    senderSocket.close()
+  })
+
   it('не даёт ответить на сообщение из другого потока', async () => {
     const secret = await prisma.directMessage.create({
-      data: { senderId: sender.id, recipientId: friend.id, thread: 'secret', content: 'e2e:v1:AAA' },
+      data: { senderId: sender.id, recipientId: friend.id, thread: 'secret', content: E2EE_BLOB },
       select: { id: true },
     })
     const senderSocket = await connect(sender)

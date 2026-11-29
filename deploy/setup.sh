@@ -95,6 +95,10 @@ systemctl enable --now caddy
 echo "== [4/6] API process =="
 cd "$APP/server"
 chmod 600 "$SERVER_ENV"
+# Прод-режим: без NODE_ENV=production сервер работает как dev и молча включает
+# небезопасные дефолты (см. server/src/lib/auth.ts, app.ts, mediaSessions.ts).
+grep -Eq '^NODE_ENV=' "$SERVER_ENV" || printf '\nNODE_ENV=production\n' >> "$SERVER_ENV"
+export NODE_ENV=production
 npm install -g pm2 >/dev/null 2>&1
 if pm2 describe voxgrid >/dev/null 2>&1; then
   pm2 restart voxgrid --update-env

@@ -177,6 +177,17 @@ describe('приватная раздача /uploads/', () => {
     expect((await fileGet(app, avatarClean, outsiderMedia)).statusCode).toBe(200)
   })
 
+  it('завершение одной сессии немедленно отзывает её медиа-токен', async () => {
+    const session = await prisma.session.findFirstOrThrow({ where: { userId: recipient.id } })
+    const revoked = await app.inject({
+      method: 'DELETE',
+      url: `/auth/sessions/${session.id}`,
+      headers: authHeader(recipient)
+    })
+    expect(revoked.statusCode).toBe(200)
+    expect((await fileGet(app, cleanUrl, recipientMedia)).statusCode).toBe(401)
+  })
+
   it('смена пароля отзывает старый медиа-токен', async () => {
     const NEW_PASSWORD = 'New-password-456!'
     const res = await app.inject({

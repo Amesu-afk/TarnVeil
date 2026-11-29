@@ -80,10 +80,19 @@ fn work_area() -> Option<(f64, f64, f64, f64)> {
 #[tauri::command]
 pub fn notify_show(
     app: AppHandle,
+    window: tauri::WebviewWindow,
     payload: serde_json::Value,
     width: f64,
     height: f64,
 ) -> Result<(), String> {
+    // Плашку заказывает главное окно; размеры ограничены разумным диапазоном —
+    // вызов приходит из webview, а окно always_on_top и без рамок.
+    if !crate::trust::trusted_main(&window) {
+        return Err("Недоверенный вызов".to_string());
+    }
+    if !(200.0..=800.0).contains(&width) || !(80.0..=800.0).contains(&height) {
+        return Err("Недопустимый размер плашки".to_string());
+    }
     let window = app
         .get_webview_window(LABEL)
         .ok_or_else(|| "Окно уведомления не создано".to_string())?;
@@ -114,7 +123,10 @@ pub fn notify_show(
 }
 
 #[tauri::command]
-pub fn notify_hide(app: AppHandle) -> Result<(), String> {
+pub fn notify_hide(app: AppHandle, caller: tauri::WebviewWindow) -> Result<(), String> {
+    if !crate::trust::trusted_main(&caller) {
+        return Err("Недоверенный вызов".to_string());
+    }
     if let Some(window) = app.get_webview_window(LABEL) {
         window.hide().map_err(|e| e.to_string())?;
         // Содержимое сбрасываем вместе со скрытием: иначе при следующем показе кадр-другой
@@ -125,15 +137,32 @@ pub fn notify_hide(app: AppHandle) -> Result<(), String> {
 }
 
 /// Действие из плашки — пересылаем в главное окно, оно умеет их выполнять.
+/// Принимается только из окна-плашки и только по белой схеме
+/// (trust::toast_action_ok): главное окно исполняет этот payload как действие
+/// пользователя (ответ в личку, «прочитано», открыть), отдавать на вход
+/// произвольный JSON нельзя было ни при какой модели доверия.
 #[tauri::command]
-pub fn notify_action(app: AppHandle, action: serde_json::Value) -> Result<(), String> {
+pub fn notify_action(
+    app: AppHandle,
+    caller: tauri::WebviewWindow,
+    action: serde_json::Value,
+) -> Result<(), String> {
+    if !crate::trust::trusted_notify(&caller) {
+        return Err("Недоверенный вызов".to_string());
+    }
+    if !crate::trust::toast_action_ok(&action) {
+        return Err("Недопустимое действие плашки".to_string());
+    }
     app.emit_to("main", "notify:action", action)
         .map_err(|e| e.to_string())
 }
 
 /// Поднять главное окно (клик по плашке): развернуть, если свёрнуто, и дать фокус.
 #[tauri::command]
-pub fn notify_focus_main(app: AppHandle) -> Result<(), String> {
+pub fn notify_focus_main(app: AppHandle, caller: tauri::WebviewWindow) -> Result<(), String> {
+    if !crate::trust::trusted_notify(&caller) {
+        return Err("Недоверенный вызов".to_string());
+    }
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
         window.show().map_err(|e| e.to_string())?;

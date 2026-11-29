@@ -1,6 +1,6 @@
-import { prisma } from '../lib/prisma'
-import { isAdmin } from '../lib/auth'
+import { authorizeChannelAccess } from '../lib/channelAccess'
 import { grantMediaPresence } from '../lib/mediaPresence'
+import { isUserMuted } from '../lib/perms'
 import { mediaRoomParticipantLimit } from '../lib/tarnmediaAdmin'
 import { endActiveCallsForSocket } from './calls'
 import type { SocketContext } from './context'
@@ -20,19 +20,15 @@ export function registerVoiceHandlers(context: SocketContext) {
   ) => {
     const reject = (error: string) => acknowledge?.({ ok: false, error })
     if (!channelId) return reject('Не указана голосовая комната')
-    // Встать в голосовой канал может только участник его сервера (или админ).
-    // Защита: проверяем также тип канала (должен быть 'voice')
-    const channel = await prisma.channel.findUnique({
-      where: { id: channelId },
-      select: { serverId: true, type: true }
-    })
-    if (!channel || channel.type !== 'voice') return reject('Голосовая комната не найдена')
-    if (!isAdmin(user)) {
-      const member = await prisma.membership.findUnique({
-        where: { userId_serverId: { userId: user.userId, serverId: channel.serverId } }
-      })
-      if (!member) return reject('Нет доступа к этой голосовой комнате')
-    }
+    // Доступ к публичному/приватному голосовому каналу и тип канала проверяются
+    // до выдачи media presence. Узнанный ID приватной комнаты ничего не доказывает.
+    const access = await authorizeChannelAccess(channelId, user)
+    if (!access.ok) return reject(access.error)
+    if (access.type !== 'voice') return reject('Голосовая комната не найдена')
+    // Мут сообщества распространяется и на голос: замученный не заходит ни в одну
+    // голосовую комнату (вход во время активного мута отклоняется здесь, уже сидящий
+    // выселяется роутом мута). Иначе «заглушить» означало бы «нельзя писать в форум».
+    if ((await isUserMuted(user.userId, access.serverId)).muted) return reject('Вас заглушили в этом сообществе')
     if (voiceRooms.get(channelId)?.has(socket.id)) {
       grantMediaPresence(channelId, user.userId, socket.id)
       acknowledge?.({ ok: true })

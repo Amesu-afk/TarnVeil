@@ -34,7 +34,8 @@ describe('group and room scale regressions', () => {
     for (let i = 1; i < 11; i++) {
       const username = `scale_${randomUUID().slice(0,8)}`
       const row = await prisma.user.create({ data: { username, usernameLower: username, passwordHash: 'unused-test-password', notifyCall: false } })
-      users.push({ id: row.id, username: row.username, token: jwt.sign({ userId: row.id, username: row.username, sessionVersion: row.sessionVersion }, process.env.JWT_SECRET!, { expiresIn: '1h' }) })
+      const session = await prisma.session.create({ data: { userId: row.id } })
+      users.push({ id: row.id, username: row.username, token: jwt.sign({ userId: row.id, username: row.username, sessionVersion: row.sessionVersion, sid: session.id }, process.env.JWT_SECRET!, { expiresIn: '1h' }) })
     }
     await prisma.friendship.createMany({ data: users.slice(1).map(u => ({ requesterId: users[0].id, addresseeId: u.id, status: 'accepted' })) })
     const server = await prisma.server.create({ data: { name: 'Scale regression', ownerId: users[0].id, memberships: { create: users.map(u => ({ userId: u.id })) }, channels: { create: { name: 'Voice', type: 'voice' } } }, include: { channels: true } })

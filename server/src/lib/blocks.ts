@@ -53,15 +53,22 @@ export async function anyBlockBetween(a: string[], b: string[]): Promise<boolean
   return !!row
 }
 
-// Кто кого не видит внутри одной группы: id участника -> множество тех, с кем у него
+// Кто кого не видит участникам группы: id участника -> множество тех, с кем у него
 // есть блокировка (в любую сторону). Один запрос на всю группу — раздача группового
 // сообщения перебирает участников, и запрос на каждого превратил бы отправку в N+1.
+// Вторая сторона блока может уже не состоять в группе: бывший автор сообщения или
+// реактора всё равно должен оставаться скрытым для заблокировавшего его участника.
 export async function blocksWithinGroup(memberIds: string[]): Promise<Map<string, Set<string>>> {
   const ids = Array.from(new Set(memberIds))
   const map = new Map<string, Set<string>>()
-  if (ids.length < 2) return map
+  if (ids.length === 0) return map
   const rows = await prisma.block.findMany({
-    where: { blockerId: { in: ids }, blockedId: { in: ids } },
+    where: {
+      OR: [
+        { blockerId: { in: ids } },
+        { blockedId: { in: ids } }
+      ]
+    },
     select: { blockerId: true, blockedId: true }
   })
   const add = (a: string, b: string) => {

@@ -6,12 +6,26 @@ const mocks = vi.hoisted(() => ({
   voiceRooms: new Map<string, Map<string, { userId: string; username: string; displayName: string }>>(),
   removeFromVoice: vi.fn(),
   broadcastVoiceState: vi.fn(),
+  // Перечитывание прав при resume (L4): по умолчанию разрешаем, конкретные тесты
+  // отказывают через channelAccessOk/muted.
+  channelAccessOk: true,
+  muted: false,
 }))
 
 vi.mock('./mediaRooms', () => ({
   voiceRooms: mocks.voiceRooms,
   removeFromVoice: mocks.removeFromVoice,
   broadcastVoiceState: mocks.broadcastVoiceState,
+}))
+vi.mock('../lib/channelAccess', () => ({
+  authorizeChannelAccess: vi.fn(async () =>
+    mocks.channelAccessOk
+      ? { ok: true, channelId: 'ch', serverId: 'srv', type: 'voice', isPrivate: false, role: 'member', isGlobalAdmin: false, canAccessPrivate: false }
+      : { ok: false, status: 403 as const, error: 'Нет доступа к этому каналу' }
+  ),
+}))
+vi.mock('../lib/perms', () => ({
+  isUserMuted: vi.fn(async () => ({ muted: mocks.muted })),
 }))
 
 import { grantMediaPresence, hasMediaPresence } from '../lib/mediaPresence'
@@ -53,6 +67,8 @@ describe('voice channel transport recovery', () => {
     mocks.voiceRooms.clear()
     mocks.removeFromVoice.mockReset()
     mocks.broadcastVoiceState.mockReset()
+    mocks.channelAccessOk = true
+    mocks.muted = false
   })
   afterEach(() => {
     vi.clearAllMocks()
@@ -92,12 +108,12 @@ describe('voice channel transport recovery', () => {
     expect(holdVoiceForReconnect(context(socket, 'lonely-user', 'Bob', 'token'), 'transport close')).toBe(false)
   })
 
-  it('moves membership and presence to the session that comes back', () => {
+  it('moves membership and presence to the session that comes back', async () => {
     const { channelId, userId, token, socket, ctx } = activeVoiceMember()
     expect(holdVoiceForReconnect(ctx, 'transport close')).toBe(true)
 
     const resumed = fakeSocket(`socket-${sequence}-new`, token)
-    resumeVoiceAfterReconnect(context(resumed, userId, 'Alice', token))
+    await resumeVoiceAfterReconnect(context(resumed, userId, 'Alice', token))
 
     expect(mocks.voiceRooms.get(channelId)?.has(socket.id)).toBe(false)
     expect(mocks.voiceRooms.get(channelId)?.get(resumed.id)).toMatchObject({ userId, username: 'Alice' })
@@ -110,25 +126,58 @@ describe('voice channel transport recovery', () => {
     expect(mocks.removeFromVoice).not.toHaveBeenCalled()
   })
 
-  it('does not hand the membership to another device session', () => {
+  it('does not hand the membership to another device session', async () => {
     const { channelId, userId, token, socket, ctx } = activeVoiceMember()
     expect(holdVoiceForReconnect(ctx, 'transport close')).toBe(true)
 
     const other = fakeSocket('other-device', `${token}-other`)
-    resumeVoiceAfterReconnect(context(other, userId, 'Alice', `${token}-other`))
+    await resumeVoiceAfterReconnect(context(other, userId, 'Alice', `${token}-other`))
 
     expect(mocks.voiceRooms.get(channelId)?.has(socket.id)).toBe(true)
     expect(mocks.voiceRooms.get(channelId)?.has(other.id)).toBe(false)
   })
 
-  it('does not hand the membership across a session version change', () => {
+  it('does not hand the membership across a session version change', async () => {
     const { channelId, userId, token, socket, ctx } = activeVoiceMember()
     expect(holdVoiceForReconnect(ctx, 'transport close')).toBe(true)
 
     const resumed = fakeSocket('resumed', token)
-    resumeVoiceAfterReconnect(context(resumed, userId, 'Alice', token, 4))
+    await resumeVoiceAfterReconnect(context(resumed, userId, 'Alice', token, 4))
 
     expect(mocks.voiceRooms.get(channelId)?.has(socket.id)).toBe(true)
     expect(mocks.voiceRooms.get(channelId)?.has(resumed.id)).toBe(false)
+  })
+
+  // L4 (аудит 2026-11-29): кик/мут/понижение внутри grace-окна обязаны отказать
+  // в восстановлении наследства — раньше право читалось только на hold, а resume
+  // вернул бы участника по устаревшему состоянию.
+  it('refuses to restore when access was revoked during the grace window', async () => {
+    const { channelId, userId, token, socket, ctx } = activeVoiceMember()
+    expect(holdVoiceForReconnect(ctx, 'transport close')).toBe(true)
+
+    mocks.channelAccessOk = false // участник выгнан/баннут, пока сокет переподключался
+    const resumed = fakeSocket(`socket-${sequence}-revoked`, token)
+    await resumeVoiceAfterReconnect(context(resumed, userId, 'Alice', token))
+
+    expect(mocks.voiceRooms.get(channelId)?.has(resumed.id)).toBe(false)
+    expect(mocks.voiceRooms.get(channelId)?.has(socket.id)).toBe(true) // pending долежит до expire
+    expect(mocks.broadcastVoiceState).not.toHaveBeenCalled()
+
+    // Обычная expire-очистка убирает старого участника, если новый не вернулся.
+    mocks.removeFromVoice.mockReturnValue(true)
+    vi.advanceTimersByTime(VOICE_RECONNECT_GRACE_MS)
+    expect(mocks.removeFromVoice).toHaveBeenCalledWith(socket.id)
+  })
+
+  it('refuses to restore a muted participant', async () => {
+    const { channelId, userId, token, socket, ctx } = activeVoiceMember()
+    expect(holdVoiceForReconnect(ctx, 'transport close')).toBe(true)
+
+    mocks.muted = true
+    const resumed = fakeSocket(`socket-${sequence}-muted`, token)
+    await resumeVoiceAfterReconnect(context(resumed, userId, 'Alice', token))
+
+    expect(mocks.voiceRooms.get(channelId)?.has(resumed.id)).toBe(false)
+    expect(mocks.voiceRooms.get(channelId)?.has(socket.id)).toBe(true)
   })
 })

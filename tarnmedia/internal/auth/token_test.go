@@ -10,7 +10,7 @@ import (
 func TestParseAcceptsScopedToken(t *testing.T) {
 	secret := "test-secret-that-is-long-enough-for-hs256"
 	claims := Claims{
-		Room: "voice-room", ParticipantID: "user-1__device", UserID: "user-1", SessionVersion: 2, Username: "alice", IssuedAtMS: time.Now().UnixMilli(),
+		Room: "voice-room", ParticipantID: "user-1__device", UserID: "user-1", SessionVersion: 2, SessionID: "session-1", Username: "alice", IssuedAtMS: time.Now().UnixMilli(),
 		RegisteredClaims: jwt.RegisteredClaims{
 			Subject: "user-1", Issuer: DefaultIssuer, Audience: jwt.ClaimStrings{Audience},
 			IssuedAt:  jwt.NewNumericDate(time.Now()),
@@ -30,10 +30,29 @@ func TestParseAcceptsScopedToken(t *testing.T) {
 	}
 }
 
-func TestParseRejectsWrongRoomTokenAudience(t *testing.T) {
+func TestParseRejectsMissingSessionID(t *testing.T) {
 	secret := "test-secret-that-is-long-enough-for-hs256"
 	claims := Claims{
 		Room: "voice-room", ParticipantID: "peer", UserID: "user-1", SessionVersion: 2, Username: "alice", IssuedAtMS: time.Now().UnixMilli(),
+		RegisteredClaims: jwt.RegisteredClaims{
+			Subject: "user-1", Issuer: DefaultIssuer, Audience: jwt.ClaimStrings{Audience},
+			IssuedAt:  jwt.NewNumericDate(time.Now()),
+			ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Minute)),
+		},
+	}
+	raw, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(secret))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Parse(raw, secret, DefaultIssuer); err == nil {
+		t.Fatal("expected token without session id to be rejected")
+	}
+}
+
+func TestParseRejectsWrongRoomTokenAudience(t *testing.T) {
+	secret := "test-secret-that-is-long-enough-for-hs256"
+	claims := Claims{
+		Room: "voice-room", ParticipantID: "peer", UserID: "user-1", SessionVersion: 2, SessionID: "session-1", Username: "alice", IssuedAtMS: time.Now().UnixMilli(),
 		RegisteredClaims: jwt.RegisteredClaims{
 			Subject: "user-1", Issuer: DefaultIssuer, Audience: jwt.ClaimStrings{"another-service"},
 			IssuedAt:  jwt.NewNumericDate(time.Now()),
@@ -52,7 +71,7 @@ func TestParseRejectsWrongRoomTokenAudience(t *testing.T) {
 func TestParseRejectsForeignIssuer(t *testing.T) {
 	secret := "test-secret-that-is-long-enough-for-hs256"
 	claims := Claims{
-		Room: "voice-room", ParticipantID: "peer", UserID: "user-1", SessionVersion: 2, Username: "alice", IssuedAtMS: time.Now().UnixMilli(),
+		Room: "voice-room", ParticipantID: "peer", UserID: "user-1", SessionVersion: 2, SessionID: "session-1", Username: "alice", IssuedAtMS: time.Now().UnixMilli(),
 		RegisteredClaims: jwt.RegisteredClaims{
 			Subject: "user-1", Issuer: "some-other-app", Audience: jwt.ClaimStrings{Audience},
 			IssuedAt:  jwt.NewNumericDate(time.Now()),

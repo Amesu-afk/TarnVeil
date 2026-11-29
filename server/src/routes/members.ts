@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import { prisma } from '../lib/prisma'
 import { isAdmin } from '../lib/auth'
 import { canManageServer, canModerateServer, serverRole, canPunish, roleRank, logAudit } from '../lib/perms'
-import { emitToServer, emitToUser, ejectUserFromServer, joinUserToServer } from '../lib/realtime'
+import { emitToServer, emitToUser, ejectUserFromServer, ejectUserFromServerVoice, joinUserToServer } from '../lib/realtime'
 import { deleteMediaRoom, removeUserFromMediaRooms } from '../lib/mediaAdmin'
 import { requireActiveUser } from '../lib/requireActiveUser'
 import { userCardSelect, userWithLastSeenSelect } from '../lib/userSelect'
@@ -114,6 +114,15 @@ export async function memberRoutes(app: FastifyInstance) {
 
     await prisma.membership.update({ where: { userId_serverId: { userId, serverId } }, data: { role } })
     const target = await prisma.user.findUnique({ where: { id: userId } })
+    // admin/moderator → member отзывает доступ ко ВСЕМ приватным voice-каналам
+    // сервера. Глобальный админ сохраняет доступ даже без membership-роли.
+    if (role === 'member' && (targetRole === 'admin' || targetRole === 'moderator') && !isAdmin(target)) {
+      const privateVoiceChannels = await prisma.channel.findMany({
+        where: { serverId, type: 'voice', isPrivate: true },
+        select: { id: true },
+      })
+      ejectUserFromServerVoice(userId, serverId, privateVoiceChannels.map((channel) => channel.id), 'role_changed')
+    }
     await logAudit(serverId, user.userId, user.username, 'change_role', 'user', userId, target?.username, `Role changed to ${role}`)
     return reply.send({ role })
   })
@@ -143,6 +152,27 @@ export async function memberRoutes(app: FastifyInstance) {
       ? new Set((await prisma.user.findMany({ where: { id: { in: requested } }, select: { id: true } })).map(u => u.id))
       : new Set<string>()
     const toAdd = requested.filter(id => known.has(id))
+
+    // Активный бан сообщества должен переживать удаление membership-а: иначе
+    // «добавить участника» становился обходом бана (все гейты — форум, голос,
+    // файлы — смотрят на membership, а не на Punishment). Отказ, а не тихий
+    // пропуск: модератор обязан увидеть, что бан ещё действует, и снять его.
+    if (toAdd.length > 0) {
+      const now = new Date()
+      const banned = await prisma.punishment.findMany({
+        where: {
+          serverId,
+          userId: { in: toAdd },
+          type: 'ban',
+          revokedAt: null,
+          OR: [{ expiresAt: null }, { expiresAt: { gt: now } }]
+        },
+        select: { userId: true }
+      })
+      if (banned.length > 0) {
+        return reply.code(409).send({ error: 'Нельзя добавить забаненных участников — сначала снимите бан', code: 'member_banned', userIds: banned.map(b => b.userId) })
+      }
+    }
 
     if (toAdd.length > 0) {
       await prisma.membership.createMany({
@@ -194,6 +224,9 @@ export async function memberRoutes(app: FastifyInstance) {
       } else {
         await prisma.membership.delete({ where: { userId_serverId: { userId, serverId } } })
       }
+      // При выходе (и при понижении владельца до админа) его инвайты тоже гасятся:
+      // без этого ушедший сохраняет канал вступления, который создал ещё участником.
+      await prisma.invite.deleteMany({ where: { serverId, createdBy: userId } })
       const target = await prisma.user.findUnique({ where: { id: userId }, select: { username: true } })
       await evictMember(userId, target?.username, serverId, channelIds)
 
@@ -226,6 +259,13 @@ export async function memberRoutes(app: FastifyInstance) {
     const expiresAt = minutes ? new Date(Date.now() + minutes * 60 * 1000) : null
     await prisma.punishment.create({ data: { serverId, userId, moderatorId: user.userId, type: 'mute', reason: reason || '', expiresAt } })
     const target = await prisma.user.findUnique({ where: { id: userId } })
+    // Мут теперь значит «молчит везде», а не «не пишет в форум»: выселяем из всех
+    // голосовых каналов сообщества и из пространственной комнаты (voice_join,
+    // spatial_join и /media/session отклоняют вход, пока мут активен). Членство и
+    // доступ к форуму остаются — в отличие от бана/кика, сервер-комнаты не трогаем.
+    const channelIds = await serverChannelIds(serverId)
+    ejectUserFromServerVoice(userId, serverId, channelIds, 'muted')
+    await removeUserFromMediaRooms(userId, target?.username, serverId, channelIds)
     await logAudit(serverId, user.userId, user.username, 'mute', 'user', userId, target?.username, `Reason: ${reason || 'None'}, Duration: ${minutes || 'Forever'}`)
     emitToServer(serverId, 'member_punished', { serverId, userId, type: 'mute', expiresAt })
     return reply.send({ ok: true })
@@ -267,7 +307,10 @@ export async function memberRoutes(app: FastifyInstance) {
     const expiresAt = minutes ? new Date(Date.now() + minutes * 60 * 1000) : null
     await prisma.$transaction([
       prisma.punishment.create({ data: { serverId, userId, moderatorId: user.userId, type: 'ban', reason: reason || '', expiresAt } }),
-      prisma.membership.delete({ where: { userId_serverId: { userId, serverId } } })
+      prisma.membership.delete({ where: { userId_serverId: { userId, serverId } } }),
+      // Инвайты забаненного отзываем той же транзакцией: без этого его старый
+      // код продолжал бы приводить людей в сообщество, из которого его выгнали.
+      prisma.invite.deleteMany({ where: { serverId, createdBy: userId } })
     ])
     const target = await prisma.user.findUnique({ where: { id: userId } })
     await logAudit(serverId, user.userId, user.username, 'ban', 'user', userId, target?.username, `Reason: ${reason || 'None'}, Duration: ${minutes || 'Forever'}`)
@@ -325,7 +368,9 @@ export async function memberRoutes(app: FastifyInstance) {
     if (!canPunish(actorRole, targetRole)) return reply.code(403).send({ error: 'Нельзя кикнуть участника с более высокой или равной ролью' })
     await prisma.$transaction([
       prisma.punishment.create({ data: { serverId, userId, moderatorId: user.userId, type: 'kick', reason: reason || '' } }),
-      prisma.membership.delete({ where: { userId_serverId: { userId, serverId } } })
+      prisma.membership.delete({ where: { userId_serverId: { userId, serverId } } }),
+      // Та же логика, что и при бане: кикнутый не оставляет после себя живые коды.
+      prisma.invite.deleteMany({ where: { serverId, createdBy: userId } })
     ])
     const target = await prisma.user.findUnique({ where: { id: userId } })
     await logAudit(serverId, user.userId, user.username, 'kick', 'user', userId, target?.username, `Reason: ${reason || 'None'}`)

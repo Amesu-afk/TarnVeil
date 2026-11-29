@@ -710,7 +710,11 @@ export default function CallScreen() {
   // Остаётся только состояние, которого не видно больше нигде, — не поднявшаяся
   // нейросеть. В звонке замер живой, поэтому статус берём прямо из него.
   const noiseHint = noiseSuppressionHint(ap.noiseSuppression, v.noiseSuppressor, androidAudioPath)
-  const toggles = micToggles(ap, { androidAudioPath, clickStatus: v.clickSuppressor })
+  const toggles = micToggles(ap, {
+    androidAudioPath,
+    clickStatus: v.clickSuppressor,
+    denoiserStatus: v.noiseSuppressor,
+  })
 
   const callSettingsPanel = sheetOpen && (
     <div className="cs-sheet-overlay" onClick={closeCallSettings}>

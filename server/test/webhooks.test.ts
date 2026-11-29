@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import { createHash } from 'node:crypto'
+import { signUploadUrl } from '../src/lib/auth'
 import { authHeader, closeApp, makeApp, prisma, registerUser, type TestUser } from './helpers'
 
 // Вебхуки сообществ (routes/webhooks.ts, docs/webhooks.md). Создание, список,
@@ -19,6 +20,8 @@ describe('вебхуки сообществ', () => {
   let discussionA1: string, discussionA2: string, discussionB1: string
   let bot1: string | null = null, bot2: string | null = null
   let webhook1: { id: string; token: string }, webhook2: { id: string; token: string }
+  const foreignAvatarFile = 'ffffffffffffffffffffffffffffffff.png'
+  const botAvatarFile = 'a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6.png'
 
   const post = (wh: { id: string; token: string }, payload: Record<string, unknown>) =>
     app.inject({ method: 'POST', url: `/api/v1/webhooks/${wh.id}/${wh.token}`, payload })
@@ -82,14 +85,17 @@ describe('вебхуки сообществ', () => {
     })
     expect(badName.statusCode).toBe(400)
 
-    // Аватар — только https или собственная раздача /uploads/.
+    // Локальный /uploads/ без bot-owned proof не принимается и не оставляет
+    // созданного бота после отката транзакции.
+    const botsBefore = await prisma.user.count({ where: { isBot: true } })
     const badAvatar = await app.inject({
       method: 'POST',
       url: `/servers/${serverA}/webhooks`,
       headers: authHeader(owner),
-      payload: { name: 'x', discussionId: discussionA1, avatarUrl: 'http://evil.example/a.png' }
+      payload: { name: 'x', discussionId: discussionA1, avatarUrl: `/uploads/${botAvatarFile}` }
     })
     expect(badAvatar.statusCode).toBe(400)
+    expect(await prisma.user.count({ where: { isBot: true } })).toBe(botsBefore)
 
     const res1 = await app.inject({
       method: 'POST',
@@ -194,20 +200,42 @@ describe('вебхуки сообществ', () => {
     expect(noRights.statusCode).toBe(403)
 
     // Имя и аватар бота — видимая подпись постов, меняются вместе с вебхуком.
+    // Чужой файл из лички нельзя «отмыть» в аватар даже с валидной чужой подписью.
+    const foreignUpload = signUploadUrl(foreignAvatarFile, outsider.id)
+    await prisma.directMessage.create({
+      data: {
+        senderId: outsider.id,
+        recipientId: owner.id,
+        content: '',
+        attachmentUrl: `/uploads/${foreignAvatarFile}`
+      }
+    })
+    const stolenAvatar = await app.inject({
+      method: 'PATCH',
+      url: `/servers/${serverA}/webhooks/${webhook1.id}`,
+      headers: authHeader(owner),
+      payload: { avatarUrl: foreignUpload }
+    })
+    expect(stolenAvatar.statusCode).toBe(400)
+    expect(await prisma.webhook.findUnique({ where: { id: webhook1.id } })).toMatchObject({
+      avatarUrl: 'https://cdn.example/bot.png'
+    })
+
+    const botAvatar = signUploadUrl(botAvatarFile, bot1 ?? 'missing')
     const rename = await app.inject({
       method: 'PATCH',
       url: `/servers/${serverA}/webhooks/${webhook1.id}`,
       headers: authHeader(owner),
-      payload: { name: 'News 2', avatarUrl: '/uploads/avatar.png' }
+      payload: { name: 'News 2', avatarUrl: botAvatar }
     })
     expect(rename.statusCode).toBe(200)
     expect(await prisma.webhook.findUnique({ where: { id: webhook1.id } })).toMatchObject({
       name: 'News 2',
-      avatarUrl: '/uploads/avatar.png'
+      avatarUrl: `/uploads/${botAvatarFile}`
     })
     expect(await prisma.user.findUnique({ where: { id: bot1 ?? 'missing' } })).toMatchObject({
       displayName: 'News 2',
-      avatarUrl: '/uploads/avatar.png'
+      avatarUrl: `/uploads/${botAvatarFile}`
     })
 
     // Перенос в сообщество, где нет прав, — способ закинуть бота в чужое
@@ -261,6 +289,49 @@ describe('вебхуки сообществ', () => {
 
   it('мют бота глушит отправку, отзыв прекращает её навсегда', async () => {
     // Мют — это способ приглушить интеграцию, не отзывая токен.
+    if (!bot1 || !bot2) throw new Error('webhook bots are not initialized')
+
+    // Настоящий server ban удаляет membership. Старый token после этого не
+    // должен создавать пост даже если punishment history остаётся в БД.
+    const beforeServerBan = await prisma.post.count({ where: { authorId: bot2 } })
+    const serverBan = await app.inject({
+      method: 'POST',
+      url: `/servers/${serverA}/members/${bot2}/ban`,
+      headers: authHeader(owner),
+      payload: { reason: 'webhook abuse' }
+    })
+    expect(serverBan.statusCode).toBe(200)
+    expect(await prisma.membership.findUnique({
+      where: { userId_serverId: { userId: bot2, serverId: serverA } }
+    })).toBeNull()
+    expect((await post(webhook2, { content: 'after server ban' })).statusCode).toBe(403)
+    expect(await prisma.post.count({ where: { authorId: bot2 } })).toBe(beforeServerBan)
+
+    // Активный punishment ban проверяется и отдельно от факта членства.
+    await prisma.membership.create({ data: { userId: bot2, serverId: serverA, role: 'member' } })
+    expect((await post(webhook2, { content: 'still banned' })).statusCode).toBe(403)
+    expect(await prisma.post.count({ where: { authorId: bot2 } })).toBe(beforeServerBan)
+    expect((await app.inject({
+      method: 'POST',
+      url: `/servers/${serverA}/members/${bot2}/unban`,
+      headers: authHeader(owner)
+    })).statusCode).toBe(200)
+    expect((await post(webhook2, { content: 'after unban' })).statusCode).toBe(200)
+
+    // Глобальный бан аккаунта бота также действует на token-only endpoint.
+    const beforeGlobalBan = await prisma.post.count({ where: { authorId: bot1 } })
+    await prisma.user.update({
+      where: { id: bot1 },
+      data: { bannedAt: new Date(), bannedUntil: new Date(Date.now() + 60_000), bannedReason: 'test' }
+    })
+    expect((await post(webhook1, { content: 'after global ban' })).statusCode).toBe(403)
+    expect(await prisma.post.count({ where: { authorId: bot1 } })).toBe(beforeGlobalBan)
+    await prisma.user.update({
+      where: { id: bot1 },
+      data: { bannedAt: null, bannedUntil: null, bannedReason: null }
+    })
+    expect((await post(webhook1, { content: 'after global unban' })).statusCode).toBe(200)
+
     const punishment = await prisma.punishment.create({
       data: { serverId: serverB, userId: bot1 ?? 'missing', moderatorId: owner.id, type: 'mute', reason: 'шумит' }
     })

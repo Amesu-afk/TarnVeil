@@ -288,7 +288,7 @@ export async function qrLoginRoutes(app: FastifyInstance) {
 
       return reply.send({
         token,
-        mediaToken: user.mustChangePassword ? null : issueMediaToken(user.id, user.sessionVersion),
+        mediaToken: user.mustChangePassword ? null : issueMediaToken(user.id, user.sessionVersion, sid),
         envelope: ticket.envelope,
         user: {
           id: user.id,

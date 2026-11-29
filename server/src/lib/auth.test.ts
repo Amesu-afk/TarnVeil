@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import bcrypt from 'bcryptjs'
-import { hashPassword, isAdmin, passwordNeedsRehash, verifyPassword } from './auth'
+import { hashPassword, isAdmin, issueMediaToken, passwordNeedsRehash, verifyMediaToken, verifyPassword } from './auth'
 
 const originalAdminUsers = process.env.ADMIN_USERS
 
@@ -14,6 +14,24 @@ describe('global administrator role', () => {
     process.env.ADMIN_USERS = 'legacy-admin'
     expect(isAdmin({ isGlobalAdmin: false })).toBe(false)
     expect(isAdmin({ isGlobalAdmin: true })).toBe(true)
+  })
+})
+
+describe('session-scoped media tokens', () => {
+  it('issues v2 token bound to user, version and session', () => {
+    const token = issueMediaToken('user-1', 3, 'session-1')
+    expect(token).toBeTruthy()
+    expect(verifyMediaToken(token!)).toEqual({ userId: 'user-1', sessionVersion: 3, sessionId: 'session-1' })
+  })
+
+  it('does not issue a media token without a session', () => {
+    expect(issueMediaToken('user-1', 3, null)).toBeNull()
+  })
+
+  it('rejects legacy unsigned-shape and tampered tokens', () => {
+    expect(verifyMediaToken('user-1.3.9999999999.signature')).toBeNull()
+    const token = issueMediaToken('user-1', 3, 'session-1')!
+    expect(verifyMediaToken(token.slice(0, -1) + (token.endsWith('a') ? 'b' : 'a'))).toBeNull()
   })
 })
 

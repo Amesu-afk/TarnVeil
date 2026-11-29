@@ -270,6 +270,16 @@ describe('что «Умное» берёт на себя', () => {
   it('подавитель щелчков в «Умном» больше не поднимается — v54 давит сам', () => {
     expect(effectiveClickSuppression('smartnet', false)).toBe(false)
     expect(effectiveClickSuppression('smartnet', true)).toBe(false)
+    // Модель поднялась — подавитель не нужен даже при включённом тумблере.
+    expect(effectiveClickSuppression('smartnet', true, true)).toBe(false)
+  })
+
+  it('упавшая модель уступает тумблеру: во fallback щелчки подавляет подавитель', () => {
+    expect(effectiveClickSuppression('smartnet', true, false)).toBe(true)
+    expect(effectiveClickSuppression('smartnet', false, false)).toBe(false)
+    // Режим не нейросетевой — статус модели ему не указ.
+    expect(effectiveClickSuppression('browser', true, false)).toBe(true)
+    expect(effectiveClickSuppression('deep', true, false)).toBe(true)
   })
 
   it('остальные режимы слушаются тумблера', () => {
@@ -284,6 +294,9 @@ describe('что «Умное» берёт на себя', () => {
     // яркости поверх неё резала бы речь дважды.
     expect(effectiveOwnVoiceGate('smartnet', true)).toBe(false)
     expect(effectiveOwnVoiceGate('smartnet', false)).toBe(false)
+    // Упавшая модель не разделяет речь — гейт возвращается на тумблер.
+    expect(effectiveOwnVoiceGate('smartnet', true, false)).toBe(true)
+    expect(effectiveOwnVoiceGate('smartnet', false, false)).toBe(false)
     expect(effectiveOwnVoiceGate('deep', true)).toBe(true)
     expect(effectiveOwnVoiceGate('browser', true)).toBe(true)
   })

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { pbkdf2Sync } from 'node:crypto'
 import type { FastifyInstance } from 'fastify'
 import {
@@ -74,7 +74,11 @@ describe('возврат доступа по коду восстановлени
       method: 'POST',
       url: '/keys/backups',
       headers: { authorization: `Bearer ${user.token}` },
-      payload: { recoveryEncPrivKey: 'ZmFrZS13cmFwcGVy', recoveryVerifier: verifierFor(code) }
+      payload: {
+        currentPassword: TEST_PASSWORD,
+        recoveryEncPrivKey: 'ZmFrZS13cmFwcGVy',
+        recoveryVerifier: verifierFor(code)
+      }
     })
     expect(res.statusCode).toBe(200)
   }
@@ -109,13 +113,93 @@ describe('возврат доступа по коду восстановлени
     expect(withOld.statusCode).toBe(401)
   })
 
+  it('использованный код восстановления одноразовый', async () => {
+    const user = await newUser()
+    await giveRecoveryCode(user)
+
+    const first = await app.inject({
+      method: 'POST',
+      url: '/auth/recover',
+      headers: freshIp(),
+      payload: { username: user.username, recoveryVerifier: verifierFor(CODE), newPassword: NEW_PASSWORD }
+    })
+    expect(first.statusCode).toBe(200)
+
+    const repeated = await app.inject({
+      method: 'POST',
+      url: '/auth/recover',
+      headers: freshIp(),
+      payload: { username: user.username, recoveryVerifier: verifierFor(CODE), newPassword: 'Another-recovery-99!' }
+    })
+    expect(repeated.statusCode).toBe(401)
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).recoveryCodeHash).toBeNull()
+
+    // Второй запрос не переписывает пароль, установленный первым.
+    const login = await app.inject({
+      method: 'POST',
+      url: '/auth/login',
+      headers: freshIp(),
+      payload: { username: user.username, password: NEW_PASSWORD }
+    })
+    expect(login.statusCode).toBe(200)
+  })
+
+  it('при гонке один recovery code принимается только один раз', async () => {
+    const user = await newUser()
+    await giveRecoveryCode(user)
+
+    const [first, second] = await Promise.all([
+      app.inject({
+        method: 'POST',
+        url: '/auth/recover',
+        headers: freshIp(),
+        payload: { username: user.username, recoveryVerifier: verifierFor(CODE), newPassword: NEW_PASSWORD }
+      }),
+      app.inject({
+        method: 'POST',
+        url: '/auth/recover',
+        headers: freshIp(),
+        payload: { username: user.username, recoveryVerifier: verifierFor(CODE), newPassword: 'Concurrent-recovery-99!' }
+      })
+    ])
+    expect([first.statusCode, second.statusCode].sort()).toEqual([200, 401])
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).recoveryCodeHash).toBeNull()
+  })
+
+  it('возвращает mediaRevocationPending, если control plane не отозвал медиа', async () => {
+    const user = await newUser()
+    await giveRecoveryCode(user)
+    const previousFetch = globalThis.fetch
+    const previousSecret = process.env.TARNMEDIA_CONTROL_SECRET
+    const previousUrl = process.env.TARNMEDIA_CONTROL_URL
+    process.env.TARNMEDIA_CONTROL_SECRET = 'recover-test-control-secret-at-least-32-chars'
+    process.env.TARNMEDIA_CONTROL_URL = 'http://127.0.0.1:1'
+    globalThis.fetch = vi.fn().mockRejectedValue(new Error('control plane unavailable'))
+    try {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/auth/recover',
+        headers: freshIp(),
+        payload: { username: user.username, recoveryVerifier: verifierFor(CODE), newPassword: NEW_PASSWORD }
+      })
+      expect(res.statusCode).toBe(200)
+      expect(res.json()).toMatchObject({ mediaRevocationPending: true })
+    } finally {
+      globalThis.fetch = previousFetch
+      if (previousSecret === undefined) delete process.env.TARNMEDIA_CONTROL_SECRET
+      else process.env.TARNMEDIA_CONTROL_SECRET = previousSecret
+      if (previousUrl === undefined) delete process.env.TARNMEDIA_CONTROL_URL
+      else process.env.TARNMEDIA_CONTROL_URL = previousUrl
+    }
+  })
+
   it('НЕ трогает ключ переписки: история должна остаться читаемой', async () => {
     const user = await newUser()
     await app.inject({
       method: 'POST',
       url: '/keys/init',
       headers: authHeader(user),
-      payload: { pubKey: 'cHVibGljLWtleQ==', encPrivKey: 'ZW5jcnlwdGVkLXByaXY=' }
+      payload: { currentPassword: TEST_PASSWORD, pubKey: 'cHVibGljLWtleQ==', encPrivKey: 'ZW5jcnlwdGVkLXByaXY=' }
     })
     await giveRecoveryCode(user)
 
@@ -253,7 +337,7 @@ describe('возврат доступа по коду восстановлени
       method: 'POST',
       url: '/keys/backups',
       headers: authHeader(user),
-      payload: { recoveryEncPrivKey: 'bmV3LXdyYXBwZXI=' }
+      payload: { currentPassword: TEST_PASSWORD, recoveryEncPrivKey: 'bmV3LXdyYXBwZXI=' }
     })
 
     const res = await app.inject({
@@ -293,7 +377,7 @@ describe('возврат доступа по коду восстановлени
         method: 'POST',
         url: '/keys/init',
         headers: authHeader(user),
-        payload: { pubKey: 'cHVibGljLWtleQ==', encPrivKey: 'ZW5jcnlwdGVkLXByaXY=' }
+        payload: { currentPassword: TEST_PASSWORD, pubKey: 'cHVibGljLWtleQ==', encPrivKey: 'ZW5jcnlwdGVkLXByaXY=' }
       })
       expect((await issueAdminCode(user.id, admin)).statusCode).toBe(200)
 
@@ -306,7 +390,7 @@ describe('возврат доступа по коду восстановлени
       expect(res.statusCode).toBe(200)
     })
 
-    it('не отменяет собственный код пользователя — работают оба', async () => {
+    it('собственный код не отменяет независимый admin-код', async () => {
       const admin = await newUser()
       await promoteToGlobalAdmin(admin)
       const user = await newUser()
@@ -314,7 +398,7 @@ describe('возврат доступа по коду восстановлени
         method: 'POST',
         url: '/keys/init',
         headers: authHeader(user),
-        payload: { pubKey: 'cHVibGljLWtleQ==', encPrivKey: 'ZW5jcnlwdGVkLXByaXY=' }
+        payload: { currentPassword: TEST_PASSWORD, pubKey: 'cHVibGljLWtleQ==', encPrivKey: 'ZW5jcnlwdGVkLXByaXY=' }
       })
       await giveRecoveryCode(user)
       await issueAdminCode(user.id, admin)
@@ -327,6 +411,17 @@ describe('возврат доступа по коду восстановлени
       })
       expect(own.statusCode).toBe(200)
 
+      const ownAgain = await app.inject({
+        method: 'POST',
+        url: '/auth/recover',
+        headers: freshIp(),
+        payload: { username: user.username, recoveryVerifier: verifierFor(CODE), newPassword: NEW_PASSWORD }
+      })
+      expect(ownAgain.statusCode).toBe(401)
+      const afterOwn = await prisma.user.findUniqueOrThrow({ where: { id: user.id } })
+      expect(afterOwn.recoveryCodeHash).toBeNull()
+      expect(afterOwn.adminRecoveryCodeHash).not.toBeNull()
+
       const fromAdmin = await app.inject({
         method: 'POST',
         url: '/auth/recover',
@@ -334,6 +429,49 @@ describe('возврат доступа по коду восстановлени
         payload: { username: user.username, recoveryVerifier: verifierFor(ADMIN_CODE), newPassword: NEW_PASSWORD }
       })
       expect(fromAdmin.statusCode).toBe(200)
+      expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).adminRecoveryCodeHash).toBeNull()
+    })
+
+    it('одноразовый admin-код не отменяет собственный код пользователя', async () => {
+      const admin = await newUser()
+      await promoteToGlobalAdmin(admin)
+      const user = await newUser()
+      await app.inject({
+        method: 'POST',
+        url: '/keys/init',
+        headers: authHeader(user),
+        payload: { currentPassword: TEST_PASSWORD, pubKey: 'cHVibGljLWtleQ==', encPrivKey: 'ZW5jcnlwdGVkLXByaXY=' }
+      })
+      await giveRecoveryCode(user)
+      await issueAdminCode(user.id, admin)
+
+      const fromAdmin = await app.inject({
+        method: 'POST',
+        url: '/auth/recover',
+        headers: freshIp(),
+        payload: { username: user.username, recoveryVerifier: verifierFor(ADMIN_CODE), newPassword: NEW_PASSWORD }
+      })
+      expect(fromAdmin.statusCode).toBe(200)
+
+      const adminAgain = await app.inject({
+        method: 'POST',
+        url: '/auth/recover',
+        headers: freshIp(),
+        payload: { username: user.username, recoveryVerifier: verifierFor(ADMIN_CODE), newPassword: NEW_PASSWORD }
+      })
+      expect(adminAgain.statusCode).toBe(401)
+      const afterAdmin = await prisma.user.findUniqueOrThrow({ where: { id: user.id } })
+      expect(afterAdmin.adminRecoveryCodeHash).toBeNull()
+      expect(afterAdmin.recoveryCodeHash).not.toBeNull()
+
+      const own = await app.inject({
+        method: 'POST',
+        url: '/auth/recover',
+        headers: freshIp(),
+        payload: { username: user.username, recoveryVerifier: verifierFor(CODE), newPassword: NEW_PASSWORD }
+      })
+      expect(own.statusCode).toBe(200)
+      expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).recoveryCodeHash).toBeNull()
     })
   })
 
@@ -343,7 +481,7 @@ describe('возврат доступа по коду восстановлени
       method: 'POST',
       url: '/keys/backups',
       headers: authHeader(user),
-      payload: { recoveryVerifier: verifierFor(CODE) }
+      payload: { currentPassword: TEST_PASSWORD, recoveryVerifier: verifierFor(CODE) }
     })
     expect(res.statusCode).toBe(400)
   })

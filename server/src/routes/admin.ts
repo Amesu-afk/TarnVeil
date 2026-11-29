@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import os from 'node:os'
-import { randomBytes } from 'node:crypto'
+import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { promises as fsp } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 import { prisma } from '../lib/prisma'
@@ -216,6 +216,16 @@ async function slowStats(): Promise<SlowStats> {
 }
 
 // Роуты модерации — доступны только глобальному администратору из БД.
+// Сравнение ключа восстановления без утечки по времени: сравнение через !==
+// измерялось бы по байтам в сетевом обмене, а токен — часть пути «подменить
+// encPrivKey»; остальные подписи (media/upload) в проекте сравнены timingSafeEqual.
+function keyRestoreTokenMatches(actual: string | null, expected: string | undefined): boolean {
+  if (!actual || !expected) return false
+  const a = Buffer.from(actual, 'utf8')
+  const b = Buffer.from(expected, 'utf8')
+  return a.length === b.length && timingSafeEqual(a, b)
+}
+
 export async function adminRoutes(app: FastifyInstance) {
   // Список всех пользователей со статистикой и статусом бана — основа админ-панели.
   app.get('/admin/users', async (request, reply) => {
@@ -604,7 +614,7 @@ export async function adminRoutes(app: FastifyInstance) {
       // И только для ТОГО сброса, которым выдан временный пароль. Иначе второй сброс,
       // случившийся между выдачей пароля и возвратом ключа, оставил бы ключ закрытым
       // паролем, который уже никому не подходит.
-      if (!target.keyRestoreToken || target.keyRestoreToken !== keyRestoreToken) {
+      if (!keyRestoreTokenMatches(target.keyRestoreToken, keyRestoreToken)) {
         return reply.code(409).send({
           error: 'Пароль этого пользователя сбрасывали заново — начните восстановление сначала.',
           code: 'stale_key_restore'

@@ -63,9 +63,11 @@ export function retirementData(current: KeyState) {
       : {}),
     recoveryEncPrivKey: null,
     recoveryCreatedAt: null,
+    recoveryCodeHash: null,
     adminRecoveryEncPrivKey: null,
     adminRecoveryCodeSealed: null,
     adminRecoveryIssuedAt: null,
+    adminRecoveryCodeHash: null,
     // Master Key закрывал ПРЕЖНИЙ ключ переписки — к новой паре он не относится.
     // Обнуляем вместе с обёртками: клиент заведёт новый сразу после смены пароля,
     // а оставленный «полуживой» Master Key открывался бы в ключ от мёртвой пары.

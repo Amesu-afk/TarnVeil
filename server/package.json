@@ -8,7 +8,7 @@
     "build": "esbuild src/index.ts --bundle --platform=node --format=esm --packages=external --sourcemap --outfile=dist/index.js",
     "typecheck": "tsc --noEmit",
     "serve": "node dist/index.js",
-    "pretest": "tsx scripts/setupTestDb.ts",
+    "pretest": "npm run db:generate && tsx scripts/setupTestDb.ts",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage.enabled --coverage.provider=v8 --coverage.include=src/** --coverage.reporter=text",
     "test:db:up": "docker compose -f docker-compose.test.yml up -d --wait",

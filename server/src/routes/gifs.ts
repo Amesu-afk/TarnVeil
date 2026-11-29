@@ -1,4 +1,8 @@
 import type { FastifyInstance } from 'fastify'
+import { createReadStream } from 'node:fs'
+import { mkdtemp, open, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { requireActiveUser } from '../lib/requireActiveUser'
 
 // Поиск гифок через Klipy (klipy.com). Клиент ходит на наш /gifs, а не на Klipy напрямую:
@@ -12,7 +16,8 @@ const STALE_TTL = 6 * 60 * 60 * 1000
 const CACHE_MAX = 200
 const UPSTREAM_TIMEOUT = 6000
 const MEDIA_TIMEOUT = 8000
-const MEDIA_MAX_BYTES = 5 * 1024 * 1024
+export const MEDIA_MAX_BYTES = 5 * 1024 * 1024
+const MEDIA_RATE_LIMIT = 30
 
 export type GifItem = {
   id: string
@@ -136,40 +141,137 @@ function refreshPage(cacheKey: string, url: string, freshTtl: number): Promise<G
   return request
 }
 
+class MediaTooLargeError extends Error {
+  constructor() {
+    super('GIF media exceeds the allowed size')
+  }
+}
+
+// Читаем upstream потоком с backpressure во временный файл. В памяти находится не
+// больше одного upstream chunk, а жёсткий предел проверяется до записи каждого chunk.
+// Во временный файл попадают только полностью проверенные данные; после этого route
+// может отдать их клиенту с Content-Length, не рискуя частичным ответом при превышении.
+async function spoolLimitedMedia(
+  body: ReadableStream<Uint8Array>,
+  maxBytes: number,
+  onLimitExceeded: () => void
+): Promise<{ directory: string; path: string; size: number }> {
+  const directory = await mkdtemp(join(tmpdir(), 'tarnveil-gif-media-'))
+  const path = join(directory, 'media')
+  const reader = body.getReader()
+  let size = 0
+
+  try {
+    const file = await open(path, 'wx')
+    try {
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        if (size + value.byteLength > maxBytes) {
+          const error = new MediaTooLargeError()
+          onLimitExceeded()
+          await reader.cancel(error).catch(() => {})
+          throw error
+        }
+        await file.writeFile(value)
+        size += value.byteLength
+      }
+    } finally {
+      await file.close()
+    }
+    return { directory, path, size }
+  } catch (error) {
+    await reader.cancel(error).catch(() => {})
+    await rm(directory, { recursive: true, force: true }).catch(() => {})
+    throw error
+  } finally {
+    reader.releaseLock()
+  }
+}
+
 export async function gifRoutes(app: FastifyInstance) {
   // Mobile networks and WebViews occasionally fail to reach Klipy's CDN even
   // after the search request itself succeeded. The client uses this narrow
   // proxy only as a fallback. Redirects, non-provider hosts and large files
   // are rejected so the endpoint cannot be used as a general-purpose proxy.
-  app.get('/gifs/media', { config: { rateLimit: { max: 120, timeWindow: '1 minute' } } }, async (request, reply) => {
+  app.get('/gifs/media', { config: { rateLimit: { max: MEDIA_RATE_LIMIT, timeWindow: '1 minute' } } }, async (request, reply) => {
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
+
     const { url: raw = '' } = request.query as { url?: string }
     const url = allowedMediaUrl(raw)
     if (!url) return reply.code(400).send({ error: 'Недопустимый адрес GIF-превью' })
 
+    const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(), MEDIA_TIMEOUT)
+    const abortWithRequest = () => controller.abort()
+    request.raw.once('aborted', abortWithRequest)
+    let temporaryDirectory: string | null = null
+
     try {
       const response = await fetch(url, {
         redirect: 'error',
-        signal: AbortSignal.timeout(MEDIA_TIMEOUT)
+        signal: controller.signal
       })
-      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => {})
+        throw new Error(`HTTP ${response.status}`)
+      }
 
       const contentType = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase()
       if (!['image/gif', 'image/webp', 'image/jpeg', 'image/png'].includes(contentType)) {
+        await response.body?.cancel().catch(() => {})
         return reply.code(415).send({ error: 'Неподдерживаемый формат GIF-превью' })
       }
 
-      const declaredSize = Number(response.headers.get('content-length')) || 0
-      if (declaredSize > MEDIA_MAX_BYTES) return reply.code(413).send({ error: 'GIF-превью слишком большое' })
-      const body = Buffer.from(await response.arrayBuffer())
-      if (body.length > MEDIA_MAX_BYTES) return reply.code(413).send({ error: 'GIF-превью слишком большое' })
+      const rawLength = response.headers.get('content-length')
+      const declaredSize = rawLength === null ? null : Number(rawLength)
+      if (declaredSize !== null && (!Number.isSafeInteger(declaredSize) || declaredSize < 0)) {
+        await response.body?.cancel().catch(() => {})
+        throw new Error('Invalid Content-Length')
+      }
+      if (declaredSize !== null && declaredSize > MEDIA_MAX_BYTES) {
+        controller.abort()
+        await response.body?.cancel().catch(() => {})
+        return reply.code(413).send({ error: 'GIF-превью слишком большое' })
+      }
+      if (!response.body) throw new Error('GIF media has no body')
+
+      const spooled = await spoolLimitedMedia(response.body, MEDIA_MAX_BYTES, () => controller.abort())
+      temporaryDirectory = spooled.directory
+      const mediaStream = createReadStream(spooled.path)
+      const cleanup = () => {
+        reply.raw.off('close', onReplyClose)
+        mediaStream.off('close', cleanup)
+        mediaStream.off('error', cleanup)
+        void rm(spooled.directory, { recursive: true, force: true }).catch(() => {})
+      }
+      const onReplyClose = () => mediaStream.destroy()
+      // На заполненном и проверенном файле Content-Length известен: браузер получает
+      // либо весь GIF, либо обычную ошибку, но никогда не обрезанный chunked-ответ.
+      mediaStream.once('close', cleanup)
+      mediaStream.once('error', cleanup)
+      reply.raw.once('close', onReplyClose)
+      temporaryDirectory = null // владение временным файлом переходит stream/cleanup
 
       return reply
         .header('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800')
         .header('X-Content-Type-Options', 'nosniff')
+        .header('Content-Length', String(spooled.size))
         .type(contentType)
-        .send(body)
-    } catch {
+        .send(mediaStream)
+    } catch (error) {
+      controller.abort()
+      if (error instanceof MediaTooLargeError) {
+        return reply.code(413).send({ error: 'GIF-превью слишком большое' })
+      }
       return reply.code(502).send({ error: 'Превью сейчас недоступно' })
+    } finally {
+      clearTimeout(timeout)
+      request.raw.off('aborted', abortWithRequest)
+      if (temporaryDirectory) {
+        await rm(temporaryDirectory, { recursive: true, force: true }).catch(() => {})
+      }
     }
   })
   // GET /gifs?q=котики&page=1&kind=stickers — поиск; пустой q — трендовые.

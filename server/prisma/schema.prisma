@@ -231,6 +231,7 @@ model Session {
   ip         String?
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pushTokens PushToken[]
 
   @@index([userId])
   // Уборка протухших: сессия живёт не дольше своего токена (7 дней)
@@ -276,10 +277,9 @@ model Server {
   // такого сообщества (см. routes/welcome.ts).
   isOfficial        Boolean  @default(false)
   // Открытое сообщество: видно в глобальном поиске (GET /search/global) и вступает в
-  // один клик (POST /servers/:id/join), без кода приглашения. По умолчанию включено;
-  // владелец/админ выключает в настройках сообщества — тогда оно снова приватное
-  // («закрытое»): в поиске не светится и вход только по коду (как раньше).
-  isDiscoverable    Boolean  @default(true)
+  // один клик (POST /servers/:id/join), без кода приглашения. По умолчанию выключено:
+  // новое сообщество приватное, владелец/админ включает открытость явно в настройках.
+  isDiscoverable    Boolean  @default(false)
   createdAt         DateTime @default(now())
 
   owner       User         @relation("ServerOwner", fields: [ownerId], references: [id])
@@ -548,18 +548,22 @@ model FriendNickname {
   @@unique([ownerId, targetId])
 }
 
-// Токен устройства для push-уведомлений (FCM). У одного юзера может быть несколько
-// устройств; токен уникален (одно устройство = один токен, при перерегистрации обновляем владельца).
+// Токен устройства для push-уведомлений (FCM). Привязан к конкретной Session:
+// завершение входа на устройстве каскадно удаляет токен и прекращает push-доставку.
+// У одного юзера может быть несколько устройств; token уникален.
 model PushToken {
   id        String   @id @default(cuid())
   userId    String
+  sessionId String
   token     String   @unique
   platform  String   @default("android")
   createdAt DateTime @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+  @@index([sessionId])
 }
 
 // Подписка браузера на Web Push. Ключи p256dh/auth выдаёт сам браузер — сервер ими

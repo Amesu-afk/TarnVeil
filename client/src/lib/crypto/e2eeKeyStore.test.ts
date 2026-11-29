@@ -41,6 +41,11 @@ describe('хранилище ключей E2EE', () => {
     }
   })
 
+  it('pending настройки секретных чатов тоже адресуется идентификатором пользователя', () => {
+    expect(source).toContain('`secret_setup_pending:${uid}`')
+    expect(source).toContain('secretPendingKey(meId)')
+  })
+
   it('старые общие записи всё ещё читаются — иначе ключ пропал бы при обновлении', () => {
     for (const legacy of ['master_encrypted', 'retired_encrypted']) {
       expect(source, `нет переноса со старой записи «${legacy}»`).toContain(`idbGet<{ uid: string; encrypted: string }>('${legacy}')`)

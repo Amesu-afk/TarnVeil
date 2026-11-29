@@ -31,6 +31,23 @@ describe('public marketing conversions', () => {
     reachMarketingGoal('guest_started')
     expect(calls.at(-1)).toEqual([110766970, 'destruct'])
   })
+  it('does not load analytics on a QR-login URL carrying a bearer secret', async () => {
+    vi.stubGlobal('window', { location: new URL('https://tarnveil.ru/#/qr?id=ticket&s=super-secret'), setTimeout, clearTimeout })
+    const ym = vi.fn()
+    Object.assign(window, { ym })
+    const { startMetrika } = await import('./metrics')
+    startMetrika()
+    expect(ym).not.toHaveBeenCalled()
+    expect(document.querySelector('script[data-metrika]')).toBeNull()
+  })
+  it('removes fragments and credential-like query parameters from the analytics URL', async () => {
+    vi.stubGlobal('window', { location: new URL('https://tarnveil.ru/?token=secret#/public'), setTimeout, clearTimeout })
+    const ym = vi.fn()
+    Object.assign(window, { ym })
+    const { startMetrika } = await import('./metrics')
+    startMetrika()
+    expect(ym.mock.calls[0]?.[2]).toMatchObject({ url: 'https://tarnveil.ru/' })
+  })
   it('does not block authentication if analytics is blocked', async () => {
     const { startMetrika, finishMarketingConversion } = await import('./metrics')
     startMetrika()

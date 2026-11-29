@@ -74,6 +74,20 @@ export async function friendsRoutes(app: FastifyInstance) {
       return reply.code(403).send({ error: 'Действие недоступно' })
     }
 
+    // Общий потолок исходящих заявок (L7, аудит 2026-11-29): на одного
+    // получателя спам структурно невозможен (на пару ровно одна строка,
+    // повтор отвечает 400 — см. транзакцию ниже), а вот рассылка «в никуда»
+    // по тысячам логинов тратит глобальную квоту 600/мин и раздувает список
+    // входящих жертв. 200 висящих — щедрый запас для реального общения.
+    const capRaw = Number(process.env.MAX_PENDING_FRIEND_REQUESTS)
+    const pendingCap = Number.isSafeInteger(capRaw) && capRaw > 0 ? capRaw : 200
+    const pendingTotal = await prisma.friendship.count({
+      where: { status: 'pending', requesterId: user.userId }
+    })
+    if (pendingTotal >= pendingCap) {
+      return reply.code(429).send({ error: 'Слишком много непринятых заявок — удалите старые' })
+    }
+
     // Уже есть дружба/заявка в любую сторону? Проверка и создание — в Serializable-
     // транзакции: два одновременных встречных запроса иначе создавали по строке
     // (уникальность стоит только на направление). Проигравшая транзакция (P2034)
@@ -113,7 +127,12 @@ export async function friendsRoutes(app: FastifyInstance) {
         return reply.code(result.code).send(result.body)
       } catch (error) {
         // Конфликт сериализации: повторяем чтение — второй запрос увидит первую заявку.
-        if ((error as { code?: string }).code === 'P2034' && attempt < 3) continue
+        const code = (error as { code?: string }).code
+        if (code === 'P2034' && attempt < 3) continue
+        // Гонка двух одинаковых кликов дошла до уникального индекса: правило
+        // «одна заявка на пару» уже держится БД — отвечаем тем же 400, что и
+        // повтор без гонки, вместо 500.
+        if (code === 'P2002') return reply.code(400).send({ error: 'Заявка уже отправлена' })
         throw error
       }
     }

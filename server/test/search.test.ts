@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { FastifyInstance } from 'fastify'
-import { authHeader, closeApp, makeApp, prisma, promoteToGlobalAdmin, registerUser, type TestUser } from './helpers'
+import { authHeader, closeApp, makeApp, prisma, promoteToGlobalAdmin, registerUser, type TestUser, uniqueUsername } from './helpers'
 
 interface SearchResult {
   kind: 'post' | 'discussion'
@@ -18,8 +18,11 @@ describe('поиск по постам форума и обсуждениям', 
   let member: TestUser
   let outsider: TestUser
   let onboardingMember: TestUser
+  let blockedAuthor: { id: string }
   let serverAId: string
   let serverBId: string
+  let blockedDiscussionId: string
+  let blockedPostId: string
 
   beforeAll(async () => {
     app = await makeApp()
@@ -31,6 +34,10 @@ describe('поиск по постам форума и обсуждениям', 
     member = await registerUser(app)
     outsider = await registerUser(app)
     onboardingMember = await registerUser(app)
+    const blockedUsername = uniqueUsername('search-blocked')
+    blockedAuthor = await prisma.user.create({
+      data: { username: blockedUsername, usernameLower: blockedUsername.toLowerCase(), passwordHash: 'not-used' }
+    })
 
     const createA = await app.inject({
       method: 'POST',
@@ -46,6 +53,23 @@ describe('поиск по постам форума и обсуждениям', 
     await prisma.post.create({
       data: { discussionId: discussionA.id, authorId: owner.id, content: 'Привет, это Тестовое сообщение для поиска' }
     })
+
+    await prisma.membership.create({ data: { userId: blockedAuthor.id, serverId: serverAId } })
+    const blockedDiscussion = await prisma.discussion.create({
+      data: { serverId: serverAId, title: 'Заблокированное обсуждение', authorId: blockedAuthor.id }
+    })
+    blockedDiscussionId = blockedDiscussion.id
+    await prisma.post.create({
+      data: { discussionId: blockedDiscussion.id, authorId: blockedAuthor.id, content: 'Заблокированное содержимое' }
+    })
+    const visibleDiscussion = await prisma.discussion.create({
+      data: { serverId: serverAId, title: 'Видимое обсуждение', authorId: owner.id }
+    })
+    const blockedPost = await prisma.post.create({
+      data: { discussionId: visibleDiscussion.id, authorId: blockedAuthor.id, content: 'Заблокированный пост автора' }
+    })
+    blockedPostId = blockedPost.id
+    await prisma.block.create({ data: { blockerId: member.id, blockedId: blockedAuthor.id } })
 
     const createB = await app.inject({
       method: 'POST',
@@ -98,6 +122,14 @@ describe('поиск по постам форума и обсуждениям', 
     const res = await app.inject({ method: 'GET', url: '/search?q=Тестовое', headers: authHeader(outsider) })
     expect(res.statusCode).toBe(200)
     expect((res.json() as { results: SearchResult[] }).results).toEqual([])
+  })
+
+  it('блокировка автора скрывает его посты и обсуждения в поиске', async () => {
+    const res = await app.inject({ method: 'GET', url: '/search?q=Заблокирован', headers: authHeader(member) })
+    expect(res.statusCode).toBe(200)
+    const { results } = res.json() as { results: SearchResult[] }
+    expect(results.some((r) => r.id === blockedPostId)).toBe(false)
+    expect(results.some((r) => r.id === blockedDiscussionId)).toBe(false)
   })
 
   it('участник сервера с онбордингом, не принявший правила, не видит контент этого сервера', async () => {

@@ -241,7 +241,14 @@ export async function discussionsRoutes(app: FastifyInstance) {
     // ограничивался только bodyLimit Fastify (1 МиБ). Держим разумный потолок.
     if (content.length > MAX_POST_LENGTH) return reply.code(400).send({ error: 'Пост слишком длинный' })
 
-    const disc = await prisma.discussion.findUnique({ where: { id }, select: { serverId: true, title: true } })
+    const disc = await prisma.discussion.findUnique({
+      where: { id },
+      select: {
+        serverId: true,
+        title: true,
+        server: { select: { onboardingEnabled: true, ownerId: true } }
+      }
+    })
     if (!disc) return reply.code(404).send({ error: 'Не найдено' })
     if (!(await canAccess(user.userId, disc.serverId, isAdmin(user)))) return reply.code(403).send({ error: 'Нет доступа' })
 
@@ -291,7 +298,12 @@ export async function discussionsRoutes(app: FastifyInstance) {
     if (mentionedIds.size > 0) {
       const validMembers = await prisma.membership.findMany({
         where: { serverId: disc.serverId, userId: { in: [...mentionedIds] } },
-        select: { userId: true }
+        select: {
+          userId: true,
+          role: true,
+          rulesAccepted: true,
+          user: { select: { isGlobalAdmin: true } }
+        }
       })
       // Упоминание — единственная дорожка, по которой заблокированный мог бы дотянуться
       // до заблокировавшего лично: и всплывашкой, и пушем с куском своего текста.
@@ -301,6 +313,11 @@ export async function discussionsRoutes(app: FastifyInstance) {
       for (const mem of validMembers) {
         if (mem.userId === user.userId) continue
         if (blockedFromAuthor.has(mem.userId)) continue
+        // Упоминание содержит текст поста, поэтому применяем тот же onboarding gate,
+        // что и canAccessDiscussion, но без N+1: данные уже пришли в membership snapshot.
+        const privileged = mem.user.isGlobalAdmin || disc.server.ownerId === mem.userId ||
+          mem.role === 'admin' || mem.role === 'moderator'
+        if (disc.server.onboardingEnabled && !mem.rulesAccepted && !privileged) continue
         emitToUser(mem.userId, 'mention', {
           discussionId: id,
           serverId: disc.serverId,

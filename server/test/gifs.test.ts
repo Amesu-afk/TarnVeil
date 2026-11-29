@@ -1,8 +1,8 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type { FastifyInstance } from 'fastify'
-import type { GifItem } from '../src/routes/gifs'
+import { MEDIA_MAX_BYTES, type GifItem } from '../src/routes/gifs'
 import { makeApp, closeApp, registerUser, authHeader, type TestUser } from './helpers'
 
 // Мок Klipy: отдаёт страницу в их формате и запоминает пришедшие URL —
@@ -74,6 +74,10 @@ describe('GET /gifs (прокси к Klipy)', () => {
     await closeApp(app)
   })
 
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
   it('требует авторизацию', async () => {
     const res = await app.inject({ method: 'GET', url: '/gifs?q=cat' })
     expect(res.statusCode).toBe(401)
@@ -114,16 +118,103 @@ describe('GET /gifs (прокси к Klipy)', () => {
     expect(klipyRequests.at(-1)).toContain('/gifs/trending')
   })
 
+  it('/gifs/media требует авторизацию до обращения к upstream', async () => {
+    const before = klipyRequests.length
+    const mediaUrl = encodeURIComponent(`${klipyMockOrigin}/media/unauthorized.webp`)
+    const res = await app.inject({ method: 'GET', url: `/gifs/media?url=${mediaUrl}` })
+    expect(res.statusCode).toBe(401)
+    expect(klipyRequests).toHaveLength(before)
+  })
+
   it('проксирует только разрешённые превью Klipy и отдаёт браузерный кэш', async () => {
-    const blocked = await app.inject({ method: 'GET', url: '/gifs/media?url=https%3A%2F%2Fexample.com%2Fimage.webp' })
+    const blocked = await app.inject({
+      method: 'GET',
+      url: '/gifs/media?url=https%3A%2F%2Fexample.com%2Fimage.webp',
+      headers: authHeader(user)
+    })
     expect(blocked.statusCode).toBe(400)
 
     const mediaUrl = encodeURIComponent(`${klipyMockOrigin}/media/cat.webp`)
-    const media = await app.inject({ method: 'GET', url: `/gifs/media?url=${mediaUrl}` })
+    const media = await app.inject({ method: 'GET', url: `/gifs/media?url=${mediaUrl}`, headers: authHeader(user) })
     expect(media.statusCode).toBe(200)
     expect(media.headers['content-type']).toContain('image/webp')
     expect(media.headers['cache-control']).toContain('max-age=86400')
     expect(media.body).toBe('fake-webp')
+  })
+
+  it('читает mock ReadableStream потоком и отдаёт проверенный Content-Length', async () => {
+    const chunks = [Buffer.from('GIF89a'), Buffer.from([0, 1, 2, 3])]
+    const upstream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const chunk of chunks) controller.enqueue(chunk)
+        controller.close()
+      }
+    })
+    const fetchMock = vi.fn(async (_input: string | URL | Request, _init?: RequestInit) =>
+      new Response(upstream, { headers: { 'content-type': 'image/gif' } })
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const mediaUrl = encodeURIComponent(`${klipyMockOrigin}/media/streamed.gif`)
+    const media = await app.inject({ method: 'GET', url: `/gifs/media?url=${mediaUrl}`, headers: authHeader(user) })
+    const expected = Buffer.concat(chunks)
+
+    expect(media.statusCode).toBe(200)
+    expect(media.headers['content-type']).toContain('image/gif')
+    expect(media.headers['content-length']).toBe(String(expected.length))
+    expect(media.rawPayload.equals(expected)).toBe(true)
+    expect(fetchMock).toHaveBeenCalledOnce()
+  })
+
+  it('отклоняет oversized chunked stream, отменяет его и не отправляет частичный ответ', async () => {
+    let cancelled = false
+    const upstream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(MEDIA_MAX_BYTES))
+        controller.enqueue(new Uint8Array([1]))
+        // Намеренно не закрываем: cancel должен дойти до underlying source.
+      },
+      cancel() {
+        cancelled = true
+      }
+    })
+    const fetchMock = vi.fn(async (_input: string | URL | Request, _init?: RequestInit) =>
+      new Response(upstream, { headers: { 'content-type': 'image/gif' } })
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const mediaUrl = encodeURIComponent(`${klipyMockOrigin}/media/oversized.gif`)
+    const media = await app.inject({ method: 'GET', url: `/gifs/media?url=${mediaUrl}`, headers: authHeader(user) })
+
+    expect(media.statusCode).toBe(413)
+    expect(media.json()).toEqual({ error: 'GIF-превью слишком большое' })
+    expect(media.headers['content-type']).toContain('application/json')
+    expect(cancelled).toBe(true)
+    expect(fetchMock.mock.calls[0][1]?.signal?.aborted).toBe(true)
+  })
+
+  it('отклоняет oversized Content-Length без чтения тела', async () => {
+    let cancelled = false
+    let pulls = 0
+    const upstream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulls++
+        controller.enqueue(new Uint8Array([1]))
+      },
+      cancel() {
+        cancelled = true
+      }
+    }, { highWaterMark: 0 })
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(upstream, {
+      headers: { 'content-type': 'image/gif', 'content-length': String(MEDIA_MAX_BYTES + 1) }
+    })))
+
+    const mediaUrl = encodeURIComponent(`${klipyMockOrigin}/media/declared-oversized.gif`)
+    const media = await app.inject({ method: 'GET', url: `/gifs/media?url=${mediaUrl}`, headers: authHeader(user) })
+
+    expect(media.statusCode).toBe(413)
+    expect(cancelled).toBe(true)
+    expect(pulls).toBe(0)
   })
 
   it('kind=stickers идёт в каталог стикеров, прочие значения — в гифки', async () => {

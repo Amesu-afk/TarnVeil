@@ -45,10 +45,21 @@ public class NotificationActionReceiver extends BroadcastReceiver {
         String token = SecureSessionStore.authToken(context);
         if (token == null || token.isEmpty()) throw new IllegalStateException("Native auth session is missing");
         String fromUserId = intent.getStringExtra(TarnVeilMessagingService.EXTRA_FROM_USER_ID);
+        String rawThread = intent.getStringExtra(TarnVeilMessagingService.EXTRA_THREAD);
+        boolean encrypted = intent.getBooleanExtra(TarnVeilMessagingService.EXTRA_ENCRYPTED, false);
+        String thread = TarnVeilMessagingService.normalizeThread(rawThread);
         int notificationId = intent.getIntExtra(TarnVeilMessagingService.EXTRA_NOTIFICATION_ID, 0);
         if (fromUserId == null || fromUserId.isEmpty()) throw new IllegalArgumentException("Sender is missing");
 
+        // Pending intents created by older builds do not identify the stream. An
+        // encrypted action without that marker could belong to a secret chat, so
+        // fail closed instead of replying to or clearing the wrong thread.
+        if (!canAcceptInlineReply(rawThread, encrypted)) {
+            throw new IllegalStateException("Notification thread is missing; open the chat to act safely");
+        }
+
         if (TarnVeilMessagingService.ACTION_REPLY.equals(intent.getAction())) {
+            if ("secret".equals(thread)) throw new IllegalStateException("Inline reply is not available for secret chats");
             Bundle results = RemoteInput.getResultsFromIntent(intent);
             CharSequence input = results == null ? null : results.getCharSequence(TarnVeilMessagingService.REMOTE_INPUT_REPLY);
             String plaintext = input == null ? "" : input.toString().trim();
@@ -57,16 +68,17 @@ public class NotificationActionReceiver extends BroadcastReceiver {
             JSONObject body = new JSONObject()
                 .put("recipientId", fromUserId)
                 .put("content", content)
+                .put("thread", thread)
                 .put("clientId", "native-" + UUID.randomUUID());
             post("/push/reply", body, token);
             try {
-                markRead(fromUserId, token);
+                markRead(fromUserId, thread, token);
             } catch (Exception ignored) {
                 // The reply was already accepted; do not tell the user it failed
                 // merely because the secondary read receipt could not be saved.
             }
         } else if (TarnVeilMessagingService.ACTION_READ.equals(intent.getAction())) {
-            markRead(fromUserId, token);
+            markRead(fromUserId, thread, token);
         } else {
             return;
         }
@@ -83,8 +95,16 @@ public class NotificationActionReceiver extends BroadcastReceiver {
         return E2ECodec.PREFIX + Base64.encodeToString(E2ECodec.encrypt(mine, peer, plaintext), Base64.NO_WRAP);
     }
 
-    private void markRead(String fromUserId, String token) throws Exception {
-        post("/read", new JSONObject().put("kind", "dm").put("refId", fromUserId), token);
+    private void markRead(String fromUserId, String thread, String token) throws Exception {
+        post("/read", new JSONObject().put("kind", readKind(thread)).put("refId", fromUserId), token);
+    }
+
+    static String readKind(String thread) {
+        return "secret".equals(thread) ? "dm_secret" : "dm";
+    }
+
+    static boolean canAcceptInlineReply(String rawThread, boolean encrypted) {
+        return !encrypted || rawThread != null;
     }
 
     private void post(String path, JSONObject body, String token) throws Exception {

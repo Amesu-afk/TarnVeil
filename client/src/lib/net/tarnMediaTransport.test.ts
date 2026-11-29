@@ -577,6 +577,51 @@ describe('TarnMediaTransport: откат «Умного» при сбое в р�
     expect(internal.restartMicrophone).toHaveBeenCalledOnce()
   })
 
+  // In-place fallback (сохранённый source clock/track) не содержит узлов, которые
+  // интегрирует модель. Если тумблер их просит — захват пересобираем, иначе
+  // подавитель щелчков молча не работает до следующего перезапуска микрофона.
+  it.each([
+    { clickSuppression: true, ownVoiceOnly: false, expectRestart: true },
+    { clickSuppression: false, ownVoiceOnly: false, expectRestart: false },
+    { clickSuppression: false, ownVoiceOnly: true, expectRestart: true },
+  ])('при сбое smartnet в захвате с fallbackDelay: click=$clickSuppression gate=$ownVoiceOnly → restart=$expectRestart', async ({ clickSuppression, ownVoiceOnly, expectRestart }) => {
+    const transport = new TarnMediaTransport(session, createOptions({
+      audioProcessing: { ...processing, noiseSuppression: 'smartnet', clickSuppression, ownVoiceOnly },
+    }))
+    const applyConstraints = vi.fn(async () => {})
+    const capture = {
+      ...fakeCapture(),
+      denoiserMode: 'smartnet' as const,
+      noiseSuppressor: true,
+      rawTrack: { applyConstraints } as unknown as MediaStreamTrack,
+      denoiser: { disconnect: vi.fn() } as unknown as AudioWorkletNode,
+      fallbackDelay: { disconnect: vi.fn() } as unknown as DelayNode,
+      fallbackGain: {
+        context: { currentTime: 0 },
+        gain: { setValueAtTime: vi.fn(), linearRampToValueAtTime: vi.fn() },
+        connect: vi.fn(),
+        disconnect: vi.fn(),
+      } as unknown as GainNode,
+    }
+    const internal = transport as unknown as {
+      microphoneCapture: unknown
+      smartnetRuntimeDisabled: boolean
+      restartMicrophone: ReturnType<typeof vi.fn>
+      handleDenoiserRuntimeFailure(value: unknown): void
+    }
+    internal.microphoneCapture = capture
+    internal.restartMicrophone = vi.fn(async () => {})
+
+    internal.handleDenoiserRuntimeFailure(capture)
+    internal.handleDenoiserRuntimeFailure(capture)
+
+    expect(internal.smartnetRuntimeDisabled).toBe(true)
+    // Браузерный NS восстанавливается на месте, без перерыва в звуке.
+    expect(applyConstraints).toHaveBeenCalledOnce()
+    expect(capture.denoiser.disconnect).toHaveBeenCalledOnce()
+    expect(internal.restartMicrophone).toHaveBeenCalledTimes(expectRestart ? 1 : 0)
+  })
+
   it('attributes a late failure to the active capture when another mode is already requested', () => {
     const transport = new TarnMediaTransport(session, createOptions({ audioProcessing: { ...processing, noiseSuppression: 'smartnet' } }))
     const capture = fakeCapture()

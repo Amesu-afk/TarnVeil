@@ -252,6 +252,8 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
   const [recoveryBusy, setRecoveryBusy] = useState(false)
   const [recoveryMsg, setRecoveryMsg] = useState('')
   const [recoveryCopied, setRecoveryCopied] = useState(false)
+  const [recoveryPasswordOpen, setRecoveryPasswordOpen] = useState(false)
+  const [recoveryPassword, setRecoveryPassword] = useState('')
 
   // Отставные пары: сколько лежит на сервере и сколько удалось поднять в этой вкладке.
   // Поднятые ключи живут только в памяти — на диск их не кладём, это ключи от переписки,
@@ -301,6 +303,8 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
   function switchTab(next: SettingsTab) {
     setTab(next)
     setMsg('')
+    setRecoveryPassword('')
+    setRecoveryPasswordOpen(false)
     // Логин прячем обратно: он раскрывается только по явному нажатию, и уход на
     // другую вкладку — конец этого «сеанса показа». Иначе раскрытым он оставался
     // до самого закрытия настроек, хотя показать его просили один раз.
@@ -516,14 +520,12 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
   // проверки микрофона. Сами подписи и набор тумблеров считает lib/audio/micControls —
   // общий с экраном звонка, чтобы настройки там и здесь не расходились.
   const filterStatus = <T,>(live: T, test: T): T | null => (voiceCallActive ? live : micTestOn ? test : null)
-  const noiseHint = noiseSuppressionHint(
-    ap.noiseSuppression,
-    filterStatus(voice.noiseSuppressor, micTestNoiseSuppressor),
-    androidAudioPath,
-  )
+  const denoiserStatus = filterStatus(voice.noiseSuppressor, micTestNoiseSuppressor)
+  const noiseHint = noiseSuppressionHint(ap.noiseSuppression, denoiserStatus, androidAudioPath)
   const toggles = micToggles(ap, {
     androidAudioPath,
     clickStatus: filterStatus(voice.clickSuppressor, micTestClickSuppressor),
+    denoiserStatus,
   })
 
   // Живой тест микрофона: свой поток + анализатор, отражает выбранное устройство,
@@ -608,6 +610,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
         if (!androidAudioPath && effectiveClickSuppression(
           ap.noiseSuppression,
           ap.clickSuppression,
+          !!denoiser,
         )) {
           clickSuppressor = await createClickSuppressorNode(
             ctx,
@@ -708,6 +711,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
         ownVoiceGate = effectiveOwnVoiceGate(
           ap.noiseSuppression,
           ap.ownVoiceOnly,
+          !!denoiser,
         ) && !androidAudioPath ? createOwnVoiceGate(ctx) : null
         // Прослушивание своего голоса — часть проверки: без слышимого результата
         // остаётся одна полоска уровня, по которой о звуке судить нельзя.
@@ -810,13 +814,23 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
       .catch(() => setHasRecoveryCode(false))
   }, [tab, hasRecoveryCode, token])
 
-  async function makeRecoveryCode() {
+  async function makeRecoveryCode(e: FormEvent) {
+    e.preventDefault()
     if (recoveryBusy) return
+    const password = recoveryPassword
+    if (!password) {
+      setRecoveryMsg('Введите текущий пароль')
+      return
+    }
+    // Пароль нужен только этому запросу. Убираем его из React-состояния до
+    // сетевого вызова и не возвращаем в поле после ошибки.
+    setRecoveryPassword('')
+    setRecoveryPasswordOpen(false)
     setRecoveryBusy(true)
     setRecoveryMsg('')
     setRecoveryCopied(false)
     try {
-      const code = await createRecoveryCode()
+      const code = await createRecoveryCode(password)
       setFreshRecoveryCode(code)
       setHasRecoveryCode(true)
       // Выдан новый код — прежняя отметка о сохранении относилась к старому.
@@ -1803,13 +1817,38 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                       </button>
                     </div>
                   ) : (
-                    <button type="button" className="ghost-btn" onClick={makeRecoveryCode} disabled={recoveryBusy}>
-                      {recoveryBusy
-                        ? 'Создаём…'
-                        : hasRecoveryCode
+                    <>
+                      <button
+                        type="button"
+                        className="ghost-btn"
+                        onClick={() => {
+                          setRecoveryPasswordOpen(true)
+                          setRecoveryMsg('')
+                        }}
+                        disabled={recoveryBusy}
+                      >
+                        {hasRecoveryCode
                           ? 'Создать новый код аккаунта (прежний перестанет работать)'
                           : 'Создать код восстановления аккаунта'}
-                    </button>
+                      </button>
+                      {recoveryPasswordOpen && (
+                        <form className="set-pw-form" onSubmit={makeRecoveryCode}>
+                          <input
+                            type="password"
+                            className="set-input"
+                            aria-label="Текущий пароль"
+                            placeholder="Текущий пароль"
+                            value={recoveryPassword}
+                            onChange={(e) => setRecoveryPassword(e.target.value)}
+                            autoComplete="current-password"
+                            autoFocus
+                          />
+                          <button type="submit" className="primary small" disabled={recoveryBusy || !recoveryPassword}>
+                            {recoveryBusy ? 'Создаём…' : 'Подтвердить и создать'}
+                          </button>
+                        </form>
+                      )}
+                    </>
                   )}
                   {recoveryMsg && <div className="add-friend-msg">{recoveryMsg}</div>}
 

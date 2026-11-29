@@ -3,6 +3,7 @@ import { prisma } from '../lib/prisma'
 import { isAdmin } from '../lib/auth'
 import { requireActiveUser } from '../lib/requireActiveUser'
 import { userCardSelect } from '../lib/userSelect'
+import { blockedIdsFor } from '../lib/blocks'
 
 const MIN_QUERY_LEN = 2
 const RESULTS_PER_TYPE = 8
@@ -57,9 +58,14 @@ export async function searchRoutes(app: FastifyInstance) {
     if (accessibleServerIds.length === 0) return reply.send({ results: [] })
 
     const variants = caseVariants(q)
+    const blockedIds = await blockedIdsFor(user.userId)
     const [posts, discussions] = await Promise.all([
       prisma.post.findMany({
-        where: { discussion: { serverId: { in: accessibleServerIds } }, OR: variants.map((v) => ({ content: { contains: v } })) },
+        where: {
+          discussion: { serverId: { in: accessibleServerIds } },
+          authorId: { notIn: blockedIds },
+          OR: variants.map((v) => ({ content: { contains: v } }))
+        },
         orderBy: { createdAt: 'desc' },
         take: RESULTS_PER_TYPE,
         select: {
@@ -71,7 +77,11 @@ export async function searchRoutes(app: FastifyInstance) {
         }
       }),
       prisma.discussion.findMany({
-        where: { serverId: { in: accessibleServerIds }, OR: variants.map((v) => ({ title: { contains: v } })) },
+        where: {
+          serverId: { in: accessibleServerIds },
+          authorId: { notIn: blockedIds },
+          OR: variants.map((v) => ({ title: { contains: v } }))
+        },
         orderBy: { updatedAt: 'desc' },
         take: RESULTS_PER_TYPE,
         select: { id: true, title: true, serverId: true, updatedAt: true, server: { select: { name: true } } }

@@ -24,9 +24,10 @@ describe('создание сообщества со стартовым текс
       payload: { name: '  Новое сообщество  ' }
     })
     expect(created.statusCode).toBe(201)
-    const server = created.json().server as { id: string; name: string; channels: unknown[] }
+    const server = created.json().server as { id: string; name: string; isDiscoverable: boolean; channels: unknown[] }
     serverId = server.id
     expect(server.name).toBe('Новое сообщество')
+    expect(server.isDiscoverable).toBe(false)
     expect(server.channels).toEqual([])
 
     const listed = await app.inject({
@@ -54,5 +55,14 @@ describe('создание сообщества со стартовым текс
     expect(opened.json().discussion.posts[0]).toMatchObject({
       content: 'Первое сообщение', author: { id: owner.id }
     })
+
+    const openedCommunity = await app.inject({
+      method: 'PATCH',
+      url: `/servers/${serverId}`,
+      headers: authHeader(owner),
+      payload: { isDiscoverable: true }
+    })
+    expect(openedCommunity.statusCode).toBe(200)
+    expect((openedCommunity.json() as { server: { isDiscoverable: boolean } }).server.isDiscoverable).toBe(true)
   })
 })

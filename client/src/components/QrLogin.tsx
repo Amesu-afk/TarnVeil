@@ -59,11 +59,15 @@ export default function QrLogin({
         activate(claimed.token, claimed.user.id)
         let transferFailed = false
         if (claimed.envelope && pairRef.current) {
-          const master = await openMasterKeyEnvelope(claimed.envelope, pairRef.current.privateKey)
-          if (master) await adoptMasterKeyB64(master)
-          // Конверт был, но не открылся — молчать нельзя: человек войдёт без ключа
-          // секретных чатов и узнает об этом только по замкам на истории.
-          else transferFailed = true
+          // v2-конверт обязан принадлежать ЭТОМУ сеансу: подменный envelope от
+          // сервера (между approve и claim) не откроется чужому тикету.
+          const master = await openMasterKeyEnvelope(claimed.envelope, pairRef.current.privateKey, current.id)
+          if (master) {
+            // Конверт открылся, но ключ ещё должен совпасть с опубликованным и
+            // сохраниться в защищённом хранилище. Любой отказ — та же потеря
+            // E2EE-истории, о которой нужно предупредить до завершения входа.
+            transferFailed = !(await adoptMasterKeyB64(master))
+          } else transferFailed = true
         }
         const done = () => onDone(claimed.token, claimed.user, claimed.mediaToken ?? null)
         if (transferFailed) {

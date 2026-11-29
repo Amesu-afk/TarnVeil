@@ -286,7 +286,7 @@ func newLifecyclePeer(t *testing.T, ctx context.Context, wsURL, jwtSecret, id, r
 
 	claims := auth.Claims{
 		Room: room, ParticipantID: id, UserID: "user-" + id,
-		SessionVersion: 1, Username: id, DisplayName: id,
+		SessionVersion: 1, SessionID: "session-1", Username: id, DisplayName: id,
 		IssuedAtMS: time.Now().UnixMilli(),
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer: auth.DefaultIssuer, Subject: "user-" + id,

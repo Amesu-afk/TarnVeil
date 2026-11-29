@@ -303,7 +303,7 @@ export default function Login({ onAuth }: Props) {
 
       let freshRecoveryCode: string | null = null
       try {
-        freshRecoveryCode = await createRecoveryCode()
+        freshRecoveryCode = await createRecoveryCode(newPassword)
       } catch {
         /* не вышло — предложим создать в настройках, доступ уже возвращён */
       }

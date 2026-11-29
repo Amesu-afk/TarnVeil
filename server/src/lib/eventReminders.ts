@@ -38,8 +38,44 @@ export async function sendDueEventReminders(now = new Date()): Promise<number> {
     })
     if (claimed.count === 0) continue
 
-    // Организатор получает напоминание, даже если не отмечался в RSVP.
-    const recipients = new Set<string>([event.organizerId, ...event.rsvps.map((r) => r.userId)])
+    // Организатор получает напоминание, даже если не отмечался в RSVP, но только
+    // пока он сам является текущим участником сервера.
+    const candidates = new Set<string>([event.organizerId, ...event.rsvps.map((r) => r.userId)])
+    const recipients = new Set<string>()
+    if (candidates.size > 0) {
+      const candidateIds = [...candidates]
+      const [memberships, serverBans] = await Promise.all([
+        prisma.membership.findMany({
+          where: {
+            serverId: event.serverId,
+            userId: { in: candidateIds },
+            user: {
+              OR: [
+                { bannedAt: null },
+                { bannedUntil: { lte: now } }
+              ]
+            }
+          },
+          select: { userId: true }
+        }),
+        prisma.punishment.findMany({
+          where: {
+            serverId: event.serverId,
+            userId: { in: candidateIds },
+            type: 'ban',
+            revokedAt: null,
+            OR: [{ expiresAt: null }, { expiresAt: { gt: now } }]
+          },
+          select: { userId: true }
+        })
+      ])
+      const currentMemberIds = new Set(memberships.map((m) => m.userId))
+      const serverBannedIds = new Set(serverBans.map((b) => b.userId))
+      for (const userId of candidates) {
+        if (currentMemberIds.has(userId) && !serverBannedIds.has(userId)) recipients.add(userId)
+      }
+    }
+
     const minutes = Math.max(1, Math.round((event.startAt.getTime() - now.getTime()) / 60000))
     for (const userId of recipients) {
       emitToUser(userId, 'event_reminder', {

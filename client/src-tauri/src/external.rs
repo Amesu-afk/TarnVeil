@@ -3,14 +3,25 @@
 // глотает target="_blank" и window.open (проверено живьём), поэтому клики по внешним
 // ссылкам перехватывает client/src/lib/externalLinks.ts и шлёт сюда.
 // Только http/https: страница не должна уметь запускать произвольные программы.
+// Команда принимает окно-источник: из доверенного webview приложения (см. trust.rs),
+// иначе любое окно, получившее capability, дергало бы ShellExecuteW напрямую.
 
 #[tauri::command]
-pub fn open_external(url: String) -> Result<(), String> {
-    let parsed = url::Url::parse(&url).map_err(|_| "Некорректная ссылка".to_string())?;
+pub fn open_external(window: tauri::WebviewWindow, url: String) -> Result<(), String> {
+    if !crate::trust::trusted_window(&window) {
+        return Err("Недоверенный вызов".to_string());
+    }
+    external_url_ok(&url)?;
+    open_in_default_browser(&url)
+}
+
+/// Чистая проверка схемы — вынесена, чтобы юнит-тесты били её без окна.
+pub fn external_url_ok(url: &str) -> Result<(), String> {
+    let parsed = url::Url::parse(url).map_err(|_| "Некорректная ссылка".to_string())?;
     if parsed.scheme() != "https" && parsed.scheme() != "http" {
         return Err("Разрешены только http/https-ссылки".to_string());
     }
-    open_in_default_browser(&url)
+    Ok(())
 }
 
 #[cfg(windows)]
@@ -49,9 +60,10 @@ mod tests {
 
     #[test]
     fn rejects_non_web_schemes() {
-        assert!(open_external("file:///C:/Windows/System32/calc.exe".into()).is_err());
-        assert!(open_external("ms-settings:display".into()).is_err());
-        assert!(open_external("javascript:alert(1)".into()).is_err());
-        assert!(open_external("не ссылка".into()).is_err());
+        assert!(external_url_ok("file:///C:/Windows/System32/calc.exe").is_err());
+        assert!(external_url_ok("ms-settings:display").is_err());
+        assert!(external_url_ok("javascript:alert(1)").is_err());
+        assert!(external_url_ok("не ссылка").is_err());
+        assert!(external_url_ok("https://tarnveil.ru/ok").is_ok());
     }
 }

@@ -118,17 +118,17 @@ export async function initPush(authToken: string): Promise<void> {
 // Снять регистрацию токена (при выходе из аккаунта), чтобы пуши не шли бывшему пользователю.
 export async function stopPush(authToken: string): Promise<void> {
   if (!Capacitor.isNativePlatform()) return
-  try {
-    if (currentToken) {
-      await api.unregisterPush(currentToken, authToken).catch(() => {})
-      currentToken = null
-    }
-    await PushNotifications.removeAllListeners()
-    await clearNativeNotificationSession().catch(() => {})
-  } catch {
-    /* игнор */
-  }
+  const tokenToUnregister = currentToken
+  // Локальные секреты и уже показанные уведомления убираем ДО сети: выход должен
+  // оставаться безопасным даже офлайн или если приложение закроется через секунду.
   started = false
+  currentToken = null
   currentAuthToken = null
   lastRegisteredToken = null
+  await Promise.all([
+    clearNativeNotificationSession().catch(() => {}),
+    PushNotifications.removeAllListeners().catch(() => {}),
+    PushNotifications.removeAllDeliveredNotifications().catch(() => {}),
+    tokenToUnregister ? api.unregisterPush(tokenToUnregister, authToken).catch(() => {}) : Promise.resolve(),
+  ])
 }

@@ -36,7 +36,7 @@ describe('qrTransfer: конверт Master Key для QR-входа', () => {
 
     const parsed = JSON.parse(await sealMasterKeyForDevice('a2V5', device.publicKeyB64)) as Record<string, unknown>
     const broken = [
-      JSON.stringify({ ...parsed, v: 2 }),
+      JSON.stringify({ ...parsed, v: 2 }), // v2 без поля t — невалиден
       JSON.stringify({ salt: parsed.salt, iv: parsed.iv, ct: parsed.ct }),
       JSON.stringify({ ...parsed, ct: 'AAAA' }),
       JSON.stringify({ ...parsed, ephPub: 'AAAA' })
@@ -44,5 +44,35 @@ describe('qrTransfer: конверт Master Key для QR-входа', () => {
     for (const value of broken) {
       expect(await openMasterKeyEnvelope(value, device.privateKey)).toBe(null)
     }
+  })
+})
+
+// Регрессия аудита 2026-11-29 (M2): v2-конверт привязан к id тикета QR-сеанса.
+describe('qrTransfer: привязка конверта v2 к тикету', () => {
+  it('v2 круговой обход с тем же тикетом, и ключ не светится в конверте', async () => {
+    const device = await generateDeviceKeypair()
+    const masterKey = 'c2VjcmV0'
+    const envelope = await sealMasterKeyForDevice(masterKey, device.publicKeyB64, 'ticket_123')
+    const parsed = JSON.parse(envelope) as Record<string, unknown>
+    expect(parsed.v).toBe(2)
+    expect(parsed.t).toBe('ticket_123')
+    expect(envelope).not.toContain(masterKey)
+    expect(await openMasterKeyEnvelope(envelope, device.privateKey, 'ticket_123')).toBe(masterKey)
+  })
+
+  it('конверт чужого сеанса не открывается: ни сверкой id, ни криптографией', async () => {
+    const device = await generateDeviceKeypair()
+    const envelope = await sealMasterKeyForDevice('a2V5', device.publicKeyB64, 'ticket_A')
+    // явная сверка id на десктопе;
+    expect(await openMasterKeyEnvelope(envelope, device.privateKey, 'ticket_B')).toBe(null)
+    // и даже без expectedTicketId — HKDF-info другой, GCM-тег не сходится.
+    expect(await openMasterKeyEnvelope(envelope, device.privateKey)).toBe(null)
+  })
+
+  it('старый телефон (v1) по-прежнему запечатывает и открывает', async () => {
+    const device = await generateDeviceKeypair()
+    const envelope = await sealMasterKeyForDevice('a2V5', device.publicKeyB64)
+    expect(JSON.parse(envelope).v).toBe(1)
+    expect(await openMasterKeyEnvelope(envelope, device.privateKey, 'ticket_A')).toBe('a2V5')
   })
 })

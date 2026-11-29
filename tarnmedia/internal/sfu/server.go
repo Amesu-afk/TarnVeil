@@ -119,11 +119,12 @@ type Server struct {
 	authHTTP *http.Client
 	upgrader websocket.Upgrader
 
-	mu          sync.RWMutex
-	rooms       map[string]*room
-	revocations map[string]revocation
-	metrics     serverMetrics
-	ready       atomic.Bool
+	mu                 sync.RWMutex
+	rooms              map[string]*room
+	revocations        map[string]revocation
+	sessionRevocations map[string]revocation
+	metrics            serverMetrics
+	ready              atomic.Bool
 }
 
 type signalMessage struct {
@@ -531,6 +532,7 @@ type controlCommand struct {
 	Action          string `json:"action"`
 	Room            string `json:"room"`
 	UserID          string `json:"userId,omitempty"`
+	SessionID       string `json:"sessionId,omitempty"`
 	RevokedBeforeMS int64  `json:"revokedBeforeMs"`
 	SessionVersion  *int   `json:"sessionVersion,omitempty"`
 }
@@ -597,12 +599,13 @@ func New(cfg config.Config) (*Server, error) {
 			webrtc.WithInterceptorRegistry(interceptors),
 			webrtc.WithSettingEngine(settings),
 		),
-		bwe:         bweFactory,
-		udpMux:      udpMux,
-		pcConfig:    pcConfig,
-		authHTTP:    &http.Client{Timeout: 2 * time.Second},
-		rooms:       make(map[string]*room),
-		revocations: make(map[string]revocation),
+		bwe:                bweFactory,
+		udpMux:             udpMux,
+		pcConfig:           pcConfig,
+		authHTTP:           &http.Client{Timeout: 2 * time.Second},
+		rooms:              make(map[string]*room),
+		revocations:        make(map[string]revocation),
+		sessionRevocations: make(map[string]revocation),
 	}
 	server.upgrader = websocket.Upgrader{
 		HandshakeTimeout: 8 * time.Second,
@@ -793,6 +796,12 @@ func (s *Server) handleControl(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		affected = s.evictUser(command.Room, command.UserID, revokedAt)
+	case "revokeSession":
+		if !validControlIdentifier(command.UserID, 180) || !validControlIdentifier(command.SessionID, 100) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid session"})
+			return
+		}
+		affected = s.revokeSession(command.UserID, command.SessionID, revokedAt)
 	case "revokeUser":
 		if !validControlIdentifier(command.UserID, 180) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid user"})
@@ -810,6 +819,35 @@ func (s *Server) handleControl(w http.ResponseWriter, r *http.Request) {
 	slog.Info("media control applied", "action", command.Action, "room", command.Room, "user", command.UserID, "affectedPeers", affected)
 	s.metrics.evictedPeers.Add(uint64(affected))
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "affectedPeers": affected})
+}
+
+// revokeSession removes only peers belonging to one device login. It is used by
+// per-device logout and "sign out other devices", while revokeUser remains the
+// account-wide operation for bans and password changes.
+func (s *Server) revokeSession(userID, sessionID string, revokedAt time.Time) int {
+	now := time.Now()
+	item := revocation{revokedAt: revokedAt, expiresAt: now.Add(revocationRetention)}
+	s.mu.Lock()
+	s.sessionRevocations[sessionID] = item
+	rooms := make([]*room, 0, len(s.rooms))
+	for _, current := range s.rooms {
+		rooms = append(rooms, current)
+	}
+	s.mu.Unlock()
+
+	affected := 0
+	for _, current := range rooms {
+		removed, empty := current.removeSession(userID, sessionID)
+		affected += removed
+		if empty {
+			s.mu.Lock()
+			if s.rooms[current.id] == current {
+				delete(s.rooms, current.id)
+			}
+			s.mu.Unlock()
+		}
+	}
+	return affected
 }
 
 // revokeUser applies to every room. Global password changes and account bans
@@ -961,12 +999,14 @@ func (s *Server) tokenRevoked(claims auth.Claims) bool {
 	roomRevocation, roomRevoked := s.revocations[revocationKey(claims.Room, "")]
 	userRevocation, userRevoked := s.revocations[revocationKey(claims.Room, claims.UserID)]
 	globalRevocation, globallyRevoked := s.revocations[revocationKey("", claims.UserID)]
+	sessionRevocation, sessionRevoked := s.sessionRevocations[claims.SessionID]
 	s.mu.RUnlock()
+	sessionInvalid := sessionRevoked && !issuedAt.After(sessionRevocation.revokedAt)
 	globalInvalid := globallyRevoked && ((!globalRevocation.hasActiveSessionVersion && !issuedAt.After(globalRevocation.revokedAt)) ||
 		(globalRevocation.hasActiveSessionVersion && claims.SessionVersion < globalRevocation.minActiveSessionVersion))
 	return (roomRevoked && !issuedAt.After(roomRevocation.revokedAt)) ||
 		(userRevoked && !issuedAt.After(userRevocation.revokedAt)) ||
-		globalInvalid
+		sessionInvalid || globalInvalid
 }
 
 func (s *Server) cleanupRevocations() {
@@ -975,6 +1015,11 @@ func (s *Server) cleanupRevocations() {
 	for key, item := range s.revocations {
 		if now.After(item.expiresAt) {
 			delete(s.revocations, key)
+		}
+	}
+	for key, item := range s.sessionRevocations {
+		if now.After(item.expiresAt) {
+			delete(s.sessionRevocations, key)
 		}
 	}
 	s.mu.Unlock()
@@ -1202,8 +1247,9 @@ var (
 func (s *Server) validateSession(claims auth.Claims) error {
 	payload, err := json.Marshal(struct {
 		UserID         string `json:"userId"`
+		SessionID      string `json:"sessionId"`
 		SessionVersion int    `json:"sessionVersion"`
-	}{UserID: claims.UserID, SessionVersion: claims.SessionVersion})
+	}{UserID: claims.UserID, SessionID: claims.SessionID, SessionVersion: claims.SessionVersion})
 	if err != nil {
 		return errValidationUnavailable
 	}
@@ -1860,6 +1906,24 @@ func (r *room) removePeer(peerID string) bool {
 		r.sync()
 	}
 	return empty
+}
+
+func (r *room) removeSession(userID, sessionID string) (int, bool) {
+	r.mu.Lock()
+	peerIDs := make([]string, 0)
+	for peerID, currentPeer := range r.peers {
+		if currentPeer.claims.UserID == userID && currentPeer.claims.SessionID == sessionID {
+			peerIDs = append(peerIDs, peerID)
+		}
+	}
+	r.mu.Unlock()
+	for _, peerID := range peerIDs {
+		r.removePeer(peerID)
+	}
+	r.mu.Lock()
+	empty := len(r.peers) == 0
+	r.mu.Unlock()
+	return len(peerIDs), empty
 }
 
 func (r *room) removeUser(userID string) (int, bool) {

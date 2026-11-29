@@ -3,6 +3,7 @@ import { prisma } from '../lib/prisma'
 import { canContact } from '../lib/friendship'
 import { sendPushToUser } from '../lib/push'
 import { decryptDM, encryptDM } from '../lib/dmCrypto'
+import { isValidE2EEBlob } from '../lib/e2ee'
 import { sanitizeAttachment, type Attachment } from '../lib/attachment'
 import { REACTION_EMOJIS, summarizeReactions } from '../lib/reactions'
 import { userCardSelect, userWithLastSeenSelect } from '../lib/userSelect'
@@ -41,7 +42,7 @@ type DmMessageWithRelations = Prisma.DirectMessageGetPayload<{ include: typeof d
 function dmMessageOutput(message: DmMessageWithRelations) {
   const deliveredContent = message.deletedAt
     ? ''
-    : message.content.startsWith('e2e:')
+    : isValidE2EEBlob(message.content)
       ? message.content
       : decryptDM(message.content)
   const deliveredReply = message.replyTo
@@ -49,7 +50,7 @@ function dmMessageOutput(message: DmMessageWithRelations) {
         ...message.replyTo,
         content: message.replyTo.deletedAt
           ? ''
-          : message.replyTo.content.startsWith('e2e:')
+          : isValidE2EEBlob(message.replyTo.content)
             ? message.replyTo.content
             : decryptDM(message.replyTo.content)
       }
@@ -90,10 +91,11 @@ export function registerDirectMessageHandlers({ io, user, displayName, on }: Soc
       const replyToId = typeof payload?.replyToId === 'string' ? payload.replyToId.trim() : ''
       if (clientId && !/^[A-Za-z0-9:_-]{8,80}$/.test(clientId)) return fail('Некорректный идентификатор сообщения')
       if (replyToId && !/^[A-Za-z0-9_-]{8,80}$/.test(replyToId)) return fail('Некорректная ссылка на сообщение')
-      // E2E-сообщение: клиент уже зашифровал текст (префикс e2e:) — сервер видит только шифроблоб,
-      // прочитать не может. Такой блоб длиннее открытого текста, поэтому лимит для него выше,
-      // и серверный at-rest к нему НЕ применяем (хранить и слать как есть — клиент расшифрует).
-      const isE2E = content.startsWith('e2e:')
+      // E2E-сообщение: клиент уже зашифровал текст (префикс e2e:v1:) — сервер видит
+      // только шифроблоб, прочитать не может. Всё, что не является корректным E2EE v1,
+      // считается обычным текстом и шифруется at-rest. Такой блоб длиннее открытого
+      // текста, поэтому лимит для него выше, а серверный at-rest к нему НЕ применяется.
+      const isE2E = isValidE2EEBlob(content)
       const maxLen = isE2E ? 8000 : 2000
       // Секретный поток существует только как E2EE: открытый текст туда не пускаем,
       // иначе один старый/чужой клиент тихо превратит «секретный» чат в облачный.
@@ -186,7 +188,7 @@ export function registerDirectMessageHandlers({ io, user, displayName, on }: Soc
     try {
       const messageId = typeof payload?.messageId === 'string' ? payload.messageId : ''
       const content = (payload?.content ?? '').trim()
-      const isE2E = content.startsWith('e2e:')
+      const isE2E = isValidE2EEBlob(content)
       const maxLen = isE2E ? 8000 : 2000
       if (!messageId || !content || content.length > maxLen) return fail('Некорректный текст сообщения')
 

@@ -93,7 +93,7 @@ func TestRevokeUserRevokesTokensAcrossRooms(t *testing.T) {
 	server := testServer(t)
 	issuedAt := time.Now().Add(-time.Second)
 	claims := auth.Claims{
-		Room: "room-2", UserID: "user-1", SessionVersion: 3, IssuedAtMS: issuedAt.UnixMilli(),
+		Room: "room-2", UserID: "user-1", SessionVersion: 3, SessionID: "session-1", IssuedAtMS: issuedAt.UnixMilli(),
 		RegisteredClaims: jwt.RegisteredClaims{IssuedAt: jwt.NewNumericDate(issuedAt)},
 	}
 	body := []byte(fmt.Sprintf(`{"action":"revokeUser","userId":"user-1","revokedBeforeMs":%d,"sessionVersion":4}`, time.Now().UnixMilli()))
@@ -114,11 +114,40 @@ func TestRevokeUserRevokesTokensAcrossRooms(t *testing.T) {
 	}
 }
 
+func TestRevokeSessionOnlyRevokesOneDevice(t *testing.T) {
+	server := testServer(t)
+	issuedAt := time.Now().Add(-time.Second)
+	revokedClaims := auth.Claims{Room: "room-2", UserID: "user-1", SessionID: "session-1", SessionVersion: 3, IssuedAtMS: issuedAt.UnixMilli()}
+	otherDeviceClaims := auth.Claims{Room: "room-2", UserID: "user-1", SessionID: "session-2", SessionVersion: 3, IssuedAtMS: issuedAt.UnixMilli()}
+	body := []byte(fmt.Sprintf(`{"action":"revokeSession","userId":"user-1","sessionId":"session-1","revokedBeforeMs":%d}`, time.Now().UnixMilli()))
+	request := httptest.NewRequest(http.MethodPost, "/v1/control", bytes.NewReader(body))
+	request.Header.Set("Authorization", "Bearer control-secret-that-is-long-enough-for-tests")
+	response := httptest.NewRecorder()
+	server.ControlHandler().ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", response.Code, response.Body.String())
+	}
+	if !server.tokenRevoked(revokedClaims) {
+		t.Fatal("revoked device session must be rejected")
+	}
+	if server.tokenRevoked(otherDeviceClaims) {
+		t.Fatal("another device session must remain valid")
+	}
+}
+
 func TestValidateSessionRequiresCurrentAPISession(t *testing.T) {
 	server := testServer(t)
 	validator := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
 		if request.Method != http.MethodPost || request.Header.Get("Authorization") != "Bearer control-secret-that-is-long-enough-for-tests" {
 			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		var payload struct {
+			UserID    string `json:"userId"`
+			SessionID string `json:"sessionId"`
+		}
+		if err := json.NewDecoder(request.Body).Decode(&payload); err != nil || payload.UserID != "user-1" || payload.SessionID != "session-1" {
+			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -127,7 +156,7 @@ func TestValidateSessionRequiresCurrentAPISession(t *testing.T) {
 	server.cfg.AuthURL = validator.URL
 	server.authHTTP = validator.Client()
 
-	if err := server.validateSession(auth.Claims{UserID: "user-1", SessionVersion: 2}); err != nil {
+	if err := server.validateSession(auth.Claims{UserID: "user-1", SessionID: "session-1", SessionVersion: 2}); err != nil {
 		t.Fatalf("expected current API session to be accepted: %v", err)
 	}
 }
@@ -141,7 +170,7 @@ func TestValidateSessionFailsClosed(t *testing.T) {
 	server.cfg.AuthURL = validator.URL
 	server.authHTTP = validator.Client()
 
-	if err := server.validateSession(auth.Claims{UserID: "user-1", SessionVersion: 2}); err == nil {
+	if err := server.validateSession(auth.Claims{UserID: "user-1", SessionID: "session-1", SessionVersion: 2}); err == nil {
 		t.Fatal("revoked API session must be rejected")
 	}
 }

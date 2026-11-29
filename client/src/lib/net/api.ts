@@ -371,6 +371,7 @@ export const api = {
 
   // --- Активные входы (устройства) ---
   getSessions: (token: string) => request('/auth/sessions', {}, token),
+  logout: (token: string) => request('/auth/logout', { method: 'POST', body: JSON.stringify({}) }, token),
   revokeSession: (id: string, token: string) => request(`/auth/sessions/${id}`, { method: 'DELETE' }, token),
   revokeOtherSessions: (token: string) => request('/auth/sessions/revoke-others', { method: 'POST' }, token),
 
@@ -649,8 +650,8 @@ export const api = {
 
   // --- Ключи E2EE лички ---
   keysMe: (token: string) => request('/keys/me', {}, token),
-  keysInit: (pubKey: string, encPrivKey: string, token: string) =>
-    request('/keys/init', { method: 'POST', body: JSON.stringify({ pubKey, encPrivKey }) }, token),
+  keysInit: (pubKey: string, encPrivKey: string, token: string, currentPassword: string) =>
+    request('/keys/init', { method: 'POST', body: JSON.stringify({ pubKey, encPrivKey, currentPassword }) }, token),
   // Резервные копии приватного ключа (эскроу и/или код восстановления)
   keysBackups: (
     backups: {
@@ -659,11 +660,16 @@ export const api = {
       // Отпечаток собственного кода: по нему сервер пускает забывшего пароль
       // (см. deriveRecoveryVerifier). Ходит только вместе с recoveryEncPrivKey.
       recoveryVerifier?: string
+      // Тот же код восстановления оборачивает и Master Key. Сервер меняет эту
+      // обёртку в одной транзакции с recoveryEncPrivKey, поэтому старый код
+      // перестаёт открывать и приватный ключ, и Master Key.
+      recoveryMasterWrapper?: string
       adminRecoveryEncPrivKey?: string
       adminRecoveryCodeSealed?: string
     },
-    token: string
-  ) => request('/keys/backups', { method: 'POST', body: JSON.stringify(backups) }, token),
+    token: string,
+    currentPassword: string
+  ) => request('/keys/backups', { method: 'POST', body: JSON.stringify({ ...backups, currentPassword }) }, token),
   // Секретные чаты: отдельная пара ключей и бэкап Secret Master Key. Escrow-полей
   // здесь нет намеренно: сервер не должен получать обёртку, которую сможет открыть.
   keysSecret: (token: string) =>
@@ -677,11 +683,12 @@ export const api = {
     pubKey: string,
     encPrivKey: string,
     backup: { salt: string; iv: string; ciphertext: string; verifier: string },
-    token: string
+    token: string,
+    currentPassword: string
   ) =>
     request(
       '/keys/secret',
-      { method: 'POST', body: JSON.stringify({ pubKey, encPrivKey, backup }) },
+      { method: 'POST', body: JSON.stringify({ pubKey, encPrivKey, backup, currentPassword }) },
       token
     ) as Promise<{ ok: boolean; keyVersion: number }>,
   keysSecretBackup: (
@@ -712,15 +719,19 @@ export const api = {
   keysMasterSave: (
     payload: {
       mkEncPrivKey?: string
+      // Snapshot версии из GET /keys/master: сервер применит запись только если
+      // другой клиент не изменил Master Key между чтением и сохранением.
+      expectedMkVersion: number
       wrappers: { kind: string; ciphertext: string; sealedSecret?: string }[]
       // Master Key пересобран заново: прежние обёртки закрывают уже мёртвый ключ,
       // и сервер обязан снести их в той же транзакции.
       reset?: boolean
     },
-    token: string
-  ) => request('/keys/master', { method: 'POST', body: JSON.stringify(payload) }, token),
-  keysRewrap: (encPrivKey: string, token: string) =>
-    request('/keys/rewrap', { method: 'POST', body: JSON.stringify({ encPrivKey }) }, token),
+    token: string,
+    currentPassword: string
+  ) => request('/keys/master', { method: 'POST', body: JSON.stringify({ ...payload, currentPassword }) }, token),
+  keysRewrap: (encPrivKey: string, token: string, currentPassword: string) =>
+    request('/keys/rewrap', { method: 'POST', body: JSON.stringify({ encPrivKey, currentPassword }) }, token),
   keysOf: (userId: string, token: string) => request(`/keys/${userId}`, {}, token),
 
   // --- Блокировки ---

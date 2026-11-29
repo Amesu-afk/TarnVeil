@@ -4,7 +4,7 @@ import { prisma } from '../lib/prisma'
 import { emitToUser } from '../lib/realtime'
 import { requireActiveUser } from '../lib/requireActiveUser'
 import { acceptUploadUrl } from '../lib/attachment'
-import { groupDmMessageInclude, groupDmMessageOutput } from '../lib/groupDmMessage'
+import { groupDmMessageInclude, groupDmMessageOutput, isGroupDmMessageVisible, type GroupDmMessageViewer } from '../lib/groupDmMessage'
 import { userCardSelect } from '../lib/userSelect'
 import { anyBlockBetween, blockedIdsFor } from '../lib/blocks'
 import { invalidateGroupDmMembers } from '../lib/groupDmMembers'
@@ -29,6 +29,7 @@ export async function groupDmRoutes(app: FastifyInstance) {
     // и счётчик непрочитанного: иначе блок оставлял бы след — «1 новое» от того,
     // кого не видно, и открытая группа, в которой ничего не изменилось.
     const blockedIds = await blockedIdsFor(user.userId)
+    const blockedSet = new Set(blockedIds)
     const visibleSender = blockedIds.length > 0 ? { senderId: { notIn: blockedIds } } : {}
 
     const memberships = await prisma.groupDmMember.findMany({
@@ -58,6 +59,8 @@ export async function groupDmRoutes(app: FastifyInstance) {
       FROM "GroupDmMessage" m
       JOIN "GroupDmMember" me ON me."groupId" = m."groupId" AND me."userId" = ${user.userId}
       WHERE m."createdAt" > me."lastReadAt"
+        AND m."createdAt" >= me."joinedAt"
+        AND m."deletedAt" IS NULL
         AND m."senderId" <> ${user.userId}
         ${blockedFilter}
       GROUP BY m."groupId"
@@ -67,6 +70,11 @@ export async function groupDmRoutes(app: FastifyInstance) {
     const groups = memberships.map((membership) => {
       const group = membership.group
       const last = group.messages[0] ?? null
+      const viewer: GroupDmMessageViewer = {
+        userId: user.userId,
+        membership: { groupId: group.id, joinedAt: membership.joinedAt },
+        blockedIds: blockedSet
+      }
       return {
         id: group.id,
         name: group.name,
@@ -76,7 +84,7 @@ export async function groupDmRoutes(app: FastifyInstance) {
         updatedAt: group.updatedAt,
         members: group.members.map((member) => member.user),
         unreadCount: unreadByGroup.get(group.id) ?? 0,
-        lastMessage: last ? groupDmMessageOutput(last, user.userId) : null
+        lastMessage: last && isGroupDmMessageVisible(last, viewer) ? groupDmMessageOutput(last, viewer) : null
       }
     })
     groups.sort((a, b) => +new Date(b.updatedAt) - +new Date(a.updatedAt))
@@ -152,6 +160,11 @@ export async function groupDmRoutes(app: FastifyInstance) {
     // ВИДИМЫХ сообщений, иначе прокрутка вверх упиралась бы в полупустые страницы,
     // а `hasMore` врал бы там, где вся страница целиком от заблокированного.
     const blockedIds = await blockedIdsFor(user.userId)
+    const viewer: GroupDmMessageViewer = {
+      userId: user.userId,
+      membership: { groupId, joinedAt: member.joinedAt },
+      blockedIds: new Set(blockedIds)
+    }
 
     const rows = await prisma.groupDmMessage.findMany({
       where: {
@@ -169,7 +182,9 @@ export async function groupDmRoutes(app: FastifyInstance) {
     const nextCursor = hasMore && page.length ? page[page.length - 1].id : null
     page.reverse()
     return reply.send({
-      messages: page.map((message) => groupDmMessageOutput(message, user.userId)),
+      messages: page
+        .filter((message) => isGroupDmMessageVisible(message, viewer))
+        .map((message) => groupDmMessageOutput(message, viewer)),
       hasMore,
       nextCursor
     })

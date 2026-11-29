@@ -3,6 +3,7 @@ import { prisma } from '../lib/prisma'
 import { requireActiveUser } from '../lib/requireActiveUser'
 import { canContact } from '../lib/friendship'
 import { decryptDM, encryptDM } from '../lib/dmCrypto'
+import { isValidE2EEBlob } from '../lib/e2ee'
 import { parseDmThread } from '../lib/dmThread'
 import { emitToUser } from '../lib/realtime'
 import { sendPushToUser } from '../lib/push'
@@ -31,11 +32,12 @@ export async function pushRoutes(app: FastifyInstance) {
     const { token, platform } = (request.body ?? {}) as { token?: string; platform?: string }
     const t = (token ?? '').trim()
     if (!t) return reply.code(400).send({ error: 'Нет токена' })
+    if (!user.sessionId) return reply.code(401).send({ error: 'Требуется активная сессия устройства' })
     // token уникален: если устройство раньше принадлежало другому юзеру — перепривязываем
     await prisma.pushToken.upsert({
       where: { token: t },
-      create: { token: t, userId: user.userId, platform: (platform ?? 'android').slice(0, 20) },
-      update: { userId: user.userId, platform: (platform ?? 'android').slice(0, 20) }
+      create: { token: t, userId: user.userId, sessionId: user.sessionId, platform: (platform ?? 'android').slice(0, 20) },
+      update: { userId: user.userId, sessionId: user.sessionId, platform: (platform ?? 'android').slice(0, 20) }
     })
     return reply.send({ ok: true })
   })
@@ -65,7 +67,7 @@ export async function pushRoutes(app: FastifyInstance) {
     const content = (rawContent ?? '').trim()
     const clientId = (rawClientId ?? '').trim().slice(0, 100)
     const thread = parseDmThread(rawThread)
-    const isE2E = content.startsWith('e2e:v1:')
+    const isE2E = isValidE2EEBlob(content)
     const maxLength = isE2E ? 8000 : 2000
     if (!recipient || recipient === user.userId || !content || content.length > maxLength || !clientId) {
       return reply.code(400).send({ error: 'Некорректный ответ' })
@@ -91,7 +93,7 @@ export async function pushRoutes(app: FastifyInstance) {
       return reply.code(409).send({ error: 'Идентификатор ответа уже использован' })
     }
     if (existing) {
-      const existingContent = existing.content.startsWith('e2e:') ? existing.content : decryptDM(existing.content)
+      const existingContent = isValidE2EEBlob(existing.content) ? existing.content : decryptDM(existing.content)
       if (existingContent !== content) return reply.code(409).send({ error: 'Идентификатор ответа уже использован' })
     }
 

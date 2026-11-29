@@ -67,15 +67,17 @@ describe('ротация пары ключей E2EE', () => {
         encPrivKey: OLD_PRIV,
         escrowEncPrivKey: backups ? 'ZXNjcm93LWNvcHk=' : null,
         recoveryEncPrivKey: backups ? 'b3duLWNvZGU=' : null,
+        recoveryCodeHash: null,
         adminRecoveryEncPrivKey: backups ? 'aXNzdWVkLWNvZGU=' : null,
         adminRecoveryCodeSealed: null,
+        adminRecoveryCodeHash: null,
         mkEncPrivKey: null,
         mkVersion: 0
       }
     })
     if (history) {
       await prisma.directMessage.create({
-        data: { senderId: ownerAccount.id, recipientId: peer.id, content: 'e2e:v1:AAAA' }
+        data: { senderId: ownerAccount.id, recipientId: peer.id, content: 'e2e:v1:' + Buffer.alloc(28).toString('base64') }
       })
     } else {
       await prisma.directMessage.deleteMany({ where: { senderId: ownerAccount.id } })
@@ -118,6 +120,10 @@ describe('ротация пары ключей E2EE', () => {
 
   it('с согласием меняет пару и складывает прежнюю в архив со всеми обёртками', async () => {
     const owner = await ownerWithKeys()
+    await prisma.user.update({
+      where: { id: owner.id },
+      data: { recoveryCodeHash: 'own-code-hash', adminRecoveryCodeHash: 'admin-code-hash' }
+    })
 
     const res = await app.inject({
       method: 'POST',
@@ -139,7 +145,9 @@ describe('ротация пары ключей E2EE', () => {
     expect(stored.encPrivKey).toBe(NEW_PRIV)
     // Коды закрывают ПРЕЖНИЙ приватный ключ — на новой паре им не место.
     expect(stored.recoveryEncPrivKey).toBeNull()
+    expect(stored.recoveryCodeHash).toBeNull()
     expect(stored.adminRecoveryEncPrivKey).toBeNull()
+    expect(stored.adminRecoveryCodeHash).toBeNull()
 
     const retired = await prisma.retiredKey.findMany({ where: { userId: owner.id } })
     expect(retired).toHaveLength(1)
@@ -452,6 +460,8 @@ describe('ротация пары ключей E2EE', () => {
         url: '/keys/master',
         headers: authHeader(owner),
         payload: {
+          currentPassword: TEST_PASSWORD,
+          expectedMkVersion: 1,
           mkEncPrivKey: 'bm92YWphLW9iZXJ0a2E=',
           wrappers: [{ kind: 'password', ciphertext: 'bm92eWotcGFyb2w=' }],
           reset: true
@@ -464,7 +474,7 @@ describe('ротация пары ключей E2EE', () => {
         include: { keyWrappers: true }
       })
       expect(stored.mkEncPrivKey).toBe('bm92YWphLW9iZXJ0a2E=')
-      expect(stored.mkVersion).toBe(1)
+      expect(stored.mkVersion).toBe(2)
       // Ровно одна обёртка — прежние две закрывали Master Key, которого больше нет.
       expect(stored.keyWrappers.map((w) => w.kind)).toEqual(['password'])
       expect(stored.keyWrappers[0].ciphertext).toBe('bm92eWotcGFyb2w=')
@@ -489,7 +499,7 @@ describe('ротация пары ключей E2EE', () => {
         method: 'POST',
         url: '/keys/master',
         headers: authHeader(owner),
-        payload: { wrappers: [{ kind: 'password', ciphertext: 'bm92eWotcGFyb2w=' }], reset: true }
+        payload: { currentPassword: TEST_PASSWORD, expectedMkVersion: 1, wrappers: [{ kind: 'password', ciphertext: 'bm92eWotcGFyb2w=' }], reset: true }
       })
       // Снести обёртки, не заменив ключ, — это потеря доступа, а не обновление.
       expect(res.statusCode).toBe(400)

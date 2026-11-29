@@ -1,4 +1,5 @@
 import { prisma } from './prisma'
+import { canContact } from './friendship'
 import { emitToUser } from './realtime'
 import { userWithLastSeenSelect } from './userSelect'
 
@@ -16,6 +17,12 @@ import { userWithLastSeenSelect } from './userSelect'
 export async function recordMissedCall(callerId: string, calleeId: string): Promise<void> {
   if (callerId === calleeId) return
   try {
+    // След «пропущенного» — строка ЛИЧКИ, а в групповом звонке участники не
+    // обязаны быть друзьями. Без этой проверки не-друзья получали диалог, который
+    // нельзя ни открыть (отправка туда отклоняется canContact), ни продолжить, —
+    // ложная отметка в списке у обоих (L8, аудит 2026-11-29). Проверка внутри
+    // try: сбой БД здесь не должен ронять сигналинг.
+    if (!(await canContact(callerId, calleeId))) return
     const message = await prisma.directMessage.create({
       data: { senderId: callerId, recipientId: calleeId, content: '', kind: 'missed_call' },
       include: {

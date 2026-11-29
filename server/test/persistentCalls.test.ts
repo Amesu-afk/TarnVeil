@@ -16,7 +16,8 @@ describe('продолжающиеся личные и групповые зво
   const newUser = async (): Promise<TestUser> => {
     const username = `persist_${randomUUID().slice(0, 8)}`
     const row = await prisma.user.create({ data: { username, usernameLower: username, passwordHash: 'unused-test-password', notifyCall: false } })
-    return { id: row.id, username, token: jwt.sign({ userId: row.id, username, sessionVersion: row.sessionVersion }, process.env.JWT_SECRET!, { expiresIn: '1h' }) }
+    const session = await prisma.session.create({ data: { userId: row.id } })
+    return { id: row.id, username, token: jwt.sign({ userId: row.id, username, sessionVersion: row.sessionVersion, sid: session.id }, process.env.JWT_SECRET!, { expiresIn: '1h' }) }
   }
 
   const connect = (user: TestUser, modern = true): Promise<Socket> => new Promise((resolve, reject) => {

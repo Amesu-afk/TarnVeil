@@ -18,6 +18,10 @@ const REF_LIMIT = 20
 // минуту, отрицательный — десять секунд (чтобы только что добавленный участник не
 // ждал минуту). Смена сессии/бан меняют ключ токена, поэтому доступ отзывается сразу.
 const ACL_TTL_MS = 60_000
+// Производные от членства/дружбы гранты (kick/блок/выход из группы стирают
+// membership в ту же секунду) кэшируем короче: после кика старый участник не
+// должен дочитывать файлы сообщества минуту (L6, аудит 2026-11-29).
+const ACL_GRANT_TTL_MS = 10_000
 const ACL_DENY_TTL_MS = 10_000
 const ACL_MAX_ENTRIES = 10_000
 const aclCache = new Map<string, { allow: boolean; expiresAt: number }>()
@@ -36,13 +40,13 @@ async function canViewUploadCached(user: { id: string; isGlobalAdmin: boolean },
   const inflight = aclInflight.get(key)
   if (inflight) return inflight
   const pending = resolveUploadAccess(user, filename)
-    .then(({ allow, cacheable }) => {
+    .then(({ allow, cacheable, ttlMs }) => {
       // Отрицательный ответ тоже кэшируем: он опирается на реальные ссылки в БД.
       // «Виден всем, пока не прикреплён» — не кэшируем вовсе.
       if (cacheable || !allow) {
         remember(aclCache, key, {
           allow,
-          expiresAt: Date.now() + (allow ? ACL_TTL_MS : ACL_DENY_TTL_MS)
+          expiresAt: Date.now() + (allow ? ttlMs : ACL_DENY_TTL_MS)
         }, ACL_MAX_ENTRIES)
       }
       return allow
@@ -66,11 +70,13 @@ export async function canViewUpload(user: { id: string; isGlobalAdmin: boolean }
 // cacheable=false — ответ «пока ни к чему не прикреплён, значит виден всем».
 // Он меняется в ту же секунду, как файл прикрепляют к личке, поэтому кэшировать
 // его нельзя: иначе посторонний ещё минуту видел бы чужое вложение.
+// ttlMs — как долго можно верить «allow»: гранты, производные от членства/дружбы,
+// живут короче (kick/блок отзываются мгновенно, а кэш раньше держал их минуту).
 async function resolveUploadAccess(
   user: { id: string; isGlobalAdmin: boolean },
   filename: string
-): Promise<{ allow: boolean; cacheable: boolean }> {
-  if (isAdmin(user)) return { allow: true, cacheable: true }
+): Promise<{ allow: boolean; cacheable: boolean; ttlMs: number }> {
+  if (isAdmin(user)) return { allow: true, cacheable: true, ttlMs: ACL_TTL_MS }
   const url = `/uploads/${filename}`
   let referenced = false
 
@@ -81,7 +87,9 @@ async function resolveUploadAccess(
   })
   if (dms.length > 0) {
     referenced = true
-    if (dms.some((m) => m.senderId === user.id || m.recipientId === user.id)) return { allow: true, cacheable: true }
+    if (dms.some((m) => m.senderId === user.id || m.recipientId === user.id)) {
+      return { allow: true, cacheable: true, ttlMs: ACL_GRANT_TTL_MS }
+    }
   }
 
   const groupMessages = await prisma.groupDmMessage.findMany({
@@ -95,7 +103,7 @@ async function resolveUploadAccess(
       where: { userId: user.id, groupId: { in: groupMessages.map((m) => m.groupId) } },
       select: { id: true }
     })
-    if (member) return { allow: true, cacheable: true }
+    if (member) return { allow: true, cacheable: true, ttlMs: ACL_GRANT_TTL_MS }
   }
 
   const channelMessages = await prisma.message.findMany({
@@ -109,7 +117,7 @@ async function resolveUploadAccess(
       where: { userId: user.id, serverId: { in: channelMessages.map((m) => m.channel.serverId) } },
       select: { id: true }
     })
-    if (membership) return { allow: true, cacheable: true }
+    if (membership) return { allow: true, cacheable: true, ttlMs: ACL_GRANT_TTL_MS }
   }
 
   const posts = await prisma.post.findMany({
@@ -120,7 +128,9 @@ async function resolveUploadAccess(
   if (posts.length > 0) {
     referenced = true
     for (const serverId of new Set(posts.map((p) => p.discussion.serverId))) {
-      if (await canAccessDiscussion(user.id, serverId, false)) return { allow: true, cacheable: true }
+      if (await canAccessDiscussion(user.id, serverId, false)) {
+        return { allow: true, cacheable: true, ttlMs: ACL_GRANT_TTL_MS }
+      }
     }
   }
 
@@ -128,17 +138,18 @@ async function resolveUploadAccess(
   // Эта ветка открывает доступ безусловно, поэтому порядок проверок сам по себе
   // ничего не защищает: опора на подпись загрузки. Поставить аватаркой чужой файл
   // нельзя (acceptUploadUrl требует HMAC, привязанный к загрузившему), так что
-  // чужое вложение из лички в роли аватарки сюда не доходит.
+  // чужое вложение из лички в роли аватарки сюда не доходит. Грант не зависит
+  // от членства — ему полный TTL.
   const [userAvatar, serverArt, groupAvatar] = await Promise.all([
     prisma.user.findFirst({ where: { avatarUrl: url }, select: { id: true } }),
     prisma.server.findFirst({ where: { OR: [{ avatarUrl: url }, { bannerUrl: url }] }, select: { id: true } }),
     prisma.groupDm.findFirst({ where: { avatarUrl: url }, select: { id: true } })
   ])
-  if (userAvatar || serverArt || groupAvatar) return { allow: true, cacheable: true }
+  if (userAvatar || serverArt || groupAvatar) return { allow: true, cacheable: true, ttlMs: ACL_TTL_MS }
 
   // Ни одной ссылки в БД: свежезагруженный (ещё не прикреплённый) файл или сирота
   // до фоновой уборки. Имена случайные и никому, кроме загрузившего, не известны.
-  return { allow: !referenced, cacheable: false }
+  return { allow: !referenced, cacheable: false, ttlMs: ACL_GRANT_TTL_MS }
 }
 
 // onRequest-хук для статики /uploads/: проверяет медиа-токен (?t=), актуальность
@@ -159,9 +170,17 @@ export async function uploadsGuard(request: FastifyRequest, reply: FastifyReply)
 
   const user = await prisma.user.findUnique({
     where: { id: payload.userId },
-    select: { id: true, isGlobalAdmin: true, sessionVersion: true, bannedAt: true, bannedUntil: true, bannedReason: true }
+    select: {
+      id: true,
+      isGlobalAdmin: true,
+      sessionVersion: true,
+      bannedAt: true,
+      bannedUntil: true,
+      bannedReason: true,
+      sessions: { where: { id: payload.sessionId }, select: { id: true } }
+    }
   })
-  if (!user || user.sessionVersion !== payload.sessionVersion) {
+  if (!user || user.sessionVersion !== payload.sessionVersion || user.sessions.length === 0) {
     reply.code(401).send({ error: 'Не авторизован' })
     return
   }

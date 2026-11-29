@@ -139,4 +139,42 @@ describe('сессии и устройства', () => {
     expect(after).toHaveLength(1)
     expect(after[0].current).toBe(true)
   })
+
+  it('logout удаляет текущую сессию, старый JWT получает 401, повторный logout безопасен', async () => {
+    const keeper = await login()
+    const logoutToken = await login()
+    const current = (await listSessions(logoutToken)).find((session) => session.current)!
+    expect(current).toBeTruthy()
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/auth/logout',
+      headers: { authorization: `Bearer ${logoutToken}` }
+    })
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toMatchObject({ ok: true })
+    expect(await prisma.session.findUnique({ where: { id: current.id } })).toBeNull()
+
+    const oldToken = await app.inject({
+      method: 'GET',
+      url: '/auth/me',
+      headers: { authorization: `Bearer ${logoutToken}` }
+    })
+    expect(oldToken.statusCode).toBe(401)
+
+    const repeated = await app.inject({
+      method: 'POST',
+      url: '/auth/logout',
+      headers: { authorization: `Bearer ${logoutToken}` }
+    })
+    expect(repeated.statusCode).toBe(401)
+
+    // Выход на одном устройстве не завершает остальные сессии.
+    const otherDevice = await app.inject({
+      method: 'GET',
+      url: '/auth/me',
+      headers: { authorization: `Bearer ${keeper}` }
+    })
+    expect(otherDevice.statusCode).toBe(200)
+  })
 })

@@ -3,9 +3,10 @@ import { randomBytes } from 'crypto'
 import { Prisma } from '@prisma/client'
 import { prisma } from '../lib/prisma'
 import { isAdmin } from '../lib/auth'
-import { isUserBanned } from '../lib/perms'
+import { canManageServer, isUserBanned, logAudit } from '../lib/perms'
 import { requireActiveUser } from '../lib/requireActiveUser'
 import { channelCardSelect } from '../lib/serverSelect'
+import { filterVisibleChannels } from '../lib/channelAccess'
 import { joinUserToServer } from '../lib/realtime'
 
 // Сигнал "инвайт исчерпан именно в этот момент" — отличить от прочих ошибок внутри транзакции.
@@ -37,6 +38,60 @@ export async function inviteRoutes(app: FastifyInstance) {
     const expiresAt = expires ? new Date(Date.now() + expires * 1000) : null
     await prisma.invite.create({ data: { code, serverId, createdBy: user.userId, maxUses: uses, expiresAt } })
     return reply.code(201).send({ code })
+  })
+
+  // Список приглашений сообщества (только владелец/админ). Без него модератор
+  // физически не видит, какие коды живы, и «отозвать инвайт» было бы невозможным
+  // обещанием: код, созданный выбанутым участником, жил до удаления сервера.
+  app.get('/servers/:serverId/invites', async (request, reply) => {
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
+    const { serverId } = request.params as { serverId: string }
+    if (!(await canManageServer(user, serverId))) {
+      return reply.code(403).send({ error: 'Недостаточно прав' })
+    }
+    const invites = await prisma.invite.findMany({
+      where: { serverId },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+      select: {
+        code: true,
+        maxUses: true,
+        uses: true,
+        expiresAt: true,
+        createdAt: true,
+        createdBy: true
+      }
+    })
+    // createdBy — обычный String без Prisma-отношения (добавлять его = миграция),
+    // поэтому имена создателей достаем одним точечным запросом по уникальным id.
+    const creatorIds = Array.from(new Set(invites.map((i) => i.createdBy)))
+    const creators = creatorIds.length
+      ? await prisma.user.findMany({
+          where: { id: { in: creatorIds } },
+          select: { id: true, username: true, displayName: true }
+        })
+      : []
+    const byId = new Map(creators.map((c) => [c.id, c]))
+    return reply.send({
+      invites: invites.map((i) => ({ ...i, creator: byId.get(i.createdBy) ?? null }))
+    })
+  })
+
+  // Отозвать приглашение. updateMany с serverId в WHERE: чужой код того же вида
+  // из другого сообщества удалён быть не может в принципе.
+  app.delete('/servers/:serverId/invites/:code', async (request, reply) => {
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
+    const { serverId, code } = request.params as { serverId: string; code: string }
+    if (!(await canManageServer(user, serverId))) {
+      return reply.code(403).send({ error: 'Недостаточно прав' })
+    }
+    const invite = await prisma.invite.findFirst({ where: { code, serverId }, select: { code: true } })
+    if (!invite) return reply.code(404).send({ error: 'Приглашение не найдено' })
+    await prisma.invite.deleteMany({ where: { code, serverId } })
+    await logAudit(serverId, user.userId, user.username, 'invite_revoke', 'invite', invite.code, invite.code)
+    return reply.send({ ok: true })
   })
 
   // Что это за приглашение — БЕЗ вступления. Нужно карточке приглашения в переписке:
@@ -131,13 +186,22 @@ export async function inviteRoutes(app: FastifyInstance) {
             }
           }
           if (!alreadyMember) {
-            const result = await tx.invite.updateMany({
-              where: { code, OR: [{ maxUses: 0 }, { uses: { lt: invite.maxUses } }] },
+            const now = new Date()
+            const consumed = await tx.invite.updateMany({
+              where: {
+                code,
+                // Оба лимита проверяются живыми предикатами внутри транзакции:
+                // и протухание между пре-чеком и коммитом, и параллельная uses-гонка.
+                AND: [
+                  { OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
+                  ...(invite.maxUses > 0 ? [{ uses: { lt: invite.maxUses } }] : [])
+                ]
+              },
               data: { uses: { increment: 1 } }
             })
-            // Лимит исчерпан ДРУГИМ параллельным запросом, пока мы создавали membership —
-            // откатываем ВСЮ транзакцию, включая только что созданный membership.
-            if (result.count === 0) throw new InviteExhaustedError()
+            // Лимит исчерпан (или срок истёк) ДРУГИМ параллельным запросом, пока мы
+            // создавали membership — откатываем ВСЮ транзакцию, включая его.
+            if (consumed.count === 0) throw new InviteExhaustedError()
           }
         })
       } catch (err) {
@@ -152,6 +216,7 @@ export async function inviteRoutes(app: FastifyInstance) {
       where: { id: invite.serverId },
       select: {
         id: true,
+        ownerId: true,
         name: true,
         description: true,
         avatarUrl: true,
@@ -163,6 +228,19 @@ export async function inviteRoutes(app: FastifyInstance) {
         channels: { select: channelCardSelect, orderBy: { createdAt: 'asc' } }
       }
     })
-    return reply.send({ server })
+    if (!server) return reply.code(404).send({ error: 'Сообщество не найдено' })
+    // existingMember мог быть null до транзакции (в том числе при гонке P2002),
+    // поэтому для только что вступившего читаем актуальную роль отдельно.
+    const membershipRole = existingMember?.role ?? (await prisma.membership.findUnique({
+      where: { userId_serverId: { userId: user.userId, serverId: invite.serverId } },
+      select: { role: true },
+    }))?.role ?? null
+    const { ownerId, ...serverPayload } = server
+    return reply.send({
+      server: {
+        ...serverPayload,
+        channels: filterVisibleChannels(server.channels, user, ownerId, membershipRole),
+      },
+    })
   })
 }

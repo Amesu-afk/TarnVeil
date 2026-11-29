@@ -48,7 +48,10 @@ describe('глобальный поиск и открытое сообществ
       payload: { name: 'Открытый Квиз-клуб' }
     })
     openServerId = (open.json() as { server: { id: string } }).server.id
-    await prisma.server.update({ where: { id: openServerId }, data: { description: 'Квизы каждый вечер' } })
+    await prisma.server.update({
+      where: { id: openServerId },
+      data: { description: 'Квизы каждый вечер', isDiscoverable: true }
+    })
 
     const closed = await app.inject({
       method: 'POST',
@@ -57,7 +60,7 @@ describe('глобальный поиск и открытое сообществ
       payload: { name: 'Закрытый салон Квиз' }
     })
     closedServerId = (closed.json() as { server: { id: string } }).server.id
-    await prisma.server.update({ where: { id: closedServerId }, data: { isDiscoverable: false } })
+    expect((await prisma.server.findUniqueOrThrow({ where: { id: closedServerId } })).isDiscoverable).toBe(false)
 
     // Своё сообщество чужака: он там уже участник — в СВОЁМ глобальном поиске его быть не должно
     const mine = await app.inject({

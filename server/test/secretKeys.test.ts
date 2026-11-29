@@ -1,6 +1,6 @@
 ﻿import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { FastifyInstance } from 'fastify'
-import { authHeader, closeApp, makeApp, registerUser, type TestUser } from './helpers'
+import { authHeader, closeApp, makeApp, prisma, registerUser, TEST_PASSWORD, type TestUser } from './helpers'
 
 // Секретные чаты: сервер хранит отдельную пару ключей и бэкап Secret Master Key,
 // но не получает ни сам SMK, ни код восстановления. Escrow-полей у секретных
@@ -9,6 +9,7 @@ describe('ключи секретных чатов', () => {
   let app: FastifyInstance
   let owner: TestUser
   let peer: TestUser
+  let racer: TestUser
 
   const b64 = (value: string) => Buffer.from(value).toString('base64')
   const PUB = b64('secret-public-key')
@@ -18,6 +19,7 @@ describe('ключи секретных чатов', () => {
     app = await makeApp()
     owner = await registerUser(app)
     peer = await registerUser(app)
+    racer = await registerUser(app)
   })
 
   afterAll(async () => {
@@ -29,7 +31,7 @@ describe('ключи секретных чатов', () => {
       method: 'POST',
       url: '/keys/secret',
       headers: authHeader(owner),
-      payload: { pubKey: PUB, encPrivKey: ENC_PRIV, backup }
+      payload: { pubKey: PUB, encPrivKey: ENC_PRIV, backup, currentPassword: TEST_PASSWORD }
     })
   }
 
@@ -39,6 +41,7 @@ describe('ключи секретных чатов', () => {
       url: '/keys/secret',
       headers: authHeader(owner),
       payload: {
+        currentPassword: TEST_PASSWORD,
         pubKey: PUB,
         encPrivKey: ENC_PRIV,
         backup: { salt: b64('s'), iv: b64('i'), ciphertext: b64('c'), verifier: b64('v'), escrow: b64('x') }
@@ -62,6 +65,46 @@ describe('ключи секретных чатов', () => {
     const again = await create()
     expect(again.statusCode).toBe(409)
     expect(again.json()).toMatchObject({ code: 'secret_key_exists' })
+  })
+
+  it('при гонке принимает только одну пару и не даёт проигравшему заменить бэкап', async () => {
+    const candidates = [
+      {
+        pubKey: b64('race-public-a'),
+        encPrivKey: b64('race-private-a'),
+        backup: { salt: b64('salt-a'), iv: b64('123456789012'), ciphertext: b64('backup-a'), verifier: b64('verifier-a') }
+      },
+      {
+        pubKey: b64('race-public-b'),
+        encPrivKey: b64('race-private-b'),
+        backup: { salt: b64('salt-b'), iv: b64('123456789012'), ciphertext: b64('backup-b'), verifier: b64('verifier-b') }
+      }
+    ]
+    const results = await Promise.all(
+      candidates.map((payload) =>
+        app.inject({ method: 'POST', url: '/keys/secret', headers: authHeader(racer), payload: { ...payload, currentPassword: TEST_PASSWORD } })
+      )
+    )
+    expect(results.map((res) => res.statusCode).sort()).toEqual([200, 409])
+    const loser = results.findIndex((res) => res.statusCode === 409)
+    expect(results[loser].json()).toMatchObject({ code: 'secret_key_exists' })
+    const winner = candidates[1 - loser]
+
+    const stored = await prisma.user.findUniqueOrThrow({
+      where: { id: racer.id },
+      select: {
+        secretPubKey: true,
+        secretEncPrivKey: true,
+        secretKeyVersion: true,
+        secretKeyBackup: { select: { salt: true, iv: true, ciphertext: true, verifier: true } }
+      }
+    })
+    expect(stored).toMatchObject({
+      secretPubKey: winner.pubKey,
+      secretEncPrivKey: winner.encPrivKey,
+      secretKeyVersion: 1,
+      secretKeyBackup: winner.backup
+    })
   })
 
   it('отдаёт собеседнику только открытый ключ, без приватного и бэкапа', async () => {

@@ -49,6 +49,21 @@ function isPublicWebHost(): boolean {
   return host === 'tarnveil.ru' || host === 'www.tarnveil.ru'
 }
 
+// QR-login URL carries a bearer secret in its fragment. Never load a third-party
+// script on that route: sanitising only the init URL is not enough because the
+// script can read window.location itself.
+function isQrLoginRoute(): boolean {
+  const route = window.location.hash.replace(/^#/, '')
+  return route === '/qr' || route.startsWith('/qr?') || route.startsWith('/qr/')
+}
+
+function analyticsUrl(): string {
+  const url = new URL(window.location.href)
+  url.hash = ''
+  for (const key of ['id', 's', 'secret', 'token', 'code']) url.searchParams.delete(key)
+  return url.toString()
+}
+
 // Официальный сниппет Метрики: до загрузки tag.js вызовы копятся в очереди ym.a.
 function ensureQueue(): YandexMetrika {
   const target = window as MetrikaWindow
@@ -63,7 +78,7 @@ function ensureQueue(): YandexMetrika {
 }
 
 export function startMetrika(): void {
-  if (started || destroyed || !isPublicWebHost() || new URLSearchParams(window.location.search).get('analytics') === 'off') return
+  if (started || destroyed || !isPublicWebHost() || isQrLoginRoute() || new URLSearchParams(window.location.search).get('analytics') === 'off') return
   started = true
 
   const ym = ensureQueue()
@@ -81,7 +96,7 @@ export function startMetrika(): void {
     clickmap: true,
     ecommerce: 'dataLayer',
     referrer: document.referrer,
-    url: window.location.href,
+    url: analyticsUrl(),
     accurateTrackBounce: true,
     trackLinks: true,
   })

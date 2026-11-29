@@ -16,7 +16,7 @@ describe('TarnMedia media sessions', () => {
     process.env.TARNMEDIA_PUBLIC_URL = 'ws://127.0.0.1:8088/v1/ws'
     process.env.NODE_ENV = 'test'
     const user: ActiveUser = {
-      userId: 'user-1', username: 'alice', isGlobalAdmin: false, sessionVersion: 0, mustChangePassword: false, sessionId: null,
+      userId: 'user-1', username: 'alice', isGlobalAdmin: false, sessionVersion: 0, mustChangePassword: false, sessionId: 'session-1',
       bannedAt: null, bannedUntil: null, bannedReason: null,
     }
     const session = createTarnMediaSession('room-1', user, { displayName: 'Alice', avatarUrl: null })
@@ -29,6 +29,7 @@ describe('TarnMedia media sessions', () => {
     expect(payload.sub).toBe('user-1')
     expect(payload.participantId).toMatch(/^user-1__/)
     expect(payload.sessionVersion).toBe(0)
+    expect(payload.sessionId).toBe('session-1')
     expect((payload.exp ?? 0) - (payload.iat ?? 0)).toBe(300)
   })
 
@@ -40,20 +41,35 @@ describe('TarnMedia media sessions', () => {
     process.env.TARNMEDIA_TURN_SECRET = 'turn-secret-that-is-long-enough-for-tests'
     process.env.NODE_ENV = 'test'
     const user: ActiveUser = {
-      userId: 'user-1', username: 'alice', isGlobalAdmin: false, sessionVersion: 0, mustChangePassword: false, sessionId: null,
+      userId: 'user-1', username: 'alice', isGlobalAdmin: false, sessionVersion: 0, mustChangePassword: false, sessionId: 'session-1',
       bannedAt: null, bannedUntil: null, bannedReason: null,
     }
     const session = createTarnMediaSession('room-1', user, { displayName: 'Alice', avatarUrl: null })
     expect(session.iceServers).toHaveLength(1)
-    expect(session.iceServers[0].username).toMatch(/^\d+:user-1$/)
+    expect(session.iceServers[0].username).toMatch(/^\d+:user-1:0:session-1$/)
+    const expiresAt = Number(session.iceServers[0].username?.split(':')[0])
+    expect(expiresAt * 1000 - Date.now()).toBeLessThanOrEqual(5 * 60 * 1000)
     expect(session.iceServers[0].credential).not.toContain(process.env.TARNMEDIA_TURN_SECRET)
+  })
+
+  it('does not issue an SFU token without a device session', () => {
+    process.env.TARNMEDIA_JWT_SECRET = 'test-secret-that-is-long-enough-for-hs256'
+    process.env.TARNMEDIA_CONTROL_SECRET = 'test-control-secret-that-is-long-enough-for-auth'
+    process.env.TARNMEDIA_PUBLIC_URL = 'ws://127.0.0.1:8088/v1/ws'
+    process.env.NODE_ENV = 'test'
+    const user: ActiveUser = {
+      userId: 'user-1', username: 'alice', isGlobalAdmin: false, sessionVersion: 0, mustChangePassword: false, sessionId: null,
+      bannedAt: null, bannedUntil: null, bannedReason: null,
+    }
+    expect(() => createTarnMediaSession('room-1', user, { displayName: 'Alice', avatarUrl: null }))
+      .toThrow(/сессии устройства/)
   })
 
   it('does not issue an SFU token without the required control-plane secret', () => {
     process.env.TARNMEDIA_JWT_SECRET = 'test-secret-that-is-long-enough-for-hs256'
     process.env.TARNMEDIA_PUBLIC_URL = 'ws://127.0.0.1:8088/v1/ws'
     const user: ActiveUser = {
-      userId: 'user-1', username: 'alice', isGlobalAdmin: false, sessionVersion: 0, mustChangePassword: false, sessionId: null,
+      userId: 'user-1', username: 'alice', isGlobalAdmin: false, sessionVersion: 0, mustChangePassword: false, sessionId: 'session-1',
       bannedAt: null, bannedUntil: null, bannedReason: null,
     }
     expect(() => createTarnMediaSession('room-1', user, { displayName: 'Alice', avatarUrl: null }))
@@ -68,7 +84,7 @@ describe('TarnMedia media sessions', () => {
     process.env.TARNMEDIA_TURN_SECRET = 'turn-secret-that-is-long-enough-for-tests'
     process.env.NODE_ENV = 'test'
     const user: ActiveUser = {
-      userId: 'user-1', username: 'alice', isGlobalAdmin: false, sessionVersion: 0, mustChangePassword: false, sessionId: null,
+      userId: 'user-1', username: 'alice', isGlobalAdmin: false, sessionVersion: 0, mustChangePassword: false, sessionId: 'session-1',
       bannedAt: null, bannedUntil: null, bannedReason: null,
     }
     const session = createTarnMediaSession('room-1', user, { displayName: 'Alice', avatarUrl: null })
@@ -77,7 +93,7 @@ describe('TarnMedia media sessions', () => {
       'turn:tarnveil.ru:3478?transport=udp',
       'turns:tarnveil.ru:5349?transport=tcp',
     ])
-    expect(session.iceServers[0].username).toMatch(/^\d+:user-1$/)
+    expect(session.iceServers[0].username).toMatch(/^\d+:user-1:0:session-1$/)
     // STUN только спрашивает публичный адрес: логинить его нечем.
     expect(session.iceServers[1].urls).toEqual(['stun:tarnveil.ru:3478'])
     expect(session.iceServers[1].username).toBeUndefined()
@@ -92,7 +108,7 @@ describe('TarnMedia media sessions', () => {
     delete process.env.TARNMEDIA_TURN_SECRET
     process.env.NODE_ENV = 'test'
     const user: ActiveUser = {
-      userId: 'user-1', username: 'alice', isGlobalAdmin: false, sessionVersion: 0, mustChangePassword: false, sessionId: null,
+      userId: 'user-1', username: 'alice', isGlobalAdmin: false, sessionVersion: 0, mustChangePassword: false, sessionId: 'session-1',
       bannedAt: null, bannedUntil: null, bannedReason: null,
     }
     const session = createTarnMediaSession('room-1', user, { displayName: 'Alice', avatarUrl: null })

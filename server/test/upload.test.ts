@@ -1,5 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { readdir } from 'node:fs/promises'
 import type { FastifyInstance } from 'fastify'
+import {
+  UPLOAD_DIR,
+  UPLOAD_QUOTA_BYTES,
+  UPLOAD_QUOTA_WINDOW_MS,
+  uploadQuota
+} from '../src/routes/upload'
 import { authHeader, closeApp, makeApp, registerUser, type TestUser } from './helpers'
 
 // Собираем multipart/form-data вручную (форматом это простой текстовый конверт вокруг байтов) —
@@ -55,5 +62,32 @@ describe('загрузка вложений', () => {
       payload: body
     })
     expect(res.statusCode).toBe(413)
+  })
+
+  it('при исчерпанной byte quota возвращает 429 и удаляет частичный файл', async () => {
+    const quotaUser = await registerUser(app)
+    const held = uploadQuota.reserve(quotaUser.id, UPLOAD_QUOTA_BYTES)
+    expect(held.ok).toBe(true)
+    if (!held.ok) return
+
+    try {
+      const before = (await readdir(UPLOAD_DIR)).sort()
+      const { body, contentType } = buildMultipartFile('over-quota.bin', Buffer.alloc(4096, 3))
+      const res = await app.inject({
+        method: 'POST',
+        url: '/upload',
+        headers: { ...authHeader(quotaUser), 'content-type': contentType },
+        payload: body
+      })
+
+      expect(res.statusCode).toBe(429)
+      expect(res.json()).toMatchObject({ code: 'upload_quota_exceeded' })
+      expect(res.headers['retry-after']).toBe(String(Math.ceil(UPLOAD_QUOTA_WINDOW_MS / 1000)))
+      expect((await readdir(UPLOAD_DIR)).sort()).toEqual(before)
+    } finally {
+      held.release()
+    }
+
+    expect(uploadQuota.usage(quotaUser.id).usedBytes).toBe(0)
   })
 })

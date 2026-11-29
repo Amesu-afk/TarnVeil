@@ -26,4 +26,42 @@ public class E2ECodecTest {
         );
         assertEquals("Привет из WebCrypto", new String(plaintext, StandardCharsets.UTF_8));
     }
+
+    // Тот же срез стека, но формат v2 (iv|fp|ct+tag, AAD «tarnveil-dm:aad:v2|main|»+fp).
+    // Вектор выпущен WebCrypto (node) — тест подтверждает, что Android-реализация
+    // спеки (включая собственный base64 фингерпринта) байт-в-байт совпадает с браузером.
+    @Test
+    public void decryptsWebCryptoEcdhAesGcmV2Vector() throws Exception {
+        byte[] privateKey = Base64.getDecoder().decode(
+            "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQglOUUktBwjCsYWYbHKE49MPcBRNwARR1ckvpxWd/ZUCqhRANCAAQTsaQgy0VGAzJnZm2JGjQKMROoBBKBmUzje/iPE5Nv/Zr9AfCcwhU7UewRFfPDiZi3E6ee9IJ69WzASCDs3vnG"
+        );
+        byte[] peerPublic = Base64.getDecoder().decode(
+            "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEfWn8h7I2PKrU0VZQ1gJgeZ8k6g7M3/EqiMloJB47OqcZ21Z0JUOmKhIcTSgXl4KhJ2kKK+qCPLMRSse8pPzpkw=="
+        );
+        byte[] envelope = Base64.getDecoder().decode(
+            "AAECAwQFBgcICQoLoLD/nEz0PbexcZeABjpe+KccGk3mC58/bsGjc+BoHK/ovn+rBoVlpsYlT2RMxk7IixI="
+        );
+
+        byte[] plaintext = E2ECodec.decryptV2(
+            E2ECodec.privateKey(privateKey),
+            E2ECodec.publicKey(peerPublic),
+            envelope
+        );
+        assertEquals("Привет v2 из WebCrypto", new String(plaintext, StandardCharsets.UTF_8));
+    }
+
+    @Test(expected = Exception.class)
+    public void rejectsV2BlobWithAlienKeyFingerprint() throws Exception {
+        byte[] privateKey = Base64.getDecoder().decode(
+            "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQglOUUktBwjCsYWYbHKE49MPcBRNwARR1ckvpxWd/ZUCqhRANCAAQTsaQgy0VGAzJnZm2JGjQKMROoBBKBmUzje/iPE5Nv/Zr9AfCcwhU7UewRFfPDiZi3E6ee9IJ69WzASCDs3vnG"
+        );
+        byte[] peerPublic = Base64.getDecoder().decode(
+            "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEfWn8h7I2PKrU0VZQ1gJgeZ8k6g7M3/EqiMloJB47OqcZ21Z0JUOmKhIcTSgXl4KhJ2kKK+qCPLMRSse8pPzpkw=="
+        );
+        byte[] envelope = Base64.getDecoder().decode(
+            "AAECAwQFBgcICQoLoLD/nEz0PbexcZeABjpe+KccGk3mC58/bsGjc+BoHK/ovn+rBoVlpsYlT2RMxk7IixI="
+        );
+        envelope[12] ^= 0x55; // подменный фингерпринт — блоб не «его пары»
+        E2ECodec.decryptV2(E2ECodec.privateKey(privateKey), E2ECodec.publicKey(peerPublic), envelope);
+    }
 }

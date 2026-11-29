@@ -9,8 +9,12 @@ import { requireActiveUser } from '../lib/requireActiveUser'
 import { acceptUploadUrl } from '../lib/attachment'
 import { userWithLastSeenSelect } from '../lib/userSelect'
 import { channelCardSelect } from '../lib/serverSelect'
+import { filterVisibleChannels } from '../lib/channelAccess'
 
 const ALLOWED_BANNER_FITS = new Set(['contain', 'cover', 'stretch'])
+
+// Сообщество исчезло внутри транзакции join (владелец удалил его в тот же момент).
+class JoinServerMissingError extends Error {}
 
 // Сколько участников отдаём вместе со списком сообществ. Полный состав — отдельным
 // запросом GET /servers/:id/members: иначе один большой сервер раздувал ответ
@@ -291,29 +295,44 @@ export async function communityRoutes(app: FastifyInstance) {
     if (!user) return
 
     const { serverId } = request.params as { serverId: string }
-    const server = await prisma.server.findUnique({
-      where: { id: serverId },
-      select: { id: true, isDiscoverable: true }
-    })
-    if (!server) return reply.code(404).send({ error: 'Сообщество не найдено' })
-    if (!server.isDiscoverable)
-      return reply.code(403).send({ error: 'Это закрытое сообщество — вход по коду приглашения' })
-
     const banCheck = await isUserBanned(user.userId, serverId)
     if (banCheck.banned) return reply.code(403).send({ error: 'Вы забанены в этом сообществе' })
 
-    const existingMember = await prisma.membership.findUnique({
-      where: { userId_serverId: { userId: user.userId, serverId } }
-    })
-    if (!existingMember) {
+    // Открытость читаем и вставляем ОДНОЙ транзакцией под блокировкой строки
+    // (FOR UPDATE): между читкой isDiscoverable и записью membership админ мог
+    // успеть закрыть сообщество — раньше join всё равно проходил. Блокировка
+    // сериализует нас с PATCH настроек: коммит открывателя виден следом идущему,
+    // коммит закрывателя ждёт уже состоявшуюся вставку.
+    let existed = false
+    const joined = await prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<{ id: string; isDiscoverable: boolean }[]>`
+        SELECT id, "isDiscoverable" FROM "Server" WHERE id = ${serverId} FOR UPDATE
+      `
+      const row = rows[0]
+      if (!row) throw new JoinServerMissingError()
+      if (!row.isDiscoverable) return false
       try {
-        await prisma.membership.create({ data: { userId: user.userId, serverId } })
+        await tx.membership.create({ data: { userId: user.userId, serverId } })
       } catch (err) {
         // P2002 (@@unique([userId, serverId])) — параллельный повторный клик ОДНОГО И ТОГО ЖЕ
         // пользователя. Он и так уже вступает — идемпотентный успех (как в инвайте).
         if (!(err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002')) throw err
+        existed = true
       }
-    }
+      return true
+    }).catch((err: unknown) => {
+      if (err instanceof JoinServerMissingError) return 'missing' as const
+      throw err
+    })
+    if (joined === 'missing') return reply.code(404).send({ error: 'Сообщество не найдено' })
+    if (!joined) return reply.code(403).send({ error: 'Это закрытое сообщество — вход по коду приглашения' })
+
+    const existingMember = existed
+      ? await prisma.membership.findUnique({
+          where: { userId_serverId: { userId: user.userId, serverId } },
+          select: { role: true }
+        })
+      : null
     // И уже участнику тоже: повтор безвреден, а сокет, пропустивший вход, так догонит комнату.
     joinUserToServer(user.userId, serverId)
 
@@ -321,6 +340,7 @@ export async function communityRoutes(app: FastifyInstance) {
       where: { id: serverId },
       select: {
         id: true,
+        ownerId: true,
         name: true,
         description: true,
         avatarUrl: true,
@@ -333,7 +353,18 @@ export async function communityRoutes(app: FastifyInstance) {
         channels: { select: channelCardSelect, orderBy: { createdAt: 'asc' } }
       }
     })
-    return reply.send({ server: full })
+    if (!full) return reply.code(404).send({ error: 'Сообщество не найдено' })
+    const membershipRole = existingMember?.role ?? (await prisma.membership.findUnique({
+      where: { userId_serverId: { userId: user.userId, serverId } },
+      select: { role: true },
+    }))?.role ?? null
+    const { ownerId, ...serverPayload } = full
+    return reply.send({
+      server: {
+        ...serverPayload,
+        channels: filterVisibleChannels(full.channels, user, ownerId, membershipRole),
+      },
+    })
   })
 
   // Передача прав владельца

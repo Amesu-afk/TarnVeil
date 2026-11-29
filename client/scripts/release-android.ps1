@@ -9,12 +9,18 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'android-signing-policy.ps1')
 
 $root = Split-Path -Parent $PSScriptRoot
 $flavorTask = $Flavor.Substring(0, 1).ToUpper() + $Flavor.Substring(1)
 $apk = Join-Path $root "android\app\build\outputs\apk\$Flavor\release\app-$Flavor-release.apk"
 $gradle = Join-Path $root 'android\gradlew.bat'
 $androidStudioJbr = Join-Path $env:ProgramFiles 'Android\Android Studio\jbr'
+
+if ([string]::IsNullOrWhiteSpace($env:ANDROID_RELEASE_CERT_SHA256)) {
+  throw 'ANDROID_RELEASE_CERT_SHA256 is required: set the owner-approved release signing certificate SHA-256 before building'
+}
+$expectedCertSha256 = Normalize-AndroidCertificateSha256 -Fingerprint $env:ANDROID_RELEASE_CERT_SHA256
 
 if (-not (Test-Path -LiteralPath $gradle -PathType Leaf)) {
   throw "Android Gradle wrapper was not found: $gradle"
@@ -68,9 +74,16 @@ if (-not (Test-Path -LiteralPath $apksigner -PathType Leaf)) { throw "apksigner 
 # No --min-sdk-version override: apksigner reads the real floor from the APK.
 # Pinning it below the project's minSdk (24) demands a v1/JAR signature that the
 # Android plugin deliberately omits from API 24 on, so a correctly signed release
-# would fail verification here.
-& $apksigner verify --verbose $apk
-if ($LASTEXITCODE -ne 0) { throw 'APK signature verification failed' }
+# would fail verification here. --print-certs is required for the identity gate:
+# a valid signature from the wrong release key must never be published.
+$signerOutput = & $apksigner verify --verbose --print-certs $apk
+$verifyExitCode = $LASTEXITCODE
+if ($verifyExitCode -ne 0) {
+  $signerOutput | ForEach-Object { Write-Host $_ }
+  throw 'APK signature verification failed'
+}
+Assert-ApksignerCertificateFingerprint -ApksignerOutput ($signerOutput -join "`r`n") -ExpectedFingerprint $expectedCertSha256
+Write-Host "Android release certificate SHA-256 matched: $expectedCertSha256"
 
 if ($Flavor -eq 'direct') {
   # android-release.json — манифест САМООБНОВЛЕНИЯ: он описывает APK с сайта.

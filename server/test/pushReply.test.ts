@@ -2,6 +2,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import { authHeader, closeApp, makeApp, prisma, registerUser, type TestUser } from './helpers'
 
+const E2EE_CONTENT = 'e2e:v1:' + Buffer.alloc(64).toString('base64')
+
 describe('Android notification inline reply', () => {
   let app: FastifyInstance
   let sender: TestUser
@@ -23,7 +25,7 @@ describe('Android notification inline reply', () => {
   })
 
   it('stores client-encrypted E2EE content without decrypting it', async () => {
-    const content = 'e2e:v1:AAECAwQFBgcICQoLciphertext'
+    const content = E2EE_CONTENT
     const res = await app.inject({
       method: 'POST',
       url: '/push/reply',
@@ -38,10 +40,45 @@ describe('Android notification inline reply', () => {
     expect(row.recipientId).toBe(recipient.id)
   })
 
+  it('treats an invalid E2EE prefix as plaintext instead of storing an opaque blob', async () => {
+    const content = 'e2e:v1:AAA'
+    const res = await app.inject({
+      method: 'POST',
+      url: '/push/reply',
+      headers: authHeader(sender),
+      payload: { recipientId: recipient.id, content, clientId: 'native-reply-invalid-prefix' }
+    })
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toMatchObject({ message: { content } })
+    const row = await prisma.directMessage.findFirstOrThrow({
+      where: { senderId: sender.id, clientId: 'native-reply-invalid-prefix' }
+    })
+    expect(row.content).not.toBe(content)
+    expect(row.content.startsWith('enc:v1:')).toBe(true)
+  })
+
+  it('rejects an invalid E2EE prefix in a secret thread', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/push/reply',
+      headers: authHeader(sender),
+      payload: {
+        recipientId: recipient.id,
+        content: 'e2e:v1:AAA',
+        thread: 'secret',
+        clientId: 'native-reply-invalid-secret'
+      }
+    })
+    expect(res.statusCode).toBe(400)
+    expect(
+      await prisma.directMessage.count({ where: { senderId: sender.id, clientId: 'native-reply-invalid-secret' } })
+    ).toBe(0)
+  })
+
   it('is idempotent for a repeated Android action', async () => {
     const payload = {
       recipientId: recipient.id,
-      content: 'e2e:v1:AAECAwQFBgcICQoLsame-reply',
+      content: E2EE_CONTENT,
       clientId: 'native-reply-idempotent'
     }
     const first = await app.inject({ method: 'POST', url: '/push/reply', headers: authHeader(sender), payload })

@@ -1,6 +1,8 @@
 import type { FastifyInstance } from 'fastify'
+import { Prisma } from '@prisma/client'
 import { prisma } from '../lib/prisma'
 import { isAdmin } from '../lib/auth'
+import { resolveChannelAccess, type ChannelAccessUser } from '../lib/channelAccess'
 import { canManageServer } from '../lib/perms'
 import { requireActiveUser } from '../lib/requireActiveUser'
 import { userCardSelect } from '../lib/userSelect'
@@ -25,6 +27,34 @@ export async function eventsRoutes(app: FastifyInstance) {
     if (admin) return true
     const m = await prisma.membership.findUnique({ where: { userId_serverId: { userId, serverId } } })
     return !!m
+  }
+
+  // channelId события отдаём, только если зритель видит сам канал (L5, аудит
+  // 2026-11-29): id приватного канала не должен утекать обычному участнику —
+  // доступ к каналу и так решает authorizeChannelAccess при переходе, но идентификатор
+  // приватной структуры сообщать не нужно. Один SQL на весь список + тот же
+  // предикат, что в voice/media (resolveChannelAccess).
+  async function visibleChannelIds(
+    rows: { channelId: string | null }[],
+    user: ChannelAccessUser
+  ): Promise<Set<string>> {
+    const ids = Array.from(new Set(rows.map((r) => r.channelId).filter((v): v is string => !!v)))
+    if (ids.length === 0) return new Set()
+    const channelRows = await prisma.$queryRaw<
+      { id: string; serverId: string; type: string; isPrivate: boolean; ownerId: string; membershipRole: string | null }[]
+    >`
+      SELECT c.id, c."serverId", c.type, c."isPrivate", s."ownerId", m.role AS "membershipRole"
+        FROM "Channel" c
+        INNER JOIN "Server" s ON s.id = c."serverId"
+        LEFT JOIN "Membership" m ON m."serverId" = c."serverId" AND m."userId" = ${user.userId}
+       WHERE c.id IN (${Prisma.join(ids)})
+    `
+    const visible = new Set<string>()
+    for (const row of channelRows) {
+      const access = resolveChannelAccess(user, row, row.membershipRole)
+      if (access.ok && (access.canAccessPrivate || !access.isPrivate)) visible.add(row.id)
+    }
+    return visible
   }
 
   // Ближайшие события по всем моим сообществам (для «Сегодня» на Главной)
@@ -53,6 +83,7 @@ export async function eventsRoutes(app: FastifyInstance) {
         rsvps: { select: { userId: true, status: true } }
       }
     })
+    const visibleChannels = await visibleChannelIds(rows, user)
     const events = rows
       .map((e) => {
         const s = summarize(e.rsvps, user.userId, e.startAt, e.durationMin, now)
@@ -60,7 +91,7 @@ export async function eventsRoutes(app: FastifyInstance) {
           id: e.id,
           serverId: e.serverId,
           serverName: e.server.name,
-          channelId: e.channelId,
+          channelId: e.channelId && visibleChannels.has(e.channelId) ? e.channelId : null,
           title: e.title,
           startAt: e.startAt,
           durationMin: e.durationMin,
@@ -99,12 +130,13 @@ export async function eventsRoutes(app: FastifyInstance) {
         rsvps: { select: { userId: true, status: true } }
       }
     })
+    const visibleChannels = await visibleChannelIds(rows, user)
     const events = rows
       .map((e) => {
         const s = summarize(e.rsvps, user.userId, e.startAt, e.durationMin, now)
         return {
           id: e.id,
-          channelId: e.channelId,
+          channelId: e.channelId && visibleChannels.has(e.channelId) ? e.channelId : null,
           title: e.title,
           description: e.description,
           startAt: e.startAt,
@@ -141,6 +173,19 @@ export async function eventsRoutes(app: FastifyInstance) {
     if (!startAt || isNaN(startAt.getTime())) return reply.code(400).send({ error: 'Неверная дата' })
     const durationMin = Math.min(720, Math.max(5, Number(body.durationMin) || 30))
 
+    // Привязанный канал обязан принадлежать ЭТОМУ сообществу (L5): раньше любой
+    // id проходил, и событие могло утащить id чужой структуры — и даже вовсе
+    // несуществующий, оставляя событие без канала-якоря.
+    let channelId: string | null = null
+    if (body.channelId) {
+      const channel = await prisma.channel.findFirst({
+        where: { id: body.channelId, serverId },
+        select: { id: true }
+      })
+      if (!channel) return reply.code(400).send({ error: 'Канал не найден в этом сообществе' })
+      channelId = channel.id
+    }
+
     const e = await prisma.event.create({
       data: {
         serverId,
@@ -148,7 +193,7 @@ export async function eventsRoutes(app: FastifyInstance) {
         description: (body.description || '').trim().slice(0, 500),
         startAt,
         durationMin,
-        channelId: body.channelId || null,
+        channelId,
         organizerId: user.userId,
         rsvps: { create: [{ userId: user.userId, status: 'going' }] }
       },

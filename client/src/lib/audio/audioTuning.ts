@@ -47,22 +47,33 @@ export function clickSuppressionProfile(mode: NoiseSuppressionMode): ClickSuppre
 // SmartNet clicks-v1 now adds its own speech-protected pause attenuation. That
 // integrated stage is separate from the legacy transient ClickSuppressorV2.
 // Остальные режимы слушаются тумблера.
+//
+// denoiserActive — «модель реально поднялась», а не «режим выбран». Пока модель
+// работает, щелчки давит она; упавшая модель оставила бы их вообще без подавителя,
+// а тумблер в «Умном» скрыт. Поэтому во fallback подавитель слушает тумблер, как в
+// остальных режимах: тракт становится ровно равен «Обычному» — там граф и так
+// поднимается ради подавителя.
 export function effectiveClickSuppression(
   mode: NoiseSuppressionMode,
   requested: boolean,
+  denoiserActive = true,
 ): boolean {
-  if (mode === 'smartnet') return false
+  if (mode === 'smartnet') return denoiserActive ? false : requested
   return requested
 }
 
 // «Умное» само отделяет близкую речь от дальней. Прежняя эвристика по уровню и яркости
 // поверх неё резала бы речь дважды. Остальные режимы сохраняют явный тумблер, включая
 // «Сильное»/DeepFilterNet.
+// Как и подавитель щелчков: разделение речи — работа модели, поэтому без
+// поднявшейся модели гейт возвращается на тумблер, а не молча исчезает во fallback.
 export function effectiveOwnVoiceGate(
   mode: NoiseSuppressionMode,
   requested: boolean,
+  denoiserActive = true,
 ): boolean {
-  return !hasIntegratedNoiseFeatures(mode) && requested
+  if (hasIntegratedNoiseFeatures(mode)) return denoiserActive ? false : requested
+  return requested
 }
 
 export interface AudioProcessingOptions {

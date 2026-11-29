@@ -13,6 +13,7 @@ import {
 } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { keepComposerFocusOnPointerDown, keepFocusOnMouseDown, refocusComposer } from '../lib/composerFocus'
+import { dmForwardOptions } from '../lib/dmForward'
 import PageShell from '../components/ui/PageShell'
 import Avatar from '../components/ui/Avatar'
 import ExpandableAvatar from '../components/ui/ExpandableAvatar'
@@ -367,7 +368,6 @@ export default function DmPage() {
     if (!userId || coveredByCall) return
     const conversationKey = thread === 'secret' ? `secret:${userId}` : userId
     setActiveDm(conversationKey)
-    markDmRead(userId, thread)
     return () => setActiveDm(null)
   }, [userId, thread, coveredByCall, setActiveDm, markDmRead])
 
@@ -425,6 +425,8 @@ export default function DmPage() {
           setHasMore(!!d.hasMore)
           setNextCursor(d.nextCursor || null)
           setWindowStart(Math.max(0, msgs.length - HISTORY_WINDOW))
+          const hasEncrypted = msgs.some((message) => message.encrypted)
+          if (!hasEncrypted || threadE2eStatus === 'active') markDmRead(userId, thread)
         }
       })
       .catch((error) => {
@@ -446,7 +448,7 @@ export default function DmPage() {
       deletingIds.clear()
       snapshots.clear()
     }
-  }, [userId, thread, token, meId, secretRefreshKey])
+  }, [userId, thread, token, meId, secretRefreshKey, threadE2eStatus, markDmRead])
 
   // Общие сообщества + закреплённые сообщения (для инфо-панели)
   useEffect(() => {
@@ -1331,7 +1333,10 @@ export default function DmPage() {
     exitSelect()
     for (const m of msgs) {
       try {
-        await sendDm(target, m.content)
+        // Пересылка не меняет режим приватности: secret остаётся secret, а старое
+        // E2EE-сообщение main не превращается в облачный текст.
+        const forward = dmForwardOptions(m, thread)
+        await sendDm(target, m.content, undefined, undefined, undefined, undefined, forward.thread, forward.forceEncrypted)
       } catch {
         /* пропускаем неотправленное; остальные уходят */
       }

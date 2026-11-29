@@ -121,6 +121,15 @@ ssh -i "$SSH_KEY" "$HOST" "TARNVEIL_RELEASE_VERSION='$RELEASE_VERSION' TARNVEIL_
 set -euo pipefail
 APP=/opt/voxgrid
 
+# Прод обязан работать с NODE_ENV=production: код содержит fail-closed гарды,
+# которые срабатывают только в production (отказ старта без JWT_SECRET/DM_ENC_KEY,
+# запрет localhost-origins в CORS, запрет ws:// для сигналинга). Без этой переменной
+# сервер — это dev-сборка, которая молча включает небезопасные дефолты.
+export NODE_ENV=production
+if ! grep -Eq '^NODE_ENV=production' "$APP/server/.env"; then
+  printf '\nNODE_ENV=production\n' >> "$APP/server/.env"
+fi
+
 # git archive с Windows отдаёт скрипты с CRLF — чинит и себя на будущее, и cron-бэкап
 sed -i 's/\r$//' "$APP"/deploy/*.sh
 

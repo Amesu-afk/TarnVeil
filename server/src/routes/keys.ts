@@ -1,8 +1,10 @@
-import type { FastifyInstance } from 'fastify'
+import type { FastifyInstance, FastifyReply } from 'fastify'
 import { timingSafeEqual } from 'node:crypto'
 import { prisma } from '../lib/prisma'
-import { hashPassword } from '../lib/auth'
+import { hashPassword, verifyPassword } from '../lib/auth'
 import { requireActiveUser } from '../lib/requireActiveUser'
+
+class MasterVersionConflictError extends Error {}
 
 // Роуты ключей для сквозного шифрования лички (E2EE).
 //
@@ -13,11 +15,26 @@ import { requireActiveUser } from '../lib/requireActiveUser'
 //
 // Сервер тут — лишь «справочник» открытых ключей и «сейф» для зашифрованного приватного
 // (бэкап под паролем, чтобы работало на нескольких устройствах). Сами сообщения сервер
-// видит только в виде шифротекста (см. socket/directMessages.ts: контент с префиксом e2e: не трогаем).
+// видит только в виде шифротекста (см. socket/directMessages.ts: только корректный e2e:v1: не трогаем).
 
 // Грубая валидация: ожидаем base64-подобную строку разумной длины (не пытаемся разобрать ключ).
 function looksBase64(s: unknown, maxLen: number): s is string {
   return typeof s === 'string' && s.length > 0 && s.length <= maxLen && /^[A-Za-z0-9+/=]+$/.test(s)
+}
+
+// Живая сессия сама по себе не даёт права менять ключевой материал: токен могли
+// украсть. Пароль проверяем до всех записей, в том числе до транзакции обёрток.
+async function checkCurrentPassword(reply: FastifyReply, userId: string, value: unknown): Promise<boolean> {
+  if (typeof value !== 'string' || !value) {
+    reply.code(400).send({ error: 'Укажите текущий пароль' })
+    return false
+  }
+  const account = await prisma.user.findUnique({ where: { id: userId }, select: { passwordHash: true } })
+  if (!account || !(await verifyPassword(value, account.passwordHash))) {
+    reply.code(400).send({ error: 'Неверный текущий пароль' })
+    return false
+  }
+  return true
 }
 
 export async function keysRoutes(app: FastifyInstance) {
@@ -96,10 +113,21 @@ export async function keysRoutes(app: FastifyInstance) {
   app.post('/keys/master', async (request, reply) => {
     const user = await requireActiveUser(request, reply, { allowPasswordChangeRequired: true })
     if (!user) return
-    const { mkEncPrivKey, wrappers, reset } = (request.body ?? {}) as {
+    const { mkEncPrivKey, wrappers, reset, currentPassword, expectedMkVersion } = (request.body ?? {}) as {
       mkEncPrivKey?: string
       wrappers?: { kind?: string; ciphertext?: string; sealedSecret?: string }[]
       reset?: boolean
+      currentPassword?: string
+      expectedMkVersion?: number
+    }
+    if (!(await checkCurrentPassword(reply, user.userId, currentPassword))) return
+    if (
+      typeof expectedMkVersion !== 'number' ||
+      !Number.isSafeInteger(expectedMkVersion) ||
+      expectedMkVersion < 0 ||
+      expectedMkVersion > 2_147_483_647
+    ) {
+      return reply.code(400).send({ error: 'Некорректная версия Master Key' })
     }
     if (mkEncPrivKey !== undefined && !looksBase64(mkEncPrivKey, 4000)) {
       return reply.code(400).send({ error: 'Некорректный ключ переписки' })
@@ -126,32 +154,45 @@ export async function keysRoutes(app: FastifyInstance) {
       return reply.code(400).send({ error: 'Сброс обёрток допустим только вместе с новым ключом переписки' })
     }
 
-    await prisma.$transaction([
-      ...(reset ? [prisma.masterKeyWrapper.deleteMany({ where: { userId: user.userId } })] : []),
-      ...(mkEncPrivKey !== undefined
-        ? [
-            prisma.user.update({
-              where: { id: user.userId },
-              data: { mkEncPrivKey, mkVersion: 1 }
-            })
-          ]
-        : []),
-      ...accepted.map((w) =>
-        prisma.masterKeyWrapper.upsert({
-          where: { userId_kind: { userId: user.userId, kind: w.kind as string } },
-          create: {
-            userId: user.userId,
-            kind: w.kind as string,
-            ciphertext: w.ciphertext as string,
-            sealedSecret: w.sealedSecret ?? null
-          },
-          update: {
-            ciphertext: w.ciphertext as string,
-            ...(w.sealedSecret !== undefined ? { sealedSecret: w.sealedSecret } : {})
+    // Версия — compare-and-swap под ключом строки пользователя. Сначала условный
+    // UPDATE, и только после него обёртки: параллельный запрос с тем же snapshot
+    // получает конфликт и откатывает всё, не оставляя обёртки от двух Master Key.
+    try {
+      await prisma.$transaction(async (tx) => {
+        const claimed = await tx.user.updateMany({
+          where: { id: user.userId, mkVersion: expectedMkVersion },
+          data: {
+            mkVersion: { increment: 1 },
+            ...(mkEncPrivKey !== undefined ? { mkEncPrivKey } : {})
           }
         })
-      )
-    ])
+        if (claimed.count !== 1) throw new MasterVersionConflictError()
+
+        if (reset) {
+          await tx.masterKeyWrapper.deleteMany({ where: { userId: user.userId } })
+        }
+        for (const w of accepted) {
+          await tx.masterKeyWrapper.upsert({
+            where: { userId_kind: { userId: user.userId, kind: w.kind as string } },
+            create: {
+              userId: user.userId,
+              kind: w.kind as string,
+              ciphertext: w.ciphertext as string,
+              sealedSecret: w.sealedSecret ?? null
+            },
+            update: {
+              ciphertext: w.ciphertext as string,
+              ...(w.sealedSecret !== undefined ? { sealedSecret: w.sealedSecret } : {})
+            }
+          })
+        }
+      })
+    } catch (error) {
+      if (error instanceof MasterVersionConflictError) {
+        return reply.code(409).send({ error: 'Master Key изменился на другом устройстве', code: 'master_version_conflict' })
+      }
+      throw error
+    }
     return reply.send({ ok: true, stored: accepted.map((w) => w.kind) })
   })
 
@@ -188,16 +229,27 @@ export async function keysRoutes(app: FastifyInstance) {
       escrowEncPrivKey,
       recoveryEncPrivKey,
       recoveryVerifier,
+      recoveryMasterWrapper,
       adminRecoveryEncPrivKey,
-      adminRecoveryCodeSealed
+      adminRecoveryCodeSealed,
+      currentPassword
     } = (request.body ?? {}) as {
       escrowEncPrivKey?: string
       recoveryEncPrivKey?: string
       recoveryVerifier?: string
+      recoveryMasterWrapper?: string
       adminRecoveryEncPrivKey?: string
       adminRecoveryCodeSealed?: string
+      currentPassword?: string
     }
-    const wrappers = { escrowEncPrivKey, recoveryEncPrivKey, adminRecoveryEncPrivKey, adminRecoveryCodeSealed }
+    if (!(await checkCurrentPassword(reply, user.userId, currentPassword))) return
+    const wrappers = {
+      escrowEncPrivKey,
+      recoveryEncPrivKey,
+      recoveryMasterWrapper,
+      adminRecoveryEncPrivKey,
+      adminRecoveryCodeSealed
+    }
     for (const value of Object.values(wrappers)) {
       if (value !== undefined && !looksBase64(value, 4000)) {
         return reply.code(400).send({ error: 'Некорректная копия ключа' })
@@ -227,23 +279,46 @@ export async function keysRoutes(app: FastifyInstance) {
       return reply.code(400).send({ error: 'Отпечаток кода приходит только вместе с обёрткой' })
     }
 
-    await prisma.user.update({
-      where: { id: user.userId },
-      data: {
-        ...(acceptEscrow ? { escrowEncPrivKey } : {}),
-        ...(recoveryEncPrivKey !== undefined
-          ? {
-              recoveryEncPrivKey,
-              recoveryCreatedAt: new Date(),
-              // Старый отпечаток снимаем ВСЕГДА при смене обёртки, даже если нового не
-              // прислали (клиент прежней версии). Иначе он открывал бы вход кодом,
-              // которым уже не расшифровать переписку.
-              recoveryCodeHash: recoveryVerifier === undefined ? null : await hashPassword(recoveryVerifier)
-            }
-          : {}),
-        ...(acceptAdminCode
-          ? { adminRecoveryEncPrivKey, adminRecoveryCodeSealed, adminRecoveryIssuedAt: new Date() }
-          : {})
+    const recoveryCodeHash =
+      recoveryEncPrivKey === undefined
+        ? undefined
+        : recoveryVerifier === undefined
+          ? null
+          : await hashPassword(recoveryVerifier)
+
+    // Обёртка Master Key и прямая recovery-обёртка описывают один и тот же путь
+    // восстановления. Перевыпуск кода обязан заменить обе атомарно: иначе новый код
+    // не откроет ключ переписки либо старый код останется рабочим пропуском в аккаунт.
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: user.userId },
+        data: {
+          ...(acceptEscrow ? { escrowEncPrivKey } : {}),
+          ...(recoveryEncPrivKey !== undefined
+            ? {
+                recoveryEncPrivKey,
+                recoveryCreatedAt: new Date(),
+                // Старый отпечаток снимаем ВСЕГДА при смене обёртки, даже если нового не
+                // прислали (клиент прежней версии). Иначе он открывал бы вход кодом,
+                // которым уже не расшифровать переписку.
+                recoveryCodeHash
+              }
+            : {}),
+          ...(acceptAdminCode
+            ? { adminRecoveryEncPrivKey, adminRecoveryCodeSealed, adminRecoveryIssuedAt: new Date() }
+            : {})
+        }
+      })
+      if (recoveryMasterWrapper !== undefined) {
+        await tx.masterKeyWrapper.upsert({
+          where: { userId_kind: { userId: user.userId, kind: 'recovery_code' } },
+          create: { userId: user.userId, kind: 'recovery_code', ciphertext: recoveryMasterWrapper, sealedSecret: null },
+          update: { ciphertext: recoveryMasterWrapper, sealedSecret: null }
+        })
+      } else if (recoveryEncPrivKey !== undefined) {
+        // Старая обёртка закрывает прежний код/ключ. Без новой она стала бы мусором,
+        // который клиент всё ещё пробовал бы открывать после перевыпуска кода.
+        await tx.masterKeyWrapper.deleteMany({ where: { userId: user.userId, kind: 'recovery_code' } })
       }
     })
     return reply.send({ ok: true, escrowStored: acceptEscrow })
@@ -262,20 +337,29 @@ export async function keysRoutes(app: FastifyInstance) {
   app.post('/keys/init', async (request, reply) => {
     const user = await requireActiveUser(request, reply, { allowPasswordChangeRequired: true })
     if (!user) return
-    const { pubKey, encPrivKey } = (request.body ?? {}) as { pubKey?: string; encPrivKey?: string }
+    const { pubKey, encPrivKey, currentPassword } = (request.body ?? {}) as {
+      pubKey?: string
+      encPrivKey?: string
+      currentPassword?: string
+    }
+    if (!(await checkCurrentPassword(reply, user.userId, currentPassword))) return
     if (!looksBase64(pubKey, 500) || !looksBase64(encPrivKey, 4000))
       return reply.code(400).send({ error: 'Некорректные ключи' })
 
-    const existing = await prisma.user.findUnique({ where: { id: user.userId }, select: { pubKey: true } })
-    if (existing?.pubKey) {
-      // Уже инициализирован — возвращаем как есть (идемпотентно, без ротации).
-      const u = await prisma.user.findUnique({
+    // Условие в UPDATE — последняя линия защиты от гонки двух устройств. Проверка
+    // «сначала прочитать, потом записать» позволяла обоим считать ключ новым и
+    // перезаписать пару друг друга; проигравший обязан получить уже сохранённую.
+    const claimed = await prisma.user.updateMany({
+      where: { id: user.userId, pubKey: null },
+      data: { pubKey, encPrivKey }
+    })
+    if (claimed.count === 0) {
+      const existing = await prisma.user.findUnique({
         where: { id: user.userId },
         select: { pubKey: true, encPrivKey: true }
       })
-      return reply.send({ pubKey: u?.pubKey, encPrivKey: u?.encPrivKey, created: false })
+      return reply.send({ pubKey: existing?.pubKey, encPrivKey: existing?.encPrivKey, created: false })
     }
-    await prisma.user.update({ where: { id: user.userId }, data: { pubKey, encPrivKey } })
     return reply.send({ pubKey, encPrivKey, created: true })
   })
 
@@ -284,7 +368,8 @@ export async function keysRoutes(app: FastifyInstance) {
   app.post('/keys/rewrap', async (request, reply) => {
     const user = await requireActiveUser(request, reply)
     if (!user) return
-    const { encPrivKey } = (request.body ?? {}) as { encPrivKey?: string }
+    const { encPrivKey, currentPassword } = (request.body ?? {}) as { encPrivKey?: string; currentPassword?: string }
+    if (!(await checkCurrentPassword(reply, user.userId, currentPassword))) return
     if (!looksBase64(encPrivKey, 4000)) return reply.code(400).send({ error: 'Некорректный ключ' })
     const existing = await prisma.user.findUnique({ where: { id: user.userId }, select: { pubKey: true } })
     if (!existing?.pubKey) return reply.code(400).send({ error: 'Ключи ещё не созданы' })
@@ -343,10 +428,11 @@ export async function keysRoutes(app: FastifyInstance) {
     const user = await requireActiveUser(request, reply, { allowPasswordChangeRequired: true })
     if (!user) return
     const body = (request.body ?? {}) as Record<string, unknown>
-    const allowed = ['pubKey', 'encPrivKey', 'backup']
+    const allowed = ['pubKey', 'encPrivKey', 'backup', 'currentPassword']
     if (Object.keys(body).some((key) => !allowed.includes(key))) {
       return reply.code(400).send({ error: 'Неизвестное поле в ключе секретных чатов' })
     }
+    if (!(await checkCurrentPassword(reply, user.userId, body.currentPassword))) return
     const { pubKey, encPrivKey } = body
     if (!looksBase64(pubKey, 500) || !looksBase64(encPrivKey, 4000)) {
       return reply.code(400).send({ error: 'Некорректный ключ секретных чатов' })
@@ -354,25 +440,25 @@ export async function keysRoutes(app: FastifyInstance) {
     const backup = secretBackupFrom(body.backup)
     if (!backup) return reply.code(400).send({ error: 'Некорректный бэкап ключа секретных чатов' })
 
-    const existing = await prisma.user.findUnique({
-      where: { id: user.userId },
-      select: { secretPubKey: true }
-    })
-    if (existing?.secretPubKey) {
-      return reply.code(409).send({ error: 'Ключ секретных чатов уже создан', code: 'secret_key_exists' })
-    }
-
-    await prisma.$transaction([
-      prisma.user.update({
-        where: { id: user.userId },
+    // Ключ и его бэкап — одна неделимая операция, а отсутствие secretPubKey —
+    // право на первичную инициализацию. claim внутри транзакции не даёт второму
+    // устройству перезаписать ключ или бэкап после гонки.
+    const claimed = await prisma.$transaction(async (tx) => {
+      const result = await tx.user.updateMany({
+        where: { id: user.userId, secretPubKey: null },
         data: { secretPubKey: pubKey, secretEncPrivKey: encPrivKey, secretKeyVersion: 1 }
-      }),
-      prisma.secretKeyBackup.upsert({
+      })
+      if (result.count !== 1) return false
+      await tx.secretKeyBackup.upsert({
         where: { userId: user.userId },
         create: { userId: user.userId, ...backup },
         update: backup
       })
-    ])
+      return true
+    })
+    if (!claimed) {
+      return reply.code(409).send({ error: 'Ключ секретных чатов уже создан', code: 'secret_key_exists' })
+    }
     return reply.send({ ok: true, keyVersion: 1 })
   })
 
@@ -419,6 +505,9 @@ export async function keysRoutes(app: FastifyInstance) {
     const retired = await prisma.retiredKey.findMany({
       where: { userId },
       orderBy: { retiredAt: 'desc' },
+      // Потолок на архив в ответе: у ротациями-напичканного аккаунта список
+      // растёт линейно, а на ответе его тащит каждый decryptList (L7, аудит 2026-11-29).
+      take: 50,
       select: { pubKey: true }
     })
     return reply.send({ pubKey: u.pubKey, secretPubKey: u.secretPubKey, retiredPubKeys: retired.map((r) => r.pubKey) })

@@ -2,6 +2,7 @@ mod external;
 mod notify;
 mod secure;
 mod smartnet;
+mod trust;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {

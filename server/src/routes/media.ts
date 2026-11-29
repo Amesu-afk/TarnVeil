@@ -23,15 +23,23 @@ export async function mediaRoutes(app: FastifyInstance) {
     if (!controlAuthorized(request.headers.authorization)) {
       return reply.code(401).send({ error: 'Unauthorized TarnMedia control request' })
     }
-    const { userId, sessionVersion } = (request.body ?? {}) as { userId?: string; sessionVersion?: unknown }
-    if (!userId || typeof sessionVersion !== 'number' || !Number.isInteger(sessionVersion) || sessionVersion < 0) {
+    const { userId, sessionVersion, sessionId } = (request.body ?? {}) as {
+      userId?: string
+      sessionVersion?: unknown
+      sessionId?: unknown
+    }
+    if (!userId || typeof sessionVersion !== 'number' || !Number.isInteger(sessionVersion) || sessionVersion < 0 ||
+        typeof sessionId !== 'string' || !sessionId) {
       return reply.code(400).send({ error: 'Invalid TarnMedia session validation request' })
     }
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-      select: { sessionVersion: true, bannedAt: true, bannedUntil: true }
-    })
-    if (!user || banActive(user) || user.sessionVersion !== sessionVersion) {
+    const [user, session] = await Promise.all([
+      prisma.user.findUnique({
+        where: { id: userId },
+        select: { sessionVersion: true, bannedAt: true, bannedUntil: true }
+      }),
+      prisma.session.findUnique({ where: { id: sessionId }, select: { userId: true } })
+    ])
+    if (!user || !session || session.userId !== userId || banActive(user) || user.sessionVersion !== sessionVersion) {
       return reply.code(403).send({ error: 'TarnMedia session is no longer active' })
     }
     return reply.code(204).send()

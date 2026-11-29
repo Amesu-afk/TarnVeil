@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import { authHeader, closeApp, makeApp, prisma, registerUser, type TestUser } from './helpers'
+import { grantMediaPresence, revokeMediaPresence } from '../src/lib/mediaPresence'
 
 // Раздача медиа-сессий и эндпоинт, которым SFU сверяет живость сессии на КАЖДОМ
 // подключении к звонку. Секреты TarnMedia в vitest.config.ts не задаются (там только
@@ -18,6 +19,8 @@ describe('медиа-сессии', () => {
   let app: FastifyInstance
   let user: TestUser
   let outsider: TestUser
+  let privateVoiceChannelId: string
+  let publicVoiceChannelId: string
 
   beforeAll(async () => {
     setEnv('TARNMEDIA_CONTROL_SECRET', CONTROL_SECRET)
@@ -26,6 +29,18 @@ describe('медиа-сессии', () => {
     app = await makeApp()
     user = await registerUser(app)
     outsider = await registerUser(app)
+    const server = await prisma.server.create({
+      data: { name: `media_access_${Date.now()}`, ownerId: outsider.id },
+    })
+    await prisma.membership.create({ data: { userId: user.id, serverId: server.id, role: 'member' } })
+    const privateVoice = await prisma.channel.create({
+      data: { name: 'Приватный голос', type: 'voice', isPrivate: true, serverId: server.id },
+    })
+    const publicVoice = await prisma.channel.create({
+      data: { name: 'Публичный голос', type: 'voice', isPrivate: false, serverId: server.id },
+    })
+    privateVoiceChannelId = privateVoice.id
+    publicVoiceChannelId = publicVoice.id
   })
 
   afterAll(async () => {
@@ -36,13 +51,18 @@ describe('медиа-сессии', () => {
     await closeApp(app)
   })
 
-  const validate = (payload: unknown, secret: string | null = CONTROL_SECRET) =>
-    app.inject({
+  const validate = async (payload: unknown, secret: string | null = CONTROL_SECRET) => {
+    const value = (payload ?? {}) as { userId?: string; sessionId?: string }
+    const sessionId = value.sessionId ?? (value.userId
+      ? (await prisma.session.findFirst({ where: { userId: value.userId }, select: { id: true } }))?.id ?? 'missing-session'
+      : undefined)
+    return app.inject({
       method: 'POST',
       url: '/internal/tarnmedia/validate',
       headers: secret ? { authorization: `Bearer ${secret}` } : {},
-      payload: payload as object,
+      payload: { ...value, sessionId } as object,
     })
+  }
 
   describe('сверка сессии со стороны SFU', () => {
     it('подтверждает живую сессию', async () => {
@@ -69,7 +89,14 @@ describe('медиа-сессии', () => {
       expect(res.statusCode).toBe(403)
     })
 
-    it.each([
+    it('отвергает удалённую сессию устройства', async () => {
+    const session = await prisma.session.create({ data: { userId: user.id } })
+    await prisma.session.delete({ where: { id: session.id } })
+    const res = await validate({ userId: user.id, sessionVersion: 0, sessionId: session.id })
+    expect(res.statusCode).toBe(403)
+  })
+
+  it.each([
       ['без тела', {}],
       ['без версии сессии', { userId: 'x' }],
       ['версия строкой', { userId: 'x', sessionVersion: '0' }],
@@ -135,6 +162,36 @@ describe('медиа-сессии', () => {
         headers: authHeader(user),
       })
       expect(res.statusCode).toBe(404)
+    })
+
+    it('приватный voice не получает media JWT даже при наличии media presence', async () => {
+      // Presence — необходимое, но не достаточное условие. Подделанный/оставшийся
+      // presence не должен обойти текущую роль участника.
+      grantMediaPresence(privateVoiceChannelId, user.id, 'forged-socket')
+      try {
+        const res = await app.inject({
+          method: 'GET',
+          url: `/media/session?room=${privateVoiceChannelId}`,
+          headers: authHeader(user),
+        })
+        expect(res.statusCode).toBe(403)
+      } finally {
+        revokeMediaPresence(privateVoiceChannelId, user.id, 'forged-socket')
+      }
+    })
+
+    it('публичный voice по-прежнему выдаёт сессию участнику с presence', async () => {
+      grantMediaPresence(publicVoiceChannelId, user.id, 'test-socket')
+      try {
+        const res = await app.inject({
+          method: 'GET',
+          url: `/media/session?room=${publicVoiceChannelId}`,
+          headers: authHeader(user),
+        })
+        expect(res.statusCode).toBe(200)
+      } finally {
+        revokeMediaPresence(publicVoiceChannelId, user.id, 'test-socket')
+      }
     })
   })
 })

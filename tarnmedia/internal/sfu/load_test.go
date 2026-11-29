@@ -197,7 +197,7 @@ func loadToken(t *testing.T, id string) string {
 	t.Helper()
 	claims := auth.Claims{
 		Room: loadRoom, ParticipantID: id, UserID: "user-" + id,
-		SessionVersion: 1, Username: id, DisplayName: id,
+		SessionVersion: 1, SessionID: "session-1", Username: id, DisplayName: id,
 		IssuedAtMS: time.Now().UnixMilli(),
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer: auth.DefaultIssuer, Subject: "user-" + id,

@@ -1,6 +1,7 @@
 import { prisma } from '../lib/prisma'
 import { isAdmin } from '../lib/auth'
 import { grantMediaPresence } from '../lib/mediaPresence'
+import { isUserMuted } from '../lib/perms'
 import { mediaRoomParticipantLimit } from '../lib/tarnmediaAdmin'
 import { endActiveCallsForSocket } from './calls'
 import type { SocketContext } from './context'
@@ -34,6 +35,8 @@ export function registerSpatialHandlers(context: SocketContext) {
       })
       if (!member) return reject('Нет доступа к этой комнате')
     }
+    // То же правило, что и в voice_join: мут сообщества закрывает и пространственную комнату.
+    if ((await isUserMuted(user.userId, serverId)).muted) return reject('Вас заглушили в этом сообществе')
 
     const limit = await mediaRoomParticipantLimit()
     if (socket.disconnected) return

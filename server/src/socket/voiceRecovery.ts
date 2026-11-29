@@ -1,6 +1,9 @@
 import type { Server } from 'socket.io'
 import { grantMediaPresence, hasMediaPresence, revokeMediaPresence } from '../lib/mediaPresence'
 import { removeUserFromMediaRoom } from '../lib/mediaAdmin'
+import { authorizeChannelAccess, type ChannelAccessUser } from '../lib/channelAccess'
+import { isUserMuted } from '../lib/perms'
+import { prisma } from '../lib/prisma'
 import { broadcastVoiceState, removeFromVoice, spatialList, spatialRooms, voiceRooms, type SpatialMember } from './mediaRooms'
 import type { SocketContext } from './context'
 
@@ -108,13 +111,24 @@ function expireSpatialReconnect(key: string): void {
   }))
 }
 
-export function resumeSpatialAfterReconnect(ctx: SocketContext): void {
+export async function resumeSpatialAfterReconnect(ctx: SocketContext): Promise<void> {
   for (const pending of Array.from(pendingSpatialReconnects.values())) {
     if (pending.io !== ctx.io || pending.userId !== ctx.user.userId) continue
     if (pending.socketId === ctx.socket.id) continue
     if (!sameSession(pending, ctx)) continue
     const members = spatialRooms.get(pending.room)
     if (!members?.has(pending.socketId)) continue
+    // Как и в resumeVoiceAfterReconnect: прямая сверка членства и мута из БД
+    // внутри grace-окна; отказ — pending долежит до expireSpatialReconnect.
+    if (!(await canResumeSpatial(ctx.user, pending.room))) {
+      console.info(JSON.stringify({
+        event: 'spatial_transport_recovery_refused',
+        userId: pending.userId,
+        socketId: ctx.socket.id,
+        room: pending.room,
+      }))
+      continue
+    }
     clearTimeout(pending.timer)
     pendingSpatialReconnects.delete(`${pending.room}:${pending.socketId}`)
     members.delete(pending.socketId)
@@ -215,19 +229,64 @@ function sameSession(
   return typeof pending.token === 'string' && pending.token.length > 0 && pending.token === token
 }
 
+// Перечитывание прав из БД в момент resume (L4, аудит 2026-11-29): между hold и
+// resume проходит до 30 секунд, и внутри может закрыться кик/бан/мут. Кик и бан
+// АКТИВНО вычищают voiceRooms/пpисутствие (resume ниже упрётся в members?.has),
+// но это была косвенная гарантия: забудет будущая дорожка отзова — и наследство
+// вернётся молча. Здесь сверка прямая и fail-closed: отказ или сбой БД = не
+// восстанавливаем (pending долежит до обычной expire-очистки).
+async function canResumeVoice(user: ChannelAccessUser, channelId: string): Promise<boolean> {
+  try {
+    const access = await authorizeChannelAccess(channelId, user)
+    if (!access.ok) return false
+    return !(await isUserMuted(user.userId, access.serverId)).muted
+  } catch {
+    return false
+  }
+}
+
+async function canResumeSpatial(user: ChannelAccessUser, room: string): Promise<boolean> {
+  const serverId = room.startsWith('spatial:') ? room.slice('spatial:'.length) : ''
+  if (!serverId) return false
+  try {
+    if (!user.isGlobalAdmin) {
+      const member = await prisma.membership.findUnique({
+        where: { userId_serverId: { userId: user.userId, serverId } },
+        select: { id: true }
+      })
+      if (!member) return false
+    }
+    return !(await isUserMuted(user.userId, serverId)).muted
+  } catch {
+    return false
+  }
+}
+
 /**
  * Новый сокет той же сессии забирает членство у оборванного. Вызывается до
  * регистрации обработчиков, поэтому voice_join от клиента приходит уже к
  * состоявшемуся участнику — там проверка has(socket.id) делает повторный вход
  * идемпотентным и просто подтверждает присутствие.
  */
-export function resumeVoiceAfterReconnect(ctx: SocketContext): void {
+export async function resumeVoiceAfterReconnect(ctx: SocketContext): Promise<void> {
   for (const pending of Array.from(pendingVoiceReconnects.values())) {
     if (pending.io !== ctx.io || pending.userId !== ctx.user.userId) continue
     if (pending.socketId === ctx.socket.id) continue
     if (!sameSession(pending, ctx)) continue
     const members = voiceRooms.get(pending.channelId)
     if (!members?.has(pending.socketId)) continue
+    // Права перечитываем ДО восстановления: кик/бан/мут внутри grace-окна
+    // не должны вернуть наследство (см. canResumeVoice). Отказ оставляет
+    // pending на обычной expire-очистке.
+    if (!(await canResumeVoice(ctx.user, pending.channelId))) {
+      console.info(JSON.stringify({
+        event: 'voice_transport_recovery_refused',
+        userId: pending.userId,
+        socketId: ctx.socket.id,
+        channelId: pending.channelId,
+      }))
+      continue
+    }
     clearTimeout(pending.timer)
     pendingVoiceReconnects.delete(pending.socketId)
     members.delete(pending.socketId)

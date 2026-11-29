@@ -13,7 +13,8 @@ describe('восстановление звонка после обрыва тр
   const newUser = async (): Promise<TestUser> => {
     const username = `recover_${randomUUID().slice(0, 8)}`
     const row = await prisma.user.create({ data: { username, usernameLower: username, passwordHash: 'unused-test-password', notifyCall: false } })
-    return { id: row.id, username, token: jwt.sign({ userId: row.id, username, sessionVersion: row.sessionVersion }, process.env.JWT_SECRET!, { expiresIn: '1h' }) }
+    const session = await prisma.session.create({ data: { userId: row.id } })
+    return { id: row.id, username, token: jwt.sign({ userId: row.id, username, sessionVersion: row.sessionVersion, sid: session.id }, process.env.JWT_SECRET!, { expiresIn: '1h' }) }
   }
   const connect = (user: TestUser): Promise<Socket> => new Promise((resolve, reject) => {
     const socket = ioClient(url, { auth: { token: user.token }, transports: ['websocket'], reconnection: false })
@@ -87,7 +88,8 @@ describe('восстановление звонка после обрыва тр
     await request(callee, 'call_accept', { toUserId: a.id, room })
     callee.io.engine.close()
     await new Promise(resolve => setTimeout(resolve, 100))
-    const otherSession = { ...b, token: jwt.sign({ userId: b.id, username: b.username, sessionVersion: 0, iat: Math.floor(Date.now() / 1000) - 10 }, process.env.JWT_SECRET!, { expiresIn: '1h' }) }
+    const otherSessionRow = await prisma.session.create({ data: { userId: b.id } })
+    const otherSession = { ...b, token: jwt.sign({ userId: b.id, username: b.username, sessionVersion: 0, sid: otherSessionRow.id, iat: Math.floor(Date.now() / 1000) - 10 }, process.env.JWT_SECRET!, { expiresIn: '1h' }) }
     const other = await connect(otherSession)
     other.emit('call_end', { room })
     await new Promise(resolve => setTimeout(resolve, 100))
