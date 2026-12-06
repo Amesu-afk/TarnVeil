@@ -261,8 +261,11 @@ export function NotificationsList({ onClose }: { onClose: () => void }) {
       )}
     </div>
 
+    {/* portal обязателен: список живёт внутри .notif-menu (overflow-y: auto) под
+        .topnav с backdrop-filter, а такой предок становится containing block'ом
+        для position: fixed и обрезает модалку до размеров дропдауна. */}
     {openAnnouncement && (
-      <Modal title={openAnnouncement.title} onClose={() => setOpenAnnouncement(null)} width={420}>
+      <Modal portal title={openAnnouncement.title} onClose={() => setOpenAnnouncement(null)} width={420}>
         <div className="nt-announce-modal-body">{openAnnouncement.body}</div>
         <div className="nt-announce-modal-meta">
           {openAnnouncement.createdBy} · {formatAgo(openAnnouncement.createdAt)}
