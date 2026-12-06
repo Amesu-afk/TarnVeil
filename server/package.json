@@ -21,9 +21,6 @@
     "db:studio": "prisma studio",
     "db:reset": "prisma migrate reset"
   },
-  "prisma": {
-    "seed": "tsx prisma/seed.ts"
-  },
   "dependencies": {
     "@fastify/cors": "^11.2.0",
     "@fastify/helmet": "^13.0.2",
@@ -43,7 +40,8 @@
     "ws": "^8.23.1",
     "@fastify/busboy": "3.2.2",
     "@prisma/config": {
-      "deepmerge-ts": "^8.0.2"
+      "deepmerge-ts": "^8.0.2",
+      "effect": "3.22.6"
     },
     "gaxios": {
       "uuid": "^11.1.1"
