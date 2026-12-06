@@ -37,6 +37,7 @@
     "cap:open": "vite build && cap sync android && cap open android"
   },
   "overrides": {
+    "ws": "^8.23.1",
     "shell-quote": "1.11.0",
     "@capacitor/assets": {
       "sharp": "^0.35.5",
