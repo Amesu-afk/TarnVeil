@@ -14,10 +14,20 @@ const { fileURLToPath } = require('node:url')
 // Единственный доверенный кадр — главное окно с нашим index.html. Им пользуются
 // мосты SmartNet и хранилище ключей: sandbox-iframe или навигация на чужой file://
 // не должны получать доступ к IPC с секретами.
+// Дев-origin сверяем по origin после парсинга: префиксная проверка пропустила бы
+// http://127.0.0.1:5173@evil.example/ как «доверенный».
+function isDevRendererUrl(url) {
+  try {
+    return new URL(url).origin === 'http://127.0.0.1:5173'
+  } catch {
+    return false
+  }
+}
+
 function isTrustedRenderer(event) {
   if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame) return false
   const url = event.senderFrame.url
-  if (!app.isPackaged && url.startsWith('http://127.0.0.1:5173')) return true
+  if (!app.isPackaged && isDevRendererUrl(url)) return true
   try {
     return url.startsWith('file:') && fileURLToPath(url) === path.join(__dirname, '..', 'dist', 'index.html')
   } catch {
@@ -299,7 +309,7 @@ function createWindow() {
   // file:// разрешён только для собственного index.html: любой другой локальный HTML
   // загрузился бы с привилегиями окна и активным preload (мост хранилища ключей).
   win.webContents.on('will-navigate', (e, url) => {
-    const dev = !app.isPackaged && url.startsWith('http://127.0.0.1:5173')
+    const dev = !app.isPackaged && isDevRendererUrl(url)
     let ownApp = false
     try {
       ownApp = url.startsWith('file:') && fileURLToPath(url) === path.join(__dirname, '..', 'dist', 'index.html')
@@ -316,9 +326,12 @@ function createWindow() {
 // Electron готов — открываем окно
 app.whenReady().then(() => {
   // Разрешаем только доступ к микрофону и камере для звонков и голосовых каналов.
-  session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
-    // Разрешаем только микрофон/камеру (для голосовых и видеозвонков). Остальное запрещаем.
-    callback(permission === 'media')
+  session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
+    // Разрешаем только микрофон/камеру (для голосовых и видеозвонков) и только
+    // главному окну приложения. Остальное запрещаем.
+    const frame = webContents.mainFrame
+    const trusted = !!frame && isTrustedRenderer({ sender: webContents, senderFrame: frame })
+    callback(trusted && permission === 'media')
   })
 
   // Демонстрация экрана: в Electron getDisplayMedia() без этого хендлера отклоняется
@@ -326,6 +339,12 @@ app.whenReady().then(() => {
   // Отдаём основной экран; выбор конкретного окна можно добавить позже своим UI.
   session.defaultSession.setDisplayMediaRequestHandler(
     (request, callback) => {
+      // Экран отдаём только главному доверенному окну: если кадр идентифицируется
+      // и не является главным нашим — отказ. Нет кадра в запросе (старый API) —
+      // прежнее поведение.
+      if (request.frame && !isTrustedRenderer({ sender: { mainFrame: request.frame.top ?? request.frame }, senderFrame: request.frame })) {
+        return callback({})
+      }
       desktopCapturer
         .getSources({ types: ['screen'] })
         .then((sources) => {
@@ -425,9 +444,13 @@ ipcMain.handle('noise-dataset-open-folder', async () => {
 
 // Версия приложения из package.json (в упакованном виде — версия установленной сборки).
 // Рендереру самому её не узнать: страница «не знает», каким exe она открыта.
-ipcMain.handle('app-get-version', () => app.getVersion())
+ipcMain.handle('app-get-version', (event) => {
+  if (!isTrustedRenderer(event)) throw new Error('Forbidden')
+  return app.getVersion()
+})
 
-ipcMain.handle('update-check', async () => {
+ipcMain.handle('update-check', async (event) => {
+  if (!isTrustedRenderer(event)) throw new Error('Forbidden')
   pendingElectronUpdate = null
   const installedVersion = app.getVersion()
   const release = await loadVerifiedDesktopRelease()
@@ -440,6 +463,7 @@ ipcMain.handle('update-check', async () => {
 // (file://) нет ни прав писать на диск, ни возможности запустить exe. Прогресс шлём
 // рендереру событиями update-download-progress — модалка рисует полосу загрузки.
 ipcMain.handle('update-download-install', async (event) => {
+  if (!isTrustedRenderer(event)) throw new Error('Forbidden')
   const release = pendingElectronUpdate
   if (!release) throw new Error('Сначала проверьте подписанный манифест обновления')
   const target = requireTrustedUpdateUrl(release.downloadUrl)
