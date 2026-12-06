@@ -154,7 +154,7 @@ fi
 
 cd "$APP/server"
 # ci, не install: ставим ровно то, что в package-lock (воспроизводимо, без тихих апгрейдов)
-npm ci --no-audit --no-fund
+npm ci --no-audit --no-fund --include=dev
 npm run build
 
 # Миграции: PostgreSQL умеет DDL на живую, но stop → бэкап → migrate оставлен намеренно —
@@ -196,7 +196,7 @@ RESTARTED=1
 
 if [ "${TARNVEIL_DEPLOY_SERVER_ONLY:-0}" = 0 ]; then
 cd "$APP/client"
-ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --no-audit --no-fund
+ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --no-audit --no-fund --include=dev
 # Собираем РЯДОМ, а не поверх dist. Сборка в dist сначала его стирает: пока шла сборка,
 # сайт раздавал полупустую папку, а вкладки, открытые до выката, навсегда теряли файлы
 # своих ленивых страниц (index.html у них старый и ссылается на старые хэши) и падали
