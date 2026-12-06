@@ -94,19 +94,29 @@ systemctl enable --now caddy
 
 echo "== [4/6] API process =="
 cd "$APP/server"
-chmod 600 "$SERVER_ENV"
 # Прод-режим: без NODE_ENV=production сервер работает как dev и молча включает
 # небезопасные дефолты (см. server/src/lib/auth.ts, app.ts, mediaSessions.ts).
 grep -Eq '^NODE_ENV=' "$SERVER_ENV" || printf '\nNODE_ENV=production\n' >> "$SERVER_ENV"
 export NODE_ENV=production
-npm install -g pm2 >/dev/null 2>&1
-if pm2 describe voxgrid >/dev/null 2>&1; then
-  pm2 restart voxgrid --update-env
-else
-  pm2 start npm --name voxgrid -- run serve
+# API работает от отдельного пользователя под systemd — не от root и не под
+# PM2: RCE в приложении тогда не равен root на VPS (как у TarnMedia выше).
+id tarnveil >/dev/null 2>&1 || useradd --system --home /nonexistent --shell /usr/sbin/nologin tarnveil
+mkdir -p "$APP/server/uploads" "$APP/server/downloads" "$APP/server/dfn3" "$APP/server/gtcrn" "$APP/server/smartnet" "$APP/server/emoji-cache" "$APP/server/preview-cache"
+chown -R tarnveil:tarnveil "$APP/server/uploads" "$APP/server/emoji-cache" "$APP/server/preview-cache"
+chown tarnveil:tarnveil "$SERVER_ENV"
+chmod 600 "$SERVER_ENV"
+install -o root -g root -m 0644 "$APP/deploy/systemd/tarnveil-api.service" /etc/systemd/system/tarnveil-api.service
+# Одноразовая миграция существующего сервера с root-PM2 на systemd-юзер.
+if command -v pm2 >/dev/null 2>&1 && pm2 describe voxgrid >/dev/null 2>&1; then
+  echo "-- снимаю прежний root PM2 процесс voxgrid"
+  pm2 delete voxgrid >/dev/null 2>&1 || true
+  pm2 save >/dev/null 2>&1 || true
+  pm2 kill >/dev/null 2>&1 || true
+  rm -f /etc/systemd/system/pm2-root.service
 fi
-pm2 save >/dev/null
-pm2 startup systemd -u root --hp /root >/dev/null 2>&1 || true
+systemctl daemon-reload
+systemctl enable tarnveil-api >/dev/null 2>&1 || true
+systemctl restart tarnveil-api
 
 echo "== [5/6] TarnMedia and coturn =="
 TARNMEDIA_DOMAIN_OVERRIDE="$DOMAIN" bash "$APP/deploy/tarnmedia-setup.sh"

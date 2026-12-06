@@ -1,0 +1,35 @@
+[Unit]
+Description=TarnVeil API server
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=tarnveil
+Group=tarnveil
+WorkingDirectory=/opt/voxgrid/server
+Environment=NODE_ENV=production
+EnvironmentFile=-/opt/voxgrid/server/.env
+ExecStart=/usr/bin/env node dist/index.js
+Restart=always
+RestartSec=2
+TimeoutStopSec=15
+LimitNOFILE=65536
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+# ProtectSystem=strict делает ФС read-only; API пишет только сюда: вложения,
+# кэш эмодзи и карточек превью. Каталоги downloads/dfn3/gtcrn/smartnet только
+# читаются, но приложение делает mkdirSync при старте, если каталога нет.
+# MemoryDenyWriteExecute не ставим: V8 JIT нужен исполняемый-heap-доступ,
+# в отличие от Go-SFU он под MDWE не заведётся гарантированно.
+ReadWritePaths=/opt/voxgrid/server/uploads /opt/voxgrid/server/emoji-cache /opt/voxgrid/server/preview-cache /opt/voxgrid/server/downloads /opt/voxgrid/server/dfn3 /opt/voxgrid/server/gtcrn /opt/voxgrid/server/smartnet
+
+[Install]
+WantedBy=multi-user.target

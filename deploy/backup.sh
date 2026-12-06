@@ -12,7 +12,13 @@ BACKUP_DIR="$APP/backups"
 KEEP_DAYS=14
 TS=$(date +%Y%m%d_%H%M%S)
 
+umask 077
 mkdir -p "$BACKUP_DIR"
+# Дамп пишет postgres (см. pg_dump ниже), поэтому каталог принадлежит ему и
+# закрыт от всех остальных: 700 + umask 077 держат дамп и архив uploads
+# недостижимыми для любого локального процесса с меньшими привилегиями.
+chown postgres:postgres "$BACKUP_DIR"
+chmod 700 "$BACKUP_DIR"
 
 # Место: падение pg_dump посреди записи оставляет частичный файл, а проверка
 # «файл не пустой» его пропускает — и 14 дней он лежит как «валидный» бэкап.
@@ -26,8 +32,9 @@ NEED_KB=$(( DB_BYTES / 1024 + UPLOADS_KB + 204800 ))
 # pg_dump -Fc — сжатый custom-формат, консистентный снимок живой базы (MVCC),
 # сервер останавливать не надо. Восстановление:
 #   sudo -u postgres pg_restore -d tarnveil --clean --if-exists <файл>
-# Запускаем от postgres (peer-auth, без пароля в скрипте); редирект пишет файл от root.
-sudo -u postgres pg_dump -Fc "$DB_NAME" > "$BACKUP_DIR/db.dump.$TS"
+# Запускаем от postgres (peer-auth, без пароля в скрипте); файл создаёт сам
+# postgres с umask 077 — pg_restore --list ниже читает его тем же пользователем.
+sudo -u postgres bash -c 'umask 077; exec pg_dump -Fc "$1" > "$2"' _ "$DB_NAME" "$BACKUP_DIR/db.dump.$TS"
 [ -s "$BACKUP_DIR/db.dump.$TS" ] || { echo "!! pg_dump дал пустой файл"; rm -f "$BACKUP_DIR/db.dump.$TS"; exit 1; }
 # Файл custom-формата обязан читаться pg_restore: обрезанный дамп так не пройдёт.
 sudo -u postgres pg_restore --list "$BACKUP_DIR/db.dump.$TS" > /dev/null 2>&1 \

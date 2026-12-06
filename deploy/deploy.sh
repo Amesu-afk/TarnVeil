@@ -9,8 +9,8 @@
 #     клиента, загрузки аудиоресурсов и перезапуска TarnMedia
 #
 # Что делает: локальный тайпчек + серверные/Go-тесты → git archive на сервер → npm install + build сервера →
-# миграции (только если есть неприменённые: stop pm2 → бэкап → migrate deploy) →
-# build клиента → pm2 restart + обновление TarnMedia → смоук-тест (health, SFU, статика,
+# миграции (только если есть неприменённые: stop API → бэкап → migrate deploy) →
+# build клиента → restart API (systemd) + обновление TarnMedia → смоук-тест (health, SFU, статика,
 # 401 на закрытом роуте, отсутствие рестарт-лупа).
 set -euo pipefail
 
@@ -130,6 +130,10 @@ if ! grep -Eq '^NODE_ENV=production' "$APP/server/.env"; then
   printf '\nNODE_ENV=production\n' >> "$APP/server/.env"
 fi
 
+# API работает под systemd-юзером tarnveil, а не PM2 от root: юнита нет —
+# сначала миграция через deploy/setup.sh, деплой с PM2-раскладкой больше не поддержан.
+test -f /etc/systemd/system/tarnveil-api.service || { echo "tarnveil-api.service is missing; run deploy/setup.sh first (миграция API с PM2 на systemd)" >&2; exit 1; }
+
 # git archive с Windows отдаёт скрипты с CRLF — чинит и себя на будущее, и cron-бэкап
 sed -i 's/\r$//' "$APP"/deploy/*.sh
 
@@ -155,16 +159,16 @@ npm run build
 
 # Миграции: PostgreSQL умеет DDL на живую, но stop → бэкап → migrate оставлен намеренно —
 # схема меняется без запросов приложения поверх, а бэкап гарантированно свежий.
-# Любой сбой после остановки API не должен оставлять прод лежать до ручного pm2 start:
+# Любой сбой после остановки API не должен оставлять прод лежать до ручного старта:
 # trap возвращает процесс на любом set -e-фейле и подсказывает проверить логи.
 RESTARTED=0
-trap 'status=$?; if [ "$RESTARTED" = 0 ]; then echo "!! сбой деплоя после остановки API — возвращаю pm2, проверь логи" >&2; pm2 restart voxgrid --update-env >/dev/null 2>&1 || true; fi; exit $status' ERR
+trap 'status=$?; if [ "$RESTARTED" = 0 ]; then echo "!! сбой деплоя после остановки API — возвращаю сервис, проверь логи" >&2; systemctl restart tarnveil-api >/dev/null 2>&1 || true; fi; exit $status' ERR
 STATUS=$(npx prisma migrate status 2>&1 || true)
 if echo "$STATUS" | grep -q "Database schema is up to date"; then
   echo "-- Миграции: схема актуальна, пропускаю"
 elif echo "$STATUS" | grep -q "have not yet been applied"; then
-  echo "-- Миграции: есть неприменённые — stop pm2 → бэкап → migrate deploy"
-  pm2 stop voxgrid
+  echo "-- Миграции: есть неприменённые — stop API → бэкап → migrate deploy"
+  systemctl stop tarnveil-api
   bash "$APP/deploy/backup.sh"
   npx prisma migrate deploy
   npx prisma generate
@@ -175,7 +179,7 @@ else
 fi
 
 # The immutable role migration has a deliberately explicit one-time bridge for
-# older installs. Do it before PM2 starts the new code, then remove the mutable
+# older installs. Do it before the API service starts the new code, then remove the mutable
 # username list so it can never become an authorization source again.
 LEGACY_ADMIN_USERS=$(sed -n 's/^ADMIN_USERS=//p' .env | tail -1 | sed 's/^"//; s/"$//')
 if [ -n "$LEGACY_ADMIN_USERS" ]; then
@@ -187,7 +191,7 @@ fi
 # Новый API уже собран (npm run build выше), схема готова, bootstrap выполнен —
 # поднимаем его СРАЗУ, не дожидаясь клиентской сборки. npm ci + vite build клиента
 # занимают минуты, и раньше всё это время прод стоял остановленным.
-pm2 restart voxgrid --update-env
+systemctl restart tarnveil-api
 RESTARTED=1
 
 if [ "${TARNVEIL_DEPLOY_SERVER_ONLY:-0}" = 0 ]; then
@@ -216,7 +220,7 @@ fi
 
 # Страховка: если ранний рестарт выше когда-нибудь уберут, API всё равно поднимется.
 if [ "$RESTARTED" = 0 ]; then
-  pm2 restart voxgrid --update-env
+  systemctl restart tarnveil-api
 fi
 
 if [ "${TARNVEIL_DEPLOY_SERVER_ONLY:-0}" = 0 ]; then
@@ -377,14 +381,14 @@ MECODE=$(curl -s -o /dev/null -w '%{http_code}' "$SITE/auth/me")
 echo "-- API: /auth/me без токена -> 401 (роуты живы)"
 
 echo "== [6/6] Стабильность процессов (нет рестарт-лупа) =="
-R1=$(ssh -i "$SSH_KEY" "$HOST" "pm2 jlist" | grep -o '"restart_time":[0-9]*' | head -1)
+R1=$(ssh -i "$SSH_KEY" "$HOST" "systemctl show tarnveil-api -p NRestarts --value")
 sleep 5
-R2=$(ssh -i "$SSH_KEY" "$HOST" "pm2 jlist" | grep -o '"restart_time":[0-9]*' | head -1)
-[ "$R1" = "$R2" ] || fail "restart-счётчик растёт ($R1 -> $R2) — процесс падает и перезапускается"
-echo "-- pm2: $R1, стабилен"
+R2=$(ssh -i "$SSH_KEY" "$HOST" "systemctl show tarnveil-api -p NRestarts --value")
+[ "$R1" = "$R2" ] || fail "NRestarts растёт ($R1 -> $R2) — процесс падает и перезапускается"
+echo "-- tarnveil-api: NRestarts=$R1, стабилен"
 ssh -i "$SSH_KEY" "$HOST" "systemctl is-active --quiet tarnmedia" || fail "tarnmedia не active после деплоя"
 echo "-- tarnmedia: active"
-echo "-- последние строки error-лога (глазами, должно быть пусто):"
-ssh -i "$SSH_KEY" "$HOST" "pm2 logs voxgrid --err --lines 5 --nostream" | tail -6
+echo "-- последние строки журнала API (глазами, должно быть пусто):"
+ssh -i "$SSH_KEY" "$HOST" "journalctl -u tarnveil-api -n 5 --no-pager" | tail -6
 
 echo "== ГОТОВО: коммит $COMMIT задеплоен и проверен =="
