@@ -1266,7 +1266,9 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
           throw new Error(
             thread === 'secret'
               ? 'Секретный чат недоступен: у собеседника нет ключа сквозного шифрования'
-              : NO_LOCAL_KEY_MESSAGE
+              : outcome.ok && outcome.reason === 'peer-key-unavailable'
+                ? 'Ключ собеседника сейчас недоступен. Сообщение не отправлено, чтобы оно не ушло открытым текстом.'
+                : NO_LOCAL_KEY_MESSAGE
           )
         }
         payload = outcome.content

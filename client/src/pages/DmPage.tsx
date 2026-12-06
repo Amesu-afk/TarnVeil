@@ -355,11 +355,15 @@ export default function DmPage() {
     }
   }, [userId, user.id, thread, threadE2eStatus])
 
-  // «Скрыть» на плашке = принять новый ключ как текущий: второй раз о нём не напомним.
+  // Принять новый ключ как текущий можно только после сверки кода (модалка
+  // проверки): кнопка «Скрыть» убрана именно поэтому. Пока код не сверили,
+  // отправка заблокирована — иначе плашка была бы предупреждением, которое
+  // закрывают и шлют дальше уже, возможно, на ключ сервера.
   function acceptChangedCode() {
     if (currentCode) rememberSeenCode(user.id, userId, currentCode, thread)
     setCodeChanged(false)
   }
+  const keyChangeBlocksSend = codeChanged
 
   // Открытый диалог отмечаем отдельно от загрузки истории: пока звонок раскрыт поверх
   // страницы, диалог не открыт, а когда звонок свернули — открыт снова, и перечитывать
@@ -1373,6 +1377,7 @@ export default function DmPage() {
   }
 
   function submit() {
+    if (keyChangeBlocksSend) return
     if (recording || circleRecording) return
     if (editingMessage) {
       void saveEditedMessage()
@@ -1407,6 +1412,7 @@ export default function DmPage() {
   // Выбор гифки/стикера отправляет его сразу отдельным сообщением (как в Discord):
   // в тексте уезжает только URL, получатели рендерят его инлайн-анимацией.
   function sendGif(url: string) {
+    if (keyChangeBlocksSend) return
     if (editingMessage) return
     setPickerTab(null)
     void enqueueDm(url, undefined, undefined, replyTo)
@@ -2701,22 +2707,20 @@ export default function DmPage() {
         )}
 
         {/* Ключ собеседника сменился с прошлого раза. Обычно это переустановка приложения,
-            но выглядит ровно так же, как подмена ключа сервером, — поэтому говорим прямо
-            и предлагаем сверить заново, а не гасим молча. */}
+            но выглядит ровно так же, как подмена ключа сервером, — поэтому говорим прямо,
+            блокируем отправку и предлагаем сверить заново, а не гасим молча. Закрыть
+            плашку без сверки нельзя: новый ключ принимается только через проверку. */}
         {codeChanged && (
           <div className="ms-e2e-changed">
             <Icon name="shield" size={16} />
             <div>
               <strong>Код безопасности изменился</strong>
               <span>
-                {nameOf(peer)} переустановил приложение или сменил устройство — либо ключ подменили. Сверьте код заново.
+                {nameOf(peer)} переустановил приложение или сменил устройство — либо ключ подменили. Отправка приостановлена, пока не сверите код заново.
               </span>
             </div>
             <button type="button" className="ms-e2e-changed-check" onClick={() => setVerifyOpen(true)}>
               Проверить
-            </button>
-            <button type="button" title="Скрыть" aria-label="Скрыть" onClick={acceptChangedCode}>
-              <Icon name="close" size={16} />
             </button>
           </div>
         )}
@@ -2856,7 +2860,7 @@ export default function DmPage() {
                 type="button"
                 className={cx('ms-comp-ic', mobileRecording && 'ms-rec-cancel')}
                 title={mobileRecording ? 'Отменить запись' : 'Прикрепить файл'}
-                disabled={!!editingMessage}
+                disabled={!!editingMessage || keyChangeBlocksSend}
                 onPointerDown={mobileRecording ? (e) => keepComposerFocusOnPointerDown(e, textareaRef.current) : undefined}
                 onClick={mobileRecording ? cancelRecording : () => fileInputRef.current?.click()}
               >
@@ -2867,6 +2871,7 @@ export default function DmPage() {
                   ref={textareaRef}
                   value={text}
                   rows={1}
+                  disabled={keyChangeBlocksSend}
                   // Мобилка: клавиатура сжимает экран — доматываем чат к последнему сообщению
                   onFocus={() => {
                     if (isMobile) pinChatToBottomDuringLayout(msgsRef.current)
@@ -2938,7 +2943,7 @@ export default function DmPage() {
                       ref={sendBtnRef}
                       type={canSubmitMessage && !mobileRecording ? 'submit' : 'button'}
                       className={cx('ms-send', isMobile && (!isSend || mobileRecording) && 'ms-record-touch', mobileRecording && 'is-recording')}
-                      disabled={uploading || voiceSending || circleSending || editingBusy || (!!editingMessage && !canSubmitMessage) || (thread === 'secret' && threadE2eStatus !== 'active')}
+                      disabled={uploading || voiceSending || circleSending || editingBusy || keyChangeBlocksSend || (!!editingMessage && !canSubmitMessage) || (thread === 'secret' && threadE2eStatus !== 'active')}
                       title={
                         mobileRecording
                           ? recordGesture.locked ? circleRecording ? 'Отправить видеосообщение' : 'Отправить голосовое' : recordGesture.cancelReady ? 'Отпустите для отмены' : 'Отпустите, чтобы отправить · Доведите до корзины для отмены'

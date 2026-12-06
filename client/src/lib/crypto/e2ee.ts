@@ -2153,20 +2153,40 @@ export async function safetyCode(otherUserId: string, thread: DmThread = 'main')
 //  - 'peer-not-ready' — у СОБЕСЕДНИКА нет ключа (не заходил после релиза E2EE). Ждать
 //    нечего, иначе с ним вообще не написаться; отправляем как есть, о чём говорит
 //    плашка в шапке диалога.
+//  - 'peer-key-unavailable' — ключ собеседника МЫ УЖЕ ВИДЕЛИ (seen-код в localStorage),
+//    но сейчас сервер его не отдаёт или сеть молчит. Это не «первый контакт», а
+//    возможный downgrade по воле сервера: открытый текст в зашифрованную по факту
+//    переписку не выпускаем.
 //  - 'no-local-key'   — недоступен МОЙ ключ. Это сломанное состояние устройства, а не
 //    свойство собеседника, и отправлять открытым текстом нельзя: человек уверен, что
 //    переписка зашифрована, а она ляжет на сервер читаемой.
 //  - 'empty'          — шифровать нечего.
-export type DmSkipReason = 'peer-not-ready' | 'no-local-key' | 'empty'
+export type DmSkipReason = 'peer-not-ready' | 'peer-key-unavailable' | 'no-local-key' | 'empty'
 
 export type DmEncryptResult =
   | { ok: true; encrypted: boolean; content: string; reason?: DmSkipReason }
   | { ok: false } // ключи были у обоих, но сама операция шифрования упала — вызывающий должен спросить пользователя
 
-/** Отправлять ли этот результат наружу. false — только когда молчаливая отправка
- *  открытым текстом была бы обманом: свой ключ недоступен. */
+/** Отправлять ли этот результат наружу. false — когда молчаливая отправка
+ *  открытым текстом была бы обманом: недоступен свой ключ либо ключ
+ *  собеседника, который мы уже видели (downgrade). */
 export function safeToSend(outcome: DmEncryptResult): boolean {
-  return !outcome.ok || outcome.encrypted || outcome.reason !== 'no-local-key'
+  return !outcome.ok || outcome.encrypted
+    || (outcome.reason !== 'no-local-key' && outcome.reason !== 'peer-key-unavailable')
+}
+
+// Видели ли мы ключ этого собеседника раньше. Источник правды — seen-код в
+// localStorage (его пишет DmPage при первом открытии активного E2EE-диалога,
+// формат ключа — E2eeVerifyModal.seenKey): если диалога с шифрованием ещё
+// не было, downgrade неотличим от первого контакта, и это честный plaintext.
+function seenPeerKeyBefore(otherUserId: string): boolean {
+  if (peerPubB64Cache.has(otherUserId)) return true
+  if (!meId) return false
+  try {
+    return localStorage.getItem(`e2eeSeenCode:${meId}:${otherUserId}`) !== null
+  } catch {
+    return false
+  }
 }
 
 // Зашифровать текст для собеседника. Отсутствие ключа У СОБЕСЕДНИКА — не ошибка,
@@ -2199,12 +2219,15 @@ export async function encryptDmContent(
       }
     }
     await ensureLoaded()
-    return {
-      ok: true,
-      encrypted: false,
-      content: plaintext,
-      reason: myPriv ? 'peer-not-ready' : 'no-local-key',
+    if (!myPriv) {
+      return { ok: true, encrypted: false, content: plaintext, reason: 'no-local-key' }
     }
+    // Ключ собеседника мы уже видели, а сейчас общего ключа нет (сервер не
+    // отдаёт ключ или сеть молчит): это downgrade, а не первый контакт.
+    if (seenPeerKeyBefore(otherUserId)) {
+      return { ok: true, encrypted: false, content: plaintext, reason: 'peer-key-unavailable' }
+    }
+    return { ok: true, encrypted: false, content: plaintext, reason: 'peer-not-ready' }
   }
   try {
     const iv = crypto.getRandomValues(new Uint8Array(IV_LEN))

@@ -19,6 +19,10 @@ describe('можно ли отправлять результат шифрова
     expect(safeToSend({ ok: true, encrypted: false, content: 'привет', reason: 'peer-not-ready' })).toBe(true)
   })
 
+  it('ключ собеседника уже видели, но сейчас его нет — НЕ отправляем (downgrade)', () => {
+    expect(safeToSend({ ok: true, encrypted: false, content: 'привет', reason: 'peer-key-unavailable' })).toBe(false)
+  })
+
   it('СВОЕГО ключа нет — НЕ отправляем', () => {
     expect(safeToSend({ ok: true, encrypted: false, content: 'привет', reason: 'no-local-key' })).toBe(false)
   })
