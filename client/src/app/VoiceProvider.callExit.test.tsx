@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { VoiceProvider, useVoiceCtx } from './VoiceProvider'
 import CallBar from '../shell/CallBar'
-import { playCallEnd } from '../lib/sounds'
+import { playCallEnd, startRingtone } from '../lib/sounds'
 import CallJoinBanner from '../components/chat/CallJoinBanner'
 
 const socket = vi.hoisted(() => {
@@ -51,7 +51,11 @@ vi.mock('../hooks/useVoice', () => ({
 }))
 vi.mock('../hooks/useSpatial', () => ({ useSpatial: () => ({}) }))
 vi.mock('../lib/audio/nativeCallAudio', () => ({ setNativeCallAudioActive: vi.fn(async () => {}) }))
-vi.mock('../lib/sounds', () => ({ playCallEnd: vi.fn(), startRingtone: vi.fn(), stopRingtone: vi.fn() }))
+vi.mock('../lib/sounds', () => ({
+  playCallEnd: vi.fn(),
+  startRingtone: vi.fn(() => Promise.resolve(true)),
+  stopRingtone: vi.fn(),
+}))
 
 function Controls() {
   const v = useVoiceCtx()
@@ -59,6 +63,9 @@ function Controls() {
     <span data-testid="room">{v.voiceChannelId ?? 'none'}</span>
     <span data-testid="peer">{v.callPeer?.id ?? 'none'}</span>
     <span data-testid="call-status">{v.callStatus ?? 'none'}</span>
+    <span data-testid="incoming">{v.incomingCall?.room ?? 'none'}</span>
+    <span data-testid="ring-blocked">{String(v.ringtoneBlocked)}</span>
+    <button onClick={v.retryRingtone}>Включить звонок</button>
     <button onClick={() => v.startCall(peer)}>Позвонить</button>
     <button onClick={() => v.startGroupCall({ id: 'group', name: 'Друзья' })}>Позвонить группе</button>
     <button onClick={v.acceptCall}>Принять</button>
@@ -122,6 +129,38 @@ describe('отклик при завершении звонка', () => {
     receive('connect')
     // ack обязателен: без него шторм reconnect-событий нечем ограничить.
     expect(socket.emit).toHaveBeenCalledWith('call_resume', { room: 'dmcall:test' }, expect.any(Function))
+  })
+
+  it('заблокированный автоплей рингтона виден в состоянии и снимается повторным кликом', async () => {
+    vi.mocked(startRingtone).mockResolvedValueOnce(false)
+    receive('incoming_call', { from: peer, room: 'dmcall:sound' })
+    await act(async () => {})
+    expect(screen.getByTestId('ring-blocked').textContent).toBe('true')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Включить звонок' }))
+    await act(async () => {})
+    expect(screen.getByTestId('ring-blocked').textContent).toBe('false')
+  })
+
+  it('ответ call_sync восстанавливает входящий, потерянный за время разрыва', () => {
+    receive('connect')
+    const sync = socket.emit.mock.calls.filter(([event]) => event === 'call_sync').at(-1)!
+    expect(screen.getByTestId('incoming').textContent).toBe('none')
+    act(() => {
+      (sync[2] as (state: object) => void)({
+        incoming: { room: 'dmcall:restored', fromUserId: 'bob', from: peer }
+      })
+    })
+    expect(screen.getByTestId('incoming').textContent).toBe('dmcall:restored')
+  })
+
+  it('устаревший ответ call_sync не гасит входящий, пришедший после запроса', () => {
+    receive('connect')
+    const sync = socket.emit.mock.calls.filter(([event]) => event === 'call_sync').at(-1)!
+    receive('incoming_call', { from: peer, room: 'dmcall:late' })
+    expect(screen.getByTestId('incoming').textContent).toBe('dmcall:late')
+    act(() => { (sync[2] as (state: object) => void)({ incoming: null }) })
+    expect(screen.getByTestId('incoming').textContent).toBe('dmcall:late')
   })
 
   it('показывает доступный звонок и входит только после подтверждения сервера', () => {

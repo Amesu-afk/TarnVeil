@@ -43,7 +43,7 @@ vi.mock('../hooks/useVoice', () => ({
 vi.mock('../hooks/useSpatial', () => ({ useSpatial: () => ({}) }))
 vi.mock('../lib/audio/nativeCallAudio', () => ({ setNativeCallAudioActive: vi.fn(async () => {}) }))
 vi.mock('../lib/platform/mobileAudio', () => ({ isMobileAudioPath: () => mobileAudio.active }))
-vi.mock('../lib/sounds', () => ({ startRingtone: vi.fn(), stopRingtone: vi.fn() }))
+vi.mock('../lib/sounds', () => ({ startRingtone: vi.fn(() => Promise.resolve(true)), stopRingtone: vi.fn() }))
 
 function Controls() {
   const value = useVoiceCtx()

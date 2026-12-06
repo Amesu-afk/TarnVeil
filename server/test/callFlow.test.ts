@@ -1,4 +1,6 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { resetHeavyReadLimits } from '../src/socket/heavyReadRateLimit'
+import { isConnected } from '../src/socket/presence'
 import type { FastifyInstance } from 'fastify'
 import type { AddressInfo } from 'node:net'
 import { io as ioClient, type Socket } from 'socket.io-client'
@@ -57,6 +59,10 @@ describe('доступ к звонку от приглашения до отбо
 
   const mediaSession = (user: TestUser, room: string) =>
     app.inject({ method: 'GET', url: `/media/session?room=${encodeURIComponent(room)}`, headers: authHeader(user) })
+
+  // connect() шлёт call_list; ведро на пользователя не должно переезжать между тестами,
+  // иначе сокет молча остаётся без supportsPersistentCalls.
+  beforeEach(() => resetHeavyReadLimits())
 
   beforeAll(async () => {
     setEnv('TARNMEDIA_CONTROL_SECRET', 'test-control-secret-not-for-production-use-32+')
@@ -264,8 +270,12 @@ describe('доступ к звонку от приглашения до отбо
     callerSocket.emit('call_invite', { toUserId: friend.id })
     await incoming
 
-    // Пока приглашение живо — клиенту есть что показывать, гасить рингтон нельзя.
-    expect(await sync(friendSocket)).toEqual({ incoming: { room, fromUserId: caller.id } })
+    // Пока приглашение живо - клиенту есть что показывать, гасить рингтон нельзя.
+    // Карточка звонящего едет вместе с комнатой: по ней клиент восстанавливает
+    // потерянный за время разрыва incoming_call, а не только гасит фантом.
+    expect(await sync(friendSocket)).toMatchObject({
+      incoming: { room, fromUserId: caller.id, from: { id: caller.id, username: caller.username } }
+    })
     // Звонящему при этом ничего не «входит»: приглашение висит только на вызываемом.
     expect((await sync(callerSocket)).incoming).toBeNull()
 
@@ -276,6 +286,73 @@ describe('доступ к звонку от приглашения до отбо
 
     callerSocket.close()
     friendSocket.close()
+  })
+
+  it('повторный звонок при живом приглашении снова звонит, а не пишет пропущенный', async () => {
+    const callerSocket = await connect(caller)
+    const friendSocket = await connect(friend)
+    const room = `dmcall:${[caller.id, friend.id].sort().join('_')}`
+    const missedBefore = await prisma.directMessage.count({
+      where: { senderId: caller.id, recipientId: friend.id, kind: 'missed_call' },
+    })
+
+    const first = waitFor(friendSocket, 'incoming_call')
+    callerSocket.emit('call_invite', { toUserId: friend.id })
+    await first
+
+    const again = waitFor(friendSocket, 'incoming_call')
+    const busy = waitFor(callerSocket, 'call_unavailable', 1000)
+    callerSocket.emit('call_invite', { toUserId: friend.id })
+    expect(await again).not.toBeNull()
+    expect(await busy).toBeNull()
+    expect(await prisma.directMessage.count({
+      where: { senderId: caller.id, recipientId: friend.id, kind: 'missed_call' },
+    })).toBe(missedBefore)
+
+    callerSocket.emit('call_cancel', { toUserId: friend.id, room })
+    callerSocket.close()
+    friendSocket.close()
+  })
+
+  // Мигание связи не должно стоить собеседнику звонка: сокет отвалился, клиент
+  // переподключается через секунду, а сервер раньше успевал записать «пропущенный»
+  // и сказать звонящему «не в сети» без единого гудка.
+  it('краткий обрыв собеседника не превращает звонок в мгновенный пропущенный', async () => {
+    const callerSocket = await connect(caller)
+    const friendSocket = await connect(friend)
+    friendSocket.close()
+    for (let attempt = 0; attempt < 100 && isConnected(friend.id); attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    }
+    expect(isConnected(friend.id)).toBe(false)
+
+    const room = `dmcall:${[caller.id, friend.id].sort().join('_')}`
+    const missedCount = () => prisma.directMessage.count({
+      where: { senderId: caller.id, recipientId: friend.id, kind: 'missed_call' },
+    })
+    const missedBefore = await missedCount()
+
+    const ringing = waitFor(callerSocket, 'call_ringing', 1500)
+    callerSocket.emit('call_invite', { toUserId: friend.id })
+    expect(await ringing).not.toBeNull()
+    // Пока идёт окно переподключения, «пропущенного» ещё нет.
+    expect(await missedCount()).toBe(missedBefore)
+
+    // Клиент вернулся: отложенное приглашение досылается сразу при подключении.
+    const returned = ioClient(url, {
+      auth: { token: friend.token }, transports: ['websocket'], reconnection: false, timeout: 5000,
+    })
+    open.push(returned)
+    const incoming = waitFor(returned, 'incoming_call', 3000)
+    await new Promise<void>((resolve, reject) => {
+      returned.on('connect', () => resolve())
+      returned.on('connect_error', reject)
+    })
+    expect(await incoming).not.toBeNull()
+
+    callerSocket.emit('call_cancel', { toUserId: friend.id, room })
+    callerSocket.close()
+    returned.close()
   })
 
   // Микрофон один: уйдя из звонка в голосовую комнату сообщества, в звонке остаться

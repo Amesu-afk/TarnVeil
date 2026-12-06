@@ -7,7 +7,7 @@ import { recordMissedCall } from '../lib/missedCall'
 import { grantCallAccess, revokeCallAccess, revokeCallRoom } from '../lib/callGrants'
 import { deleteMediaRoom, removeUserFromMediaRoom } from '../lib/mediaAdmin'
 import type { SocketContext, SocketUser } from './context'
-import { hasForeground, isConnected } from './presence'
+import { hasForeground, isConnected, recentlyDisconnected } from './presence'
 import { broadcastVoiceState, ejectUserFromVoiceAndSpatial, removeFromSpatial, removeFromVoice } from './mediaRooms'
 
 interface CallState {
@@ -502,6 +502,30 @@ export function registerCallHandlers({ io, socket, user, displayName, on }: Sock
     if (!toUserId || toUserId === user.userId) return
     if (!(await canContact(user.userId, toUserId))) return // звать можно только своих друзей
 
+    // Повторный вызов, пока наше приглашение ещё живо, — это второй гудок, а не
+    // «уже в звонке»/«занят». Иначе потерянный или погашенный incoming_call превращался
+    // в мгновенный «пропущенный» без единого звонка.
+    const repeatRoom = existingRoom?.startsWith('dmcall:') ? existingRoom : dmRoom(user.userId, toUserId)
+    const repeatCall = activeCalls.get(repeatRoom)
+    if (repeatCall?.invites.get(toUserId) === user.userId) {
+      const from: CallFrom = {
+        id: user.userId,
+        username: user.username,
+        displayName,
+        avatarUrl: socket.data.avatarUrl ?? null
+      }
+      const timer = scheduleInviteTimeout(io, repeatCall, toUserId, user.userId)
+      if (!hasForeground(toUserId)) pendingCalls.set(toUserId, { from, room: repeatRoom, timer })
+      void sendPushToUser(
+        toUserId,
+        { title: 'Входящий звонок', body: `${displayName} звонит вам`, data: { type: 'call', fromUserId: user.userId, room: repeatRoom } },
+        'call'
+      ).catch(() => {})
+      io.to(`user:${toUserId}`).emit('incoming_call', { from, room: repeatRoom })
+      socket.emit('call_ringing', { toUserId, room: repeatRoom })
+      return
+    }
+
     const callersCall = Array.from(activeCalls.values()).find((call) => call.participants.has(user.userId))
     let room = dmRoom(user.userId, toUserId)
     if (existingRoom?.startsWith('dmcall:')) {
@@ -585,6 +609,18 @@ export function registerCallHandlers({ io, socket, user, displayName, on }: Sock
     const foreground = hasForeground(toUserId)
 
     if (!connected && !(await hasPushTarget(toUserId))) {
+      // Собеседник отвалился только что (офлайн-грейс присутствия ещё тикает):
+      // скорее всего, это мигание сети, и клиент уже переподключается. Держим
+      // приглашение: вернётся — deliverPendingCall досылает звонок, не вернётся —
+      // обычный таймаут приглашения запишет пропущенный. Раньше в этом окне
+      // писали «пропущенный» и говорили звонящему «не в сети» без единого гудка.
+      if (recentlyDisconnected(toUserId)) {
+        const timer = scheduleInviteTimeout(io, call, toUserId, user.userId)
+        pendingCalls.set(toUserId, { from, room, timer })
+        socket.emit('call_ringing', { toUserId, room })
+        waitForParticipants(io, call, 'offline')
+        return
+      }
       // Без соединения и push сразу переходим к тихому ожиданию в комнате.
       clearCallInvite(call, toUserId)
       if (legacyCallShouldEnd(io, call)) {
@@ -615,16 +651,25 @@ export function registerCallHandlers({ io, socket, user, displayName, on }: Sock
   // разрыва, а входящий звонок снимается на клиенте единственным call_canceled — потеряв его,
   // клиент звонил бы бесконечно. Отдаём только room и id звонящего: клиенту этого хватает,
   // чтобы отличить свой живой звонок от фантома, а тянуть профиль ради сверки незачем.
-  on('call_sync', (_p: unknown, ack?: unknown) => {
+  on('call_sync', async (_p: unknown, ack?: unknown) => {
     if (typeof ack !== 'function') return
-    let incoming: { room: string; fromUserId: string } | null = null
+    let incoming: { room: string; fromUserId: string; from: CallFrom | null; groupId?: string } | null = null
     for (const call of activeCalls.values()) {
       const inviterId = call.invites.get(user.userId)
       if (!inviterId) continue
-      incoming = { room: call.room, fromUserId: inviterId }
+      // Карточка звонящего нужна клиенту, чтобы ВОССТАНОВИТЬ потерянный за время
+      // разрыва входящий, а не только погасить фантом: socket.io не досылает события.
+      const card = await prisma.user.findUnique({
+        where: { id: inviterId },
+        select: { id: true, username: true, displayName: true, avatarUrl: true },
+      })
+      const from: CallFrom | null = card
+        ? { ...card, displayName: card.displayName ?? card.username }
+        : null
+      incoming = { room: call.room, fromUserId: inviterId, from, ...(call.groupId ? { groupId: call.groupId } : {}) }
       break
     }
-    ;(ack as (state: { incoming: { room: string; fromUserId: string } | null }) => void)({ incoming })
+    ;(ack as (state: { incoming: typeof incoming }) => void)({ incoming })
   })
 
   // Приём звонка ОТВЕЧАЕТ клиенту, и это не удобство, а часть починки дубля голоса.

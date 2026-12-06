@@ -43,7 +43,10 @@ type MediaJoinAck = { ok: true } | { ok: false; error: string }
 // (PENDING_CALL_TTL в socket/calls.ts) — запас поверх него, чтобы не обгонять честный call_canceled.
 const INCOMING_CALL_TTL_MS = 50_000
 // Состояние звонка, которым сервер отвечает на call_sync (см. socket/calls.ts).
-type CallSyncState = { incoming?: { room?: string; fromUserId?: string } | null }
+// from/groupId необязательны: со старым сервером входящий можно только погасить.
+type CallSyncState = {
+  incoming?: { room?: string; fromUserId?: string; from?: PersonUser | null; groupId?: string } | null
+}
 
 interface VoiceCtxValue {
   // голос-каналы
@@ -101,6 +104,9 @@ interface VoiceCtxValue {
   callGroupId: string | null
   callStatus: CallStatus
   incomingCall: IncomingCall | null
+  // Автоплей рингтона заблокирован браузером до первого жеста: UI предлагает кнопку.
+  ringtoneBlocked: boolean
+  retryRingtone: () => void
   callNote: string
   // Момент начала активного разговора (мс). Длительность считает сам UI через
   // useCallDuration: секундный тик не должен перерисовывать всё дерево голоса.
@@ -281,11 +287,15 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const [callGroupId, setCallGroupId] = useState<string | null>(null)
   const [callStatus, setCallStatus] = useState<CallStatus>(null)
   const [incomingCall, setIncomingCall] = useState<IncomingCall | null>(null)
+  const [ringtoneBlocked, setRingtoneBlocked] = useState(false)
   const [callNote, setCallNote] = useState('')
   // Снимаем синхронно: call_ended может прийти вслед за локальным отбоем до рендера.
   const callInProgress = useRef(false)
   const currentCallRoom = useRef<string | null>(null)
   const joinAttempt = useRef(0)
+  // Растёт на каждый incoming_call: ответ call_sync, отправленного РАНЬШЕ звонка,
+  // не должен гасить его, когда вернётся.
+  const incomingGeneration = useRef(0)
   const [availableCalls, setAvailableCalls] = useState<AvailableCall[]>([])
   const [joiningCallRoom, setJoiningCallRoom] = useState<string | null>(null)
   const [callStartedAt, setCallStartedAt] = useState<number | null>(null)
@@ -629,6 +639,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         socket.emit('call_decline', { toUserId: payload.from.id, room: payload.room })
         return
       }
+      incomingGeneration.current++
       setIncomingCall(payload)
       // Звонок ждать не будет: если окна не видно, о нём надо сказать своей плашкой
       // поверх остальных окон — с «Принять» и «Отклонить», чтобы взять трубку можно
@@ -697,9 +708,25 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     // «вечный» входящий звонок. После каждого connect сверяем состояние с сервером —
     // тот же приём, что и догрузка сообщений после реконнекта.
     const onConnect = () => {
+      // Снимок считался на сервере в момент запроса. Если incoming_call пришёл
+      // позже отправки, ответ уже устарел: гасить им живой входящий нельзя.
+      const generation = incomingGeneration.current
       socket.emit('call_sync', null, (state?: CallSyncState) => {
-        const room = state?.incoming?.room
-        setIncomingCall((current) => (current && current.room === room ? current : null))
+        if (incomingGeneration.current !== generation) return
+        const incoming = state?.incoming
+        // Приглашения нет: сервер подтвердил, что входящий фантомный, гасим.
+        if (!incoming?.room) {
+          setIncomingCall(null)
+          return
+        }
+        // socket.io не досылает события за время разрыва: incoming_call мог потеряться.
+        // Сервер прислал живую комнату и карточку звонящего — восстанавливаем плашку.
+        if (callInProgress.current) return
+        setIncomingCall((current) => {
+          if (current?.room === incoming.room) return current
+          if (!incoming.from) return current
+          return { from: incoming.from, room: incoming.room!, groupId: incoming.groupId }
+        })
       })
     }
 
@@ -746,9 +773,11 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       // Звонка больше нет — убираем плашку десктопной сборки. Сама она не прячется:
       // пока звонят, у неё нет причин исчезать, а отбой виден только здесь.
       void hideDesktopToast()
+      setRingtoneBlocked(false)
       return
     }
-    startRingtone()
+    // Отказ автоплея не прячем: модалка покажет кнопку, и один клик включит звук.
+    void startRingtone().then((started) => { if (!started) setRingtoneBlocked(true) })
     const failsafe = setTimeout(() => setIncomingCall(null), INCOMING_CALL_TTL_MS)
     return () => {
       clearTimeout(failsafe)
@@ -911,6 +940,10 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     socket?.emit('call_decline', { toUserId: incomingCall.from.id, room: incomingCall.room })
     setIncomingCall(null)
   }, [socket, incomingCall])
+  // Повторный запуск из клика: жест уже даёт браузеру право на звук.
+  const retryRingtone = useCallback(() => {
+    void startRingtone().then((started) => setRingtoneBlocked(!started))
+  }, [])
   const inviteToCall = useCallback(
     (friend: PersonUser) => {
       if (!voiceChannelId) return
@@ -966,6 +999,8 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     callPeer,
     callStatus,
     incomingCall,
+    ringtoneBlocked,
+    retryRingtone,
     callNote,
     callStartedAt,
     callExpanded,

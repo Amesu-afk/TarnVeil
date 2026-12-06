@@ -20,6 +20,13 @@ export default function IncomingCall() {
         </span>
         <div className="incall-title">Входящий звонок</div>
         <div className="incall-name">{nameOf(from)}</div>
+        {/* Браузер блокирует автоплей до первого жеста: без этой кнопки звонок
+            приходил бы молча. Клик и разблокирует звук, и запускает рингтон. */}
+        {v.ringtoneBlocked && (
+          <button type="button" className="incall-sound-hint" onClick={v.retryRingtone}>
+            Включить звонок
+          </button>
+        )}
         <div className="incall-actions">
           <button className="incall-decline" onClick={v.declineCall}>
             <Icon name="leave" size={18} /> Отклонить

@@ -29,6 +29,13 @@ export function isConnected(userId: string): boolean {
   return online.has(userId)
 }
 
+// Отвалился ли пользователь только что: офлайн-грейс присутствия ещё тикает.
+// Звонкам это нужно, чтобы отличить мигание связи от настоящего ухода: в первом
+// случае приглашение стоит подержать и дослать при переподключении.
+export function recentlyDisconnected(userId: string): boolean {
+  return presenceOfflineTimers.has(userId)
+}
+
 function addForeground(userId: string): void {
   foreground.set(userId, (foreground.get(userId) || 0) + 1)
 }

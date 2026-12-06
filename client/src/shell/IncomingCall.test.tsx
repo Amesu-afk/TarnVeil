@@ -5,11 +5,12 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import Modal from '../components/ui/Modal'
 import IncomingCall from './IncomingCall'
 
-const state = vi.hoisted(() => ({ incomingCall: null as null | { from: { id: string; username: string } }, acceptCall: vi.fn(), declineCall: vi.fn() }))
+const state = vi.hoisted(() => ({ incomingCall: null as null | { from: { id: string; username: string } }, ringtoneBlocked: false, retryRingtone: vi.fn(), acceptCall: vi.fn(), declineCall: vi.fn() }))
 vi.mock('../app/VoiceProvider', () => ({ useVoiceCtx: () => state }))
 vi.mock('../app/AppData', () => ({ useAppData: () => ({ nameOf: (person: { username: string }) => person.username }) }))
 beforeEach(() => {
   state.incomingCall = null
+  state.ringtoneBlocked = false
   vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList)
 })
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.clearAllMocks() })
@@ -38,6 +39,19 @@ it('переводит фокус с открытых настроек на вы
   expect(document.activeElement).toBe(opener)
   expect((screen.getByLabelText('Черновик') as HTMLInputElement).value).toBe('Не терять')
   expect(settingsClose).not.toHaveBeenCalled()
+})
+
+it('при заблокированном автоплее предлагает включить звонок одним нажатием', () => {
+  state.incomingCall = { from: { id: 'peer', username: 'Друг' } }
+  state.ringtoneBlocked = true
+  const view = render(<IncomingCall />)
+  const hint = screen.getByRole('button', { name: 'Включить звонок' })
+  fireEvent.click(hint)
+  expect(state.retryRingtone).toHaveBeenCalledTimes(1)
+
+  state.ringtoneBlocked = false
+  view.rerender(<IncomingCall />)
+  expect(screen.queryByRole('button', { name: 'Включить звонок' })).toBeNull()
 })
 
 it('Escape отклоняет только входящий звонок', () => {

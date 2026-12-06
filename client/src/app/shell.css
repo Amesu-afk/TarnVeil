@@ -2286,6 +2286,21 @@ button:is(
   font-weight: 700;
   color: var(--text-bright);
 }
+/* Автоплей заблокирован до первого жеста: один клик включает рингтон. */
+.incall-sound-hint {
+  margin-top: var(--sp-3);
+  padding: 6px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.incall-sound-hint:hover {
+  color: var(--text-bright);
+  border-color: var(--brand);
+}
 .incall-actions {
   display: flex;
   gap: var(--sp-3);

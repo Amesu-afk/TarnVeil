@@ -104,14 +104,16 @@ function ensureRingAudio(): HTMLAudioElement {
 }
 
 // Рингтон входящего звонка — играет по кругу, пока звонок не принят/отклонён/отменён.
-export function startRingtone() {
+// Возвращает, удалось ли реально начать воспроизведение: до первого жеста браузер
+// блокирует автоплей, и тогда UI обязан предложить «включить звонок» одним нажатием.
+export function startRingtone(): Promise<boolean> {
   ringWanted = true
   const audio = ensureRingAudio()
   // Разблокировка автоплея проигрывает рингтон в muted — если её промис ещё не успел
   // вернуть звук, звонок пришёл бы беззвучным.
   audio.muted = false
   audio.currentTime = 0
-  void audio.play().catch(() => {})
+  return audio.play().then(() => true, () => false)
 }
 
 export function stopRingtone() {

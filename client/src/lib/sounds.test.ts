@@ -32,7 +32,7 @@ describe('рингтон входящего звонка', () => {
   })
 
   it('глушит воспроизведение, стартовавшее уже после отбоя', () => {
-    startRingtone()
+    void startRingtone()
     stopRingtone() // звонок отменили, пока play() ещё не сработал
     pause.mockClear()
 
@@ -42,7 +42,7 @@ describe('рингтон входящего звонка', () => {
   })
 
   it('не глушит звонок, который сейчас должен звенеть', () => {
-    startRingtone()
+    void startRingtone()
 
     playbackActuallyStarts()
 
@@ -50,13 +50,19 @@ describe('рингтон входящего звонка', () => {
   })
 
   it('звонит вслух, даже если разблокировка автоплея оставила элемент в muted', () => {
-    startRingtone()
+    void startRingtone()
     expect(element).not.toBeNull()
     expect(element?.muted).toBe(false)
 
     element!.muted = true
-    startRingtone()
+    void startRingtone()
     expect(element?.muted).toBe(false)
+  })
+
+  it('сообщает UI, что автоплей заблокирован, и не бросает', async () => {
+    play.mockRejectedValueOnce(new Error('NotAllowedError'))
+    await expect(startRingtone()).resolves.toBe(false)
+    await expect(startRingtone()).resolves.toBe(true)
   })
 })
 
