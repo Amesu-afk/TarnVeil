@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import { prisma } from '../lib/prisma'
-import { isAdmin } from '../lib/auth'
+import { bearerAccountRateKey, isAdmin } from '../lib/auth'
 import { canModerateServer } from '../lib/perms'
 import { isUserMuted } from '../lib/perms'
 import { emitToServer, emitToUser } from '../lib/realtime'
@@ -50,6 +50,8 @@ export async function discussionsRoutes(app: FastifyInstance) {
     const rows = await prisma.discussion.findMany({
       where: { serverId },
       orderBy: [{ pinned: 'desc' }, { updatedAt: 'desc' }],
+      // Без потолка список рос бесконечно вместе с числом тем сообщества.
+      take: 100,
       select: {
         id: true,
         title: true,
@@ -76,13 +78,15 @@ export async function discussionsRoutes(app: FastifyInstance) {
         updatedAt: d.updatedAt,
         author: d.author,
         posts: d._count.posts,
-        preview: d.posts[0] && !blockedIds.has(d.posts[0].authorId) ? d.posts[0].content : ''
+        preview: d.posts[0] && !blockedIds.has(d.posts[0].authorId)
+          ? (d.posts[0].content.length > 1000 ? `${d.posts[0].content.slice(0, 1000)}…` : d.posts[0].content)
+          : ''
       }))
     })
   })
 
   // Создать обсуждение (тема + первый пост, если задан текст)
-  app.post('/servers/:serverId/discussions', async (request, reply) => {
+  app.post('/servers/:serverId/discussions', { config: { rateLimit: { max: 10, timeWindow: '10 minutes', keyGenerator: bearerAccountRateKey } } }, async (request, reply) => {
     const user = await requireActiveUser(request, reply)
     if (!user) return
     const { serverId } = request.params as { serverId: string }
@@ -95,6 +99,9 @@ export async function discussionsRoutes(app: FastifyInstance) {
     const title = (body.title || '').trim().slice(0, 120)
     if (!title) return reply.code(400).send({ error: 'Нужен заголовок' })
     const content = (body.content || '').trim()
+    // Тот же потолок, что у обычных постов: раньше первый пост темы проверкой не проходил,
+    // и одним запросом в тело уезжал почти мегабайт текста в каждое превью списка.
+    if (content.length > MAX_POST_LENGTH) return reply.code(400).send({ error: 'Пост слишком длинный' })
     const tags = (Array.isArray(body.tags) ? body.tags.join(',') : body.tags || '').slice(0, 200)
 
     const d = await prisma.discussion.create({

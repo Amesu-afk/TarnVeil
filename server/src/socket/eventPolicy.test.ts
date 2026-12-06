@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { RATE_LIMITED_EVENTS, UNLIMITED_EVENTS } from './eventPolicy'
+import { HEAVY_READ_EVENTS, RATE_LIMITED_EVENTS, UNLIMITED_EVENTS } from './eventPolicy'
 
 // Сторож разбора событий. Ограничение темпа работает по списку имён, а список,
 // который никто не сверяет с кодом, тихо отстаёт: новое событие «отправить» просто
@@ -65,6 +65,14 @@ describe('разбор событий сокета', () => {
     }
     // Потерянное завершение оставляет звонок висеть у обоих — это хуже лишнего вызова.
     for (const event of ['call_end', 'call_accept', 'call_decline', 'disconnect', 'voice_leave', 'spatial_leave']) {
+      expect(RATE_LIMITED_EVENTS.has(event)).toBe(false)
+    }
+  })
+
+  it('тяжёлые чтения — в неограниченных по записи, но с отдельным per-user лимитом', () => {
+    for (const event of ['call_list', 'dm_typing', 'group_dm_typing']) {
+      expect(HEAVY_READ_EVENTS.has(event)).toBe(true)
+      expect(UNLIMITED_EVENTS.has(event)).toBe(true)
       expect(RATE_LIMITED_EVENTS.has(event)).toBe(false)
     }
   })

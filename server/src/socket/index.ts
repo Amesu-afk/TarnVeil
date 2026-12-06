@@ -4,8 +4,9 @@ import { verifyToken } from '../lib/auth'
 import { setIO, setRealtimeCallHandler, setRealtimeVoiceHandlers } from '../lib/realtime'
 import { banActive } from '../lib/ban'
 import type { RegisterEvent, SocketContext, SocketUser } from './context'
-import { RATE_LIMITED_EVENTS } from './eventPolicy'
+import { HEAVY_READ_EVENTS, RATE_LIMITED_EVENTS } from './eventPolicy'
 import { takeWriteToken } from './writeRateLimit'
+import { takeHeavyReadToken } from './heavyReadRateLimit'
 import { takeHandshakeToken } from './handshakeRateLimit'
 import {
   enterPresence,
@@ -214,6 +215,18 @@ export function setupSocket(io: Server) {
             }
             return
           }
+        }
+        if (HEAVY_READ_EVENTS.has(event) && !takeHeavyReadToken(event, user.userId)) {
+          // События без ack (typing) отбрасываем молча — индикатор просто не
+          // обновится. У call_list ack есть, и молчание выглядело бы как зависший клиент.
+          const ack = args[args.length - 1]
+          if (typeof ack === 'function') {
+            ;(ack as (result: { ok: false; error: string }) => void)({
+              ok: false,
+              error: 'Слишком часто. Подождите секунду и повторите'
+            })
+          }
+          return
         }
         try {
           const r = handler(...args)
