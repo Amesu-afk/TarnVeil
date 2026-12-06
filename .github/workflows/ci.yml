@@ -29,6 +29,7 @@ jobs:
         working-directory: client
       - run: npm run lint
       - run: npm run assets:check-provenance
+      - run: npm run secrets:check
 
   server:
     runs-on: ubuntu-latest

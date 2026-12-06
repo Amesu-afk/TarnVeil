@@ -66,7 +66,7 @@ LEFTOVER=$(git log --format='%B' "$BRANCH" | grep -ci 'co-authored-by' || true)
 echo "-- проверка истории на секреты"
 BAD=$(git log --diff-filter=A --name-only --pretty=format: "$BRANCH" \
   | sort -u \
-  | grep -Ei '(^|/)\.env$|(^|/)\.env\.[^e]|\.pem$|\.jks$|\.p12$|\.keystore$|id_rsa|keystore\.properties|secrets?\.(json|ya?ml)$' \
+  | grep -Ei '(^|/)\.env$|(^|/)\.env\.[^e]|(^|/)[^/]+\.env$|\.pem$|\.jks$|\.p12$|\.pfx$|\.keystore$|id_rsa|id_ed25519|\.password$|credentials\.json$|db\.dump\.|keystore\.properties|secrets?\.(json|ya?ml)$' \
   || true)
 [ -n "$BAD" ] && fail "в экспортируемой истории есть файлы, похожие на секреты:"$'\n'"$BAD"
 

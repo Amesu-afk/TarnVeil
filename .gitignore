@@ -24,17 +24,32 @@ npm-debug.log*
 # окружение / секреты
 .env
 .env.*
+*.env
 !.env.example
 !**/.env.example
+.envrc
 firebase-service-account.json*
 *firebase-adminsdk*.json
 google-services.json*
 *.keystore
 keystore.properties*
+# Материал цепочек доверия и офлайн-секреты: «git add .» не должен их унести
+# в репозиторий (а зеркала tarnmedia/denoise — ещё и в публичный доступ).
+*.pem
+*.p12
+*.pfx
+*.jks
+id_rsa*
+id_ed25519*
+credentials.json
+*.password
 
 # база данных (появится в Фазе 1)
 *.db
 *.sqlite
+# Дампы БД рядом с репозиторием — полная копия данных, в git им не место.
+db.dump.*
+*.dump
 
 # загруженные пользователями файлы (вложения в чат)
 uploads/
@@ -103,6 +118,7 @@ gs.py
 # Не путать с tmp/ и output/ выше — эти создаются скриптами в корне репозитория.
 /.tmp/
 /.tmp-*/
+.commandcode/
 __pycache__/
 
 # Случайные скриншоты и фото, оседающие в корне репозитория. Картинки проекта
