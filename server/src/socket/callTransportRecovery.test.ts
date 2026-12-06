@@ -26,7 +26,7 @@ vi.mock('./mediaRooms', () => ({ broadcastVoiceState: mocks.broadcastVoiceState,
 
 import { cleanupCallsOnDisconnect, endCallsBetween, registerCallHandlers, resumeCallsAfterReconnect } from './calls'
 
-type FakeSocket = Socket & { events: Map<string, (...args: any[]) => unknown>; rooms: Set<string>; out: Array<[string, unknown]> }
+type FakeSocket = Socket & { events: Map<string, (...args: unknown[]) => unknown>; rooms: Set<string>; out: Array<[string, unknown]> }
 const sockets = new Map<string, FakeSocket>()
 const io = {
   sockets: { sockets },
@@ -38,7 +38,7 @@ function fakeSocket(id: string, userId: string, token: string, persistent = true
   const socket = {
     id, connected: true, data: { user: { userId }, supportsPersistentCalls: persistent },
     handshake: { auth: { token } }, events: new Map(), rooms: new Set<string>(), out: [] as Array<[string, unknown]>,
-    on(this: FakeSocket, event: string, handler: (...args: any[]) => unknown) { this.events.set(event, handler); return this },
+    on(this: FakeSocket, event: string, handler: (...args: unknown[]) => unknown) { this.events.set(event, handler); return this },
     emit(this: FakeSocket, event: string, payload: unknown) { this.out.push([event, payload]); return this },
     join(this: FakeSocket, room: string) { this.rooms.add(room); return Promise.resolve() },
     leave(this: FakeSocket, room: string) { this.rooms.delete(room); return Promise.resolve() },
@@ -49,7 +49,7 @@ function fakeSocket(id: string, userId: string, token: string, persistent = true
 }
 
 function context(socket: FakeSocket, userId: string, username: string, token: string, sessionVersion = 0): SocketContext {
-  const on = ((event: string, handler: (...args: any[]) => unknown) => { socket.events.set(event, handler) }) as SocketContext['on']
+  const on = ((event: string, handler: (...args: unknown[]) => unknown) => { socket.events.set(event, handler) }) as SocketContext['on']
   return { io, socket, user: { userId, username, sessionVersion, isGlobalAdmin: false }, displayName: username, on }
 }
 

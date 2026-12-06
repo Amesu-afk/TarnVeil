@@ -54,7 +54,6 @@ export async function loadDeepFilter() {
         // df_create returns a raw handle, not a wasm-bindgen DfState pointer.
         // Upstream exposes no destructor for it. Release the whole isolated
         // instance with its JS closure instead of calling the wrong free API.
-        processor = undefined
       }
     },
   }

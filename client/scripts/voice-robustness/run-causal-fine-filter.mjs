@@ -4,7 +4,7 @@ import {registerHooks} from 'node:module'
 import {resolve} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {readWav,writeWav} from '../wav.mjs'
-import {atomicWrite,digest,loadProgress,saveProgress} from './checkpoint.mjs'
+import {atomicWrite,digest,saveProgress} from './checkpoint.mjs'
 import {CausalFineFilter} from './causal-fine-filter.ts'
 registerHooks({resolve(s,c,next){try{return next(s,c)}catch(e){if(!s.startsWith('.'))throw e;return next(s+'.ts',c)}}})
 const{SmartNetMultiresStft}=await import('../../src/lib/audio/smartnetDsp.ts'),{SmartNetQuietProtection}=await import('../../src/lib/audio/smartnetQuietProtection.ts'),ort=await import('../../node_modules/onnxruntime-web/dist/ort.wasm.min.mjs')

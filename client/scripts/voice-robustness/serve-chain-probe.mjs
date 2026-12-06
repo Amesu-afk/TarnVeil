@@ -7,7 +7,7 @@ import {createServer} from '../../node_modules/vite/dist/node/index.js'
 import ts from '../../node_modules/typescript/lib/typescript.js'
 import {readWav,writeWav} from '../wav.mjs'
 import {digest,atomicWrite} from './checkpoint.mjs'
-const scripts=dirname(fileURLToPath(import.meta.url)),client=resolve(scripts,'../..'),repo=resolve(client,'..')
+const scripts=dirname(fileURLToPath(import.meta.url)),client=resolve(scripts,'../..')
 const [configArg,outArg]=process.argv.slice(2)
 if(!outArg)throw Error('Usage: serve-chain-probe.mjs case.json fresh-output')
 const folder=resolve(outArg),configBytes=await readFile(resolve(configArg)),config=JSON.parse(configBytes)

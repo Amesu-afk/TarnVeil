@@ -30,8 +30,8 @@ for(const name of names){
   }
   const windows=[]
   for(const [start,end]of [[3,5.5],[6.5,9.5],[10.5,13.5],[17.5,19.5]]){
-    let before=0,after=0,raw=0,sx=0,sy=0,ss=0
-    for(let i=start*48000;i<end*48000;i++){const s=target.samples[i];before+=(outputs.accepted[i]-s)**2;after+=(outputs.stable[i]-s)**2;raw+=(input.samples[i]-s)**2;sx+=s*outputs.accepted[i];sy+=s*outputs.stable[i];ss+=s*s}
+    let before=0,after=0,raw=0,sy=0,ss=0
+    for(let i=start*48000;i<end*48000;i++){const s=target.samples[i];before+=(outputs.accepted[i]-s)**2;after+=(outputs.stable[i]-s)**2;raw+=(input.samples[i]-s)**2;sy+=s*outputs.stable[i];ss+=s*s}
     windows.push({start,end,acceptedErrorRms:Math.sqrt(before/((end-start)*48000)),stableErrorRms:Math.sqrt(after/((end-start)*48000)),deltaErrorSnrDb:before>1e-20?10*Math.log10(before/Math.max(after,1e-24)):null,stableImprovementOverRawDb:raw>1e-20?10*Math.log10(raw/Math.max(after,1e-24)):null,projectedVoiceGainDb:ss>1e-20?20*Math.log10(Math.max(Math.abs(sy/ss),1e-12)):null})
   }
   const item={capture:name,stableBitExactToInput:outputs.stable.every((v,i)=>v===input.samples[i]),windows};comparisons.push(item);console.log(JSON.stringify(item))

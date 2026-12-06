@@ -1,10 +1,10 @@
 // Replay exact public JS/Worker/Worklet/model on loopback, without accounts or GUM.
 import {createServer} from 'node:http'
-import {readFile,mkdir,access} from 'node:fs/promises'
+import {readFile,mkdir} from 'node:fs/promises'
 import {resolve,dirname} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import ts from '../../node_modules/typescript/lib/typescript.js'
-import {readWav,writeWav} from '../wav.mjs'
+import {writeWav} from '../wav.mjs'
 import {atomicWrite,digest} from './checkpoint.mjs'
 const scripts=dirname(fileURLToPath(import.meta.url)),repo=resolve(scripts,'../../..'),out=resolve(repo,process.argv[2]??'output/playwright/public-voice-audit-20261021'),cache=resolve(out,'public-assets'),records=[]
 await mkdir(cache,{recursive:true})

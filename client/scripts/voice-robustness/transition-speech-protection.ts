@@ -1,6 +1,6 @@
 import { Fft } from '../../src/lib/audio/gtcrnDsp'
 
-const BINS=257,FRAME=512,HOP=240,LENGTH=1028
+const BINS=257,FRAME=512,LENGTH=1028
 const LAGS=[0,4,8,12,16,20,24,-4,-8,-12,-16,-20,-24]
 const clip=(v:number)=>Math.max(0,Math.min(1,v))
 // Research-only protection after the existing guard. The sidechain is the

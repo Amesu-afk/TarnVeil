@@ -314,7 +314,7 @@ function createWindow() {
     try {
       ownApp = url.startsWith('file:') && fileURLToPath(url) === path.join(__dirname, '..', 'dist', 'index.html')
     } catch {
-      ownApp = false
+      // Не наш файл: ownApp остаётся false, присваивать то же значение незачем.
     }
     if (!dev && !ownApp) {
       e.preventDefault()

@@ -2,7 +2,6 @@
 import {readFile,mkdir} from 'node:fs/promises'
 import {registerHooks} from 'node:module'
 import {resolve} from 'node:path'
-import {pathToFileURL} from 'node:url'
 import {readWav,writeWav} from '../wav.mjs'
 import {digest,atomicWrite,loadProgress,saveProgress} from './checkpoint.mjs'
 registerHooks({resolve(s,c,next){try{return next(s,c)}catch(e){if(!s.startsWith('.'))throw e;return next(s+'.ts',c)}}})

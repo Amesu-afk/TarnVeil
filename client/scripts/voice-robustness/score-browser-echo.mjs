@@ -29,8 +29,8 @@ for(const condition of ['echo-only','receiver-mixed-double-talk','no-echo-contro
   const windows=[]
   for(const [start,end]of [[0,3],[3,6],[6,10],[10,14],[14,18],[18,20]]){
     if(end*48000>length)continue
-    let before=0,after=0,tx=0,ty=0,tt=0
-    for(let i=start*48000;i<end*48000;i++){before+=(x[i]-target[i])**2;after+=(y[i]-target[i])**2;tx+=x[i]*target[i];ty+=y[i]*target[i];tt+=target[i]**2}
+    let before=0,after=0,ty=0,tt=0
+    for(let i=start*48000;i<end*48000;i++){before+=(x[i]-target[i])**2;after+=(y[i]-target[i])**2;ty+=y[i]*target[i];tt+=target[i]**2}
     windows.push({start,end,inputErrorRms:Math.sqrt(before/((end-start)*48000)),outputErrorRms:Math.sqrt(after/((end-start)*48000)),totalErrorImprovementDb:before>1e-20?10*Math.log10(before/Math.max(after,1e-24)):null,projectedVoiceGainDb:tt>1e-20?db(Math.abs(ty/tt)):null})
   }
   const wav=writeWav(y,48000);await atomicWrite(resolve(output,condition+'.wav'),wav)

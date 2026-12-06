@@ -36,12 +36,19 @@ export default tseslint.config(
       'server/dfn3/**',
       'server/smartnet/**',
       'client/src/lib/audio/vendor/**',
+      // AssemblyScript kernels use AS-only syntax/decorators and are regenerated
+      // by their own compiler, not parsed by the TypeScript ESLint parser.
+      'client/scripts/voice-robustness/aec-kernels/*.as.ts',
       '**/*.min.js',
       // Go-часть медиасервера и подмодули со своими тулчейнами.
       'tarnmedia/**',
       'denoise/**',
       'github-pages/**',
       'tmp/**',
+      // Рабочие каталоги (в т.ч. конвертированные данные и разовые аудит-скрипты):
+      // правило `tmp/**` их не ловит, потому что точка/префикс меняют имя каталога.
+      '.tmp/**',
+      'client/tmp/**',
       'output/**',
       '.playwright-cli/**',
     ],
@@ -129,6 +136,27 @@ export default tseslint.config(
     languageOptions: { globals: globals.node },
   },
 
+  // Исследовательские скрипты голосового тракта живут в двух мирах: часть
+  // запускается Node-ом, часть исполняется в странице браузера или прямо в
+  // AudioWorklet (document, AudioContext, AudioWorkletProcessor, registerProcessor).
+  // Это не прод-код (client/scripts в сборку не входит), поэтому даём им объединённый
+  // набор глобалов, а не выписываем по файлу.
+  {
+    files: ['client/scripts/voice-robustness/**/*.{mjs,ts}'],
+    languageOptions: {
+      globals: {
+        ...globals.browser,
+        ...globals.worker,
+        AudioWorkletProcessor: 'readonly',
+        registerProcessor: 'readonly',
+        sampleRate: 'readonly',
+        currentTime: 'readonly',
+        currentFrame: 'readonly',
+      },
+    },
+  },
+
+
   // .cjs — это и есть CommonJS: главный процесс Electron, preload и сборочные скрипты.
   // require там не пережиток, а единственно верная форма.
   {
@@ -154,6 +182,19 @@ export default tseslint.config(
         'error',
         { argsIgnorePattern: '^_', varsIgnorePattern: '^_', caughtErrorsIgnorePattern: '^_' },
       ],
+      // Пустой catch {} — осознанный идиом best-effort уборки: остановить уже
+      // остановленный поток, закрыть узел, который мог не открыться, не шуметь
+      // вторичной ошибкой поверх первичной. Пустые if/else/try остаются ошибкой.
+      'no-empty': ['error', { allowEmptyCatch: true }],
     },
+  },
+
+  // Последним блоком, чтобы перебить строгий error выше. В исследовательских
+  // скриптах мёртвые переменные и экспорты часто заготовки под следующий прогон или
+  // A/B-ручки; гейтом это держать нельзя, но предупреждение остаётся видимым.
+  // Прод-код (client/src, server/src) по-прежнему требует error.
+  {
+    files: ['client/scripts/**/*.{mjs,ts,cjs}'],
+    rules: { '@typescript-eslint/no-unused-vars': 'warn' },
   },
 )
