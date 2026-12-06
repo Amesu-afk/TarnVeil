@@ -1,0 +1,44 @@
+{
+  "model": "smartnet-v54-clicks-v1",
+  "file": "smartnet-v54-clicks-v1.onnx",
+  "bytes": 34182751,
+  "sha256": "622fcdf43682d3d6a2562360e76a85888e350d391112750ec8a16a9aaeb71d13",
+  "checkpointSha256": "51c55868bbccf29bff950bd8a5648ac7f0239d26fc75de2d1b29189633086748",
+  "parameters": 8538377,
+  "opset": 18,
+  "sampleRate": 48000,
+  "analysis": {
+    "nFft": 1024,
+    "winLength": 960,
+    "hop": 480,
+    "bins": 513
+  },
+  "synthesis": {
+    "subframes": 2,
+    "nFft": 512,
+    "winLength": 480,
+    "hop": 240,
+    "bins": 257,
+    "delaySamples": 304
+  },
+  "inputs": {
+    "spectrum": [1, 1, 513, 2],
+    "fine_spectrum": [1, 1, 2, 257, 2],
+    "hidden": [1, 1, 512],
+    "previous_log_magnitude": [1, 513]
+  },
+  "outputs": {
+    "enhanced": [1, 2, 257, 2],
+    "hidden_out": [1, 1, 512],
+    "log_magnitude_out": [1, 513],
+    "auxiliary_logits": [1, 1, 3]
+  },
+  "auxiliaryOutputs": {
+    "0": "speech",
+    "1": "transient",
+    "2": "interferer"
+  },
+  "trainingLineage": "smartnet-v54-psa-long checkpoint-80000 -> quiet-encoder800 -> repair400 -> repair1600",
+  "sourceUrl": "https://tarnveil.ru/smartnet/smartnet-v54-clicks-v1.onnx",
+  "license": "Apache-2.0"
+}
