@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { mediaRoomParticipantLimit, revokeTarnMediaUser } from './tarnmediaAdmin'
+import { flushPendingTarnMediaControl, mediaRoomParticipantLimit, revokeTarnMediaUser } from './tarnmediaAdmin'
 
 const originalEnv = { ...process.env }
 const originalFetch = globalThis.fetch
@@ -28,6 +28,35 @@ describe('TarnMedia global revocation', () => {
   it('fails closed when global revocation cannot be authenticated', async () => {
     delete process.env.TARNMEDIA_CONTROL_SECRET
     await expect(revokeTarnMediaUser('user-1')).rejects.toThrow(/not configured/)
+  })
+})
+
+describe('TarnMedia control retry queue', () => {
+  it('redelivers a lost revocation with its original timestamp', async () => {
+    process.env.TARNMEDIA_CONTROL_SECRET = 'retry-test-control-secret-long-enough'
+    process.env.TARNMEDIA_CONTROL_URL = 'http://127.0.0.1:18094'
+    const fetchMock = vi.fn().mockResolvedValue(new Response('', { status: 200 }))
+    globalThis.fetch = fetchMock
+
+    // Опустошаем очередь от прежних тестов файла, чтобы счётчики ниже были точны.
+    await flushPendingTarnMediaControl()
+    fetchMock.mockClear()
+    fetchMock
+      .mockRejectedValueOnce(new Error('control plane unavailable'))
+      .mockResolvedValue(new Response('', { status: 200 }))
+
+    await expect(revokeTarnMediaUser('user-2')).rejects.toThrow('control plane unavailable')
+    expect(fetchMock).toHaveBeenCalledOnce()
+
+    await flushPendingTarnMediaControl()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    const bodies = fetchMock.mock.calls.map(([, options]) => JSON.parse(String(options?.body)))
+    expect(bodies[0]).toMatchObject({ action: 'revokeUser', userId: 'user-2' })
+    expect(bodies[1].revokedBeforeMs).toBe(bodies[0].revokedBeforeMs)
+
+    // После доставки очередь пуста: повторный flush ничего не отправляет.
+    await flushPendingTarnMediaControl()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 })
 

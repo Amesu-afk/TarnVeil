@@ -50,6 +50,20 @@ const (
 	websocketPongWait          = 45 * time.Second
 	websocketPingPeriod        = 15 * time.Second
 	revocationRetention        = 10 * time.Minute
+	// Live peers are re-checked against the recorded revocations: a peer that
+	// slipped in while its revocation was being recorded (or whose eviction
+	// raced the join) must not stay connected until it happens to leave.
+	revocationSweepPeriod = 15 * time.Second
+	// Account/session revocation normally arrives over the control plane in
+	// milliseconds, but a lost command must not leave a banned or logged-out
+	// peer connected forever. This slower sweep revalidates each unique
+	// session against the API (one call per session, not per peer); a
+	// definitive refusal evicts, a transient API failure keeps the peer and
+	// the next sweep retries.
+	sessionRevalidationPeriod = time.Minute
+	// Bound on sessions validated per sweep so a hanging API cannot stall
+	// the maintenance loop (and its pings) for long.
+	maxSessionRevalidationsPerSweep = 32
 	// A key frame costs roughly ten delta frames and is paid for by the publisher's
 	// uplink and by every subscriber. In a full room a burst of subscribers can each
 	// ask for one at the same moment, so requests are collapsed per uplink: one key
@@ -646,9 +660,13 @@ func (s *Server) RunMaintenance(stop <-chan struct{}) {
 	pingTicker := time.NewTicker(websocketPingPeriod)
 	stallTicker := time.NewTicker(mediaStallCheckPeriod)
 	cleanupTicker := time.NewTicker(time.Minute)
+	revocationTicker := time.NewTicker(revocationSweepPeriod)
+	revalidationTicker := time.NewTicker(sessionRevalidationPeriod)
 	defer pingTicker.Stop()
 	defer stallTicker.Stop()
 	defer cleanupTicker.Stop()
+	defer revocationTicker.Stop()
+	defer revalidationTicker.Stop()
 	// A panic in one maintenance pass must not take down signaling for every call.
 	safe := func(where string, job func()) {
 		defer guardPanic(where)
@@ -662,6 +680,10 @@ func (s *Server) RunMaintenance(stop <-chan struct{}) {
 			safe("maintenance-stall", func() { s.checkMediaStalls(time.Now()) })
 		case <-cleanupTicker.C:
 			safe("maintenance-cleanup", s.cleanupRevocations)
+		case <-revocationTicker.C:
+			safe("maintenance-revocations", s.sweepRevokedPeers)
+		case <-revalidationTicker.C:
+			safe("maintenance-revalidate", s.revalidatePeers)
 		case <-stop:
 			return
 		}
@@ -1023,6 +1045,164 @@ func (s *Server) cleanupRevocations() {
 		}
 	}
 	s.mu.Unlock()
+}
+
+// sweepRevokedPeers evicts live peers whose claims match a revocation the
+// SFU has already recorded. The control handlers evict eagerly, so this only
+// catches peers that joined in the race window around recording the
+// revocation — cheap insurance that runs entirely in memory.
+func (s *Server) sweepRevokedPeers() {
+	s.mu.RLock()
+	rooms := make([]*room, 0, len(s.rooms))
+	for _, current := range s.rooms {
+		rooms = append(rooms, current)
+	}
+	s.mu.RUnlock()
+
+	for _, current := range rooms {
+		type peerClaims struct {
+			id     string
+			claims auth.Claims
+		}
+		current.mu.Lock()
+		candidates := make([]peerClaims, 0, len(current.peers))
+		for peerID, currentPeer := range current.peers {
+			candidates = append(candidates, peerClaims{id: peerID, claims: currentPeer.claims})
+		}
+		current.mu.Unlock()
+
+		evicted := false
+		for _, candidate := range candidates {
+			if s.tokenRevoked(candidate.claims) {
+				current.removePeer(candidate.id)
+				evicted = true
+			}
+		}
+		if !evicted {
+			continue
+		}
+		current.mu.Lock()
+		empty := len(current.peers) == 0
+		current.mu.Unlock()
+		if empty {
+			s.mu.Lock()
+			if s.rooms[current.id] == current {
+				delete(s.rooms, current.id)
+			}
+			s.mu.Unlock()
+		}
+	}
+}
+
+// revalidatePeers asks the API once per unique live session whether it is
+// still active. A definitive refusal (ban, password change, device logout)
+// evicts every peer of exactly that session version, even if the matching
+// control command never arrived. A transient validation failure keeps the
+// peers: a brief API hiccup must not empty every call, and the next sweep
+// retries within a minute.
+func (s *Server) revalidatePeers() {
+	type sessionKey struct {
+		userID         string
+		sessionID      string
+		sessionVersion int
+	}
+	s.mu.RLock()
+	rooms := make([]*room, 0, len(s.rooms))
+	for _, current := range s.rooms {
+		rooms = append(rooms, current)
+	}
+	s.mu.RUnlock()
+
+	groups := make(map[sessionKey]auth.Claims)
+	for _, current := range rooms {
+		current.mu.Lock()
+		for _, currentPeer := range current.peers {
+			key := sessionKey{
+				userID:         currentPeer.claims.UserID,
+				sessionID:      currentPeer.claims.SessionID,
+				sessionVersion: currentPeer.claims.SessionVersion,
+			}
+			if _, ok := groups[key]; !ok {
+				groups[key] = currentPeer.claims
+			}
+		}
+		current.mu.Unlock()
+	}
+	if len(groups) == 0 {
+		return
+	}
+
+	semaphore := make(chan struct{}, 4)
+	var wg sync.WaitGroup
+	checked := 0
+	for key, claims := range groups {
+		if checked >= maxSessionRevalidationsPerSweep {
+			break
+		}
+		checked++
+		wg.Add(1)
+		go func(key sessionKey, claims auth.Claims) {
+			defer wg.Done()
+			defer guardPanic("revalidate-session")
+			semaphore <- struct{}{}
+			defer func() { <-semaphore }()
+			err := s.validateSession(claims)
+			switch {
+			case err == nil:
+			case errors.Is(err, errSessionInactive):
+				affected := s.evictSessionVersion(key.userID, key.sessionID, key.sessionVersion)
+				slog.Info("evicted peers of inactive session", "user", key.userID, "affectedPeers", affected)
+			default:
+				slog.Debug("session revalidation unavailable, keeping peers", "user", key.userID, "error", err)
+			}
+		}(key, claims)
+	}
+	wg.Wait()
+}
+
+// evictSessionVersion removes peers matching one exact session version. It
+// deliberately does not record a session revocation: those are keyed by
+// session alone, and a newer token of the same session (issued after a
+// password change bumped the version) must not be revoked by an older
+// peer's failed revalidation.
+func (s *Server) evictSessionVersion(userID, sessionID string, sessionVersion int) int {
+	s.mu.RLock()
+	rooms := make([]*room, 0, len(s.rooms))
+	for _, current := range s.rooms {
+		rooms = append(rooms, current)
+	}
+	s.mu.RUnlock()
+
+	affected := 0
+	for _, current := range rooms {
+		current.mu.Lock()
+		peerIDs := make([]string, 0)
+		for peerID, currentPeer := range current.peers {
+			if currentPeer.claims.UserID == userID && currentPeer.claims.SessionID == sessionID &&
+				currentPeer.claims.SessionVersion == sessionVersion {
+				peerIDs = append(peerIDs, peerID)
+			}
+		}
+		current.mu.Unlock()
+		for _, peerID := range peerIDs {
+			current.removePeer(peerID)
+		}
+		affected += len(peerIDs)
+		if len(peerIDs) == 0 {
+			continue
+		}
+		current.mu.Lock()
+		empty := len(current.peers) == 0
+		current.mu.Unlock()
+		if empty {
+			s.mu.Lock()
+			if s.rooms[current.id] == current {
+				delete(s.rooms, current.id)
+			}
+			s.mu.Unlock()
+		}
+	}
+	return affected
 }
 
 func (s *Server) pingPeers() {
@@ -2503,8 +2683,12 @@ func (p *peer) close() {
 	p.closed.Do(func() {
 		// A pending recovery attempt must not touch a closed transport.
 		p.cancelICERecovery()
-		_ = p.pc.Close()
-		_ = p.ws.Close()
+		if p.pc != nil {
+			_ = p.pc.Close()
+		}
+		if p.ws != nil {
+			_ = p.ws.Close()
+		}
 	})
 }
 

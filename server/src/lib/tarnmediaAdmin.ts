@@ -23,12 +23,34 @@ function controlConfiguration(): { url: string; secret: string } | null {
   }
 }
 
-async function sendControl(command: TarnMediaControlCommand, required = false): Promise<boolean> {
+// Команды отзыва нельзя терять: SFU проверяет токен при входе и дальше верит
+// уже подключенному пиру, поэтому пропущенный evict/revoke оставляет
+// забаненного или разлогиненного участника в звонке. Недоставленные команды
+// повторяются из очереди, пока SFU не подтвердит приём или не истечёт окно.
+// Повтор безопасен: revokedBeforeMs фиксирует момент отзыва в самой команде,
+// и токены, выданные позже, она не трогает.
+const CONTROL_RETRY_INTERVAL_MS = 5_000
+const CONTROL_RETRY_WINDOW_MS = 15 * 60 * 1000
+const MAX_PENDING_CONTROL_COMMANDS = 512
+
+interface PendingControlCommand {
+  command: TarnMediaControlCommand
+  expiresAt: number
+}
+
+const pendingControlCommands: PendingControlCommand[] = []
+let pendingControlTimer: NodeJS.Timeout | null = null
+let flushingPendingControl = false
+
+function controlTarget(command: TarnMediaControlCommand): string {
+  return 'room' in command ? command.room : command.userId
+}
+
+// Одна попытка доставки. null — SFU принял команду, Error — нет (причину
+// вызывающий решает: вернуть наружу, залогировать или поставить в очередь).
+async function deliverControlCommand(command: TarnMediaControlCommand): Promise<Error | null> {
   const config = controlConfiguration()
-  if (!config) {
-    if (required) throw new Error('TarnMedia control is not configured')
-    return false
-  }
+  if (!config) return new Error('TarnMedia control is not configured')
   try {
     const response = await fetch(`${config.url}/v1/control`, {
       method: 'POST',
@@ -40,13 +62,54 @@ async function sendControl(command: TarnMediaControlCommand, required = false): 
       signal: AbortSignal.timeout(3000),
     })
     if (!response.ok) throw new Error(`HTTP ${response.status}`)
-    return true
+    return null
   } catch (error) {
-    const target = 'room' in command ? command.room : command.userId
-    console.warn(`TarnMedia: control command ${command.action} failed for ${target}:`, error)
-    if (required) throw error
-    return false
+    return error instanceof Error ? error : new Error(String(error))
   }
+}
+
+function enqueuePendingControl(command: TarnMediaControlCommand): void {
+  if (pendingControlCommands.length >= MAX_PENDING_CONTROL_COMMANDS) {
+    const dropped = pendingControlCommands.shift()
+    console.warn(`TarnMedia: control retry queue full, dropping oldest command ${dropped?.command.action}`)
+  }
+  pendingControlCommands.push({ command, expiresAt: Date.now() + CONTROL_RETRY_WINDOW_MS })
+  if (!pendingControlTimer) {
+    pendingControlTimer = setInterval(() => { void flushPendingTarnMediaControl() }, CONTROL_RETRY_INTERVAL_MS)
+    pendingControlTimer.unref?.()
+  }
+}
+
+export async function flushPendingTarnMediaControl(): Promise<void> {
+  if (flushingPendingControl || pendingControlCommands.length === 0) return
+  flushingPendingControl = true
+  try {
+    const due = pendingControlCommands.splice(0, pendingControlCommands.length)
+    for (const pending of due) {
+      if (Date.now() > pending.expiresAt) {
+        console.warn(`TarnMedia: giving up control command ${pending.command.action} for ${controlTarget(pending.command)} after the retry window`)
+        continue
+      }
+      if (await deliverControlCommand(pending.command)) {
+        pendingControlCommands.push(pending)
+      }
+    }
+  } finally {
+    flushingPendingControl = false
+    if (pendingControlCommands.length === 0 && pendingControlTimer) {
+      clearInterval(pendingControlTimer)
+      pendingControlTimer = null
+    }
+  }
+}
+
+async function sendControl(command: TarnMediaControlCommand, required = false): Promise<boolean> {
+  const error = await deliverControlCommand(command)
+  if (!error) return true
+  console.warn(`TarnMedia: control command ${command.action} failed for ${controlTarget(command)}, will retry:`, error)
+  enqueuePendingControl(command)
+  if (required) throw error
+  return false
 }
 
 let roomLimitCache: { key: string; until: number; value: Promise<number> } | undefined

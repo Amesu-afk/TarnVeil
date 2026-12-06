@@ -175,6 +175,110 @@ func TestValidateSessionFailsClosed(t *testing.T) {
 	}
 }
 
+func addRoomPeer(t *testing.T, server *Server, roomID string, claims auth.Claims) *room {
+	t.Helper()
+	current := &room{id: roomID, peers: map[string]*peer{}}
+	current.peers[claims.ParticipantID] = &peer{id: claims.ParticipantID, claims: claims, room: current}
+	server.mu.Lock()
+	server.rooms[roomID] = current
+	server.mu.Unlock()
+	return current
+}
+
+func roomPeerCount(current *room) int {
+	current.mu.Lock()
+	defer current.mu.Unlock()
+	return len(current.peers)
+}
+
+func TestSweepRevokedPeersEvictsOnlyRevokedPeers(t *testing.T) {
+	server := testServer(t)
+	revokedAt := time.Now()
+	revokedRoom := addRoomPeer(t, server, "room-1", auth.Claims{
+		Room: "room-1", ParticipantID: "peer-1", UserID: "user-1", SessionID: "session-1",
+		IssuedAtMS: revokedAt.Add(-time.Second).UnixMilli(),
+	})
+	freshRoom := addRoomPeer(t, server, "room-2", auth.Claims{
+		Room: "room-2", ParticipantID: "peer-2", UserID: "user-1", SessionID: "session-1",
+		IssuedAtMS: revokedAt.Add(time.Second).UnixMilli(),
+	})
+	server.mu.Lock()
+	server.sessionRevocations["session-1"] = revocation{revokedAt: revokedAt, expiresAt: revokedAt.Add(revocationRetention)}
+	server.mu.Unlock()
+
+	server.sweepRevokedPeers()
+
+	if got := roomPeerCount(revokedRoom); got != 0 {
+		t.Fatalf("revoked peer must be evicted by the sweep, %d peers left", got)
+	}
+	if got := roomPeerCount(freshRoom); got != 1 {
+		t.Fatalf("peer issued after the revocation must stay, %d peers left", got)
+	}
+	server.mu.RLock()
+	_, roomExists := server.rooms["room-1"]
+	server.mu.RUnlock()
+	if roomExists {
+		t.Fatal("an emptied room must be removed from the server")
+	}
+}
+
+func TestRevalidatePeersEvictsOnlyInactiveSessionVersion(t *testing.T) {
+	server := testServer(t)
+	validator := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		var payload struct {
+			SessionVersion int `json:"sessionVersion"`
+		}
+		if err := json.NewDecoder(request.Body).Decode(&payload); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if payload.SessionVersion == 4 {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer validator.Close()
+	server.cfg.AuthURL = validator.URL
+	server.authHTTP = validator.Client()
+
+	staleRoom := addRoomPeer(t, server, "room-1", auth.Claims{
+		Room: "room-1", ParticipantID: "peer-1", UserID: "user-1", SessionID: "session-1", SessionVersion: 3,
+	})
+	currentRoom := addRoomPeer(t, server, "room-2", auth.Claims{
+		Room: "room-2", ParticipantID: "peer-2", UserID: "user-1", SessionID: "session-1", SessionVersion: 4,
+	})
+
+	server.revalidatePeers()
+
+	if got := roomPeerCount(staleRoom); got != 0 {
+		t.Fatalf("peer of an inactive session version must be evicted, %d peers left", got)
+	}
+	if got := roomPeerCount(currentRoom); got != 1 {
+		t.Fatalf("peer of the current session version must stay, %d peers left", got)
+	}
+}
+
+func TestRevalidatePeersKeepsPeersWhenAPIUnavailable(t *testing.T) {
+	server := testServer(t)
+	validator := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer validator.Close()
+	server.cfg.AuthURL = validator.URL
+	server.authHTTP = validator.Client()
+
+	room := addRoomPeer(t, server, "room-1", auth.Claims{
+		Room: "room-1", ParticipantID: "peer-1", UserID: "user-1", SessionID: "session-1", SessionVersion: 3,
+	})
+
+	server.revalidatePeers()
+
+	if got := roomPeerCount(room); got != 1 {
+		t.Fatalf("a transient API failure must not evict peers, %d peers left", got)
+	}
+}
+
 func TestMetricsAreAvailableOnControlHandler(t *testing.T) {
 	server := testServer(t)
 	server.SetReady(true)
