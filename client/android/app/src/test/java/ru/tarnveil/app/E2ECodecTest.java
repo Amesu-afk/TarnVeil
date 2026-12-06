@@ -50,6 +50,28 @@ public class E2ECodecTest {
         assertEquals("Привет v2 из WebCrypto", new String(plaintext, StandardCharsets.UTF_8));
     }
 
+    @Test
+    public void encryptV2RoundTripsThroughDecryptV2() throws Exception {
+        byte[] privateKey = Base64.getDecoder().decode(
+            "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQglOUUktBwjCsYWYbHKE49MPcBRNwARR1ckvpxWd/ZUCqhRANCAAQTsaQgy0VGAzJnZm2JGjQKMROoBBKBmUzje/iPE5Nv/Zr9AfCcwhU7UewRFfPDiZi3E6ee9IJ69WzASCDs3vnG"
+        );
+        byte[] peerPublic = Base64.getDecoder().decode(
+            "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEfWn8h7I2PKrU0VZQ1gJgeZ8k6g7M3/EqiMloJB47OqcZ21Z0JUOmKhIcTSgXl4KhJ2kKK+qCPLMRSse8pPzpkw=="
+        );
+
+        byte[] envelope = E2ECodec.encryptV2(
+            E2ECodec.privateKey(privateKey),
+            E2ECodec.publicKey(peerPublic),
+            "Ответ с Android в v2"
+        );
+        byte[] plaintext = E2ECodec.decryptV2(
+            E2ECodec.privateKey(privateKey),
+            E2ECodec.publicKey(peerPublic),
+            envelope
+        );
+        assertEquals("Ответ с Android в v2", new String(plaintext, StandardCharsets.UTF_8));
+    }
+
     @Test(expected = Exception.class)
     public void rejectsV2BlobWithAlienKeyFingerprint() throws Exception {
         byte[] privateKey = Base64.getDecoder().decode(

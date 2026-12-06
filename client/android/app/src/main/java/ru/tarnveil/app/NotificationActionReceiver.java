@@ -92,7 +92,7 @@ public class NotificationActionReceiver extends BroadcastReceiver {
         PrivateKey mine = SecureSessionStore.privateKey(context);
         if (mine == null || peerKey == null || peerKey.isEmpty()) throw new IllegalStateException("E2EE key is missing");
         PublicKey peer = E2ECodec.publicKey(Base64.decode(peerKey, Base64.DEFAULT));
-        return E2ECodec.PREFIX + Base64.encodeToString(E2ECodec.encrypt(mine, peer, plaintext), Base64.NO_WRAP);
+        return E2ECodec.PREFIX_V2 + Base64.encodeToString(E2ECodec.encryptV2(mine, peer, plaintext), Base64.NO_WRAP);
     }
 
     private void markRead(String fromUserId, String thread, String token) throws Exception {

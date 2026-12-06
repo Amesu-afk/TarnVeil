@@ -157,11 +157,11 @@ async function bobDecryptsV2(stored: string, expected: string): Promise<void> {
 }
 
 describe('формат e2e:v2 — привязка сообщения к ключу', () => {
-  it('писатель по умолчанию остаётся на v1 (совместимость со старыми клиентами)', async () => {
+  it('писатель по умолчанию пишет v2 (все оболочки дерева его читают)', async () => {
     const e2ee = await bootstrappedE2ee()
-    expect(e2ee.getE2eeWriteVersion()).toBe(1)
+    expect(e2ee.getE2eeWriteVersion()).toBe(2)
     const result = await e2ee.encryptDmContent('bob', 'привет')
-    expect(result.ok && result.encrypted && (result as { content: string }).content.startsWith('e2e:v1:')).toBe(true)
+    expect(result.ok && result.encrypted && (result as { content: string }).content.startsWith('e2e:v2:')).toBe(true)
   })
 
   it('v2 шифрует, модуль сам себя читает, а Боб воспроизводит спеку независимо', async () => {
@@ -193,6 +193,7 @@ describe('формат e2e:v2 — привязка сообщения к клю�
 
   it('v1-сообщения по-прежнему читаются тем же кодом', async () => {
     const e2ee = await bootstrappedE2ee()
+    e2ee.setE2eeWriteVersion(1)
     const legacy = (await e2ee.encryptDmContent('bob', 'старое')) as { content: string }
     expect(legacy.content.startsWith('e2e:v1:')).toBe(true)
     expect(await e2ee.decryptDmContent('bob', legacy.content)).toBe('старое')

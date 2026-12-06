@@ -32,10 +32,11 @@ const E2E_PREFIX = 'e2e:v1:'
 const E2E_V2_PREFIX = 'e2e:v2:'
 const KEY_FP_LEN = 4
 const IV_LEN = 12
-// Писатель переключается на 2 ТОЛЬКО после того, как все выпущенные оболочки
-// (web/Electron/Tauri/APK) научились читать v2: старый писатель показывает v2-блоб
-// как текст. Читатель ниже понимает оба формата всегда.
-let e2eeWriteVersion: 1 | 2 = 1
+// Все оболочки из этого дерева читают v2: web/Electron/Tauri — этот же ридер,
+// Android — E2ECodec.decryptV2, — поэтому писатель по умолчанию пишет v2.
+// v1 (без AAD и без привязки к паре) остаётся только форматом чтения старых
+// сообщений; сеттер оставлен откатом волны на случай совместимости.
+let e2eeWriteVersion: 1 | 2 = 2
 export function setE2eeWriteVersion(v: 1 | 2): void {
   e2eeWriteVersion = v
 }
