@@ -54,6 +54,10 @@ export function passwordNeedsRehash(hash: string): boolean {
 
 // Проверяем, что введённый пароль соответствует хэшу из базы
 export async function verifyPassword(plain: string, hash: string): Promise<boolean> {
+  // Предъявляемый пароль политикой не ограничен (passwordError проверяет только
+  // НОВЫЕ пароли): мегабайтная строка на входе — дешёвый DoS на scrypt в
+  // threadpool. Реально заданный пароль длиннее 1024 байт быть не может.
+  if (Buffer.byteLength(plain, 'utf8') > 1024) return false
   if (hash.startsWith(SCRYPT_PREFIX)) {
     const parts = hash.slice(SCRYPT_PREFIX.length).split('$')
     if (parts.length !== 5) return false
@@ -139,6 +143,47 @@ export function getUserFromHeader(authHeader?: string): TokenPayload | null {
   return token ? verifyToken(token) : null
 }
 
+// --- Ключи per-account лимитов (@fastify/rate-limit) ---
+//
+// Дефолтный ключ плагина — IP: с пулом адресов перебор пароля одного аккаунта
+// не ограничивается ничем, кроме скорости смены IP. Для credential-роутов
+// ключ строим по аккаунту, чтобы лимит держался на сам аккаунт независимо от
+// адреса. Хук такого роута — 'preValidation', чтобы к моменту вызова был
+// распарсен body (usernameRateKey читает из него логин).
+
+interface RateKeyRequest {
+  ip?: string
+  headers?: Record<string, unknown>
+  body?: unknown
+}
+
+// Ключ по логину из тела запроса (login/recover). Логин нормализуем: вход
+// регистрозависим, но занятость имени — нет, и варианты регистра одного
+// аккаунта должны падать в один бакет. Нет логина в теле — падаем на IP.
+export function usernameRateKey(request: RateKeyRequest): string {
+  const body = (request.body ?? {}) as { username?: unknown }
+  if (typeof body.username === 'string' && body.username.trim()) {
+    return `login:${normalizeUsername(body.username)}`
+  }
+  return `ip:${request.ip ?? 'unknown'}`
+}
+
+// Ключ по аккаунту из Bearer-токена (claim/change-password/delete/ключи).
+// Подпись здесь НЕ проверяем: это только ключ бакета, а не авторизация —
+// подменить userId в своём токене атакующий может лишь для того, чтобы
+// самому себе ограничить бакет; чужой бакет он этим не обходит, потому что
+// любая настоящая операция всё равно пройдёт requireActiveUser.
+export function bearerAccountRateKey(request: RateKeyRequest): string {
+  const header = request.headers?.authorization
+  if (typeof header === 'string' && header.startsWith('Bearer ')) {
+    const payload = jwt.decode(header.slice(7)) as unknown as { userId?: unknown } | null
+    if (payload && typeof payload.userId === 'string' && payload.userId) {
+      return `account:${payload.userId}`
+    }
+  }
+  return `ip:${request.ip ?? 'unknown'}`
+}
+
 // ===== Подписи для приватной раздачи /uploads/ =====
 
 function hmacSign(data: string): string {
@@ -211,10 +256,10 @@ export function usernameError(raw: string): string | null {
   return null
 }
 
-// Пароль: минимум 6 символов и не длиннее 72 БАЙТ — bcrypt молча отбрасывает всё, что
+// Пароль: минимум 10 символов и не длиннее 72 БАЙТ — bcrypt молча отбрасывает всё, что
 // длиннее, поэтому честнее отказать, чем хэшировать «обрезок» и создать ложное ощущение силы.
 export function passwordError(password: string): string | null {
-  if (password.length < 6) return 'Пароль — минимум 6 символов'
+  if (password.length < 10) return 'Пароль — минимум 10 символов'
   if (Buffer.byteLength(password, 'utf8') > 72) return 'Пароль слишком длинный (максимум 72 байта)'
   return null
 }

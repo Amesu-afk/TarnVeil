@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import { timingSafeEqual } from 'node:crypto'
 import { prisma } from '../lib/prisma'
-import { hashPassword, verifyPassword } from '../lib/auth'
+import { bearerAccountRateKey, hashPassword, verifyPassword } from '../lib/auth'
 import { requireActiveUser } from '../lib/requireActiveUser'
 
 class MasterVersionConflictError extends Error {}
@@ -38,6 +38,13 @@ async function checkCurrentPassword(reply: FastifyReply, userId: string, value: 
 }
 
 export async function keysRoutes(app: FastifyInstance) {
+  // Мутации ключевого материала требуют текущего пароля: перебор пароля по
+  // украденному токену ограничиваем на аккаунт (не на IP), чтобы смена IP не
+  // давала бесконечных попыток. Легитимных вызовов здесь — единицы за вход.
+  const keyMutationRateLimit = {
+    config: { rateLimit: { max: 10, timeWindow: '1 minute', keyGenerator: bearerAccountRateKey } }
+  }
+
   // Мои ключи — фронт зовёт при входе, чтобы расшифровать (unlock) приватный ключ паролем.
   app.get('/keys/me', async (request, reply) => {
     // После административного сброса bootstrap должен создать новую пару ещё до
@@ -110,7 +117,7 @@ export async function keysRoutes(app: FastifyInstance) {
   //
   // Пишется одной транзакцией: половина обёрток на аккаунте — это путь назад, которого
   // нет, но который интерфейс уже обещал.
-  app.post('/keys/master', async (request, reply) => {
+  app.post('/keys/master', keyMutationRateLimit, async (request, reply) => {
     const user = await requireActiveUser(request, reply, { allowPasswordChangeRequired: true })
     if (!user) return
     const { mkEncPrivKey, wrappers, reset, currentPassword, expectedMkVersion } = (request.body ?? {}) as {
@@ -220,7 +227,7 @@ export async function keysRoutes(app: FastifyInstance) {
 
   // Резервные копии приватного ключа: обёртка на ключ администратора и/или обёртка
   // под кодом восстановления. Обе делает клиент, сервер только хранит шифротекст.
-  app.post('/keys/backups', async (request, reply) => {
+  app.post('/keys/backups', keyMutationRateLimit, async (request, reply) => {
     // Досоздание эскроу-копии идёт сразу после входа, в том числе входа по
     // временному паролю, — иначе аккаунт остался бы без возможности восстановления.
     const user = await requireActiveUser(request, reply, { allowPasswordChangeRequired: true })
@@ -334,7 +341,7 @@ export async function keysRoutes(app: FastifyInstance) {
 
   // Первичная инициализация пары ключей. Ставим ТОЛЬКО если ключа ещё нет — повторная
   // отправка не перезатирает существующий (иначе ротация ключа осиротила бы старую переписку).
-  app.post('/keys/init', async (request, reply) => {
+  app.post('/keys/init', keyMutationRateLimit, async (request, reply) => {
     const user = await requireActiveUser(request, reply, { allowPasswordChangeRequired: true })
     if (!user) return
     const { pubKey, encPrivKey, currentPassword } = (request.body ?? {}) as {
@@ -365,7 +372,7 @@ export async function keysRoutes(app: FastifyInstance) {
 
   // Пере-шифровать приватный ключ под новым паролем (при смене пароля). pubKey не меняется —
   // вся прежняя переписка остаётся читаемой. Клиент шлёт уже зашифрованный новым паролём ключ.
-  app.post('/keys/rewrap', async (request, reply) => {
+  app.post('/keys/rewrap', keyMutationRateLimit, async (request, reply) => {
     const user = await requireActiveUser(request, reply)
     if (!user) return
     const { encPrivKey, currentPassword } = (request.body ?? {}) as { encPrivKey?: string; currentPassword?: string }
@@ -424,7 +431,7 @@ export async function keysRoutes(app: FastifyInstance) {
     })
   })
 
-  app.post('/keys/secret', async (request, reply) => {
+  app.post('/keys/secret', keyMutationRateLimit, async (request, reply) => {
     const user = await requireActiveUser(request, reply, { allowPasswordChangeRequired: true })
     if (!user) return
     const body = (request.body ?? {}) as Record<string, unknown>
@@ -464,7 +471,7 @@ export async function keysRoutes(app: FastifyInstance) {
 
   // Перевыпуск бэкапа: SMK и пара ключей не меняются, новый код восстановления
   // просто заново шифрует ту же копию. Старый код после этого не работает.
-  app.put('/keys/secret/backup', async (request, reply) => {
+  app.put('/keys/secret/backup', keyMutationRateLimit, async (request, reply) => {
     const user = await requireActiveUser(request, reply, { allowPasswordChangeRequired: true })
     if (!user) return
     const backup = secretBackupFrom((request.body ?? {}) as Record<string, unknown>)

@@ -11,7 +11,9 @@ import {
   normalizeUsername,
   passwordError,
   issueMediaToken,
-  renewedToken
+  renewedToken,
+  usernameRateKey,
+  bearerAccountRateKey
 } from '../lib/auth'
 import { acceptUploadUrl } from '../lib/attachment'
 import { banActive, banMessage } from '../lib/ban'
@@ -219,7 +221,7 @@ export async function authRoutes(app: FastifyInstance) {
   // Текущий пароль не спрашиваем — гость его не знает (сгенерирован и выброшен);
   // подтверждение — живая сессия + сам флаг isGuest. Обычным аккаунтам смена логина
   // закрыта: проверка isGuest ниже это гарантирует.
-  app.post('/auth/claim', { config: { rateLimit: { max: 10, timeWindow: '5 minutes' } } }, async (request, reply) => {
+  app.post('/auth/claim', { config: { rateLimit: { max: 10, timeWindow: '5 minutes', keyGenerator: bearerAccountRateKey } } }, async (request, reply) => {
     const active = await requireActiveUser(request, reply)
     if (!active) return
 
@@ -308,7 +310,7 @@ export async function authRoutes(app: FastifyInstance) {
   })
 
   // Вход существующего пользователя (лимит — против перебора пароля)
-  app.post('/auth/login', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
+  app.post('/auth/login', { config: { rateLimit: { max: 10, timeWindow: '1 minute', hook: 'preValidation', keyGenerator: usernameRateKey } } }, async (request, reply) => {
     const { username, password } = (request.body ?? {}) as AuthBody
     if (!username || !password) return reply.code(400).send({ error: 'Укажи имя и пароль' })
 
@@ -365,7 +367,7 @@ export async function authRoutes(app: FastifyInstance) {
   // открыв кодом свою обёртку ключа и перешифровав её новым паролем.
   //
   // Лимит жёстче, чем у входа: подбирать тут пробуют не пароль, а ключ от всего аккаунта.
-  app.post('/auth/recover', { config: { rateLimit: { max: 5, timeWindow: '15 minutes' } } }, async (request, reply) => {
+  app.post('/auth/recover', { config: { rateLimit: { max: 5, timeWindow: '15 minutes', hook: 'preValidation', keyGenerator: usernameRateKey } } }, async (request, reply) => {
     const { username, recoveryVerifier, newPassword } = (request.body ?? {}) as {
       username?: string
       recoveryVerifier?: string
@@ -520,7 +522,7 @@ export async function authRoutes(app: FastifyInstance) {
   })
 
   // Смена своего пароля: нужен текущий пароль (подтверждение) + новый.
-  app.post('/auth/change-password', { config: { rateLimit: { max: 10, timeWindow: '5 minutes' } } }, async (request, reply) => {
+  app.post('/auth/change-password', { config: { rateLimit: { max: 10, timeWindow: '5 minutes', keyGenerator: bearerAccountRateKey } } }, async (request, reply) => {
     const active = await requireActiveUser(request, reply, { allowPasswordChangeRequired: true })
     if (!active) return
 
@@ -790,7 +792,7 @@ export async function authRoutes(app: FastifyInstance) {
   // админского: сначала свои серверы (каскад уносит их каналы/сообщения/участников) и свои
   // сообщения в чужих серверах (у Message.author каскада нет), затем сам пользователь —
   // остальное (личка, дружбы, блокировки, жалобы, push-токены) уходит каскадом.
-  app.post('/auth/delete', { config: { rateLimit: { max: 5, timeWindow: '5 minutes' } } }, async (request, reply) => {
+  app.post('/auth/delete', { config: { rateLimit: { max: 5, timeWindow: '5 minutes', keyGenerator: bearerAccountRateKey } } }, async (request, reply) => {
     const active = await requireActiveUser(request, reply)
     if (!active) return
     const { password } = (request.body ?? {}) as { password?: string }

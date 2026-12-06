@@ -555,7 +555,7 @@ export default function Login({ onAuth }: Props) {
               type="password"
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
-              placeholder="минимум 6 символов"
+              placeholder="минимум 10 символов"
               autoComplete="new-password"
             />
 
@@ -577,7 +577,7 @@ export default function Login({ onAuth }: Props) {
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="минимум 6 символов"
+              placeholder="минимум 10 символов"
               autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
             />
           </>

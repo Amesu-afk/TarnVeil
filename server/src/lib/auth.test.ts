@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import bcrypt from 'bcryptjs'
-import { hashPassword, isAdmin, issueMediaToken, passwordNeedsRehash, verifyMediaToken, verifyPassword } from './auth'
+import { bearerAccountRateKey, hashPassword, isAdmin, issueMediaToken, passwordNeedsRehash, signToken, usernameRateKey, verifyMediaToken, verifyPassword } from './auth'
 
 const originalAdminUsers = process.env.ADMIN_USERS
 
@@ -35,6 +35,33 @@ describe('session-scoped media tokens', () => {
   })
 })
 
+describe('per-account rate limit keys', () => {
+  it('username key is shared across IPs and normalized', () => {
+    const a = usernameRateKey({ ip: '203.0.113.1', body: { username: 'Alice' } })
+    const b = usernameRateKey({ ip: '198.51.100.9', body: { username: '  alice ' } })
+    expect(a).toBe('login:alice')
+    expect(b).toBe(a)
+  })
+
+  it('username key falls back to IP without a username', () => {
+    expect(usernameRateKey({ ip: '203.0.113.1', body: {} })).toBe('ip:203.0.113.1')
+    expect(usernameRateKey({ ip: '203.0.113.1' })).toBe('ip:203.0.113.1')
+  })
+
+  it('bearer key is keyed by the token account across IPs', () => {
+    const token = signToken({ userId: 'user-1', username: 'alice', sessionVersion: 1, sid: 'session-1' })
+    const a = bearerAccountRateKey({ ip: '203.0.113.1', headers: { authorization: `Bearer ${token}` } })
+    const b = bearerAccountRateKey({ ip: '198.51.100.9', headers: { authorization: `Bearer ${token}` } })
+    expect(a).toBe('account:user-1')
+    expect(b).toBe(a)
+  })
+
+  it('bearer key falls back to IP for missing or garbage tokens', () => {
+    expect(bearerAccountRateKey({ ip: '203.0.113.1', headers: {} })).toBe('ip:203.0.113.1')
+    expect(bearerAccountRateKey({ ip: '203.0.113.1', headers: { authorization: 'Bearer not-a-token' } })).toBe('ip:203.0.113.1')
+  })
+})
+
 describe('password hashing', () => {
   it('hashes with scrypt and verifies the password', async () => {
     const hash = await hashPassword('correct horse battery staple')
@@ -42,6 +69,11 @@ describe('password hashing', () => {
     expect(passwordNeedsRehash(hash)).toBe(false)
     await expect(verifyPassword('correct horse battery staple', hash)).resolves.toBe(true)
     await expect(verifyPassword('wrong password', hash)).resolves.toBe(false)
+  })
+
+  it('rejects oversized presented passwords before hashing', async () => {
+    const hash = await hashPassword('correct horse battery staple')
+    await expect(verifyPassword('x'.repeat(5000), hash)).resolves.toBe(false)
   })
 
   // Старые аккаунты не должны потерять вход после перехода: bcrypt-хэши проверяются

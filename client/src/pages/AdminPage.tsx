@@ -746,8 +746,8 @@ export default function AdminPage() {
 
   async function doResetPassword() {
     if (!accessTarget || resetBusy || resetDone) return
-    if (temporaryPassword.length < 6) {
-      setResetError('Временный пароль — минимум 6 символов')
+    if (temporaryPassword.length < 10) {
+      setResetError('Временный пароль — минимум 10 символов')
       return
     }
     if (new TextEncoder().encode(temporaryPassword).length > 72) {

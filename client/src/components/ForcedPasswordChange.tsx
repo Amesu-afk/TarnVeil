@@ -29,7 +29,7 @@ export function forcedPasswordFormError(
   confirmation: string
 ): string | null {
   if (!temporaryPassword || !newPassword || !confirmation) return 'Заполните все поля'
-  if (newPassword.length < 6) return 'Новый пароль — минимум 6 символов'
+  if (newPassword.length < 10) return 'Новый пароль — минимум 10 символов'
   if (new TextEncoder().encode(newPassword).length > 72) {
     return 'Новый пароль слишком длинный (максимум 72 байта)'
   }

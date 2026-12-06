@@ -60,7 +60,7 @@ describe('перевыпуск кода после восстановления 
     fireEvent.change(screen.getByPlaceholderText('abcde-fghij-klmno-pqrst-uvwxy'), {
       target: { value: 'AAAAA-BBBBB-CCCCC-DDDDD-EEEEE' },
     })
-    fireEvent.change(screen.getByPlaceholderText('минимум 6 символов'), { target: { value: 'New-Password!' } })
+    fireEvent.change(screen.getByPlaceholderText('минимум 10 символов'), { target: { value: 'New-Password!' } })
     fireEvent.change(screen.getByPlaceholderText('повторите пароль'), { target: { value: 'New-Password!' } })
     fireEvent.click(screen.getByRole('button', { name: 'Вернуть доступ' }))
 

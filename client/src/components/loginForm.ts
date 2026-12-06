@@ -14,7 +14,7 @@ export function registerFormError(username: string, password: string): string | 
   if (u.length < 3) return 'Имя — минимум 3 символа'
   if (u.length > 20) return 'Имя — максимум 20 символов'
   if (!/^[\p{L}\p{N}_.-]+$/u.test(u)) return 'Имя: только буквы, цифры и _ . - (без пробелов)'
-  if (password.length < 6) return 'Пароль — минимум 6 символов'
+  if (password.length < 10) return 'Пароль — минимум 10 символов'
   if (new TextEncoder().encode(password).length > 72) return 'Пароль слишком длинный (максимум 72 байта)'
   return null
 }
@@ -43,7 +43,7 @@ export function recoverFormError(
   // Код разбираем нормализатором: он прощает регистр, пробелы и пропущенные дефисы,
   // а пустой ответ означает, что символов не хватает.
   if (!normalizeRecoveryCode(code)) return 'Код восстановления аккаунта введён не полностью'
-  if (newPassword.length < 6) return 'Новый пароль — минимум 6 символов'
+  if (newPassword.length < 10) return 'Новый пароль — минимум 10 символов'
   if (new TextEncoder().encode(newPassword).length > 72) return 'Новый пароль слишком длинный (максимум 72 байта)'
   if (newPassword !== confirmation) return 'Пароли не совпадают'
   return null

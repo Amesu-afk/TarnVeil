@@ -922,8 +922,8 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
 
   async function submitPw(e: FormEvent) {
     e.preventDefault()
-    if (pwNew.length < 6) {
-      setPwMsg('Новый пароль — минимум 6 символов')
+    if (pwNew.length < 10) {
+      setPwMsg('Новый пароль — минимум 10 символов')
       return
     }
     setPwMsg('')
@@ -964,8 +964,8 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
   async function submitClaim(e: FormEvent) {
     e.preventDefault()
     if (claimBusy) return
-    if (claimPw.length < 6) {
-      setClaimMsg('Пароль — минимум 6 символов')
+    if (claimPw.length < 10) {
+      setClaimMsg('Пароль — минимум 10 символов')
       return
     }
     setClaimMsg('')
@@ -1774,7 +1774,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                     <input
                       type="password"
                       className="set-input"
-                      placeholder="Пароль (мин. 6 символов)"
+                      placeholder="Пароль (мин. 10 символов)"
                       value={claimPw}
                       onChange={(e) => setClaimPw(e.target.value)}
                       autoComplete="new-password"
@@ -1926,7 +1926,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
                     <input
                       type="password"
                       className="set-input"
-                      placeholder="Новый пароль (мин. 6 символов)"
+                      placeholder="Новый пароль (мин. 10 символов)"
                       value={pwNew}
                       onChange={(e) => setPwNew(e.target.value)}
                       autoComplete="new-password"
