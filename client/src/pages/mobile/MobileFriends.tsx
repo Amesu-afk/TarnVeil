@@ -8,7 +8,7 @@ import MobileHeader from '../../shell/MobileHeader'
 import { cx } from '../../lib/ui'
 import { sortFriendsPinnedFirst } from '../../lib/friendSort'
 import { confirmRemoveFriend } from '../../lib/relationshipPrompts'
-import { useAppData, type FriendRequest, type PersonUser, useLastSeenLabel } from '../../app/AppData'
+import { useAppData, type FriendActionResult, type FriendRequest, type PersonUser, useLastSeenLabel } from '../../app/AppData'
 import { useVoiceCtx } from '../../app/VoiceProvider'
 import './mobile-ui.css'
 import './friends.mobile.css'
@@ -41,6 +41,9 @@ export default function MobileFriends() {
   const [addName, setAddName] = useState('')
   const [addMsg, setAddMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [profile, setProfile] = useState<PersonUser | null>(null)
+  // Действия с заявками/друзьями: busy на строку и видимая ошибка вместо молчания.
+  const [actionBusy, setActionBusy] = useState<string | null>(null)
+  const [actionError, setActionError] = useState('')
 
   const query = q.trim().toLowerCase()
   const match = (f: PersonUser) => !query || nameOf(f).toLowerCase().includes(query)
@@ -73,10 +76,18 @@ export default function MobileFriends() {
     setAddMsg({ ok: r.ok, text: r.message })
     if (r.ok) setAddName('')
   }
+  async function runAction(id: string, action: () => Promise<FriendActionResult>) {
+    if (actionBusy) return
+    setActionBusy(id)
+    setActionError('')
+    const result = await action()
+    setActionBusy(null)
+    if (!result.ok) setActionError(result.message ?? 'Не удалось выполнить действие')
+    return result.ok
+  }
   async function handleRemove(f: PersonUser) {
     if (!confirmRemoveFriend(nameOf(f))) return
-    await data.removeFriend(f.id)
-    setProfile(null)
+    if (await runAction(f.id, () => data.removeFriend(f.id))) setProfile(null)
   }
   function openAdd() {
     setAddMsg(null)
@@ -124,12 +135,12 @@ export default function MobileFriends() {
         </button>
         {kind === 'in' ? (
           <div className="mf-req-actions">
-            <button className="mf-btn-ghost" onClick={() => data.declineRequest(r.id)}>Отклонить</button>
-            <button className="mf-btn-primary" onClick={() => data.acceptRequest(r.id)}>Принять</button>
+            <button className="mf-btn-ghost" disabled={actionBusy === r.id} onClick={() => void runAction(r.id, () => data.declineRequest(r.id))}>Отклонить</button>
+            <button className="mf-btn-primary" disabled={actionBusy === r.id} onClick={() => void runAction(r.id, () => data.acceptRequest(r.id))}>Принять</button>
           </div>
         ) : (
           <div className="mf-req-actions">
-            <button className="mf-btn-ghost" onClick={() => data.declineRequest(r.id)}>Отменить</button>
+            <button className="mf-btn-ghost" disabled={actionBusy === r.id} onClick={() => void runAction(r.id, () => data.declineRequest(r.id))}>Отменить</button>
           </div>
         )}
       </div>
@@ -170,6 +181,8 @@ export default function MobileFriends() {
           <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Найти друзей" />
         </div>
       )}
+
+      {actionError && <div className="mf-error" role="alert">{actionError}</div>}
 
       <div className="mf-sections">
         {FRIEND_SECTIONS.map(({ key, label }) => (

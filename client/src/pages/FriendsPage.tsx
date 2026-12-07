@@ -9,7 +9,7 @@ import { Icon } from '../components/ui/Icon'
 import { cx } from '../lib/ui'
 import { sortFriendsPinnedFirst } from '../lib/friendSort'
 import { confirmRemoveFriend } from '../lib/relationshipPrompts'
-import { useAppData, type FriendRequest, type PersonUser, useLastSeenLabel } from '../app/AppData'
+import { useAppData, type FriendActionResult, type FriendRequest, type PersonUser, useLastSeenLabel } from '../app/AppData'
 import { useVoiceCtx } from '../app/VoiceProvider'
 import { useIsMobile } from '../hooks/useIsMobile'
 import MobileFriends from './mobile/MobileFriends'
@@ -54,6 +54,9 @@ function DesktopFriends() {
   const [moreFor, setMoreFor] = useState<string | null>(null)
   const [morePosition, setMorePosition] = useState({ left: 0, top: 0 })
   const moreTrigger = useRef<HTMLButtonElement | null>(null)
+  // Действия с заявками/друзьями: busy на строку и видимая ошибка вместо молчания.
+  const [actionBusy, setActionBusy] = useState<string | null>(null)
+  const [actionError, setActionError] = useState('')
 
   const query = q.trim().toLowerCase()
   const match = (f: PersonUser) => !query || nameOf(f).toLowerCase().includes(query)
@@ -77,10 +80,18 @@ function DesktopFriends() {
     setAddMsg({ ok: r.ok, text: r.message })
     if (r.ok) setAddName('')
   }
+  async function runAction(id: string, action: () => Promise<FriendActionResult>) {
+    if (actionBusy) return
+    setActionBusy(id)
+    setActionError('')
+    const result = await action()
+    setActionBusy(null)
+    if (!result.ok) setActionError(result.message ?? 'Не удалось выполнить действие')
+    return result.ok
+  }
   async function handleRemove(f: PersonUser) {
     if (!confirmRemoveFriend(nameOf(f))) return
-    await data.removeFriend(f.id)
-    setProfile(null)
+    if (await runAction(f.id, () => data.removeFriend(f.id))) setProfile(null)
   }
   function openChat(f: PersonUser) {
     void nav(`/messages/${f.id}`)
@@ -207,15 +218,15 @@ function DesktopFriends() {
         <div className="fr-row-actions">
           {kind === 'in' ? (
             <>
-              <button className="fr-btn-ghost" onClick={() => data.declineRequest(r.id)}>
+              <button className="fr-btn-ghost" disabled={actionBusy === r.id} onClick={() => void runAction(r.id, () => data.declineRequest(r.id))}>
                 Отклонить
               </button>
-              <button className="fr-btn-primary" onClick={() => data.acceptRequest(r.id)}>
+              <button className="fr-btn-primary" disabled={actionBusy === r.id} onClick={() => void runAction(r.id, () => data.acceptRequest(r.id))}>
                 <Icon name="check" size={16} /> Принять
               </button>
             </>
           ) : (
-            <button className="fr-btn-ghost" onClick={() => data.declineRequest(r.id)}>
+            <button className="fr-btn-ghost" disabled={actionBusy === r.id} onClick={() => void runAction(r.id, () => data.declineRequest(r.id))}>
               Отменить
             </button>
           )}
@@ -316,6 +327,7 @@ function DesktopFriends() {
           <Icon name="search" size={18} />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Найти друзей" />
         </div>
+        {actionError && <div className="fr-error" role="alert">{actionError}</div>}
 
         {tab === 'requests' ? (
           <>

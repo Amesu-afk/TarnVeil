@@ -102,6 +102,14 @@
   border-radius: var(--r-md);
   color: var(--text-muted);
 }
+.fr-error {
+  margin: calc(var(--sp-3) * -1) 0 var(--sp-4);
+  padding: 8px 12px;
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+  color: var(--danger);
+  font-size: var(--fs-sm);
+}
 .fr-search input {
   flex: 1;
   min-width: 0;

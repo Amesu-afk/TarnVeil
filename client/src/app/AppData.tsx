@@ -238,6 +238,12 @@ export interface VoiceStateMember {
   displayName: string
 }
 
+// Результат действий с друзьями: UI показывает причину, а не молчит.
+export interface FriendActionResult {
+  ok: boolean
+  message?: string
+}
+
 interface AppData {
   // presence + друзья
   online: Set<string>
@@ -251,9 +257,9 @@ interface AppData {
   nameOf: (u: { id?: string; userId?: string; username: string; displayName?: string | null }) => string
   toggleFavorite: (id: string) => void
   addFriend: (name: string) => Promise<{ ok: boolean; message: string }>
-  acceptRequest: (id: string) => Promise<void>
-  declineRequest: (id: string) => Promise<void>
-  removeFriend: (id: string) => Promise<void>
+  acceptRequest: (id: string) => Promise<FriendActionResult>
+  declineRequest: (id: string) => Promise<FriendActionResult>
+  removeFriend: (id: string) => Promise<FriendActionResult>
   deleteDmConversation: (id: string, thread?: 'main' | 'secret') => Promise<void>
   reload: () => void
   reloadServers: () => Promise<void>
@@ -1211,34 +1217,37 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     [token, loadFriends, loadRequests]
   )
   const acceptRequest = useCallback(
-    async (id: string) => {
+    async (id: string): Promise<FriendActionResult> => {
       try {
         await api.acceptFriendRequest(id, token)
         await Promise.all([loadFriends(), loadRequests()])
-      } catch {
-        /* игнор */
+        return { ok: true }
+      } catch (err) {
+        return { ok: false, message: err instanceof Error ? err.message : 'Не удалось принять заявку' }
       }
     },
     [token, loadFriends, loadRequests]
   )
   const declineRequest = useCallback(
-    async (id: string) => {
+    async (id: string): Promise<FriendActionResult> => {
       try {
         await api.declineFriendRequest(id, token)
         await loadRequests()
-      } catch {
-        /* игнор */
+        return { ok: true }
+      } catch (err) {
+        return { ok: false, message: err instanceof Error ? err.message : 'Не удалось отклонить заявку' }
       }
     },
     [token, loadRequests]
   )
   const removeFriend = useCallback(
-    async (id: string) => {
+    async (id: string): Promise<FriendActionResult> => {
       try {
         await api.removeFriend(id, token)
         await loadFriends()
-      } catch {
-        /* игнор */
+        return { ok: true }
+      } catch (err) {
+        return { ok: false, message: err instanceof Error ? err.message : 'Не удалось удалить друга' }
       }
     },
     [token, loadFriends]

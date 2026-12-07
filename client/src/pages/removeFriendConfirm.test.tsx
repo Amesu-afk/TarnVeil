@@ -14,7 +14,7 @@ import type { PersonUser } from '../app/AppData'
 const anna: PersonUser = { id: 'u2', username: 'anna', displayName: 'Анна', avatarUrl: null }
 const me = { id: 'u1', username: 'me', displayName: 'Я', avatarUrl: null, isAdmin: false }
 
-const removeFriend = vi.fn(async () => {})
+const removeFriend = vi.fn(async () => ({ ok: true }))
 const community = {
   id: 's1',
   name: 'Клуб',
