@@ -1,6 +1,6 @@
 import type { FastifyRequest } from 'fastify'
 import { prisma } from './prisma'
-import { emitToUser } from './realtime'
+import { disconnectSessionSockets, emitToUser } from './realtime'
 import { sendPushToUser } from './push'
 import { TOKEN_TTL_DAYS } from './auth'
 
@@ -15,6 +15,11 @@ const SESSION_TTL_MS = (TOKEN_TTL_DAYS + 1) * 24 * 60 * 60 * 1000
 // Пишем lastSeenAt не чаще раза в 5 минут: иначе каждый запрос приложения был бы UPDATE.
 const TOUCH_INTERVAL_MS = 5 * 60 * 1000
 
+// Потолок устройств на аккаунт: украденный пароль не должен давать неограниченное
+// число живых сессий, а таблица не должна расти бесконечно. Самые старые сессии
+// вытесняются при новом входе и сразу отключаются от сокетов.
+const MAX_SESSIONS_PER_USER = 10
+
 export async function createSession(request: FastifyRequest, userId: string): Promise<string> {
   const session = await prisma.session.create({
     data: {
@@ -24,6 +29,16 @@ export async function createSession(request: FastifyRequest, userId: string): Pr
     },
     select: { id: true }
   })
+  const stale = await prisma.session.findMany({
+    where: { userId },
+    orderBy: [{ lastSeenAt: 'desc' }, { createdAt: 'desc' }],
+    skip: MAX_SESSIONS_PER_USER,
+    select: { id: true }
+  })
+  if (stale.length > 0) {
+    await prisma.session.deleteMany({ where: { id: { in: stale.map((s) => s.id) } } })
+    for (const s of stale) disconnectSessionSockets(s.id)
+  }
   return session.id
 }
 

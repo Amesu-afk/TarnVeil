@@ -30,11 +30,16 @@ export function isAdmin(user: { isGlobalAdmin: boolean } | null | undefined): bo
 // Старые bcrypt-хэши продолжают проверяться и заменяются на scrypt при успешном
 // входе (см. /auth/login), так что формат мигрирует без сброса паролей.
 const SCRYPT_PREFIX = 'scrypt$'
-const SCRYPT_N = 16_384
+// 2^16: вдвое больше памяти и вчетверо больше CPU, чем у прежних 2^14. До 2^17
+// (рекомендация OWASP) не поднимаем осознанно: проверка идёт в libuv threadpool
+// (до 4 параллельных), и 4 × 128 МиБ могли уронить небольшой VPS. Формат хэша
+// хранит N, старые хэши проверяются как раньше и пересчитываются при входе.
+const SCRYPT_N = 65_536
 const SCRYPT_R = 8
 const SCRYPT_P = 1
 const SCRYPT_KEYLEN = 64
-const SCRYPT_MAXMEM = 64 * 1024 * 1024
+// 128 * N * r = 64 МиБ плюс служебные буферы.
+const SCRYPT_MAXMEM = 96 * 1024 * 1024
 
 function scryptKey(password: string, salt: Buffer, n: number, r: number, p: number, keylen: number): Promise<Buffer> {
   return new Promise((resolve, reject) => {
@@ -52,9 +57,12 @@ export async function hashPassword(plain: string): Promise<string> {
   return `${SCRYPT_PREFIX}${SCRYPT_N}$${SCRYPT_R}$${SCRYPT_P}$${salt.toString('base64')}$${key.toString('base64')}`
 }
 
-// Старый bcrypt-хэш стоит пересчитать: после успешного входа сервер делает это сам.
+// Старый bcrypt-хэш или scrypt со слабым N стоит пересчитать: после успешного
+// входа сервер делает это сам (см. /auth/login).
 export function passwordNeedsRehash(hash: string): boolean {
-  return !hash.startsWith(SCRYPT_PREFIX)
+  if (!hash.startsWith(SCRYPT_PREFIX)) return true
+  const n = Number(hash.slice(SCRYPT_PREFIX.length).split('$')[0])
+  return !Number.isInteger(n) || n < SCRYPT_N
 }
 
 // Проверяем, что введённый пароль соответствует хэшу из базы

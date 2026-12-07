@@ -293,6 +293,7 @@ model Server {
 
   @@index([avatarUrl])
   @@index([bannerUrl])
+  @@index([ownerId])
 }
 
 // Участие пользователя в сервере (связь многие-ко-многим)
@@ -308,6 +309,8 @@ model Membership {
   server Server @relation(fields: [serverId], references: [id], onDelete: Cascade)
 
   @@unique([userId, serverId])
+  // Составной unique начинается с userId: выборки по серверу нужен свой индекс.
+  @@index([serverId])
 }
 
 // Канал внутри сервера
@@ -361,6 +364,8 @@ model Invite {
   expiresAt DateTime?
 
   server Server @relation(fields: [serverId], references: [id], onDelete: Cascade)
+
+  @@index([serverId])
 }
 
 // Дружба/заявка в друзья (requester → addressee). Уникальна для пары в одну сторону.
@@ -548,6 +553,7 @@ model FriendNickname {
   target User @relation("NicknameTarget", fields: [targetId], references: [id], onDelete: Cascade)
 
   @@unique([ownerId, targetId])
+  @@index([targetId])
 }
 
 // Токен устройства для push-уведомлений (FCM). Привязан к конкретной Session:
@@ -619,6 +625,7 @@ model Discussion {
   webhooks Webhook[]
 
   @@index([serverId, updatedAt])
+  @@index([authorId])
 }
 
 // Пост в обсуждении (сообщение/ответ). parentId — одноуровневая вложенность (ответ на пост).
@@ -654,6 +661,7 @@ model Post {
 
   @@index([discussionId, createdAt])
   @@index([attachmentUrl])
+  @@index([authorId])
 }
 
 // Вебхук сообщества (Этап 1 Bot API): внешний сервис постит в обсуждение форума
@@ -690,6 +698,7 @@ model Reaction {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([postId, userId, emoji])
+  @@index([userId])
 }
 
 // Событие/встреча сообщества (Фаза 2). Опц. привязка к голосовой комнате (channelId).
@@ -713,6 +722,7 @@ model Event {
   rsvps     EventRsvp[]
 
   @@index([serverId, startAt])
+  @@index([organizerId])
   // Выборка планировщика: ближайшие события, которым напоминание ещё не слали
   @@index([remindedAt, startAt])
 }
@@ -728,6 +738,7 @@ model EventRsvp {
   user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([eventId, userId])
+  @@index([userId])
 }
 
 // Блокировка пользователя пользователем. Эффект взаимный: пока есть запись в любую
@@ -765,6 +776,7 @@ model Report {
   reporter User @relation("ReportReporter", fields: [reporterId], references: [id], onDelete: Cascade)
 
   @@index([resolved, createdAt])
+  @@index([reporterId])
 }
 
 // Журнал действий администратора (аудит модерации). НАМЕРЕННО без FK на User —

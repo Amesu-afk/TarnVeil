@@ -49,6 +49,12 @@ function handshakeClientIp(socket: Socket): string {
   return last || remote
 }
 
+// Потолок сокетов на аккаунт: один валидный токен не должен открывать
+// неограниченное число соединений (анти-флуд и часть лимитов считаются на сокет).
+// При новом подключении самые старые вытесняются.
+const MAX_SOCKETS_PER_USER = 5
+const userSockets = new Map<string, string[]>()
+
 // Проверка JWT и состояния учётной записи для нового соединения. Вынесена из io.use,
 // чтобы сам обработчик остался синхронным: io.use ждёт void, и async-функция отдавала
 // бы ему промис, отклонение которого никто не обрабатывает. Так и было — сбой БД
@@ -162,6 +168,21 @@ export function setupSocket(io: Server) {
   io.on('connection', (socket) => {
     const user = socket.data.user as SocketUser
     const displayName = (socket.data.displayName as string) || user.username
+
+    const sockets = userSockets.get(user.userId) ?? []
+    sockets.push(socket.id)
+    while (sockets.length > MAX_SOCKETS_PER_USER) {
+      const oldest = sockets.shift()
+      if (oldest) io.sockets.sockets.get(oldest)?.disconnect(true)
+    }
+    userSockets.set(user.userId, sockets)
+    socket.on('disconnect', () => {
+      const list = userSockets.get(user.userId)
+      if (!list) return
+      const at = list.indexOf(socket.id)
+      if (at !== -1) list.splice(at, 1)
+      if (list.length === 0) userSockets.delete(user.userId)
+    })
 
     // Безопасная регистрация обработчиков:
     // 1) кривой payload (событие без данных → деструктуризация undefined) или ошибка в БД
