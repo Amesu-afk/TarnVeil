@@ -96,7 +96,9 @@ export async function groupDmRoutes(app: FastifyInstance) {
     if (!user) return
     const { name, memberIds } = (request.body ?? {}) as { name?: string; memberIds?: string[] }
     const cleanName = (name ?? '').trim().slice(0, 50)
-    const selected = Array.from(new Set((memberIds ?? []).filter((id) => typeof id === 'string' && id !== user.userId)))
+    // Не массив (объект/число) раньше падал TypeError в filter/new Set → 500.
+    const requestedMembers = Array.isArray(memberIds) ? memberIds : []
+    const selected = Array.from(new Set(requestedMembers.filter((id) => typeof id === 'string' && id !== user.userId)))
     if (cleanName.length < 2) return reply.code(400).send({ error: 'Название должно содержать минимум 2 символа' })
     if (selected.length < 2 || selected.length > 9)
       return reply.code(400).send({ error: 'Выберите от 2 до 9 друзей' })
@@ -276,7 +278,7 @@ export async function groupDmRoutes(app: FastifyInstance) {
         if (!group) throw new GroupMembershipError(404, 'Группа не найдена')
         if (group.ownerId !== user.userId) throw new GroupMembershipError(403, 'Только владелец может добавлять участников')
         const existing = new Set(group.members.map(m => m.userId))
-        const toAdd = Array.from(new Set(memberIds)).filter(id => typeof id === 'string' && !existing.has(id))
+        const toAdd = Array.from(new Set(Array.isArray(memberIds) ? memberIds : [])).filter(id => typeof id === 'string' && !existing.has(id))
         if (group.members.length + toAdd.length > 10) throw new GroupMembershipError(400, 'Максимум 10 участников в группе')
 
         if (toAdd.length > 0) {

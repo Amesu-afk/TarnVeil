@@ -48,6 +48,12 @@ describe('per-account rate limit keys', () => {
     expect(usernameRateKey({ ip: '203.0.113.1' })).toBe('ip:203.0.113.1')
   })
 
+  it('username key is capped at the maximum valid login length', () => {
+    const key = usernameRateKey({ ip: '203.0.113.1', body: { username: 'a'.repeat(100_000) } })
+    expect(key).toBe(`login:${'a'.repeat(20)}`)
+    expect(key.length).toBeLessThan(64)
+  })
+
   it('bearer key is keyed by the token account across IPs', () => {
     const token = signToken({ userId: 'user-1', username: 'alice', sessionVersion: 1, sid: 'session-1' })
     const a = bearerAccountRateKey({ ip: '203.0.113.1', headers: { authorization: `Bearer ${token}` } })
@@ -59,6 +65,12 @@ describe('per-account rate limit keys', () => {
   it('bearer key falls back to IP for missing or garbage tokens', () => {
     expect(bearerAccountRateKey({ ip: '203.0.113.1', headers: {} })).toBe('ip:203.0.113.1')
     expect(bearerAccountRateKey({ ip: '203.0.113.1', headers: { authorization: 'Bearer not-a-token' } })).toBe('ip:203.0.113.1')
+  })
+
+  it('bearer key ignores a forged token and falls back to IP', () => {
+    const payload = Buffer.from(JSON.stringify({ userId: 'victim-1' })).toString('base64url')
+    const forged = `eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.${payload}.forged-signature`
+    expect(bearerAccountRateKey({ ip: '203.0.113.1', headers: { authorization: `Bearer ${forged}` } })).toBe('ip:203.0.113.1')
   })
 })
 

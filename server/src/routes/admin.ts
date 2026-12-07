@@ -650,7 +650,14 @@ export async function adminRoutes(app: FastifyInstance) {
     if (isAdmin(target))
       return reply.code(400).send({ error: 'Нельзя забанить другого администратора' })
 
-    const days = typeof body.days === 'number' && body.days > 0 ? body.days : null
+    // Раньше 1e308 превращался в Invalid Date и ронял запрос в 500. Принимаем только
+    // целые дни в разумном диапазоне; null/0 — бессрочный бан.
+    const requestedDays = body.days ?? null
+    if (requestedDays !== null && (typeof requestedDays !== 'number'
+      || !Number.isSafeInteger(requestedDays) || requestedDays < 0 || requestedDays > 36500)) {
+      return reply.code(400).send({ error: 'Некорректный срок бана' })
+    }
+    const days = requestedDays && requestedDays > 0 ? requestedDays : null
     const reason = (body.reason ?? '').trim().slice(0, 500) || null
     const bannedUntil = days ? new Date(Date.now() + days * 86400000) : null
 

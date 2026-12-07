@@ -42,8 +42,11 @@ function handshakeClientIp(socket: Socket): string {
   const loopback = remote === '127.0.0.1' || remote === '::1' || remote === '::ffff:127.0.0.1'
   if (!loopback) return remote
   const forwarded = socket.handshake.headers['x-forwarded-for']
-  const first = (Array.isArray(forwarded) ? forwarded[0] : forwarded)?.split(',')[0]?.trim()
-  return first || remote
+  // Правый адрес, а не левый: клиент может прислать свой XFF, и прокси дописывает
+  // реальный адрес в конец. Левый элемент контролирует сам клиент.
+  const chain = (Array.isArray(forwarded) ? forwarded.join(',') : forwarded ?? '').split(',')
+  const last = chain.map((part) => part.trim()).filter(Boolean).at(-1)
+  return last || remote
 }
 
 // Проверка JWT и состояния учётной записи для нового соединения. Вынесена из io.use,

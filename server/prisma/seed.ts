@@ -10,7 +10,7 @@ async function main() {
   const system = await prisma.user.upsert({
     where: { username: 'system' },
     update: {},
-    create: { username: 'system', passwordHash: 'seed-placeholder' }
+    create: { username: 'system', usernameLower: 'system', passwordHash: 'seed-placeholder' }
   })
 
   // Демо-сервер с фиксированным id, чтобы повторный сид не плодил дубли.

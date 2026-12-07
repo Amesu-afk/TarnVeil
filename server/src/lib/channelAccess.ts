@@ -11,6 +11,10 @@ export interface ChannelAccessRecord {
   type: string
   isPrivate: boolean
   ownerId: string
+  // Заполняются authorizeChannelAccess; необязательны, чтобы прежние вызовы без
+  // онбординга (тесты, карточки каналов) продолжали работать.
+  onboardingEnabled?: boolean
+  rulesAccepted?: boolean
 }
 
 export interface ChannelAccessGrant {
@@ -66,6 +70,13 @@ export function resolveChannelAccess(
     return { ok: false, status: 403, error: 'Нет доступа к этому каналу' }
   }
 
+  // Онбординг: тот же предикат, что canAccessDiscussion. Без него вступивший, но не
+  // принявший правила ходил в голос и получал медиа-токены в обход форума.
+  const onboardingBypass = globalAdmin || role === 'owner' || role === 'admin' || role === 'moderator'
+  if (channel.onboardingEnabled && !channel.rulesAccepted && !onboardingBypass) {
+    return { ok: false, status: 403, error: 'Сначала примите правила сообщества' }
+  }
+
   return {
     ok: true,
     channelId: channel.id,
@@ -85,7 +96,8 @@ export async function authorizeChannelAccess(
   user: ChannelAccessUser
 ): Promise<ChannelAccessDecision> {
   const rows = await prisma.$queryRaw<ChannelAccessRow[]>(Prisma.sql`
-    SELECT c.id, c."serverId", c.type, c."isPrivate", s."ownerId", m.role AS "membershipRole"
+    SELECT c.id, c."serverId", c.type, c."isPrivate", s."ownerId", s."onboardingEnabled",
+           m.role AS "membershipRole", m."rulesAccepted"
       FROM "Channel" c
       INNER JOIN "Server" s ON s.id = c."serverId"
       LEFT JOIN "Membership" m

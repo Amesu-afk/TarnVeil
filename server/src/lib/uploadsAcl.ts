@@ -7,11 +7,8 @@ import { prisma } from './prisma'
 import { isAdmin, verifyMediaToken } from './auth'
 import { banActive } from './ban'
 import { canAccessDiscussion } from '../routes/discussions'
-
-// Один и тот же файл теоретически может быть прикреплён к нескольким сообщениям
-// (до введения подписи загрузки это мог сделать кто угодно, зная URL) — смотрим
-// несколько ссылок, доступ достаточен хотя бы по одной.
-const REF_LIMIT = 20
+import { authorizeChannelAccess } from './channelAccess'
+import { blockedIdsFor } from './blocks'
 
 // Разрешение на файл запрашивается на КАЖДУЮ картинку в чате, а внутри — до восьми
 // запросов к БД. Кэш на короткий срок убирает эту лавину: положительный ответ живёт
@@ -78,60 +75,69 @@ async function resolveUploadAccess(
 ): Promise<{ allow: boolean; cacheable: boolean; ttlMs: number }> {
   if (isAdmin(user)) return { allow: true, cacheable: true, ttlMs: ACL_TTL_MS }
   const url = `/uploads/${filename}`
-  let referenced = false
+  const allowGrant = (): { allow: true; cacheable: true; ttlMs: number } =>
+    ({ allow: true, cacheable: true, ttlMs: ACL_GRANT_TTL_MS })
 
-  const dms = await prisma.directMessage.findMany({
-    where: { attachmentUrl: url },
-    select: { senderId: true, recipientId: true },
-    take: REF_LIMIT
-  })
-  if (dms.length > 0) {
-    referenced = true
-    if (dms.some((m) => m.senderId === user.id || m.recipientId === user.id)) {
-      return { allow: true, cacheable: true, ttlMs: ACL_GRANT_TTL_MS }
-    }
-  }
+  // «К файлу вообще есть ссылки?» одним запросом. Раньше это выводилось из первых
+  // REF_LIMIT строк каждого источника, и 21-я ссылка отнимала доступ у законного
+  // получателя. Теперь число ссылок не ограничивает проверку прав.
+  const [{ referenced }] = await prisma.$queryRaw<{ referenced: boolean }[]>`
+    SELECT (
+      EXISTS (SELECT 1 FROM "DirectMessage" WHERE "attachmentUrl" = ${url})
+      OR EXISTS (SELECT 1 FROM "GroupDmMessage" WHERE "attachmentUrl" = ${url})
+      OR EXISTS (SELECT 1 FROM "Message" WHERE "attachmentUrl" = ${url})
+      OR EXISTS (SELECT 1 FROM "Post" WHERE "attachmentUrl" = ${url})
+    ) AS referenced
+  `
+  // Ни одной ссылки в БД: свежезагруженный (ещё не прикреплённый) файл или сирота
+  // до фоновой уборки. Имена случайные и никому, кроме загрузившего, не известны.
+  if (!referenced) return { allow: true, cacheable: false, ttlMs: ACL_GRANT_TTL_MS }
 
-  const groupMessages = await prisma.groupDmMessage.findMany({
-    where: { attachmentUrl: url },
-    select: { groupId: true },
-    take: REF_LIMIT
+  // Вложение лички → только отправитель и получатель.
+  const dm = await prisma.directMessage.findFirst({
+    where: { attachmentUrl: url, OR: [{ senderId: user.id }, { recipientId: user.id }] },
+    select: { id: true }
   })
-  if (groupMessages.length > 0) {
-    referenced = true
-    const member = await prisma.groupDmMember.findFirst({
-      where: { userId: user.id, groupId: { in: groupMessages.map((m) => m.groupId) } },
+  if (dm) return allowGrant()
+
+  // Групповое ЛС → тот же предикат, что isGroupDmMessageVisible: членство в этой
+  // группе, вход до сообщения и отправитель не заблокирован.
+  const memberships = await prisma.groupDmMember.findMany({
+    where: { userId: user.id },
+    select: { groupId: true, joinedAt: true }
+  })
+  if (memberships.length > 0) {
+    const blocked = await blockedIdsFor(user.id)
+    const groupMessage = await prisma.groupDmMessage.findFirst({
+      where: {
+        attachmentUrl: url,
+        ...(blocked.length > 0 ? { senderId: { notIn: blocked } } : {}),
+        OR: memberships.map((m) => ({ groupId: m.groupId, createdAt: { gte: m.joinedAt } }))
+      },
       select: { id: true }
     })
-    if (member) return { allow: true, cacheable: true, ttlMs: ACL_GRANT_TTL_MS }
+    if (groupMessage) return allowGrant()
   }
 
-  const channelMessages = await prisma.message.findMany({
-    where: { attachmentUrl: url },
-    select: { channel: { select: { serverId: true } } },
-    take: REF_LIMIT
+  // Канал → authorizeChannelAccess: членство, приватность, роль и онбординг.
+  // Ограничиваемся каналами, где пользователь состоит, чтобы не проверять чужие.
+  const channelRefs = await prisma.message.findMany({
+    where: { attachmentUrl: url, channel: { server: { memberships: { some: { userId: user.id } } } } },
+    select: { channelId: true },
+    distinct: ['channelId']
   })
-  if (channelMessages.length > 0) {
-    referenced = true
-    const membership = await prisma.membership.findFirst({
-      where: { userId: user.id, serverId: { in: channelMessages.map((m) => m.channel.serverId) } },
-      select: { id: true }
-    })
-    if (membership) return { allow: true, cacheable: true, ttlMs: ACL_GRANT_TTL_MS }
+  for (const { channelId } of channelRefs) {
+    const access = await authorizeChannelAccess(channelId, { userId: user.id, isGlobalAdmin: user.isGlobalAdmin })
+    if (access.ok) return allowGrant()
   }
 
+  // Пост форума → та же проверка, что у обсуждения.
   const posts = await prisma.post.findMany({
     where: { attachmentUrl: url },
-    select: { discussion: { select: { serverId: true } } },
-    take: REF_LIMIT
+    select: { discussion: { select: { serverId: true } } }
   })
-  if (posts.length > 0) {
-    referenced = true
-    for (const serverId of new Set(posts.map((p) => p.discussion.serverId))) {
-      if (await canAccessDiscussion(user.id, serverId, false)) {
-        return { allow: true, cacheable: true, ttlMs: ACL_GRANT_TTL_MS }
-      }
-    }
+  for (const serverId of new Set(posts.map((p) => p.discussion.serverId))) {
+    if (await canAccessDiscussion(user.id, serverId, false)) return allowGrant()
   }
 
   // Аватарки и баннеры — «публичный» слой профилей, виден любому вошедшему.
@@ -147,9 +153,8 @@ async function resolveUploadAccess(
   ])
   if (userAvatar || serverArt || groupAvatar) return { allow: true, cacheable: true, ttlMs: ACL_TTL_MS }
 
-  // Ни одной ссылки в БД: свежезагруженный (ещё не прикреплённый) файл или сирота
-  // до фоновой уборки. Имена случайные и никому, кроме загрузившего, не известны.
-  return { allow: !referenced, cacheable: false, ttlMs: ACL_GRANT_TTL_MS }
+  // Ссылки есть, но ни одна не даёт доступа.
+  return { allow: false, cacheable: true, ttlMs: ACL_GRANT_TTL_MS }
 }
 
 // onRequest-хук для статики /uploads/: проверяет медиа-токен (?t=), актуальность

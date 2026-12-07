@@ -169,7 +169,10 @@ export async function buildApp() {
   // константа MAX_UPLOAD_BYTES из routes/upload (там же текст ошибки 413).
   // throwFileSizeLimit: false — при превышении поток обрезается (truncated), без исключения.
   fastify.register(multipart, {
-    limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 },
+    // /upload принимает ровно один файл и ни одного текстового поля: без явных
+    // полей/частей busboy разрешал до 1000 частей и 1 МиБ на поле, то есть гигабайты
+    // в памяти ещё до чтения файла.
+    limits: { fileSize: MAX_UPLOAD_BYTES, files: 1, fields: 0, fieldSize: 0, parts: 1 },
     throwFileSizeLimit: false
   })
 

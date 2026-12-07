@@ -33,6 +33,11 @@ function deriveKey(): Buffer | null {
     console.warn('🔓 Шифрование лички выключено (DM_ENC_KEY не задан) — сообщения хранятся открытым текстом')
     return null
   }
+  // Короткий секрет перебирается офлайн по украденному бэкапу БД: в production
+  // требуем минимум 32 байта, как для JWT_SECRET и секретов TarnMedia.
+  if (process.env.NODE_ENV === 'production' && Buffer.byteLength(secret, 'utf8') < 32) {
+    throw new Error('FATAL: DM_ENC_KEY короче 32 байт в production — задайте длинный случайный секрет')
+  }
   // Фиксированная «соль» — чтобы из одного секрета всегда получался один и тот же ключ
   // (иначе не расшифровать ранее сохранённое). Секрет должен быть длинным и случайным.
   return crypto.scryptSync(secret, 'voxgrid-dm-at-rest-v1', 32)

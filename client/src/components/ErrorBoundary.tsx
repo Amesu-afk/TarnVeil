@@ -76,9 +76,15 @@ export class ErrorBoundary extends Component<Props, State> {
           <h2 style={{ marginBottom: 16 }}>Произошла ошибка в интерфейсе</h2>
           <div style={{ background: '#262626', padding: 20, borderRadius: 8, maxWidth: 680, width: '100%', overflow: 'auto', textAlign: 'left', border: '1px solid #333' }}>
             <div style={{ color: '#ff6b6b', fontWeight: 'bold', marginBottom: 8 }}>{this.state.error?.message}</div>
-            <pre style={{ fontSize: 12, color: '#aaa', margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
-              {this.state.error?.stack}
-            </pre>
+            <div style={{ fontSize: 13, color: '#aaa' }}>
+              Попробуйте повторить. Если ошибка повторяется — перезапустите приложение.
+            </div>
+            <details style={{ marginTop: 12 }}>
+              <summary style={{ cursor: 'pointer', fontSize: 12, color: '#888' }}>Технические детали</summary>
+              <pre style={{ fontSize: 12, color: '#aaa', margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+                {this.state.error?.stack}
+              </pre>
+            </details>
           </div>
           <button
             onClick={() => this.setState({ hasError: false, error: null, staleBuild: null })}

@@ -63,7 +63,7 @@ export async function mediaRoutes(app: FastifyInstance) {
       return reply.send(createTarnMediaSession(room, user, authorization.profile))
     } catch (error) {
       request.log.error({ error }, 'failed to create media session')
-      return reply.code(500).send({ error: error instanceof Error ? error.message : 'Не удалось создать медиа-сессию' })
+      return reply.code(500).send({ error: 'Не удалось создать медиа-сессию' })
     }
   })
 }

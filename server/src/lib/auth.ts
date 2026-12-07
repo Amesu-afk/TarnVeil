@@ -12,6 +12,11 @@ if (!process.env.JWT_SECRET) {
   console.warn('⚠️  JWT_SECRET не задан — использую небезопасный dev-секрет (только для разработки!)')
 }
 const JWT_SECRET = process.env.JWT_SECRET ?? 'dev-secret-please-change-me'
+// Короткий секрет подбирается офлайн и даёт выпуск любых токенов: в production
+// требуем полноценные случайные байты, как для секретов TarnMedia.
+if (process.env.NODE_ENV === 'production' && Buffer.byteLength(JWT_SECRET, 'utf8') < 32) {
+  throw new Error('FATAL: JWT_SECRET короче 32 байт в production — задайте длинный случайный секрет')
+}
 
 // Глобальная роль хранится в БД и привязана к неизменяемому User.id. В JWT её
 // намеренно нет: request/socket сначала получает актуальное значение из БД.
@@ -163,23 +168,22 @@ interface RateKeyRequest {
 export function usernameRateKey(request: RateKeyRequest): string {
   const body = (request.body ?? {}) as { username?: unknown }
   if (typeof body.username === 'string' && body.username.trim()) {
-    return `login:${normalizeUsername(body.username)}`
+    // 20 символов — максимальная допустимая длина логина: мегабайтная строка не должна
+    // раздувать store ключей, а хвост за пределами валидного логина ничего не различает.
+    return `login:${normalizeUsername(body.username).slice(0, 20)}`
   }
   return `ip:${request.ip ?? 'unknown'}`
 }
 
 // Ключ по аккаунту из Bearer-токена (claim/change-password/delete/ключи).
-// Подпись здесь НЕ проверяем: это только ключ бакета, а не авторизация —
-// подменить userId в своём токене атакующий может лишь для того, чтобы
-// самому себе ограничить бакет; чужой бакет он этим не обходит, потому что
-// любая настоящая операция всё равно пройдёт requireActiveUser.
+// Подпись проверяем: иначе подделка с userId жертвы выжигала бы её бакет
+// (целевой lockout), а любая настоящая операция всё равно пройдёт
+// requireActiveUser. Невалидный токен учитываем по IP.
 export function bearerAccountRateKey(request: RateKeyRequest): string {
   const header = request.headers?.authorization
   if (typeof header === 'string' && header.startsWith('Bearer ')) {
-    const payload = jwt.decode(header.slice(7)) as unknown as { userId?: unknown } | null
-    if (payload && typeof payload.userId === 'string' && payload.userId) {
-      return `account:${payload.userId}`
-    }
+    const payload = verifyToken(header.slice(7))
+    if (payload?.userId) return `account:${payload.userId}`
   }
   return `ip:${request.ip ?? 'unknown'}`
 }

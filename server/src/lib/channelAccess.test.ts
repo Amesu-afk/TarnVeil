@@ -65,6 +65,31 @@ describe('единая авторизация канала', () => {
   })
 })
 
+describe('онбординг сообщества в канале', () => {
+  const onboarding = { ...channel, isPrivate: false, onboardingEnabled: true, rulesAccepted: false }
+
+  it('участник без принятых правил не входит в канал', () => {
+    expect(resolveChannelAccess(member, onboarding, 'member')).toMatchObject({ ok: false, status: 403 })
+  })
+
+  it('принятые правила открывают канал', () => {
+    expect(resolveChannelAccess(member, { ...onboarding, rulesAccepted: true }, 'member')).toMatchObject({ ok: true })
+  })
+
+  it.each(['moderator', 'admin'] as const)('роль %s обходит онбординг', (role) => {
+    expect(resolveChannelAccess(member, onboarding, role)).toMatchObject({ ok: true })
+  })
+
+  it('владелец и глобальный админ обходят онбординг', () => {
+    expect(resolveChannelAccess({ userId: 'owner-1', isGlobalAdmin: false }, onboarding, 'member')).toMatchObject({ ok: true })
+    expect(resolveChannelAccess(globalAdmin, onboarding, null)).toMatchObject({ ok: true })
+  })
+
+  it('без данных онбординга в записи канала поведение прежнее', () => {
+    expect(resolveChannelAccess(member, { ...channel, isPrivate: false }, 'member')).toMatchObject({ ok: true })
+  })
+})
+
 describe('фильтрация каналов в join-ответах', () => {
   const channels = [
     { id: 'public', isPrivate: false },

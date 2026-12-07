@@ -74,6 +74,12 @@ jobs:
           cache-dependency-path: client/package-lock.json
       - run: npm ci --no-audit --no-fund
         working-directory: client
+      # pretest скачивает ~34 МБ закреплённой модели SmartNet. Кэш по хэшу контракта:
+      # скрипт сам проверяет SHA и чинит битый файл, так что кэш безопасен.
+      - uses: actions/cache@v4
+        with:
+          path: client/smartnet-assets
+          key: ${{ runner.os }}-smartnet-${{ hashFiles('client/smartnet-assets/smartnet-v54-clicks-v1.json') }}
       - run: npm run typecheck
         working-directory: client
       - run: npm run i18n:check-en
@@ -93,7 +99,15 @@ jobs:
           # чтобы CI и Docker не разъезжались с ней по отдельным числам.
           go-version-file: tarnmedia/go.mod
           cache-dependency-path: tarnmedia/go.sum
-      - run: go test ./...
+      # Тот же набор гейтов, что в CI зеркала tarnmedia: форматирование, vet,
+      # гонки и сборка, а не только обычный go test.
+      - run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+        working-directory: tarnmedia
+      - run: go vet ./...
+        working-directory: tarnmedia
+      - run: go test -race ./...
+        working-directory: tarnmedia
+      - run: go build ./...
         working-directory: tarnmedia
       # Гейт на известные уязвимости: govulncheck считает достижимость по вызовам,
       # поэтому падает только на том, что наш код реально дёргает.
