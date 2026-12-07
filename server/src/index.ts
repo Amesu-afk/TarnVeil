@@ -5,6 +5,7 @@ import { startUploadCleanup } from './lib/uploadCleanup'
 import { startSessionSweep } from './lib/sessions'
 import { startEventReminders } from './lib/eventReminders'
 import { startQrTicketSweep } from './routes/qrLogin'
+import { startRetentionSweep } from './lib/retention'
 
 const PORT = Number(process.env.PORT) || 3001
 
@@ -21,6 +22,8 @@ const start = async () => {
     startSessionSweep()
     // Одноразовые тикеты QR-входа: подтверждённые и протухшие не должны копиться.
     startQrTicketSweep()
+    // Старые журнальные строки (оповещения безопасности) чистим раз в сутки.
+    startRetentionSweep()
     // Напоминания о событиях сообществ (за 15 минут до начала) — тоже только в реальном
     // процессе, иначе каждый buildApp() в тестах заводил бы свой планировщик.
     startEventReminders()
