@@ -64,6 +64,9 @@ interface VoiceCtxValue {
   micError: boolean
   micIssue: MicrophoneIssue
   retryMicrophone: () => Promise<boolean>
+  // Ошибка устройства (камера, экран, переключение микрофона) для общего баннера.
+  deviceError: string | null
+  clearDeviceError: () => void
   // Обнаружена акустическая заводка, входящий звук временно приглушён.
   feedbackGuard: boolean
   // Нейросетевой шумодав: null — режим не выбран, true — работает, false — выбран, но
@@ -965,6 +968,8 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     toggleDeafen: () => { void v.toggleDeafen() },
     micError: v.micError,
     micIssue: v.micIssue,
+    deviceError: v.deviceError,
+    clearDeviceError: v.clearDeviceError,
     retryMicrophone: v.retryMicrophone,
     feedbackGuard: v.feedbackGuard,
     noiseSuppressor: v.noiseSuppressor,

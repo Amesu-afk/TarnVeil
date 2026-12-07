@@ -136,6 +136,8 @@ function useTarnMediaVoice(
   const [muted, setMuted] = useState(false)
   const [micError, setMicError] = useState(false)
   const [micIssue, setMicIssue] = useState<MicrophoneIssue>(null)
+  // Ошибки устройств, которые раньше проглатывались: камера, экран, переключение.
+  const [deviceError, setDeviceError] = useState<string | null>(null)
   // Сторож заводки приглушил входящий звук — показываем это пользователю.
   const [feedbackGuard, setFeedbackGuard] = useState(false)
   // Состояние своего шумодава: null — выключен, true — работает, false — включён,
@@ -272,6 +274,7 @@ function useTarnMediaVoice(
     if (!transport || (previousMic === micId && previousSpeaker === spkId && previousCamera === camId)) return
     transport.switchDevices(micId, spkId, camId).catch((error) => {
       console.warn('Не удалось переключить устройство TarnMedia:', error)
+      setDeviceError('Не удалось переключить устройство. Проверьте, что оно подключено и не занято другим приложением.')
     })
   }, [micId, spkId, camId])
 
@@ -295,7 +298,9 @@ function useTarnMediaVoice(
     )) return
     // Гейт живёт в графе микрофона, а сам граф собирается на захвате — включить его
     // на лету нечем, нужен перезапуск, как и для остальной обработки.
-    transport.restartMicrophone(micIdRef.current, next).catch(() => {})
+    transport.restartMicrophone(micIdRef.current, next).catch(() => {
+      setDeviceError('Не удалось применить настройки микрофона')
+    })
   }, [ec, ns, agc, ovo, clicks])
 
   // Усиление входа и режим передачи (VAD/PTT/открытый) применяем к живому транспорту
@@ -355,6 +360,7 @@ function useTarnMediaVoice(
     setMuted(false)
     setMicError(false)
     setMicIssue(null)
+    setDeviceError(null)
     setFeedbackGuard(false)
     setIsConnected(false)
     setSpeaking(new Set())
@@ -631,6 +637,7 @@ function useTarnMediaVoice(
       }
     } catch {
       // Keep the previous UI state when the sender cannot be updated.
+      setDeviceError('Не удалось переключить микрофон')
     }
   }
 
@@ -639,11 +646,16 @@ function useTarnMediaVoice(
     if (!transport) return false
     try {
       await transport.restartMicrophone(micIdRef.current, audioProcRef.current)
+      setDeviceError(null)
       return true
     } catch {
       // onMicError keeps the exact failure category in sync with the UI.
       return false
     }
+  }
+
+  function clearDeviceError() {
+    setDeviceError(null)
   }
 
   async function toggleDeafen() {
@@ -652,8 +664,12 @@ function useTarnMediaVoice(
     const next = !deafenedRef.current
     transport.setDeafened(next)
     setDeafened(next)
-    await transport.setMuted(next)
-    setMuted(next)
+    try {
+      await transport.setMuted(next)
+      setMuted(next)
+    } catch {
+      setDeviceError('Не удалось переключить микрофон')
+    }
   }
 
   async function toggleCamera() {
@@ -662,7 +678,8 @@ function useTarnMediaVoice(
     try {
       await transport.setCameraEnabled(!cameraOnRef.current, camIdRef.current)
     } catch {
-      // Missing permission/device is reflected by keeping cameraOn false.
+      // cameraOn остаётся false, но причину больше не скрываем.
+      setDeviceError('Не удалось включить камеру. Проверьте разрешение и устройство.')
     }
   }
 
@@ -681,7 +698,8 @@ function useTarnMediaVoice(
     try {
       await transport.setScreenEnabled(!screenOnRef.current)
     } catch {
-      // The user may cancel the browser's screen picker.
+      // Пользователь мог отменить выбор экрана, но причина всё равно должна быть видна.
+      setDeviceError('Демонстрация экрана не включилась')
     }
   }
 
@@ -691,6 +709,8 @@ function useTarnMediaVoice(
     micError,
     micIssue,
     retryMicrophone,
+    deviceError,
+    clearDeviceError,
     setAudioContainer,
     speaking,
     cameraOn,
