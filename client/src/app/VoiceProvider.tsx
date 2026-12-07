@@ -19,6 +19,7 @@ import { isMobileAudioPath } from '../lib/platform/mobileAudio'
 import { useAppCtx } from './AppContext'
 import { useAppData, type PersonUser } from './AppData'
 import ScreenShareSettingsModal from '../components/ui/ScreenShareSettingsModal'
+import { confirmDialog } from '../components/ui/Dialogs'
 import { readScreenShareSettings, SCREEN_SHARE_STORAGE_KEY } from '../lib/screenShare'
 
 // Глобальное голосовое состояние новой оболочки: голосовые каналы (V1) + звонки друзьям (V2).
@@ -283,6 +284,8 @@ function readVoiceTuning(): VoiceTuning {
 export function VoiceProvider({ children }: { children: ReactNode }) {
   const { token, user } = useAppCtx()
   const { socket, servers, nameOf } = useAppData()
+  // Нативные alert/confirm блокируют окно (особенно Electron/Tauri) и не стилизованы.
+
 
   const [voiceChannelId, setVoiceChannelId] = useState<string | null>(null)
   const [voiceLabel, setVoiceLabel] = useState('')
@@ -504,31 +507,44 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   // вторую, не выйдя из первой, нельзя. Раньше вход в комнату молча уводил туда звук, а
   // звонок оставался «живым» и в интерфейсе, и на сервере: собеседник висел в опустевшей
   // комнате, а мы для всех остальных числились занятыми (call_unavailable: busy).
-  // Возвращает false, если пользователь передумал выходить из звонка.
-  function confirmRoomSwitch(): boolean {
+  function notify(message: string) {
+    void confirmDialog({ title: message, confirmLabel: 'Понятно', cancelLabel: null })
+  }
+
+  // Без активного звонка решение синхронное: вход в комнату не должен ждать
+  // микротаск и терять события, отправленные сразу после клика.
+  function confirmRoomSwitch(): boolean | Promise<boolean> {
     if (!callPeer) return true
-    if (!window.confirm(`Сейчас идёт звонок с ${nameOf(callPeer)}. Завершить его и войти в голосовую комнату?`)) {
-      return false
-    }
     // Сервер завершает звонок только после успешной проверки входа.
     // Отказ заполненной комнаты должен оставить текущий разговор работающим.
-    return true
+    return confirmDialog({
+      title: 'Завершить звонок?',
+      message: `Сейчас идёт звонок с ${nameOf(callPeer)}. Завершить его и войти в голосовую комнату?`,
+      confirmLabel: 'Завершить и войти'
+    })
+  }
+
+  function afterRoomSwitch(run: () => void): void {
+    const decision = confirmRoomSwitch()
+    if (decision === true) run()
+    else if (decision instanceof Promise) void decision.then((ok) => { if (ok) run() })
   }
 
   function joinChannel(channelId: string, label: string) {
     if (!socket?.connected) {
-      alert('Нет связи с сервером')
+      notify('Нет связи с сервером')
       return
     }
-    if (!confirmRoomSwitch()) return
-    socket.timeout(5000).emit('voice_join', channelId, (error: Error | null, result?: MediaJoinAck) => {
-      if (error || !result?.ok) {
-        alert(result && !result.ok ? result.error : 'Сервер не подтвердил вход в голосовую комнату')
-        return
-      }
-      if (callPeer) endCallLocal()
-      setVoiceChannelId(channelId)
-      setVoiceLabel(label)
+    afterRoomSwitch(() => {
+      socket.timeout(5000).emit('voice_join', channelId, (error: Error | null, result?: MediaJoinAck) => {
+        if (error || !result?.ok) {
+          notify(result && !result.ok ? result.error : 'Сервер не подтвердил вход в голосовую комнату')
+          return
+        }
+        if (callPeer) endCallLocal()
+        setVoiceChannelId(channelId)
+        setVoiceLabel(label)
+      })
     })
   }
 
@@ -536,23 +552,24 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   // позиции и громкость по расстоянию подхватит useSpatial (по смене voiceChannelId на spatial:*).
   function joinSpatial(roomId: string, label: string) {
     if (!socket?.connected) {
-      alert('Нет связи с сервером')
+      notify('Нет связи с сервером')
       return
     }
-    if (!confirmRoomSwitch()) return
-    socket.timeout(5000).emit(
-      'spatial_join',
-      { room: roomId, x: 0.5, y: 0.5 },
-      (error: Error | null, result?: MediaJoinAck) => {
-        if (error || !result?.ok) {
-          alert(result && !result.ok ? result.error : 'Сервер не подтвердил вход в комнату')
-          return
+    afterRoomSwitch(() => {
+      socket.timeout(5000).emit(
+        'spatial_join',
+        { room: roomId, x: 0.5, y: 0.5 },
+        (error: Error | null, result?: MediaJoinAck) => {
+          if (error || !result?.ok) {
+            notify(result && !result.ok ? result.error : 'Сервер не подтвердил вход в комнату')
+            return
+          }
+          if (callPeer) endCallLocal()
+          setVoiceChannelId(roomId)
+          setVoiceLabel(label)
         }
-        if (callPeer) endCallLocal()
-        setVoiceChannelId(roomId)
-        setVoiceLabel(label)
-      }
-    )
+      )
+    })
   }
 
   // Возврат сокета после обрыва транспорта. Сервер держит членство в голосовой
@@ -688,7 +705,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       socket.emit('spatial_leave')
       endCallLocal()
       setVoiceLabel('')
-      alert(message)
+      notify(message)
     }
     const onForceLeave = ({ reason }: { reason?: string } = {}) => {
       // 'kicked' всегда идёт в паре с server_access_revoked — тот уже покажет

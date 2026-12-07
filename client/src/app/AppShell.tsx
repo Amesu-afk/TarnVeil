@@ -14,6 +14,7 @@ import DesktopToastBridge from '../shell/DesktopToastBridge'
 import MicrophonePermissionPrompt from '../shell/MicrophonePermissionPrompt'
 import { AppDataProvider } from './AppData'
 import { ClockProvider } from './Clock'
+import { DialogProvider } from '../components/ui/Dialogs'
 import { UserProfileProvider } from '../components/ui/UserProfile'
 import { VoiceProvider } from './VoiceProvider'
 import { useIsMobile } from '../hooks/useIsMobile'
@@ -27,6 +28,7 @@ import './mobile.css'
 // чтобы он не прерывался при переходах. Оба общие для оболочки, но НЕ для /legacy.
 // UserProfileProvider — ВНУТРИ VoiceProvider: из карточки профиля можно позвонить
 // (voice.startCall), поэтому ему нужен голосовой контекст.
+// DialogProvider — выше обоих: диалоги подтверждения нужны и страницам, и самому VoiceProvider.
 export default function AppShell() {
   const isMobile = useIsMobile()
   const location = useLocation()
@@ -40,36 +42,38 @@ export default function AppShell() {
   const section = location.pathname.split('/')[1] || 'home'
   return (
     <ClockProvider>
-      <AppDataProvider>
-        <VoiceProvider>
-          <UserProfileProvider>
-            <SettingsModalProvider>
-            <div className={cx('app-root', isMobile && 'mobile')}>
-              {!isMobile && <TopNav />}
-              <GuestBanner />
-              <ConnectionBanner />
-              <div className="app-main">
-                <div className="page-fade" key={section}>
-                  <ErrorBoundary compact key={location.key}>
-                    <Suspense fallback={<div className="center route-loading">Загрузка…</div>}>
-                      <Outlet />
-                    </Suspense>
-                  </ErrorBoundary>
+      <DialogProvider>
+        <AppDataProvider>
+          <VoiceProvider>
+            <UserProfileProvider>
+              <SettingsModalProvider>
+                <div className={cx('app-root', isMobile && 'mobile')}>
+                  {!isMobile && <TopNav />}
+                  <GuestBanner />
+                  <ConnectionBanner />
+                  <div className="app-main">
+                    <div className="page-fade" key={section}>
+                      <ErrorBoundary compact key={location.key}>
+                        <Suspense fallback={<div className="center route-loading">Загрузка…</div>}>
+                          <Outlet />
+                        </Suspense>
+                      </ErrorBoundary>
+                    </div>
+                  </div>
+                  <VoiceBar />
+                  <CallBar />
+                  <CallScreen />
+                  <IncomingCall />
+                  <MicrophonePermissionPrompt />
+                  <MessageToasts />
+                  <DesktopToastBridge />
+                  {isMobile && !immersive && <MobileNav />}
                 </div>
-              </div>
-              <VoiceBar />
-              <CallBar />
-              <CallScreen />
-              <IncomingCall />
-              <MicrophonePermissionPrompt />
-              <MessageToasts />
-              <DesktopToastBridge />
-              {isMobile && !immersive && <MobileNav />}
-            </div>
-            </SettingsModalProvider>
-          </UserProfileProvider>
-        </VoiceProvider>
-      </AppDataProvider>
+              </SettingsModalProvider>
+            </UserProfileProvider>
+          </VoiceProvider>
+        </AppDataProvider>
+      </DialogProvider>
     </ClockProvider>
   )
 }

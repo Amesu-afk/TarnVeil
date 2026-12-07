@@ -1,0 +1,62 @@
+/* Диалоги подтверждения/ввода вместо нативных alert/confirm/prompt. */
+.ui-dialog-text {
+  margin: 0 0 var(--sp-4);
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+.ui-dialog-label {
+  display: block;
+  margin-bottom: var(--sp-2);
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+.ui-dialog-input {
+  width: 100%;
+  margin-bottom: var(--sp-4);
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-inset);
+  color: var(--text-bright);
+  font-size: var(--fs-sm);
+}
+.ui-dialog-input:focus {
+  outline: none;
+  border-color: var(--brand);
+}
+.ui-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+}
+.ui-dialog-cancel,
+.ui-dialog-confirm {
+  padding: 8px 16px;
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+.ui-dialog-cancel {
+  background: transparent;
+  border-color: var(--line);
+  color: var(--text-muted);
+}
+.ui-dialog-cancel:hover {
+  background: var(--surface-2);
+  color: var(--text-bright);
+}
+.ui-dialog-confirm {
+  background: var(--brand);
+  color: var(--brand-contrast, #fff);
+}
+.ui-dialog-confirm:hover {
+  background: var(--brand-hover, var(--brand));
+}
+.ui-dialog-confirm.danger {
+  background: var(--danger);
+  color: #fff;
+}

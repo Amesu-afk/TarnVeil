@@ -4,6 +4,7 @@ import PageShell from '../components/ui/PageShell'
 import { ProfileAvatar, ProfileName } from '../components/ui/UserProfile'
 import InviteModal from '../components/ui/InviteModal'
 import { Icon } from '../components/ui/Icon'
+import { confirmDialog, promptDialog } from '../components/ui/Dialogs'
 import { cx } from '../lib/ui'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData, type Community } from '../app/AppData'
@@ -110,22 +111,39 @@ function DesktopCommunities() {
     }
   }
 
+  async function reportError(error: unknown) {
+    await confirmDialog({
+      title: error instanceof Error ? error.message : 'Ошибка',
+      confirmLabel: 'Понятно',
+      cancelLabel: null
+    })
+  }
+
   async function leaveSelected() {
-    if (!selected || !window.confirm(`Выйти из сообщества «${selected.name}»?`)) return
+    if (!selected) return
+    if (!(await confirmDialog({ title: 'Выйти из сообщества?', message: selected.name, confirmLabel: 'Выйти' }))) return
     try {
       await api.removeServerMember(selected.id, user.id, token)
       await data.reloadServers()
       void nav('/communities', { replace: true })
-    } catch (error) { alert(error instanceof Error ? error.message : 'Ошибка') }
+    } catch (error) { await reportError(error) }
   }
 
   async function deleteSelected() {
-    if (!selected || window.prompt(`Чтобы удалить сообщество, введите его название:\n${selected.name}`) !== selected.name) return
+    if (!selected) return
+    const typed = await promptDialog({
+      title: 'Удалить сообщество?',
+      message: `Чтобы удалить сообщество, введите его название: ${selected.name}`,
+      label: 'Название сообщества',
+      confirmLabel: 'Удалить',
+      danger: true
+    })
+    if (typed !== selected.name) return
     try {
       await api.deleteServer(selected.id, token)
       await data.reloadServers()
       void nav('/communities', { replace: true })
-    } catch (error) { alert(error instanceof Error ? error.message : 'Ошибка') }
+    } catch (error) { await reportError(error) }
   }
 
   const sidebar = <CommunitySidebar selectedId={selected?.id || null} tab={tab} query={query} onTabChange={setTab} onQueryChange={setQuery} onSelect={selectCommunity} onJoin={() => setFlow('join')} onSettings={(id) => {
