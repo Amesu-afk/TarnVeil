@@ -299,6 +299,12 @@ export default function DmPage() {
           ? 'peer-not-ready'
           : 'unavailable'
       : e2eStatus
+  // История не должна перезагружаться при смене статуса ключа: эффект ниже читает
+  // актуальное значение через ref, а не через зависимость.
+  const threadE2eStatusRef = useRef(threadE2eStatus)
+  useEffect(() => {
+    threadE2eStatusRef.current = threadE2eStatus
+  }, [threadE2eStatus])
   useEffect(() => {
     let cancelled = false
     void getStatus(userId)
@@ -430,7 +436,7 @@ export default function DmPage() {
           setNextCursor(d.nextCursor || null)
           setWindowStart(Math.max(0, msgs.length - HISTORY_WINDOW))
           const hasEncrypted = msgs.some((message) => message.encrypted)
-          if (!hasEncrypted || threadE2eStatus === 'active') markDmRead(userId, thread)
+          if (!hasEncrypted || threadE2eStatusRef.current === 'active') markDmRead(userId, thread)
         }
       })
       .catch((error) => {
@@ -452,7 +458,7 @@ export default function DmPage() {
       deletingIds.clear()
       snapshots.clear()
     }
-  }, [userId, thread, token, meId, secretRefreshKey, threadE2eStatus, markDmRead])
+  }, [userId, thread, token, meId, secretRefreshKey, markDmRead])
 
   // Общие сообщества + закреплённые сообщения (для инфо-панели)
   useEffect(() => {

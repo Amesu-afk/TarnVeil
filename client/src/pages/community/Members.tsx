@@ -216,7 +216,7 @@ export default function Members() {
       await api.setMemberRole(community.id, m.id, role, token)
       reloadAfterChange()
     } catch {
-      /* игнор */
+      setMembersError('Не удалось изменить роль')
     }
   }
 
@@ -294,7 +294,15 @@ export default function Members() {
           {onlineCount} в сети
         </span>
       </div>
-      {membersError && <div className="settings-hint" style={{ color: 'var(--danger)' }}>{membersError}</div>}
+      {membersLoading && (
+        <div className="settings-hint" style={{ marginBottom: 'var(--sp-2)' }}>Загрузка участников…</div>
+      )}
+      {membersError && (
+        <div className="settings-hint" style={{ color: 'var(--danger)', display: 'flex', alignItems: 'center', gap: 8 }}>
+          {membersError}
+          <button className="fr-btn-ghost" type="button" onClick={() => void loadMembers()}>Повторить</button>
+        </div>
+      )}
       <div className="cmu-mlist">
         {sortedMembers.map((m) => {
           const on = online.has(m.id)

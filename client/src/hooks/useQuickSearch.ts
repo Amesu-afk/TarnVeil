@@ -27,6 +27,8 @@ export function useQuickSearch(sq: string, scope: SearchScope = 'mine') {
   const [contentHits, setContentHits] = useState<ContentHit[]>([])
   const [globalUsers, setGlobalUsers] = useState<GlobalUserHit[]>([])
   const [globalServers, setGlobalServers] = useState<GlobalServerHit[]>([])
+  // Ошибка сети отдельно от «ничего не найдено»: иначе сбой выглядит как честный пустой ответ.
+  const [error, setError] = useState<string | null>(null)
 
   // Свои сущности фильтруются локально и только в режиме «свои» — в глобальном
   // режиме люди и сообщества приходят с сервера.
@@ -41,26 +43,32 @@ export function useQuickSearch(sq: string, scope: SearchScope = 'mine') {
 
   // Только сетевые запросы дебаунсим — локальная фильтрация выше и так мгновенная
   const debounced = useDebouncedValue(sq, 300)
+  // Повтор после ошибки: тот же запрос с новым ключом.
+  const [retryKey, setRetryKey] = useState(0)
 
   // Контент ищется только внутри СВОИХ сообществ — смысл есть только в режиме «свои».
   useEffect(() => {
     if (scope !== 'mine' || debounced.length < 2) {
       setContentHits([])
+      setError(null)
       return
     }
     let cancelled = false
+    setError(null)
     api
       .searchContent(debounced, token)
       .then((r) => {
         if (!cancelled) setContentHits(r.results ?? [])
       })
       .catch(() => {
-        if (!cancelled) setContentHits([])
+        if (cancelled) return
+        setContentHits([])
+        setError('Не удалось выполнить поиск')
       })
     return () => {
       cancelled = true
     }
-  }, [scope, debounced, token])
+  }, [scope, debounced, token, retryKey])
 
   // Глобальные люди и открытые сообщества. Друзья сервером НЕ исключаются — карточка
   // профиля сама знает статус; свои сообщества исключаются на сервере (notIn).
@@ -68,9 +76,11 @@ export function useQuickSearch(sq: string, scope: SearchScope = 'mine') {
     if (scope !== 'global' || debounced.length < 2) {
       setGlobalUsers([])
       setGlobalServers([])
+      setError(null)
       return
     }
     let cancelled = false
+    setError(null)
     api
       .searchGlobal(debounced, token)
       .then((r) => {
@@ -82,15 +92,26 @@ export function useQuickSearch(sq: string, scope: SearchScope = 'mine') {
         if (cancelled) return
         setGlobalUsers([])
         setGlobalServers([])
+        setError('Не удалось выполнить поиск')
       })
     return () => {
       cancelled = true
     }
-  }, [scope, debounced, token])
+  }, [scope, debounced, token, retryKey])
 
   const hasHits =
     peopleHits.length + convoHits.length + serverHits.length + contentHits.length + globalUsers.length + globalServers.length >
     0
 
-  return { peopleHits, convoHits, serverHits, contentHits, globalUsers, globalServers, hasHits }
+  return {
+    peopleHits,
+    convoHits,
+    serverHits,
+    contentHits,
+    globalUsers,
+    globalServers,
+    hasHits,
+    error,
+    retry: () => setRetryKey((key) => key + 1)
+  }
 }

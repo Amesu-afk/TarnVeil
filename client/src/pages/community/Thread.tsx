@@ -137,6 +137,9 @@ export default function Thread() {
   const [pendingFile, setPendingFile] = useState<PendingFile | null>(null)
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState('')
+  // Ошибки отправки/правки/удаления раньше проглатывались: текст оставался, реакции не было.
+  const [sendError, setSendError] = useState('')
+  const [sending, setSending] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [mentionQuery, setMentionQuery] = useState<string | null>(null)
   const [mentionIdx, setMentionIdx] = useState(0)
@@ -269,11 +272,13 @@ export default function Thread() {
 
   async function submit() {
     const content = text.trim()
-    if ((!content && !pendingFile) || !disc) return
-    
+    if ((!content && !pendingFile) || !disc || sending) return
+
     // Преобразуем @username в <@userId> перед отправкой на бэкенд
     const resolvedContent = replaceMentionsWithIds(content, community.members)
-    
+
+    setSendError('')
+    setSending(true)
     try {
       const r = await api.addPost(disc.id, { content: resolvedContent, parentId: replyTo?.id, attachment: pendingFile ?? undefined }, token)
       if (activeId.current !== disc.id) return
@@ -285,7 +290,10 @@ export default function Thread() {
       setUploadError('')
       void load(false, { limit: 100, latest: true }, 'end')
     } catch {
-      /* игнор */
+      // Черновик не трогаем: человек повторит отправку тем же текстом.
+      setSendError('Не удалось отправить сообщение')
+    } finally {
+      setSending(false)
     }
   }
   function send(e: FormEvent) {
@@ -304,7 +312,7 @@ export default function Thread() {
       setReplyTo(null)
       void load(false, { limit: 100, latest: true }, 'end')
     } catch {
-      /* игнор */
+      setSendError('Не удалось отправить GIF')
     }
   }
   const mentionCandidates = mentionQuery !== null
@@ -407,7 +415,8 @@ export default function Thread() {
       )
       cancelEdit()
     } catch {
-      /* сообщение осталось прежним — черновик не трогаем, человек попробует ещё раз */
+      // Сообщение осталось прежним, черновик не трогаем.
+      setSendError('Не удалось сохранить изменения')
     } finally {
       setEditBusy(false)
     }
@@ -419,7 +428,7 @@ export default function Thread() {
       // Удаление верхнего поста каскадом уносит и ответы на него — перечитываем тред.
       await load()
     } catch {
-      /* игнор */
+      setSendError('Не удалось удалить сообщение')
     }
   }
   async function reportPost(p: ThreadPost) {
@@ -770,6 +779,14 @@ export default function Thread() {
               onClose={() => setPickerTab(null)}
             />
           )}
+          {sendError && (
+            <div className="th-attach">
+              <span className="th-attach-err">{sendError}</span>
+              <button type="button" className="th-attach-x" title="Скрыть" onClick={() => setSendError('')}>
+                <Icon name="close" size={14} />
+              </button>
+            </div>
+          )}
           {(pendingFile || uploading || uploadError) && (
             <div className="th-attach">
               {uploading ? (
@@ -845,7 +862,7 @@ export default function Thread() {
                 <Icon name="smile" size={20} />
               </button>
             </div>
-            <button type="submit" className="th-send" disabled={!text.trim() && !pendingFile} title="Отправить">
+            <button type="submit" className="th-send" disabled={sending || (!text.trim() && !pendingFile)} title="Отправить">
               <Icon name="send" size={20} />
             </button>
           </div>

@@ -645,6 +645,19 @@ button:is(
   color: var(--text-muted);
   font-size: var(--fs-sm);
 }
+.search-retry {
+  margin-left: var(--sp-2);
+  padding: 2px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm, 8px);
+  background: transparent;
+  color: var(--text-bright);
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+.search-retry:hover {
+  background: var(--surface-2);
+}
 .search-group + .search-group {
   margin-top: var(--sp-2);
 }

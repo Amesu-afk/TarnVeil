@@ -144,7 +144,7 @@ export default function MobileHome() {
   const [scope, setScope] = useState<SearchScope>('global')
   const [joinTarget, setJoinTarget] = useState<GlobalServerHit | null>(null)
   const { openUserProfile } = useUserProfile()
-  const { peopleHits, convoHits, serverHits, contentHits, globalUsers, globalServers, hasHits } = useQuickSearch(sq, scope)
+  const { peopleHits, convoHits, serverHits, contentHits, globalUsers, globalServers, hasHits, error, retry } = useQuickSearch(sq, scope)
   function goSearch(path: string) {
     setSearchOpen(false)
     setSearchQ('')
@@ -419,6 +419,11 @@ export default function MobileHome() {
             {!sq ? (
               <div className="m-search-hint">
                 {scope === 'mine' ? 'Друзья, диалоги, сообщества и посты — среди своих' : 'Люди и открытые сообщества всего сервера'}
+              </div>
+            ) : error ? (
+              <div className="m-search-hint">
+                {error}
+                <button type="button" className="search-retry" onClick={retry}>Повторить</button>
               </div>
             ) : !hasHits ? (
               <div className="m-search-hint">

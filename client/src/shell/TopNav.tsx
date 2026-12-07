@@ -142,7 +142,7 @@ export default function TopNav() {
   // Люди/диалоги/сообщества — по уже загруженным данным; contentHits и глобальная выдача —
   // реальные запросы к серверу, см. useQuickSearch.
   const sq = search.trim().toLowerCase()
-  const { peopleHits, convoHits, serverHits, contentHits, globalUsers, globalServers, hasHits } = useQuickSearch(sq, scope)
+  const { peopleHits, convoHits, serverHits, contentHits, globalUsers, globalServers, hasHits, error, retry } = useQuickSearch(sq, scope)
   function goSearch(path: string) {
     setSearchOpen(false)
     setSearch('')
@@ -269,6 +269,11 @@ export default function TopNav() {
             {!sq ? (
               <div className="search-empty">
                 {scope === 'mine' ? 'Друзья, диалоги, сообщества и посты — среди своих' : 'Люди и открытые сообщества всего сервера'}
+              </div>
+            ) : error ? (
+              <div className="search-empty">
+                {error}
+                <button type="button" className="search-retry" onClick={retry}>Повторить</button>
               </div>
             ) : !hasHits ? (
               <div className="search-empty">
