@@ -14,12 +14,24 @@ import { describe, expect, it } from 'vitest'
 const read = (name: string) =>
   readFileSync(fileURLToPath(new URL(name, import.meta.url)), 'utf8')
 
+// Слои живут в токенах (design/tokens.css): правило может ссылаться на var(--z-*),
+// поэтому тест обязан их разрешать, а не ждать голое число.
+const tokens = new Map<string, number>()
+for (const match of read('../design/tokens.css').matchAll(/(--z-[\w-]+):\s*(\d+);/g)) {
+  tokens.set(match[1], Number(match[2]))
+}
+
 /** z-index правила с ровно таким селектором. */
 function layerOf(css: string, selector: string): number {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const match = new RegExp(`${escaped}\\s*\\{[^}]*?z-index:\\s*(-?\\d+)`, 's').exec(css)
+  const match = new RegExp(`${escaped}\\s*\\{[^}]*?z-index:\\s*(?:var\\((--z-[\\w-]+)\\)|(-?\\d+))`, 's').exec(css)
   if (!match) throw new Error(`нет правила z-index для «${selector}»`)
-  return Number(match[1])
+  if (match[1]) {
+    const value = tokens.get(match[1])
+    if (value === undefined) throw new Error(`нет токена ${match[1]}`)
+    return value
+  }
+  return Number(match[2])
 }
 
 describe('порядок слоёв у вложенных модалок', () => {

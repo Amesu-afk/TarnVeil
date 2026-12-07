@@ -254,7 +254,7 @@
 .m-sheet-overlay {
   position: fixed;
   inset: 0;
-  z-index: 200;
+  z-index: var(--z-sheet);
   display: flex;
   align-items: flex-end;
   background: rgba(0, 0, 0, 0.55);
@@ -568,17 +568,17 @@
 /* Модалки, открытые из шторки «Сведения» (настройки группы, добавление участников),
    должны перекрывать её: базовый z-index модалки 100 < 150 у шторки. */
 .app-root.mobile .ui-modal-overlay {
-  z-index: 190;
+  z-index: var(--z-profile);
 }
 /* Это правило специфичнее одиночных .ui-modal-overlay.<что-то> из shell.css и
    сравняло бы настройки (220) с подгонкой аватара (230), оставив их порядок на
    волю разметки. Повторяем расстановку здесь, чтобы она была одинаковой всюду. */
 .app-root.mobile .ui-modal-overlay.settings-overlay {
-  z-index: 220;
+  z-index: var(--z-settings);
 }
 .app-root.mobile .ui-modal-overlay.avatar-crop-overlay {
-  z-index: 230;
+  z-index: var(--z-avatar);
 }
 .app-root.mobile .ui-modal-overlay.guest-logout-overlay {
-  z-index: 230;
+  z-index: var(--z-avatar);
 }

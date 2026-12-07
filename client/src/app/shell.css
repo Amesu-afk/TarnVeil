@@ -41,7 +41,7 @@
   top: 64px;
   left: 50%;
   transform: translateX(-50%);
-  z-index: 420;
+  z-index: var(--z-banner);
   display: flex;
   align-items: center;
   gap: var(--sp-2);
@@ -1117,7 +1117,7 @@ button:is(
 .avatar-viewer {
   position: fixed;
   inset: 0;
-  z-index: 2000;
+  z-index: var(--z-viewer);
   display: grid;
   place-items: center;
   padding: max(24px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
@@ -1206,7 +1206,7 @@ button:is(
    Составной селектор: базовый .ui-modal-overlay объявлен ниже по файлу и при
    равной специфичности перебил бы одиночный класс. */
 .ui-modal-overlay.user-profile-overlay {
-  z-index: 190;
+  z-index: var(--z-profile);
 }
 .user-profile-card {
   display: flex;
@@ -1627,7 +1627,7 @@ button:is(
 .ui-modal-overlay {
   position: fixed;
   inset: 0;
-  z-index: 100;
+  z-index: var(--z-overlay);
   display: grid;
   place-items: center;
   padding: var(--sp-4);
@@ -1668,7 +1668,7 @@ button:is(
 
 /* Предложение обновления Android должно быть видно поверх любых мобильных шторок. */
 .android-update-overlay {
-  z-index: 1000;
+  z-index: var(--z-critical);
 }
 .android-update-modal {
   width: min(420px, calc(100vw - 24px));
@@ -2249,7 +2249,7 @@ button:is(
 .ui-modal-overlay.incall-overlay {
   position: fixed;
   inset: 0;
-  z-index: 260;
+  z-index: var(--z-call);
   display: grid;
   place-items: center;
   background: rgba(0, 0, 0, 0.6);
@@ -2612,18 +2612,18 @@ button:is(
 /* Настройки доступны поверх активного звонка. Новое приглашение в звонок
    располагается выше настроек и их вложенных диалогов. */
 .ui-modal-overlay.settings-overlay {
-  z-index: 220;
+  z-index: var(--z-settings);
 }
 /* Подгонка аватара открывается ИЗ настроек и обязана быть выше их оверлея (220),
    иначе её кнопки перекрыты и аватар молча не ставится. Держим над ним. */
 .ui-modal-overlay.avatar-crop-overlay {
-  z-index: 230;
+  z-index: var(--z-avatar);
 }
 /* Подтверждение выхода из гостевого аккаунта — по той же причине: его открывает
    кнопка «Выйти из аккаунта» ВНУТРИ настроек, и под их оверлеем гость не видит
    диалога, а нажатие уходит в лист настроек. */
 .ui-modal-overlay.guest-logout-overlay {
-  z-index: 230;
+  z-index: var(--z-avatar);
 }
 .settings-layout {
   display: flex;

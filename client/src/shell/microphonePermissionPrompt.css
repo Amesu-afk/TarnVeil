@@ -2,7 +2,7 @@
   position: fixed;
   top: calc(var(--topnav-h, 64px) + var(--sp-3));
   left: 50%;
-  z-index: 210;
+  z-index: var(--z-prompt);
   display: flex;
   align-items: flex-start;
   gap: var(--sp-3);
