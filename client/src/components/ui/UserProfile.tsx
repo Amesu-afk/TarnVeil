@@ -77,7 +77,7 @@ export function UserProfileProvider({ children }: { children: ReactNode }) {
   }
 
   async function removeFriend() {
-    if (!profile || busy || !confirmRemoveFriend(data.nameOf(profile))) return
+    if (!profile || busy || !(await confirmRemoveFriend(data.nameOf(profile)))) return
     setBusy(true)
     try {
       await data.removeFriend(profile.id)

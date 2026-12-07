@@ -15,6 +15,8 @@
 // и подставляется по всей строке с {0} вместо имени. Склеенная во время работы
 // фраза в каталог не попадёт и у англоязычного читателя останется русской.
 
+import { confirmDialog } from '../components/ui/Dialogs'
+
 export function removeFriendPrompt(name: string): string {
   return `Удалить ${name} из друзей? Вся переписка будет стёрта безвозвратно — и у вас, и у собеседника.`
 }
@@ -29,17 +31,15 @@ export function blockUserPrompt(name: string): string {
   return `Заблокировать ${name}? Сообщения и звонки от этого человека перестанут приходить, дружба разорвётся, а вся переписка будет стёрта безвозвратно — и у вас, и у собеседника.`
 }
 
-// Обёртки над window.confirm: у места вызова не должно быть выбора, спрашивать или нет.
-// window.confirm подменён языковым провайдером (i18n/LanguageProvider.tsx) — он и
-// переводит текст на английский, поэтому зовём именно его, а не свою модалку.
-export function confirmRemoveFriend(name: string): boolean {
-  return window.confirm(removeFriendPrompt(name))
+// Обёртки над общим диалогом: у места вызова не должно быть выбора, спрашивать или нет.
+export function confirmRemoveFriend(name: string): Promise<boolean> {
+  return confirmDialog({ title: 'Удалить из друзей?', message: removeFriendPrompt(name), confirmLabel: 'Удалить', danger: true })
 }
 
-export function confirmClearConversation(name: string, secret = false): boolean {
-  return window.confirm(clearConversationPrompt(name, secret))
+export function confirmClearConversation(name: string, secret = false): Promise<boolean> {
+  return confirmDialog({ title: 'Удалить переписку?', message: clearConversationPrompt(name, secret), confirmLabel: 'Удалить', danger: true })
 }
 
-export function confirmBlockUser(name: string): boolean {
-  return window.confirm(blockUserPrompt(name))
+export function confirmBlockUser(name: string): Promise<boolean> {
+  return confirmDialog({ title: 'Заблокировать пользователя?', message: blockUserPrompt(name), confirmLabel: 'Заблокировать', danger: true })
 }

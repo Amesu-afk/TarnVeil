@@ -183,7 +183,7 @@ export default function Members() {
   }
 
   async function handleRemoveFriend(f: PersonUser) {
-    if (confirmRemoveFriend(nameOf(f))) {
+    if (await confirmRemoveFriend(nameOf(f))) {
       const result = await data.removeFriend(f.id)
       if (!result.ok) notifyDialog(result.message ?? 'Не удалось удалить друга')
     }

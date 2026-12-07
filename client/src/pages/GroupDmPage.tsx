@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type Fo
 import { useNavigate, useParams } from 'react-router-dom'
 import { keepFocusOnMouseDown, refocusComposer } from '../lib/composerFocus'
 import PageShell from '../components/ui/PageShell'
+import { confirmDialog, notifyDialog, reportErrorDialog } from '../components/ui/Dialogs'
 import Avatar from '../components/ui/Avatar'
 import ExpandableAvatar from '../components/ui/ExpandableAvatar'
 import ChatImage from '../components/ui/ChatImage'
@@ -501,20 +502,23 @@ export default function GroupDmPage() {
 
   async function removeGroupMessage(message: GroupDmMessage) {
     if (message.senderId !== user.id || message.deletedAt) return
-    if (!window.confirm('Удалить это сообщение для всех участников?')) return
+    if (!(await confirmDialog({ title: 'Удалить это сообщение для всех участников?', confirmLabel: 'Удалить', danger: true }))) return
     try {
       const updated = await deleteGroupDm(message.id)
       setMessages((prev) => applyGroupMessageUpdate(prev, updated))
       if (editingMessage?.id === message.id) cancelEditing()
       if (replyTo?.id === message.id) setReplyTo(null)
     } catch (reason) {
-      window.alert(reason instanceof Error ? reason.message : 'Не удалось удалить сообщение')
+      notifyDialog(reason instanceof Error ? reason.message : 'Не удалось удалить сообщение')
     }
   }
 
   async function toggleGroupReaction(message: GroupDmMessage, emoji: string) {
     setMenuFor(null)
-    if (!socket?.connected) return window.alert('Нет соединения с сервером')
+    if (!socket?.connected) {
+      notifyDialog('Нет соединения с сервером')
+      return
+    }
     try {
       const result = await new Promise<{ messageId: string; reactions: DMReactionSummary[] }>((resolve, reject) => {
         socket.timeout(10_000).emit(
@@ -530,13 +534,16 @@ export default function GroupDmPage() {
       })
       setMessages((prev) => applyGroupReactionUpdate(prev, result.messageId, result.reactions))
     } catch (reason) {
-      window.alert(reason instanceof Error ? reason.message : 'Не удалось изменить реакцию')
+      notifyDialog(reason instanceof Error ? reason.message : 'Не удалось изменить реакцию')
     }
   }
 
   async function toggleGroupPin(message: GroupDmMessage) {
     setMenuFor(null)
-    if (!socket?.connected) return window.alert('Нет соединения с сервером')
+    if (!socket?.connected) {
+      notifyDialog('Нет соединения с сервером')
+      return
+    }
     try {
       const updated = await new Promise<GroupDmMessage>((resolve, reject) => {
         socket.timeout(10_000).emit(
@@ -552,7 +559,7 @@ export default function GroupDmPage() {
       })
       setMessages((prev) => applyGroupMessageUpdate(prev, updated))
     } catch (reason) {
-      window.alert(reason instanceof Error ? reason.message : 'Не удалось изменить закрепление')
+      notifyDialog(reason instanceof Error ? reason.message : 'Не удалось изменить закрепление')
     }
   }
 
@@ -561,13 +568,14 @@ export default function GroupDmPage() {
   }
 
   async function leave() {
-    if (!group || !window.confirm(`Выйти из группы «${group.name}»?`)) return
+    if (!group) return
+    if (!(await confirmDialog({ title: 'Выйти из группы?', message: group.name, confirmLabel: 'Выйти' }))) return
     try {
       await api.leaveGroupDm(group.id, token)
       void reloadGroupDms()
       void nav('/messages', { state: { tab: 'groups' } })
     } catch (reason) {
-      window.alert(reason instanceof Error ? reason.message : 'Не удалось выйти из группы')
+      notifyDialog(reason instanceof Error ? reason.message : 'Не удалось выйти из группы')
     }
   }
 
@@ -580,7 +588,7 @@ export default function GroupDmPage() {
       setSettingsOpen(false)
       void reloadGroupDms()
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Ошибка')
+      reportErrorDialog(err)
     } finally {
       setIsUpdating(false)
     }
@@ -595,43 +603,48 @@ export default function GroupDmPage() {
       setAddMembersOpen(false)
       setSelectedFriends([])
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Ошибка')
+      reportErrorDialog(err)
     } finally {
       setIsUpdating(false)
     }
   }
 
   async function handleRemoveMember(userId: string) {
-    if (!group || !window.confirm('Удалить участника?')) return
+    if (!group) return
+    if (!(await confirmDialog({ title: 'Удалить участника?', confirmLabel: 'Удалить', danger: true }))) return
     try {
       await api.removeGroupDmMember(group.id, userId, token)
       void reloadGroupDms()
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Ошибка')
+      reportErrorDialog(err)
     }
   }
 
   async function handleDeleteGroup() {
-    if (!group || !window.confirm(`Удалить группу «${group.name}» навсегда?`)) return
+    if (!group) return
+    if (!(await confirmDialog({ title: 'Удалить группу навсегда?', message: group.name, confirmLabel: 'Удалить', danger: true }))) return
     try {
       await api.deleteGroupDm(group.id, token)
       void reloadGroupDms()
       void nav('/messages', { state: { tab: 'groups' } })
     } catch (reason) {
-      window.alert(reason instanceof Error ? reason.message : 'Не удалось удалить группу')
+      notifyDialog(reason instanceof Error ? reason.message : 'Не удалось удалить группу')
     }
   }
 
   async function uploadGroupAvatar(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     if (!file) return
-    if (file.size > MAX_IMAGE_UPLOAD_BYTES) return alert(imageTooLargeMessage)
+    if (file.size > MAX_IMAGE_UPLOAD_BYTES) {
+      notifyDialog(imageTooLargeMessage)
+      return
+    }
     try {
       setIsUpdating(true)
       const res = await api.uploadFile(file, token)
       setEditAvatarUrl(res.url)
     } catch {
-      alert('Не удалось загрузить аватар')
+      notifyDialog('Не удалось загрузить аватар')
     } finally {
       setIsUpdating(false)
     }
@@ -1091,7 +1104,10 @@ export default function GroupDmPage() {
                   <div key={f.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 12px', background: 'var(--surface-2)', borderRadius: 4 }}>
                     <input id={`group-member-${f.id}`} type="checkbox" checked={selectedFriends.includes(f.id)} onChange={(e) => {
                       if (e.target.checked) {
-                        if (group.members.length + selectedFriends.length >= 10) return alert('Максимум 10 участников')
+                        if (group.members.length + selectedFriends.length >= 10) {
+                          notifyDialog('Максимум 10 участников')
+                          return
+                        }
                         setSelectedFriends(prev => [...prev, f.id])
                       } else {
                         setSelectedFriends(prev => prev.filter(id => id !== f.id))

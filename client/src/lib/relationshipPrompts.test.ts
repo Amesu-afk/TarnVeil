@@ -51,15 +51,16 @@ describe('подтверждения необратимых действий', (
     ['confirmRemoveFriend', confirmRemoveFriend],
     ['confirmClearConversation', confirmClearConversation],
     ['confirmBlockUser', confirmBlockUser],
-  ] as const)('%s спрашивает пользователя и возвращает его ответ', (_name, confirmAction) => {
+  ] as const)('%s спрашивает пользователя и возвращает его ответ', async (_name, confirmAction) => {
+    // Без DialogProvider обёртка честно падает на нативный confirm — тест подменяет его.
     const confirmSpy = vi.fn((_message?: string) => false)
     vi.stubGlobal('confirm', confirmSpy)
 
-    expect(confirmAction('Анна')).toBe(false)
+    expect(await confirmAction('Анна')).toBe(false)
     expect(confirmSpy).toHaveBeenCalledTimes(1)
     expect(String(confirmSpy.mock.calls[0][0])).toContain('безвозвратно')
 
     confirmSpy.mockReturnValue(true)
-    expect(confirmAction('Анна')).toBe(true)
+    expect(await confirmAction('Анна')).toBe(true)
   })
 })

@@ -86,7 +86,7 @@ export default function MobileFriends() {
     return result.ok
   }
   async function handleRemove(f: PersonUser) {
-    if (!confirmRemoveFriend(nameOf(f))) return
+    if (!(await confirmRemoveFriend(nameOf(f)))) return
     if (await runAction(f.id, () => data.removeFriend(f.id))) setProfile(null)
   }
   function openAdd() {

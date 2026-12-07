@@ -32,6 +32,7 @@ import ReplyQuote from '../components/chat/ReplyQuote'
 import { Icon } from '../components/ui/Icon'
 import { copyText, cx } from '../lib/ui'
 import { confirmBlockUser, confirmClearConversation, confirmRemoveFriend } from '../lib/relationshipPrompts'
+import { notifyDialog, promptDialog } from '../components/ui/Dialogs'
 import { api, fileUrl } from '../lib/net/api'
 import { decryptList, getStatus, encryptFile, safetyCode, secretStatusFor, type SecretKeyStatus } from '../lib/crypto/e2ee'
 import { VIDEO_CIRCLE_NAME, isVideoCircle } from '../lib/videoCircle'
@@ -1356,7 +1357,7 @@ export default function DmPage() {
   async function toggleDmReaction(m: DMMessage, emoji: string) {
     setMenuFor(null)
     if (!socket?.connected) {
-      window.alert('Нет соединения с сервером')
+      notifyDialog('Нет соединения с сервером')
       return
     }
     try {
@@ -1378,7 +1379,7 @@ export default function DmPage() {
       setMessages((prev) => applyReactionUpdate(prev, result.messageId, result.reactions))
       setPinnedMsgs((prev) => applyReactionUpdate(prev, result.messageId, result.reactions))
     } catch (error) {
-      window.alert(error instanceof Error ? error.message : 'Не удалось изменить реакцию')
+      notifyDialog(error instanceof Error ? error.message : 'Не удалось изменить реакцию')
     }
   }
 
@@ -1426,39 +1427,44 @@ export default function DmPage() {
   }
   async function removeFriendAndLeave() {
     setMoreOpen(false)
-    if (!confirmRemoveFriend(nameOf(peer))) return
+    if (!(await confirmRemoveFriend(nameOf(peer)))) return
     await removeFriend(userId)
     void nav('/messages')
   }
   async function clearConversation() {
     setMoreOpen(false)
-    if (!confirmClearConversation(nameOf(peer), thread === 'secret')) return
+    if (!(await confirmClearConversation(nameOf(peer), thread === 'secret'))) return
     try {
       await deleteDmConversation(userId, thread)
       void nav('/messages')
     } catch (error) {
-      window.alert(error instanceof Error ? error.message : 'Не удалось удалить переписку')
+      notifyDialog(error instanceof Error ? error.message : 'Не удалось удалить переписку')
     }
   }
   async function reportUser() {
     setMoreOpen(false)
-    const reason = window.prompt(`Пожаловаться на ${nameOf(peer)}? Опишите причину (необязательно):`, '')
+    const reason = await promptDialog({
+      title: `Пожаловаться на ${nameOf(peer)}?`,
+      message: 'Опишите причину (необязательно).',
+      label: 'Причина',
+      confirmLabel: 'Отправить'
+    })
     if (reason === null) return // отмена
     try {
       await api.report('user', userId, reason || '', token)
-      window.alert('Жалоба отправлена — модераторы её рассмотрят.')
+      notifyDialog('Жалоба отправлена — модераторы её рассмотрят.')
     } catch {
-      window.alert('Не удалось отправить жалобу')
+      notifyDialog('Не удалось отправить жалобу')
     }
   }
   async function blockAndLeave() {
     setMoreOpen(false)
-    if (!confirmBlockUser(nameOf(peer))) return
+    if (!(await confirmBlockUser(nameOf(peer)))) return
     try {
       await api.blockUser(userId, token)
       void nav('/messages')
     } catch {
-      window.alert('Не удалось заблокировать пользователя')
+      notifyDialog('Не удалось заблокировать пользователя')
     }
   }
   async function togglePin(m: DMMessage) {
