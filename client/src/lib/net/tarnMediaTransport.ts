@@ -1533,11 +1533,21 @@ export class TarnMediaTransport {
       // Keep browser AGC off when the post-denoise leveler already supplies it.
       const constraints = mediaConstraints(undefined, this.options.audioProcessing, false, false)
       if (capture.voiceLeveler) constraints.autoGainControl = false
-      void capture.rawTrack.applyConstraints(constraints).catch(() => {
-        if (this.microphoneCapture === capture && this.microphoneRestartRevision === failureRevision && !replacementPending) {
-          void this.restartMicrophone(this.options.micId, this.options.audioProcessing).catch(() => {})
+      let fallbackRestartScheduled = false
+      const restartFallbackCapture = () => {
+        if (fallbackRestartScheduled || replacementPending
+          || this.microphoneCapture !== capture || this.microphoneRestartRevision !== failureRevision) return
+        fallbackRestartScheduled = true
+        void this.restartMicrophone(this.options.micId, this.options.audioProcessing).catch(() => {})
+      }
+      void capture.rawTrack.applyConstraints(constraints).then(() => {
+        // Некоторые устройства подтверждают applyConstraints, но оставляют NS
+        // выключенным. В этом случае in-place fallback не восстанавливает шумодав.
+        const settings = capture.rawTrack.getSettings()
+        if (constraints.noiseSuppression === true && settings.noiseSuppression === false) {
+          restartFallbackCapture()
         }
-      })
+      }).catch(restartFallbackCapture)
       // Этот захват собирался под модель: подавитель щелчков и гейт «только мой
       // голос» в нём не создавались — их интегрирует именно модель. Без неё они
       // снова по тумблерам, а захват их не содержит. Пересобираем: replaceTrack
@@ -1546,7 +1556,7 @@ export class TarnMediaTransport {
       if (!replacementPending && this.microphoneCapture === capture
         && this.microphoneRestartRevision === failureRevision
         && this.captureMissesFallbackFilters(capture)) {
-        void this.restartMicrophone(this.options.micId, this.options.audioProcessing).catch(() => {})
+        restartFallbackCapture()
       }
       return
     }
