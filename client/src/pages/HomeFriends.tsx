@@ -3,6 +3,7 @@ import { useAppData, useLastSeenLabel } from '../app/AppData'
 import { useVoiceCtx } from '../app/VoiceProvider'
 import Avatar from '../components/ui/Avatar'
 import { Icon } from '../components/ui/Icon'
+import Skeleton from '../components/ui/Skeleton'
 import { sortFriendsPinnedFirst } from '../lib/friendSort'
 
 const QUICK_FRIENDS_LIMIT = 8
@@ -31,7 +32,11 @@ export default function HomeFriends({ onAddFriend }: { onAddFriend: () => void }
       </div>
       <div className="hm-side-list">
         {!dataReady && friends.length === 0 ? (
-          <div className="hm-side-empty" role="status">Загрузка друзей…</div>
+          <div className="hm-side-empty" role="status" aria-label="Загрузка друзей" style={{ display: 'grid', gap: 10 }}>
+            <Skeleton width="80%" height={16} />
+            <Skeleton width="60%" height={16} />
+            <Skeleton width="70%" height={16} />
+          </div>
         ) : friends.length === 0 ? (
           <div className="hm-side-empty">
             Друзей пока нет

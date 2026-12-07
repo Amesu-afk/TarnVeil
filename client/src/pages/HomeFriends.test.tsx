@@ -91,7 +91,7 @@ describe('быстрый список друзей на главной', () => {
     data.dataReady = false
     const onAddFriend = vi.fn()
     const view = render(<HomeFriends onAddFriend={onAddFriend} />)
-    expect(screen.getByRole('status').textContent).toBe('Загрузка друзей…')
+    expect(screen.getByRole('status').getAttribute('aria-label')).toBe('Загрузка друзей')
     expect(screen.queryByText('Друзей пока нет')).toBeNull()
     data.dataReady = true
     view.rerender(<HomeFriends onAddFriend={onAddFriend} />)

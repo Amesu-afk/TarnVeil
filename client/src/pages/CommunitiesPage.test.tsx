@@ -327,7 +327,7 @@ describe('быстрый вход в сообщества', () => {
     data.servers = []
     data.dataReady = false
     const view = render(<CommunitiesPage />)
-    expect(screen.getByRole('status').textContent).toBe('Загрузка сообществ…')
+    expect(screen.getByRole('status').getAttribute('aria-label')).toBe('Загрузка сообществ')
     expect(screen.queryByText('Здесь будут ваши сообщества')).toBeNull()
     data.dataReady = true
     view.rerender(<CommunitiesPage />)

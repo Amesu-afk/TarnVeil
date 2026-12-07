@@ -5,6 +5,7 @@ import { ProfileAvatar, ProfileName } from '../components/ui/UserProfile'
 import InviteModal from '../components/ui/InviteModal'
 import { Icon } from '../components/ui/Icon'
 import { confirmDialog, promptDialog } from '../components/ui/Dialogs'
+import Skeleton from '../components/ui/Skeleton'
 import { cx } from '../lib/ui'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData, type Community } from '../app/AppData'
@@ -208,7 +209,13 @@ function DesktopCommunities() {
   return (
     <>
       <PageShell sidebar={sidebar} right={right} className="cmq-shell" centerClassName="cmq-center" rightOpen={rightOpen} onRightOpenChange={setRightOpen}>
-        {!dataReady ? <div className="cmq-empty" role="status">Загрузка сообществ…</div> : selected ? (
+        {!dataReady ? (
+          <div className="cmq-empty" role="status" aria-label="Загрузка сообществ" style={{ display: 'grid', gap: 10, justifyItems: 'center' }}>
+            <Skeleton width="55%" height={22} />
+            <Skeleton width="80%" height={12} />
+            <Skeleton width="40%" height={12} />
+          </div>
+        ) : selected ? (
           <CommunityQuickDetails
             key={selected.id}
             community={selected}
