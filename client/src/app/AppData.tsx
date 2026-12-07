@@ -260,6 +260,8 @@ interface AppData {
   // Первичная загрузка сообществ и диалогов завершена: до этого пустые списки ничего
   // не значат. Нужен экрану первого входа, чтобы не принять «ещё не загрузилось» за «пусто».
   dataReady: boolean
+  // Текст для баннера, если часть стартовых загрузок упала (пустой список ≠ пустота).
+  loadError: string | null
   // личка
   socket: Socket | null
   // Живо ли реальное время. Нужен интерфейсу, чтобы не молчать при обрыве
@@ -470,6 +472,21 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   // Флаг поднимается, когда сообщества и диалоги ЗАГРУЖЕНЫ хотя бы раз, — до этого
   // экран первого входа не имеет права решать, что человек новичок (см. useWelcome).
   const [dataReady, setDataReady] = useState(false)
+  // Пустой список и сбой сети раньше выглядели одинаково. Храним ключи упавших
+  // загрузок: баннер в оболочке предложит повторить, а данные не подменяются пустотой.
+  const [failedLoads, setFailedLoads] = useState<Set<string>>(new Set())
+  const failLoad = useCallback((key: string) => {
+    setFailedLoads((prev) => (prev.has(key) ? prev : new Set(prev).add(key)))
+  }, [])
+  const clearLoad = useCallback((key: string) => {
+    setFailedLoads((prev) => {
+      if (!prev.has(key)) return prev
+      const next = new Set(prev)
+      next.delete(key)
+      return next
+    })
+  }, [])
+  const loadError = failedLoads.size > 0 ? 'Не удалось загрузить часть данных. Проверьте связь.' : null
   const firstLoad = useRef({ servers: false, conversations: false })
   const markLoaded = useCallback((what: 'servers' | 'conversations') => {
     firstLoad.current[what] = true
@@ -505,10 +522,12 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     try {
       const d = await api.listFriends(token, signal)
       setFriends(d.friends)
+      clearLoad('friends')
     } catch {
-      /* игнор */
+      // Отмена при реконнекте/размонтировании — не сбой сети.
+      if (!signal?.aborted) failLoad('friends')
     }
-  }, [token])
+  }, [token, clearLoad, failLoad])
   const loadBlocks = useCallback(async (signal?: AbortSignal) => {
     try {
       const d = await api.listBlocks(token, signal)
@@ -522,10 +541,11 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       const d = await api.listFriendRequests(token, signal)
       setIncoming(d.incoming)
       setOutgoing(d.outgoing)
+      clearLoad('requests')
     } catch {
-      /* игнор */
+      if (!signal?.aborted) failLoad('requests')
     }
-  }, [token])
+  }, [token, clearLoad, failLoad])
   const loadNicknames = useCallback(async (signal?: AbortSignal) => {
     try {
       const d = await api.getNicknames(token, signal)
@@ -547,12 +567,13 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
         }))
       )
       setConversations(convs)
-    } catch {
-      /* игнор */
-    } finally {
+      clearLoad('conversations')
+      // dataReady только после успеха: при сбое экран не должен решать, что человек новичок.
       markLoaded('conversations')
+    } catch {
+      if (!signal?.aborted) failLoad('conversations')
     }
-  }, [token, markLoaded])
+  }, [token, markLoaded, clearLoad, failLoad])
   const loadGroupDms = useCallback(async (signal?: AbortSignal) => {
     try {
       const data = await api.listGroupDms(token, signal)
@@ -561,20 +582,21 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       setUnreadGroupDms(
         Object.fromEntries(groups.filter((group) => group.unreadCount > 0).map((group) => [group.id, group.unreadCount]))
       )
+      clearLoad('groupDms')
     } catch {
-      /* игнор */
+      if (!signal?.aborted) failLoad('groupDms')
     }
-  }, [token])
+  }, [token, clearLoad, failLoad])
   const loadServers = useCallback(async (signal?: AbortSignal) => {
     try {
       const d = await api.getServers(token, signal)
       if (Array.isArray(d.servers)) setServers(d.servers)
-    } catch {
-      /* игнор */
-    } finally {
+      clearLoad('servers')
       markLoaded('servers')
+    } catch {
+      if (!signal?.aborted) failLoad('servers')
     }
-  }, [token, markLoaded])
+  }, [token, markLoaded, clearLoad, failLoad])
   const loadAnnouncements = useCallback(async (signal?: AbortSignal) => {
     try {
       const d = await api.listAnnouncements(token, signal)
@@ -1641,6 +1663,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     deleteDmConversation,
     reload,
     dataReady,
+    loadError,
     socket,
     socketConnected,
     conversations,
@@ -1685,7 +1708,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   }), [
     online, voiceChannelOf, friends, servers, incoming, outgoing, favorites, nameOf,
     toggleFavorite, addFriend, acceptRequest, declineRequest, removeFriend,
-    deleteDmConversation, reload, dataReady, socket, socketConnected, conversations, unreadDms,
+    deleteDmConversation, reload, dataReady, loadError, socket, socketConnected, conversations, unreadDms,
     unreadSecretDms, groupDms, unreadGroupDms, unreadDiscussions, unreadByServer,
     messageToasts, dismissMessageToast, announcements, securityAlerts,
     unseenSecurityAlertCount, markSecurityAlertsSeen, unseenAnnouncementCount,

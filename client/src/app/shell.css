@@ -62,6 +62,22 @@
   background: currentColor;
   animation: connection-pulse 1.2s ease-in-out infinite;
 }
+/* Плашка не перехватывает клики, но кнопке повтора это нужно явно. */
+.connection-banner-retry {
+  pointer-events: auto;
+  margin-left: var(--sp-1);
+  padding: 2px 10px;
+  border: 1px solid currentColor;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.connection-banner-retry:hover {
+  background: color-mix(in srgb, currentColor 16%, transparent);
+}
 @keyframes connection-pulse {
   50% { opacity: 0.25; }
 }
