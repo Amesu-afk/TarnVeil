@@ -81,7 +81,7 @@
 @keyframes connection-pulse {
   50% { opacity: 0.25; }
 }
-@media (max-width: 720px) {
+@media (max-width: 768px) {
   .connection-banner {
     top: 56px;
     max-width: calc(100vw - 24px);
@@ -1880,7 +1880,7 @@ button:is(
     transition: none;
   }
 }
-@media (max-width: 640px) {
+@media (max-width: 768px) {
   .settings-update-card {
     align-items: stretch;
     flex-direction: column;
@@ -2711,7 +2711,9 @@ button:is(
    Карточкой при 390×844 они занимали 358×620: сверху и снизу пустота, и при этом
    содержимое разделов обрывалось на середине строки. Разделы длинные (голос,
    аккаунт, история версий), прятать под них пол-экрана незачем. */
-@media (max-width: 640px) {
+/* Порог 768 совпадает с useIsMobile: в диапазоне 641–768 оболочка уже мобильная,
+   и настройки должны быть экраном, а не карточкой посреди неё. */
+@media (max-width: 768px) {
   /* Колонка сетки задана явно: по умолчанию она auto и растягивается под инлайновую
      ширину окна (<Modal width={720}>), а тогда и max-width: 100% считается от 720. */
   .ui-modal-overlay.settings-overlay {
@@ -2720,6 +2722,9 @@ button:is(
     grid-template-columns: 100%;
   }
   .ui-modal.settings-modal {
+    /* !important нужен из-за инлайнового width={720} у Modal: на 768px он иначе
+       оставлял по 24px пустоты с боков. */
+    width: 100% !important;
     max-width: 100%;
     height: 100vh;
     height: 100dvh;

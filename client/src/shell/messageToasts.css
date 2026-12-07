@@ -179,7 +179,7 @@
 
 /* На телефоне плашка приходит сверху во всю ширину: правый угол там занят
    и большим пальцем до него не достать. */
-@media (max-width: 640px) {
+@media (max-width: 768px) {
   .toasts {
     top: calc(env(safe-area-inset-top) + var(--sp-2));
     right: var(--sp-2);

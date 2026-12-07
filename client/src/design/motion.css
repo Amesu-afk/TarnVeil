@@ -86,7 +86,7 @@
 }
 
 /* На узком экране настройки разворачиваются во весь экран (см. shell.css) */
-@media (max-width: 640px) {
+@media (max-width: 768px) {
   .ui-modal.settings-modal {
     animation: tvSheetUp var(--t-base) var(--ease);
   }
