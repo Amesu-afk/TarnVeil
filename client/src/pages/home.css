@@ -3,7 +3,8 @@
    профиль и события справа. */
 
 .page-3col.hm-shell {
-  grid-template-columns: 268px minmax(0, 1fr) clamp(320px, 23vw, 384px);
+  /* Левая колонка из общей шкалы; правая остаётся адаптивной под ширину окна. */
+  grid-template-columns: var(--sidebar-w) minmax(0, 1fr) clamp(320px, 23vw, 384px);
 }
 /* Нейтральная серая палитра главной по референсу. */
 :root:not([data-theme='light']) .hm-shell {
