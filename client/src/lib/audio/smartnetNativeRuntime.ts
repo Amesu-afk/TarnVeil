@@ -1,4 +1,5 @@
 import * as ort from 'onnxruntime-web/wasm'
+import currentContract from '../../../smartnet-assets/smartnet-v54-clicks-v1.json'
 
 export type NativeSmartNetEndpoint = { transport: 'port'; port: MessagePort } | { transport: 'fetch'; url: string }
 export type SmartNetRuntimeSession = Pick<ort.InferenceSession, 'inputNames' | 'inputMetadata' | 'run' | 'release'> & { runtimeKind?: 'wasm' | 'native-cpu' }
@@ -6,7 +7,7 @@ const MAX_PACKET = 16 * 1024
 const models = new Map([
   ['smartnet-v54-psa', { number: 0, hidden: 512, auxiliary: false, sha: '37009b8639e3e1eb65d065b4b93e4053bf59485e8baed4e5afe50b4b8cdff5ce' }],
   ['smartnet-v5-candidate', { number: 1, hidden: 513, auxiliary: false, sha: 'ddbd499da622d7017316407e7ab9fad310777b0338e7910c70ea3bfaa54b5b44' }],
-  ['smartnet-v54-clicks-v1', { number: 2, hidden: 512, auxiliary: true, sha: '622fcdf43682d3d6a2562360e76a85888e350d391112750ec8a16a9aaeb71d13' }],
+  ['smartnet-v54-clicks-v1', { number: 2, hidden: currentContract.inputs.hidden[2], auxiliary: true, sha: currentContract.sha256 }],
 ])
 
 export class NativeSmartNetTransport {

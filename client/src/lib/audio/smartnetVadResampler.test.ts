@@ -8,7 +8,7 @@ function rms(value: Float32Array): number {
   return Math.sqrt(value.reduce((sum, x) => sum + x * x, 0) / value.length)
 }
 
-describe('experimental causal VAD resampler', () => {
+describe('causal VAD resampler', () => {
   it('preserves state across VAD-sized blocks and reset restores the initial state', () => {
     const input = tone(1300, 1536 * 3), original = input.slice()
     const whole = new Float32Array(input.length / 3), streamed = new Float32Array(input.length / 3)
@@ -31,9 +31,23 @@ describe('experimental causal VAD resampler', () => {
     expect(rms(highOut.subarray(100)) / rms(high)).toBeLessThan(.001)
   })
 
-  it('rejects incomplete groups and mismatched output buffers', () => {
+  it('puts the 31-sample delay on the source grid with decimation phase 1', () => {
+    const first = new Float32Array(1536), second = new Float32Array(1536), phased = new Float32Array(1024)
+    first[93] = .02
+    const r = new SmartNetVadResampler()
+    r.process(first, phased.subarray(0, 512), 1); r.process(second, phased.subarray(512), 1)
+    const aligned = new Float32Array(512), whole = Math.floor(SMARTNET_VAD_FILTER_DELAY_SAMPLES / 3)
+    aligned.set(phased.subarray(whole, whole + 512)); aligned.set(phased.subarray(512, 512 + whole), 512 - whole)
+    let peak = 0
+    for (let i = 1; i < aligned.length; i++) if (aligned[i] > aligned[peak]) peak = i
+    expect(peak).toBe(31)
+    expect(aligned[31]).toBeCloseTo(.02 * .2999904752, 8)
+  })
+
+  it('rejects incomplete groups, mismatched output buffers and invalid phases', () => {
     const r = new SmartNetVadResampler()
     expect(() => r.process(new Float32Array(4), new Float32Array(2))).toThrow('shape')
     expect(() => r.process(new Float32Array(6), new Float32Array(1))).toThrow('shape')
+    expect(() => r.process(new Float32Array(6), new Float32Array(2), 3)).toThrow('phase')
   })
 })

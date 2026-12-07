@@ -1,5 +1,4 @@
-// Experimental classifier-only anti-aliasing. Not selected by SmartNet until
-// the complete realtime path and quiet speech have been qualified.
+// Classifier-only anti-aliasing for the optional Silero VAD path.
 // 63-tap, 48 kHz, 7.2 kHz cutoff, Kaiser beta 8; linear-phase delay 31 samples.
 const TAPS = new Float32Array([
   -1.942813105e-5, 0, 8.820936637e-5, .0001764126355, 9.071217937e-5,
@@ -25,17 +24,20 @@ export class SmartNetVadResampler {
   reset(): void { this.history.fill(0); this.write = 0 }
 
   // Chunks must cover complete decimation groups; 1536-sample VAD blocks do.
-  process(input: Float32Array, output: Float32Array): void {
+  // Phase selects the newest sample in each group; phase 1 supports delay compensation.
+  process(input: Float32Array, output: Float32Array, phase = 0): void {
     if (input.length % 3 !== 0 || output.length !== input.length / 3) throw Error('VAD resampler shape mismatch')
+    if (!Number.isInteger(phase) || phase < 0 || phase > 2) throw Error('VAD resampler phase mismatch')
+    let outputIndex = 0
     for (let i = 0; i < input.length; i++) {
       this.history[this.write] = input[i]
-      if (i % 3 === 0) {
+      if (i % 3 === phase) {
         let value = 0, at = this.write
         for (let k = 0; k < TAPS.length; k++) {
           value += TAPS[k] * this.history[at]
           if (--at < 0) at = TAPS.length - 1
         }
-        output[i / 3] = value
+        output[outputIndex++] = value
       }
       if (++this.write === TAPS.length) this.write = 0
     }

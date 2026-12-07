@@ -131,6 +131,17 @@ describe('SmartNet confident deep pause', () => {
     expect(output[output.length - 1]).toBeCloseTo(.02 * 10 ** (-30 / 20), 5)
   })
 
+  it('supports the conservative 24 dB QA floor without a low shelf', () => {
+    const g = deepGate({ floorDb: 24, lowShelfDb: 0 })
+    silence(g, 60)
+    const input = constantBlock(10_000), output = new Float32Array(input.length)
+    g.render(input, output, 8_000)
+    expect(g.stats().deepSamples).toBeGreaterThan(0)
+    expect(g.stats().shelfSamples).toBe(0)
+    expect(g.deepGainAt(17_999)).toBeCloseTo(10 ** (-24 / 20), 6)
+    expect(output[output.length - 1]).toBeCloseTo(.02 * 10 ** (-24 / 20), 4)
+  })
+
   it('stays at the proven 18 dB floor when VAD is unavailable', () => {
     const g = deepGate({ lowShelfDb: 0 })
     g.vadUnavailable('vad-timeout')

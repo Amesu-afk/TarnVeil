@@ -30,7 +30,7 @@ beforeEach(() => {
   vi.stubGlobal('AudioWorkletNode', TestNode)
   vi.stubGlobal('Worker', TestWorker)
 })
-afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
+afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs() })
 
 describe('SmartNet runtime liveness and cleanup', () => {
   it('selects the accepted pause protection in ordinary Smart mode', async () => {
@@ -47,7 +47,7 @@ describe('SmartNet runtime liveness and cleanup', () => {
     try {
       expect(smartNetOptionsForAudioProcessing({ noiseSuppression: 'smartnet' })).toMatchObject({
         quietProtection: 'protect12-bounded-v1', pauseSuppression: true,
-        pauseFloorDb: 30, pauseLowShelfDb: 6, pauseLowShelfHz: 500, pauseAfterFrames: 6,
+        pauseFloorDb: 24, pauseLowShelfDb: 0, pauseLowShelfHz: 500, pauseAfterFrames: 6,
       })
       expect(smartNetOptionsForAudioProcessing({ noiseSuppression: 'deep' })).toEqual({})
     } finally {

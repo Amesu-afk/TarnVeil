@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { existsSync, readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import * as ort from 'onnxruntime-web/wasm'
@@ -13,7 +14,7 @@ import { SMARTNET_MODEL } from './smartnet'
 // The contract is only worth checking against the checkpoint actually shipped,
 // so this follows the client instead of naming a file of its own.
 const MODEL = join(process.cwd(), 'smartnet-assets', `${SMARTNET_MODEL}.onnx`)
-const READY = existsSync(MODEL)
+const CONTRACT = JSON.parse(readFileSync(join(process.cwd(), 'smartnet-assets', `${SMARTNET_MODEL}.json`), 'utf8'))
 
 function finite(values: Float32Array<ArrayBufferLike>): boolean {
   for (const value of values) if (!Number.isFinite(value)) return false
@@ -21,13 +22,26 @@ function finite(values: Float32Array<ArrayBufferLike>): boolean {
 }
 
 describe('SmartNet streaming ONNX contract', () => {
-  it.skipIf(!READY)('runs consecutive frames and returns recurrent state', async () => {
+  it('runs consecutive frames and returns recurrent state', async () => {
+    const bytes = readFileSync(MODEL)
+    expect(bytes.byteLength).toBe(CONTRACT.bytes)
+    expect(createHash('sha256').update(bytes).digest('hex')).toBe(CONTRACT.sha256)
     ort.env.wasm.wasmPaths = pathToFileURL(
       join(process.cwd(), 'node_modules', 'onnxruntime-web', 'dist') + '/',
     ).href
     ort.env.wasm.numThreads = 1
     ort.env.logLevel = 'error'
-    const session = await ort.InferenceSession.create(readFileSync(MODEL))
+    const session = await ort.InferenceSession.create(bytes)
+    expect([...session.inputNames].sort()).toEqual(Object.keys(CONTRACT.inputs).sort())
+    expect([...session.outputNames].sort()).toEqual(Object.keys(CONTRACT.outputs).sort())
+    for (const [name, dims] of Object.entries(CONTRACT.inputs)) {
+      const meta = session.inputMetadata[session.inputNames.indexOf(name)]
+      expect('shape' in meta ? meta.shape : []).toEqual(dims)
+    }
+    for (const [name, dims] of Object.entries(CONTRACT.outputs)) {
+      const meta = session.outputMetadata[session.outputNames.indexOf(name)]
+      expect('shape' in meta ? meta.shape : []).toEqual(dims)
+    }
     // The recurrent width comes from the model, the way the worker reads it.
     // Writing it here as a number turns a checkpoint swap into a silent
     // mismatch rather than a failure.

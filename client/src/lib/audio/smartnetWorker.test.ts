@@ -49,6 +49,53 @@ describe('SmartNet bounded development frame capture', () => {
     expect(mock.run.mock.calls[0][1]).not.toContain('auxiliary_logits')
     expect(port.postMessage.mock.calls[0][0]).not.toHaveProperty('speechProbability')
   })
+  it('records speech, transient and interferer heads in bounded development diagnostics', async () => {
+    mock.run.mockImplementation(async () => ({ ...valid(), auxiliary_logits: { data: new Float32Array([0, -2, -3]) } }))
+    await worker.onmessage({ data: { type: 'connect', port, pauseSuppression: true } })
+    await worker.onmessage({ data: { type: 'diagnostic-start', id: 'aux-test', maxBlocks: 1 } })
+    await block()
+    await worker.onmessage({ data: { type: 'diagnostic-stop', id: 'aux-test' } })
+    const captured = worker.postMessage.mock.calls.find(([m]) => m.type === 'diagnostic-result')![0]
+    expect(captured.frames).toHaveLength(1)
+    expect(captured.frames[0].speechProbability).toBe(.5)
+    expect(captured.frames[0].transientProbability).toBeCloseTo(1 / (1 + Math.exp(2)), 6)
+    expect(captured.frames[0].interfererProbability).toBeCloseTo(1 / (1 + Math.exp(3)), 6)
+  })
+  it('fails open when auxiliary logits are missing', async () => {
+    await worker.onmessage({ data: { type: 'connect', port, pauseSuppression: true } })
+    await worker.onmessage({ data: { type: 'diagnostic-start', id: 'aux-missing', maxBlocks: 1 } })
+    await block()
+    await worker.onmessage({ data: { type: 'diagnostic-stop', id: 'aux-missing' } })
+    const captured = worker.postMessage.mock.calls.find(([m]) => m.type === 'diagnostic-result')![0]
+    expect(captured.frames[0].speechProbability).toBeNaN()
+    expect(captured.frames[0].transientProbability).toBeNaN()
+    expect(captured.frames[0].interfererProbability).toBeNaN()
+  })
+  it('invalidates only the non-finite auxiliary head', async () => {
+    mock.run.mockImplementation(async () => ({ ...valid(), auxiliary_logits: { data: new Float32Array([0, NaN, -3]) } }))
+    await worker.onmessage({ data: { type: 'connect', port, pauseSuppression: true } })
+    await worker.onmessage({ data: { type: 'diagnostic-start', id: 'aux-nan', maxBlocks: 1 } })
+    await block()
+    await worker.onmessage({ data: { type: 'diagnostic-stop', id: 'aux-nan' } })
+    const captured = worker.postMessage.mock.calls.find(([m]) => m.type === 'diagnostic-result')![0]
+    expect(captured.frames[0].speechProbability).toBe(.5)
+    expect(captured.frames[0].transientProbability).toBeNaN()
+    expect(captured.frames[0].interfererProbability).toBeCloseTo(1 / (1 + Math.exp(3)), 6)
+  })
+  it('clears auxiliary probabilities on reset before the next diagnostic frame', async () => {
+    mock.run.mockImplementation(async () => ({ ...valid(), auxiliary_logits: { data: new Float32Array([0, -2, -3]) } }))
+    await worker.onmessage({ data: { type: 'connect', port, pauseSuppression: true } })
+    await block()
+    reset()
+    mock.run.mockImplementation(async () => valid())
+    await worker.onmessage({ data: { type: 'diagnostic-start', id: 'aux-reset', maxBlocks: 1 } })
+    await block()
+    await worker.onmessage({ data: { type: 'diagnostic-stop', id: 'aux-reset' } })
+    const captured = worker.postMessage.mock.calls.find(([m]) => m.type === 'diagnostic-result')![0]
+    expect(captured.frames[0].speechProbability).toBeNaN()
+    expect(captured.frames[0].transientProbability).toBeNaN()
+    expect(captured.frames[0].interfererProbability).toBeNaN()
+  })
   it('captures exact input hops and model output in order without changing processing', async () => {
     await worker.onmessage({ data: { type: 'diagnostic-start', id: 'frame-test', maxBlocks: 2 } })
     const inputs = [new Float32Array(480).map((_, i) => i / 4800), new Float32Array(480).fill(.01)]

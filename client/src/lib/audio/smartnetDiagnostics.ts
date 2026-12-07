@@ -23,4 +23,7 @@ export interface SmartNetDiagnosticTiming {
   totalMs: number
   hiddenTailBefore: number
   hiddenTailAfter: number
+  speechProbability?: number
+  transientProbability?: number
+  interfererProbability?: number
 }

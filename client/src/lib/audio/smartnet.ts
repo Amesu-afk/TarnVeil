@@ -269,10 +269,11 @@ export interface SmartNetOptions {
   pauseAfterFrames?: number
 }
 
-// QA flag for the confident deep-pause profile. Off in normal builds; a dev
+// QA flag for the conservative deep-pause profile. Off in normal builds; a dev
 // console can set globalThis.__TARNVEIL_PAUSE_GATE_DEEP__ = true, and a build
-// can set VITE_PAUSE_GATE_DEEP=1 for an A/B. It stays off until the corpus
-// report and listening checks accept it.
+// can set VITE_PAUSE_GATE_DEEP=1 for an A/B. The opt-in stays at 24 dB without
+// the extra low shelf; the more aggressive 30 dB + shelf remains available only
+// through explicit low-level options. The default product profile stays 18 dB.
 export function pauseGateDeepRequested(): boolean {
   const fromBuild = typeof import.meta !== 'undefined'
     && (import.meta as { env?: Record<string, unknown> }).env?.VITE_PAUSE_GATE_DEEP === '1'
@@ -288,8 +289,8 @@ export function smartNetOptionsForAudioProcessing(
   // Quiet-speech protection is part of regular Smart mode, including old settings.
   const options: SmartNetOptions = { quietProtection: 'protect12-bounded-v1', pauseSuppression: true }
   if (pauseGateDeepRequested()) {
-    options.pauseFloorDb = 30
-    options.pauseLowShelfDb = 6
+    options.pauseFloorDb = 24
+    options.pauseLowShelfDb = 0
     options.pauseLowShelfHz = 500
     options.pauseAfterFrames = 6
   }

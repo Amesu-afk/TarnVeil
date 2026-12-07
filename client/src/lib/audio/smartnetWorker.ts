@@ -96,6 +96,8 @@ let inputFeed: Record<string, ort.Tensor> | null = null
 const AUDIO_OUTPUT_NAMES = ['enhanced', 'hidden_out', 'log_magnitude_out']
 let pauseSuppression = false
 let speechProbability = NaN
+let transientProbability = NaN
+let interfererProbability = NaN
 
 // Заимствование маски у соседа справа (SmartNetMaskLookahead) отключено в боевом
 // тракте: на реальных клипах мыши/клавиатуры оно двигало подавление щелчка на ~0.01 дБ,
@@ -166,6 +168,7 @@ function resetState(): void {
   audioQueue.length = 0
   hidden = new Float32Array(hiddenSize)
   previousLogMagnitude = new Float32Array(SMARTNET_BINS)
+  speechProbability = transientProbability = interfererProbability = NaN
   framer.reset()
   multires?.reset()
   // The fixed spectrum buffers and recurrent inputs can keep their Tensor
@@ -269,8 +272,13 @@ async function processBlock(input: Float32Array, timing?: SmartNetDiagnosticTimi
   const enhanced = validatedOutput(outputs.enhanced, grid ? FINE_LENGTH : SMARTNET_BINS * 2)
   if (pauseSuppression) {
     const logits = outputs.auxiliary_logits?.data
-    speechProbability = logits instanceof Float32Array && logits.length === 3 && Number.isFinite(logits[0])
-      ? 1 / (1 + Math.exp(-logits[0])) : NaN
+    const probability = (index: number) => logits instanceof Float32Array && logits.length === 3 && Number.isFinite(logits[index])
+      ? 1 / (1 + Math.exp(-logits[index])) : NaN
+    speechProbability = probability(0)
+    transientProbability = probability(1)
+    interfererProbability = probability(2)
+  } else {
+    speechProbability = transientProbability = interfererProbability = NaN
   }
   // This transferred hop is owned exclusively by the Worker. Analysis has
   // already copied it into the STFT history, so return its buffer as the audio
@@ -290,6 +298,11 @@ async function processBlock(input: Float32Array, timing?: SmartNetDiagnosticTimi
   if (import.meta.env.DEV && timing) {
     timing.postprocessMs = performance.now() - inferenceFinished
     timing.hiddenTailAfter = hidden[hidden.length - 1]
+    if (pauseSuppression) {
+      timing.speechProbability = speechProbability
+      timing.transientProbability = transientProbability
+      timing.interfererProbability = interfererProbability
+    }
   }
   return output
 }
