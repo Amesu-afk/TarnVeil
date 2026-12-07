@@ -5,6 +5,7 @@ import { purgeDmConversation } from '../lib/dmCleanup'
 import { requireActiveUser } from '../lib/requireActiveUser'
 import { userCardSelect } from '../lib/userSelect'
 import { blockedIdsFor } from '../lib/blocks'
+import { refreshPresenceBlocks } from '../socket/presence'
 
 
 export async function blocksRoutes(app: FastifyInstance) {
@@ -56,6 +57,8 @@ export async function blocksRoutes(app: FastifyInstance) {
     endCallsBetween(user.userId, userId)
     emitToUser(userId, 'friend_update', {})
     emitToUser(user.userId, 'friend_update', {})
+    // Presence в общих сообществах: заблокированные перестают видеть друг друга.
+    await refreshPresenceBlocks(user.userId, userId)
     return reply.send({ ok: true })
   })
 
@@ -68,6 +71,8 @@ export async function blocksRoutes(app: FastifyInstance) {
     // Только себе (на все свои устройства): разблокированному об этом знать неоткуда,
     // а список блокировок на клиенте обновляется именно по этому событию.
     emitToUser(user.userId, 'friend_update', {})
+    // Если встречная блокировка осталась, isBlocked внутри сохранит скрытие.
+    await refreshPresenceBlocks(user.userId, userId)
     return reply.send({ ok: true })
   })
 }

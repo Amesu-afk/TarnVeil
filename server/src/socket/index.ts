@@ -8,6 +8,7 @@ import { HEAVY_READ_EVENTS, RATE_LIMITED_EVENTS } from './eventPolicy'
 import { takeWriteToken } from './writeRateLimit'
 import { takeHeavyReadToken } from './heavyReadRateLimit'
 import { takeHandshakeToken } from './handshakeRateLimit'
+import { blockedIdsFor } from '../lib/blocks'
 import {
   enterPresence,
   leavePresence,
@@ -66,7 +67,7 @@ async function authenticateSocket(socket: Socket): Promise<void> {
   const token = socket.handshake.auth?.token as string | undefined
   const user = token ? verifyToken(token) : null
   if (!user) throw new SocketAuthError('unauthorized')
-  const db = await prisma.user.findUnique({
+  const [db, friendRows, blockedIds] = await Promise.all([prisma.user.findUnique({
     where: { id: user.userId },
     select: {
       displayName: true,
@@ -83,7 +84,12 @@ async function authenticateSocket(socket: Socket): Promise<void> {
       // заполняются синхронно из уже полученного ответа.
       memberships: { select: { serverId: true } }
     }
-  })
+  }), prisma.friendship.findMany({
+    // Аудитория presence: друзья и общие сообщества. Блокировки нужны, чтобы
+    // заблокированные не видели друг друга ни в снимке, ни в дельтах.
+    where: { status: 'accepted', OR: [{ requesterId: user.userId }, { addresseeId: user.userId }] },
+    select: { requesterId: true, addresseeId: true }
+  }), blockedIdsFor(user.userId)])
   if (!db) throw new SocketAuthError('unauthorized')
   // Бан проверяем раньше sessionVersion — бан тоже увеличивает версию (admin.ts),
   // иначе забаненный всегда получал бы неспецифичный unauthorized вместо banned.
@@ -100,6 +106,8 @@ async function authenticateSocket(socket: Socket): Promise<void> {
   }
   socket.data.user = { ...user, isGlobalAdmin: db.isGlobalAdmin } satisfies SocketUser
   socket.data.serverIds = db.memberships.map((membership) => membership.serverId)
+  socket.data.friendIds = friendRows.map((row) => row.requesterId === user.userId ? row.addresseeId : row.requesterId)
+  socket.data.blockedIds = blockedIds
   socket.data.displayName = db?.displayName || user.username
   socket.data.avatarUrl = db?.avatarUrl ?? null
   socket.data.statusText = db?.statusText ?? null
