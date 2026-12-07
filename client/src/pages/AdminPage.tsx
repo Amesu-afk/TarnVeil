@@ -7,6 +7,7 @@ import Modal from '../components/ui/Modal'
 import Avatar from '../components/ui/Avatar'
 import { Icon } from '../components/ui/Icon'
 import { confirmDialog } from '../components/ui/Dialogs'
+import Skeleton from '../components/ui/Skeleton'
 import { api, ApiError, type AdminServer } from '../lib/net/api'
 import { issueRecoveryFromEscrow, readSealedRecoveryCode, rewrapEscrowedKey } from '../lib/crypto/e2ee'
 import { escrowStoreAvailable, forgetEscrowKey, loadEscrowKey, saveEscrowKey } from '../lib/crypto/escrowStore'
@@ -939,7 +940,7 @@ export default function AdminPage() {
         {tab === 'overview' && (
           <>
             {stats === null ? (
-              <div className="adm-empty">Загрузка…</div>
+              <div className="adm-empty" role="status" aria-label="Загрузка" style={{ display: 'grid', gap: 8 }}><Skeleton width="60%" height={14} /><Skeleton width="40%" height={14} /></div>
             ) : (
               <div className="adm-dash">
                 <div className="adm-dash-grid">
@@ -1200,7 +1201,7 @@ export default function AdminPage() {
               </div>
             )}
             {users === null ? (
-              <div className="adm-empty">Загрузка…</div>
+              <div className="adm-empty" role="status" aria-label="Загрузка" style={{ display: 'grid', gap: 8 }}><Skeleton width="60%" height={14} /><Skeleton width="40%" height={14} /></div>
             ) : shownUsers.length === 0 ? (
               <div className="adm-empty">Никого не найдено</div>
             ) : (
@@ -1287,7 +1288,7 @@ export default function AdminPage() {
               сообщества (если закреплённых нет, берём самое живое).
             </div>
             {adminServers === null ? (
-              <div className="adm-empty">Загрузка…</div>
+              <div className="adm-empty" role="status" aria-label="Загрузка" style={{ display: 'grid', gap: 8 }}><Skeleton width="60%" height={14} /><Skeleton width="40%" height={14} /></div>
             ) : adminServers.length === 0 ? (
               <div className="adm-empty">Сообществ пока нет</div>
             ) : (
@@ -1327,7 +1328,7 @@ export default function AdminPage() {
         {tab === 'reports' && (
           <>
             {reports === null ? (
-              <div className="adm-empty">Загрузка…</div>
+              <div className="adm-empty" role="status" aria-label="Загрузка" style={{ display: 'grid', gap: 8 }}><Skeleton width="60%" height={14} /><Skeleton width="40%" height={14} /></div>
             ) : reports.length === 0 ? (
               <div className="adm-empty">Открытых жалоб нет 🎉</div>
             ) : (
@@ -1372,7 +1373,7 @@ export default function AdminPage() {
         {tab === 'audit' && (
           <>
             {audit === null ? (
-              <div className="adm-empty">Загрузка…</div>
+              <div className="adm-empty" role="status" aria-label="Загрузка" style={{ display: 'grid', gap: 8 }}><Skeleton width="60%" height={14} /><Skeleton width="40%" height={14} /></div>
             ) : audit.length === 0 ? (
               <div className="adm-empty">Действий пока нет</div>
             ) : (
@@ -1427,7 +1428,7 @@ export default function AdminPage() {
             </div>
 
             {announcements === null ? (
-              <div className="adm-empty">Загрузка…</div>
+              <div className="adm-empty" role="status" aria-label="Загрузка" style={{ display: 'grid', gap: 8 }}><Skeleton width="60%" height={14} /><Skeleton width="40%" height={14} /></div>
             ) : announcements.length === 0 ? (
               <div className="adm-empty">Объявлений пока нет</div>
             ) : (

@@ -33,6 +33,7 @@ import { Icon } from '../components/ui/Icon'
 import { copyText, cx } from '../lib/ui'
 import { confirmBlockUser, confirmClearConversation, confirmRemoveFriend } from '../lib/relationshipPrompts'
 import { notifyDialog, promptDialog } from '../components/ui/Dialogs'
+import Skeleton from '../components/ui/Skeleton'
 import { api, fileUrl } from '../lib/net/api'
 import { decryptList, getStatus, encryptFile, safetyCode, secretStatusFor, type SecretKeyStatus } from '../lib/crypto/e2ee'
 import { VIDEO_CIRCLE_NAME, isVideoCircle } from '../lib/videoCircle'
@@ -2653,8 +2654,15 @@ export default function DmPage() {
                 </button>
               </div>
             )}
-            {(historyLoading || loadingOlder) && (
-              <div className="ms-history-state">{historyLoading ? 'Загрузка переписки…' : 'Загрузка старых сообщений…'}</div>
+            {historyLoading && (
+              <div className="ms-history-state" role="status" aria-label="Загрузка переписки" style={{ display: 'grid', gap: 12 }}>
+                <Skeleton width="45%" height={34} radius={12} />
+                <Skeleton width="60%" height={34} radius={12} />
+                <Skeleton width="35%" height={34} radius={12} />
+              </div>
+            )}
+            {loadingOlder && (
+              <div className="ms-history-state" role="status">Загрузка старых сообщений…</div>
             )}
             {historyError && <div className="ms-history-state error">{historyError}</div>}
             {!historyLoading && messages.length === 0 && !historyError && (
