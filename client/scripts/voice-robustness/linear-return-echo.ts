@@ -1,4 +1,4 @@
-import { Fft } from '../../src/lib/audio/gtcrnDsp'
+import { Fft } from './aecFft'
 import { ReferenceEvidence } from './reference-evidence'
 
 // Experimental partitioned frequency-domain NLMS. It predicts only the return

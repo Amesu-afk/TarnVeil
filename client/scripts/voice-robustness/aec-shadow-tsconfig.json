@@ -1,0 +1,24 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "types": ["node"]
+  },
+  "include": [
+    "aecFft.ts",
+    "aec-shadow-adapter.ts",
+    "aec-shadow-current-smartnet.ts",
+    "shared-selected-delay-return.ts",
+    "shared-echo-core.ts",
+    "selected-delay-return.ts",
+    "reliable-delay-echo.ts",
+    "reliable-delay-return.ts",
+    "fast-return-echo.ts",
+    "stable-return-echo.ts",
+    "return-presence.ts",
+    "fast-spectral-return-presence.ts",
+    "reference-evidence.ts",
+    "../../src/**/*.d.ts"
+  ],
+  "references": []
+}

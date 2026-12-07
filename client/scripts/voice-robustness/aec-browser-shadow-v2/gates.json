@@ -1,0 +1,113 @@
+{
+  "id": "aec-browser-shadow-v2-20261130",
+  "declaredBeforeInference": true,
+  "declaredOn": "2026-11-30",
+  "policySource": "docs/smartnet-aec-shadow-v1.md",
+  "scope": "Research-only browser shadow v2. Production client/src and model weights are read-only. No production integration, physical acoustic proof, external call, listening acceptance or rollout decision.",
+  "identity": {
+    "model": "smartnet-v54-clicks-v1",
+    "quietProtection": "protect12-bounded-v1",
+    "pauseSuppression": true,
+    "candidate": "client/scripts/voice-robustness/shared-selected-delay-return-v2.ts",
+    "smartnetPolicy": "client/scripts/voice-robustness/aec-shadow-current-smartnet-v2.ts",
+    "fft": "client/scripts/voice-robustness/aecFft.ts",
+    "forbiddenModel": "smartnet-v54-psa",
+    "v1CandidatePreserved": "client/scripts/voice-robustness/shared-selected-delay-return.ts",
+    "v2CandidateReason": "The separately implemented policy v2 candidate and SmartNet v2 sidechain policy are consumed unchanged by this harness. No v1 or local substitute is silently used."
+  },
+  "measurement": {
+    "captureClock": "AudioWorklet currentFrame start/end stamps plus AudioContext.getOutputTimestamp anchors. No wall-clock sample accumulation is used for capture mapping or duration.",
+    "sampleClockDriftGate": "capturedFrames must equal the declared scene duration on the 48 kHz AudioContext frame clock within one render quantum; source and capture offsets are integer AudioContext frames.",
+    "rawClockDiagnostic": "AudioContext/output-timestamp versus performance.timeOrigin drift is reported separately as a device-clock characteristic, not used to accumulate capture samples.",
+    "referenceAlignment": "Sent reference and decoded reference are cross-correlated on their shared AudioContext frame grid. A target-free delay line corrects decoded reference lag; the same corrected reference feeds AEC and the synthetic echo path.",
+    "referenceTarget": "The corrected lag target is learned from the first reference-only snapshot plus the declared initial delay. No near-end target, clean speech oracle, scene profile or scored output is used.",
+    "vadParity": "The realtime parity arm keeps production pauseSuppression:true and the SmartNet auxiliary speech head, but explicitly disables only the optional Silero worker in both branches. The offline SmartNet v2 A/B uses identical no-echo input, reference and per-block evidence with fresh deterministic VAD state. A separate scene uses the unmodified production VAD path for characterization."
+  },
+  "hardGates": {
+    "wiring": {
+      "remoteAudioTracksExactly": 1,
+      "remoteVideoTracksExactly": 0,
+      "peerBOutboundTracksExactly": 0,
+      "peerAOutboundAudioTracksExactly": 1,
+      "htmlAudioVolume": 1,
+      "htmlAudioMuted": false,
+      "deafened": false,
+      "feedbackDucked": false,
+      "screenAudio": false,
+      "selfDownlink": false,
+      "getUserMediaCalls": 0,
+      "aecOutputConnectedToPeerOrDestination": false,
+      "referenceTapBeforeAnalyserAndGain": true,
+      "referencePostGainBitExact": true
+    },
+    "noEchoExact": {
+      "scenes": ["no-echo-normal", "no-echo-quiet", "no-echo-silence", "dispose-recreate"],
+      "bridgeLagSamples": 480,
+      "aecOutputBitExactAfterLag": true,
+      "smartnetBranchesBitExactAfterLag": true,
+      "optionalVadState": "unavailable",
+      "pauseSuppression": "active"
+    },
+    "nearSpeech": {
+      "maxFullErrorRegressionDb": 0.2,
+      "minProjectedVoiceGainDb": -1.0
+    },
+    "doubleTalk": {
+      "minDirectFullErrorImprovementDb": 15.0,
+      "minRoomFullErrorImprovementDb": 10.0,
+      "minProjectedVoiceGainDb": -1.0
+    },
+    "echoOnly": {
+      "pauseWindowsSeconds": [[4, 6], [8, 10], [12, 14]],
+      "minDirectErleDb": 15.0,
+      "minRoomErleDb": 10.0
+    },
+    "disappearance": {
+      "maxReleaseLagSeconds": 0.5,
+      "minPostErleDb": 20.0,
+      "maxWindowGrowthDb": 0.2
+    },
+    "noiseOnly": {
+      "windowSeconds": 0.1,
+      "maxRmsGrowthDb": 0.2,
+      "maxPeakGrowthDb": 0.2
+    },
+    "latency": {
+      "bridgeSamples": 480,
+      "bridgeMs": 10.0,
+      "maxCandidateBudgetSamples": 2832,
+      "maxCandidateBudgetMs": 59.0
+    },
+    "cpuRuntime": {
+      "aecMaxP95Ms": 3.0,
+      "aecMaxP99Ms": 5.0,
+      "smartNetCandidateP95MaxRatioToBaseline": 1.1,
+      "maxLateBlocks": 0,
+      "maxUnderruns": 0,
+      "maxUnderrunSamples": 0,
+      "maxBypassSamples": 0,
+      "maxRuntimeFailures": 0
+    },
+    "clock": {
+      "soakMinimumSeconds": 600,
+      "maxCaptureFrameDriftSamples": 128,
+      "maxSourceMappingErrorSamples": 1,
+      "maxDecodedReferenceLagDriftSamples": 1,
+      "minimumReferenceSnapshots": 10
+    },
+    "resetDispose": {
+      "requiredLifecycleCycles": 100,
+      "staleEchoSamples": 0,
+      "postResetNoEchoBitExact": true,
+      "freshInstanceNoEchoBitExact": true,
+      "postDisposeMessages": 0,
+      "requiredEventsPerCycle": ["remote-add", "remote-track-replace", "remote-remove", "mic-restart", "model-reset", "dispose"]
+    },
+    "physicalListening": {
+      "requiredDeviceProfiles": 2,
+      "requiredExternalCalls": 1,
+      "browserHarnessCoverage": false
+    }
+  },
+  "decisionRule": "Any failed or unverified hard gate => NO-GO. A browser-only pass remains research-only and does not authorize production rollout. Thresholds must not be weakened after seeing results."
+}

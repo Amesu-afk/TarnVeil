@@ -1,4 +1,4 @@
-import { Fft } from '../../src/lib/audio/gtcrnDsp'
+import { Fft } from './aecFft'
 
 // Signal matching, not speaker matching. All windows contain only past audio.
 // This deliberately declines cancellation during poorly correlated double-talk.

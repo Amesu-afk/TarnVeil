@@ -1,4 +1,4 @@
-import { Fft } from '../../src/lib/audio/gtcrnDsp'
+import { Fft } from './aecFft'
 
 // For a precisely learned path, check whether its spectral peaks still carry
 // the predicted in-phase return. Unrelated voiced speech can dominate the

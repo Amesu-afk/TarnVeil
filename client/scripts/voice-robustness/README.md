@@ -4,6 +4,18 @@ Research runners only; none of these modules is imported by the application.
 No personal voice enrollment, mouse template fitting, promotion or deployment.
 Public samples are processed locally.
 
+Current final-holdout status, 29 November 2026: p268/p269/p270 and the four old
+excluded mouse sources are no longer fresh; later ERB training/evaluation consumed
+them. p295/p300/p302 also have historical training references and are not accepted
+as the final speaker reserve. An expanded audit of all 109 local VCTK speakers
+across 164 manifests found no speaker with zero real references, so no acceptable
+final-only speaker set is currently verified. The four provisional mouse sources
+remain freesound_154759/208204/210383/213004. No final audio has been generated or
+opened for inference. Both transient-veto development
+prototypes failed their conservative gates, so no threshold/model selection was
+attempted on a final set. See `docs/smartnet-holdout-policy.md`; historical notes
+below retain their original, now-outdated freshness claims.
+
 Pretrained generative reference, 26 October 2026:
 `voice-pretrained-storm-reference-20261026` processes four existing 12-second
 regression excerpts (mouse + speech, keyboard + speech, quiet speech, plosives),

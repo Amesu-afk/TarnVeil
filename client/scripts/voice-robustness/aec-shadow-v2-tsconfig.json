@@ -1,0 +1,17 @@
+{
+  "extends": "./aec-shadow-tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "types": ["node"]
+  },
+  "include": [
+    "aec-cold-start-policy.ts",
+    "aec-shadow-adapter-v2.ts",
+    "shared-selected-delay-return-v2.ts",
+    "residual-speech-protection-v2.ts",
+    "echo-restoration-v2.ts",
+    "aec-shadow-current-smartnet-v2.ts",
+    "../../src/**/*.d.ts"
+  ],
+  "references": []
+}

@@ -1,0 +1,102 @@
+{
+  "id": "aec-browser-shadow-v1-20261130-resume",
+  "declaredBeforeInference": true,
+  "declaredOn": "2026-11-30",
+  "resumeOf": "aec-browser-shadow-v1-20261129",
+  "previousArtifactsFound": false,
+  "policySource": "docs/smartnet-aec-shadow-v1.md",
+  "scope": "Research-only browser shadow A/B. No production integration, physical acoustic proof, external SFU/call, listening acceptance or rollout decision.",
+  "identity": {
+    "model": "smartnet-v54-clicks-v1",
+    "quietProtection": "protect12-bounded-v1",
+    "pauseSuppression": true,
+    "candidate": "client/scripts/voice-robustness/shared-selected-delay-return.ts",
+    "candidateExpectedSha256": "916159208fee12910cb73cf0d35ba63b2adfd4839b5b81c9725242d59a95b9a3",
+    "previousDeclaredCandidateSha256": "93fe192088a681b33ac1aa0071aa5106e449e3f6e7783a7402e8f02fd79b34b7",
+    "resumeFreezeReason": "Current candidate bytes were re-frozen before any browser inference; the previous documented hash no longer matched the working-tree candidate.",
+    "fft": "client/scripts/voice-robustness/aecFft.ts",
+    "forbiddenModel": "smartnet-v54-psa"
+  },
+  "hardGates": {
+    "wiring": {
+      "remoteAudioTracksExactly": 1,
+      "remoteVideoTracksExactly": 0,
+      "peerBOutboundTracksExactly": 0,
+      "peerAOutboundAudioTracksExactly": 1,
+      "htmlAudioVolume": 1,
+      "htmlAudioMuted": false,
+      "deafened": false,
+      "feedbackDucked": false,
+      "screenAudio": false,
+      "selfDownlink": false,
+      "getUserMediaCalls": 0,
+      "aecOutputConnectedToPeerOrDestination": false,
+      "referenceTapBeforeAnalyserAndGain": true,
+      "referencePostGainBitExact": true
+    },
+    "noEchoExact": {
+      "scenes": ["no-echo-normal", "no-echo-quiet", "no-echo-silence", "dispose-recreate"],
+      "bridgeLagSamples": 480,
+      "aecOutputBitExactAfterLag": true,
+      "smartnetBranchesBitExactAfterLag": true
+    },
+    "nearSpeech": {
+      "maxFullErrorRegressionDb": 0.2,
+      "minProjectedVoiceGainDb": -1.0
+    },
+    "doubleTalk": {
+      "minDirectFullErrorImprovementDb": 15.0,
+      "minRoomFullErrorImprovementDb": 10.0,
+      "minProjectedVoiceGainDb": -1.0
+    },
+    "echoOnly": {
+      "pauseWindowsSeconds": [[4, 6], [8, 10], [12, 14]],
+      "minDirectErleDb": 15.0,
+      "minRoomErleDb": 10.0
+    },
+    "disappearance": {
+      "maxReleaseLagSeconds": 0.5,
+      "minPostErleDb": 20.0,
+      "maxWindowGrowthDb": 0.2
+    },
+    "noiseOnly": {
+      "windowSeconds": 0.1,
+      "maxRmsGrowthDb": 0.2,
+      "maxPeakGrowthDb": 0.2
+    },
+    "latency": {
+      "bridgeSamples": 480,
+      "bridgeMs": 10.0,
+      "maxCandidateBudgetSamples": 2832,
+      "maxCandidateBudgetMs": 59.0
+    },
+    "cpuRuntime": {
+      "aecMaxP95Ms": 3.0,
+      "aecMaxP99Ms": 5.0,
+      "smartNetCandidateP95MaxRatioToBaseline": 1.1,
+      "maxLateBlocks": 0,
+      "maxUnderruns": 0,
+      "maxUnderrunSamples": 0,
+      "maxBypassSamples": 0,
+      "maxRuntimeFailures": 0
+    },
+    "clock": {
+      "soakMinimumSeconds": 600,
+      "maxAudioClockDriftSamples": 1,
+      "maxDecodedReferenceLagDriftSamples": 1
+    },
+    "resetDispose": {
+      "requiredLifecycleCycles": 100,
+      "staleEchoSamples": 0,
+      "postResetNoEchoBitExact": true,
+      "freshInstanceNoEchoBitExact": true,
+      "postDisposeMessages": 0
+    },
+    "physicalListening": {
+      "requiredDeviceProfiles": 2,
+      "requiredExternalCalls": 1,
+      "browserHarnessCoverage": false
+    }
+  },
+  "decisionRule": "Any failed or unverified hard gate => NO-GO. A browser-only pass would still be research-only and would not authorize production rollout. Thresholds must not be weakened after seeing results."
+}

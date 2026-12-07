@@ -1,4 +1,4 @@
-import { Fft } from '../../src/lib/audio/gtcrnDsp'
+import { Fft } from './aecFft'
 import { ReferenceEvidence } from './reference-evidence'
 import { ReturnPresence } from './return-presence'
 
