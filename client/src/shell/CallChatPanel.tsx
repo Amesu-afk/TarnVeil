@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent as ReactMouseEvent } from 'react'
 import { Icon } from '../components/ui/Icon'
+import { confirmDialog, notifyDialog } from '../components/ui/Dialogs'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData, type Attachment, type DMMessage, type DMReactionSummary, type PersonUser } from '../app/AppData'
 import { api } from '../lib/net/api'
@@ -746,7 +747,7 @@ export default function CallChatPanel({ peer, open }: Props) {
 
   async function removeMessage(message: DMMessage) {
     if (message.senderId !== user.id || message.deletedAt) return
-    if (!window.confirm('Удалить это сообщение для всех?')) return
+    if (!(await confirmDialog({ title: 'Удалить это сообщение для всех?', confirmLabel: 'Удалить', danger: true }))) return
     try {
       const updated = await deleteDm(peer, message.id)
       setMessages((current) => applyMessageUpdate(current, updated))
@@ -754,14 +755,14 @@ export default function CallChatPanel({ peer, open }: Props) {
       if (editingMessage?.id === message.id) finishEditing()
       setCopyAction((current) => (current?.messageId === message.id ? null : current))
     } catch (reason) {
-      window.alert(reason instanceof Error ? reason.message : 'Не удалось удалить сообщение')
+      notifyDialog(reason instanceof Error ? reason.message : 'Не удалось удалить сообщение')
     }
   }
 
   async function toggleReaction(message: DMMessage, emoji: string) {
     setMenuFor(null)
     if (!socket?.connected) {
-      window.alert('Нет соединения с сервером')
+      notifyDialog('Нет соединения с сервером')
       return
     }
     try {
@@ -782,7 +783,7 @@ export default function CallChatPanel({ peer, open }: Props) {
       })
       setMessages((current) => applyReactionUpdate(current, result.messageId, result.reactions))
     } catch (reason) {
-      window.alert(reason instanceof Error ? reason.message : 'Не удалось изменить реакцию')
+      notifyDialog(reason instanceof Error ? reason.message : 'Не удалось изменить реакцию')
     }
   }
 
@@ -799,7 +800,7 @@ export default function CallChatPanel({ peer, open }: Props) {
           : current.filter((item) => item.id !== message.id)
       )
     } catch {
-      window.alert('Не удалось изменить закрепление сообщения')
+      notifyDialog('Не удалось изменить закрепление сообщения')
     }
   }
 

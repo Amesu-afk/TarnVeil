@@ -6,6 +6,7 @@ import PageShell from '../components/ui/PageShell'
 import Modal from '../components/ui/Modal'
 import Avatar from '../components/ui/Avatar'
 import { Icon } from '../components/ui/Icon'
+import { confirmDialog } from '../components/ui/Dialogs'
 import { api, ApiError, type AdminServer } from '../lib/net/api'
 import { issueRecoveryFromEscrow, readSealedRecoveryCode, rewrapEscrowedKey } from '../lib/crypto/e2ee'
 import { escrowStoreAvailable, forgetEscrowKey, loadEscrowKey, saveEscrowKey } from '../lib/crypto/escrowStore'
@@ -820,7 +821,12 @@ export default function AdminPage() {
   }
 
   async function doDelete(u: AdminUser) {
-    if (!window.confirm(`Удалить «${u.displayName || u.username}» со всеми данными? Это необратимо.`)) return
+    if (!(await confirmDialog({
+      title: 'Удалить пользователя?',
+      message: `«${u.displayName || u.username}» со всеми данными. Это необратимо.`,
+      confirmLabel: 'Удалить',
+      danger: true
+    }))) return
     setErr('')
     try {
       await api.adminDeleteUser(u.id, token)
@@ -857,7 +863,7 @@ export default function AdminPage() {
     }
   }
   async function doDeleteAnnouncement(id: string) {
-    if (!window.confirm('Удалить это объявление?')) return
+    if (!(await confirmDialog({ title: 'Удалить это объявление?', confirmLabel: 'Удалить', danger: true }))) return
     setErr('')
     try {
       await api.adminDeleteAnnouncement(id, token)
