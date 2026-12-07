@@ -195,8 +195,10 @@
   align-items: center;
   justify-content: center;
   border-radius: var(--r-pill);
-  background: var(--danger);
-  color: #fff;
+  /* Тот же счётчик непрочитанного, что у мобильной навигации (.m-tab-badge):
+     один цвет на всех платформах (красный остался у уведомлений-алертов). */
+  background: var(--brand);
+  color: var(--brand-contrast, #fff);
   font-size: 10px;
   font-weight: 700;
   line-height: 1;
