@@ -3,6 +3,7 @@ import { useOutletContext } from 'react-router-dom'
 import Avatar from '../../components/ui/Avatar'
 import Modal from '../../components/ui/Modal'
 import { Icon } from '../../components/ui/Icon'
+import { confirmDialog, reportErrorDialog } from '../../components/ui/Dialogs'
 import UserAudioMenu, { type UserAudioMenuState } from '../../components/ui/UserAudioMenu'
 import { useUserProfile } from '../../components/ui/UserProfile'
 import TranslatedName from '../../components/ui/TranslatedName'
@@ -293,12 +294,12 @@ export default function Voice() {
   }
 
   async function deleteRoom(id: string, name: string) {
-    if (!window.confirm(`Удалить голосовую комнату «${name}»?`)) return
+    if (!(await confirmDialog({ title: 'Удалить голосовую комнату?', message: name, confirmLabel: 'Удалить', danger: true }))) return
     try {
       await api.deleteChannel(id, token)
       data.reload()
-    } catch {
-      /* игнор */
+    } catch (err) {
+      reportErrorDialog(err)
     }
   }
 
@@ -346,12 +347,12 @@ export default function Voice() {
   }
 
   async function delEvent(ev: EventItem) {
-    if (!window.confirm(`Удалить встречу «${ev.title}»?`)) return
+    if (!(await confirmDialog({ title: 'Удалить встречу?', message: ev.title, confirmLabel: 'Удалить', danger: true }))) return
     try {
       await api.deleteEvent(ev.id, token)
       await loadEvents()
-    } catch {
-      /* игнор */
+    } catch (err) {
+      reportErrorDialog(err)
     }
   }
 

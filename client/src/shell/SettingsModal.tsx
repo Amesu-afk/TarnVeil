@@ -6,6 +6,7 @@ import Avatar from '../components/ui/Avatar'
 import ExpandableAvatar from '../components/ui/ExpandableAvatar'
 import AvatarCropModal from '../components/AvatarCropModal'
 import { Icon } from '../components/ui/Icon'
+import { confirmDialog } from '../components/ui/Dialogs'
 import { api, appOrigin, setMediaToken, IS_DESKTOP, IS_ELECTRON, IS_TAURI } from '../lib/net/api'
 import { formatAgo } from '../lib/format'
 import { MAX_IMAGE_UPLOAD_BYTES, imageTooLargeMessage } from '../lib/uploadLimits'
@@ -190,7 +191,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
 
   async function rotateSecretCode() {
     if (rotatingSecret) return
-    if (!window.confirm('Старый код перестанет работать. Новый код показываем один раз — сохраните его.')) return
+    if (!(await confirmDialog({ title: 'Перевыпустить код восстановления?', message: 'Старый код перестанет работать. Новый код показываем один раз — сохраните его.', confirmLabel: 'Перевыпустить' }))) return
     setRotatingSecret(true)
     setSecretCodeError('')
     try {

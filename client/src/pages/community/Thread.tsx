@@ -5,6 +5,7 @@ import Avatar from '../../components/ui/Avatar'
 import { ProfileAvatar, ProfileName } from '../../components/ui/UserProfile'
 import MediaPicker, { type MediaTab } from '../../components/MediaPicker'
 import { Icon } from '../../components/ui/Icon'
+import { confirmDialog, notifyDialog, promptDialog } from '../../components/ui/Dialogs'
 import MessageText from '../../components/chat/MessageText'
 import { cx } from '../../lib/ui'
 import { downloadFile } from '../../lib/download'
@@ -384,12 +385,13 @@ export default function Thread() {
     }
   }
   async function removeDiscussion() {
-    if (!disc || !window.confirm('Удалить текстовый канал со всеми сообщениями?')) return
+    if (!disc) return
+    if (!(await confirmDialog({ title: 'Удалить текстовый канал?', message: 'Все сообщения будут удалены.', confirmLabel: 'Удалить', danger: true }))) return
     try {
       await api.deleteDiscussion(disc.id, token)
       void nav(discussionsPath)
     } catch {
-      /* игнор */
+      setSendError('Не удалось удалить текстовый канал')
     }
   }
   function startEdit(p: ThreadPost) {
@@ -422,7 +424,7 @@ export default function Thread() {
     }
   }
   async function removePost(p: ThreadPost) {
-    if (!window.confirm('Удалить это сообщение?')) return
+    if (!(await confirmDialog({ title: 'Удалить это сообщение?', confirmLabel: 'Удалить', danger: true }))) return
     try {
       await api.deletePost(p.id, token)
       // Удаление верхнего поста каскадом уносит и ответы на него — перечитываем тред.
@@ -432,13 +434,18 @@ export default function Thread() {
     }
   }
   async function reportPost(p: ThreadPost) {
-    const reason = window.prompt('Пожаловаться на это сообщение? Опишите причину (необязательно):', '')
+    const reason = await promptDialog({
+      title: 'Пожаловаться на сообщение?',
+      message: 'Опишите причину (необязательно).',
+      label: 'Причина',
+      confirmLabel: 'Отправить'
+    })
     if (reason === null) return
     try {
-      await api.report('post', p.id, reason || '', token)
-      window.alert('Жалоба отправлена — модераторы её рассмотрят.')
+      await api.report('post', p.id, reason, token)
+      notifyDialog('Жалоба отправлена — модераторы её рассмотрят.')
     } catch {
-      window.alert('Не удалось отправить жалобу')
+      notifyDialog('Не удалось отправить жалобу')
     }
   }
 
