@@ -83,6 +83,8 @@
   flex: none;
   display: inline-flex;
   align-items: center;
+  /* Тач-цель 44px по высоте без изменения вида текста. */
+  min-height: 44px;
   gap: 3px;
   color: var(--brand);
   font-size: var(--fs-sm);

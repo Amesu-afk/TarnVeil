@@ -129,3 +129,6 @@ __pycache__/
 /*.png
 /*.jpg
 /*.jpeg
+
+# OpenChamber browser screenshots (local artifacts)
+/.openchamber/

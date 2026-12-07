@@ -1083,7 +1083,7 @@
 :root:not([data-theme='light']) .hm-convo.unread:hover {
   background: linear-gradient(90deg, var(--brand-soft), var(--surface-2) 70%);
 }
-:root:not([data-theme='light']) .hm-live-card:hover {
+.hm-live-card:hover {
   background: var(--surface-3);
 }
 

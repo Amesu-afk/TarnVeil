@@ -3935,10 +3935,11 @@ button.ms-e2e:hover {
   margin-bottom: 4px;
   padding: 4px;
   overflow: hidden;
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  /* Белый альфа-слой в светлой теме был невидим — берём семантические поверхности. */
+  background: var(--surface-inset);
+  border: 1px solid var(--line);
   border-radius: 18px;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--text-bright) 4%, transparent);
 }
 .chat-media-tabs {
   display: flex;

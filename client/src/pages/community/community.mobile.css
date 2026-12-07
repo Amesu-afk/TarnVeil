@@ -9,12 +9,13 @@
   position: sticky;
   top: 0;
   z-index: 20;
+  /* От семантических токенов: раньше шапка оставалась тёмной и в светлой теме. */
   background:
-    linear-gradient(180deg, rgba(10, 11, 18, 0.98), rgba(10, 11, 18, 0.92)),
-    radial-gradient(circle at top center, var(--accent-soft, rgba(124, 92, 255, 0.14)), transparent 58%);
+    linear-gradient(180deg, color-mix(in srgb, var(--bg-main) 98%, transparent), color-mix(in srgb, var(--bg-main) 92%, transparent)),
+    radial-gradient(circle at top center, var(--brand-soft, rgba(124, 92, 255, 0.14)), transparent 58%);
   backdrop-filter: blur(16px);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18);
+  border-bottom: 1px solid var(--line);
+  box-shadow: var(--sh-sm);
 }
 
 .cmm-header {
