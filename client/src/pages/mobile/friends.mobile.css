@@ -27,7 +27,7 @@
   padding: 0 14px;
   border-radius: var(--r-md);
   background: var(--brand);
-  color: #fff;
+  color: var(--brand-contrast, #fff);
   font-size: var(--fs-sm);
   font-weight: 700;
 }
@@ -253,7 +253,7 @@
   padding: 9px 16px;
   border-radius: var(--r-sm);
   background: var(--brand);
-  color: #fff;
+  color: var(--brand-contrast, #fff);
   font-size: var(--fs-sm);
   font-weight: 600;
 }
@@ -301,7 +301,7 @@
   padding: 11px;
   border-radius: var(--r-sm);
   background: var(--brand);
-  color: #fff;
+  color: var(--brand-contrast, #fff);
   font-weight: 700;
 }
 .mf-profile {

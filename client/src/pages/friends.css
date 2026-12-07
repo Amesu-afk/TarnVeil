@@ -53,7 +53,7 @@
 }
 .fr-filter.active .fr-filter-count {
   background: var(--brand);
-  color: #fff;
+  color: var(--brand-contrast, #fff);
 }
 .fr-filter-star,
 .fr-filter.active .fr-filter-star {
@@ -69,7 +69,7 @@
   padding: 11px;
   border-radius: var(--r-md);
   background: var(--brand);
-  color: #fff;
+  color: var(--brand-contrast, #fff);
   font-size: var(--fs-md);
   font-weight: 700;
   box-shadow: 0 4px 14px var(--brand-glow);

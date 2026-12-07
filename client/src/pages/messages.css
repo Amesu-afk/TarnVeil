@@ -438,7 +438,7 @@
 }
 .ms-hl {
   background: var(--brand);
-  color: #fff;
+  color: var(--brand-contrast, #fff);
   border-radius: 3px;
   padding: 0 1px;
 }
@@ -478,7 +478,7 @@
   margin-bottom: var(--sp-4);
   border-radius: var(--r-md);
   background: var(--brand);
-  color: #fff;
+  color: var(--brand-contrast, #fff);
   font-size: var(--fs-md);
   font-weight: 700;
   box-shadow: 0 4px 14px var(--brand-glow);
@@ -530,7 +530,7 @@
 }
 .ms-filter.active .ms-filter-count {
   background: var(--brand);
-  color: #fff;
+  color: var(--brand-contrast, #fff);
 }
 /* --- Левая колонка: список диалогов --- */
 .ms-side-search {
@@ -606,7 +606,7 @@
 .ms-chip.active {
   background: var(--brand);
   border-color: var(--brand);
-  color: #fff;
+  color: var(--brand-contrast, #fff);
 }
 .ms-chip-count {
   font-weight: 700;
@@ -717,7 +717,7 @@
   padding: 0 6px;
   border-radius: 999px;
   background: var(--brand);
-  color: #fff;
+  color: var(--brand-contrast, #fff);
   font-size: var(--fs-xs);
   font-weight: 700;
   display: grid;
@@ -959,7 +959,7 @@
   padding: 1px 7px;
   border-radius: var(--r-pill);
   background: var(--brand);
-  color: #fff;
+  color: var(--brand-contrast, #fff);
   font-size: 10px;
   font-weight: 700;
 }
@@ -997,7 +997,7 @@
   justify-content: center;
   border-radius: var(--r-pill);
   background: var(--brand);
-  color: #fff;
+  color: var(--brand-contrast, #fff);
   font-size: 11px;
   font-weight: 700;
 }
@@ -2127,7 +2127,7 @@ button.ms-e2e:hover {
   border-bottom-left-radius: 14px;
   border-bottom-right-radius: 5px;
   background: var(--brand);
-  color: #fff;
+  color: var(--brand-contrast, #fff);
 }
 /* Хвостик у своего сообщения (обычный текстовый пузырь): маленький треугольник в правом
    нижнем углу, того же цвета, что пузырь. Не для картинок/кружков/гифок/стикеров/эмодзи
@@ -2833,7 +2833,7 @@ button.ms-e2e:hover {
 .gdm-row.own .gdm-bubble {
   border-radius: 14px 14px 5px 14px;
   background: var(--brand);
-  color: #fff;
+  color: var(--brand-contrast, #fff);
 }
 .gdm-bubble.deleted {
   border: 1px solid var(--line);
@@ -3191,7 +3191,7 @@ button.ms-e2e:hover {
   place-items: center;
   border-radius: 50%;
   background: var(--brand);
-  color: #fff;
+  color: var(--brand-contrast, #fff);
   transition: background 0.14s, transform 0.08s;
 }
 .ms-send:hover {
@@ -3453,7 +3453,7 @@ button.ms-e2e:hover {
   place-items: center;
   border-radius: var(--r-pill);
   background: var(--brand);
-  color: #fff;
+  color: var(--brand-contrast, #fff);
   font-size: 10px;
   font-weight: 700;
   border: 2px solid var(--bg-app);
@@ -3476,7 +3476,7 @@ button.ms-e2e:hover {
   place-items: center;
   border-radius: 50%;
   background: var(--brand);
-  color: #fff;
+  color: var(--brand-contrast, #fff);
   cursor: pointer;
   transition: transform 0.08s, filter 0.14s;
 }
@@ -4104,7 +4104,7 @@ button.ms-e2e:hover {
   left: 6px;
   overflow: hidden;
   color: #fff;
-  font-size: 9px;
+  font-size: var(--fs-2xs);
   text-overflow: ellipsis;
   white-space: nowrap;
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);

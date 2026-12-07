@@ -52,7 +52,7 @@
 }
 .cm-filter.active .cm-filter-count {
   background: var(--brand);
-  color: #fff;
+  color: var(--brand-contrast, #fff);
 }
 
 /* Центр. Класс переименован из .cm-head (коллизия с flex-шапкой меню «Создать»
@@ -258,7 +258,7 @@
   padding: 9px 20px;
   border-radius: var(--r-sm);
   background: var(--brand);
-  color: #fff;
+  color: var(--brand-contrast, #fff);
   font-size: var(--fs-sm);
   font-weight: 700;
   transition: background 0.14s, transform 0.08s;
@@ -402,7 +402,7 @@
   flex: none;
   padding: 2px 5px;
   border-radius: 5px;
-  font-size: 9px;
+  font-size: var(--fs-2xs);
   font-weight: 700;
   letter-spacing: 0.03em;
   text-transform: uppercase;
@@ -526,7 +526,7 @@
 }
 .cm-rp-btn.primary {
   background: var(--brand);
-  color: #fff;
+  color: var(--brand-contrast, #fff);
 }
 .cm-rp-btn.primary:hover {
   background: var(--brand-hover);

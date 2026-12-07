@@ -177,7 +177,7 @@
   flex: none;
   width: 17px;
   height: 17px;
-  color: #fff;
+  color: var(--brand-contrast, #fff);
   background: var(--brand);
   border-radius: 50%;
 }

@@ -29,6 +29,13 @@
   --online: #2dd46f;
 }
 
+/* Единый видимый фокус для клавиатуры. Компоненты с собственным индикатором
+   (box-shadow/подчёркивание) остаются специфичнее и не ломаются. */
+:focus-visible {
+  outline: 2px solid var(--brand-text);
+  outline-offset: 2px;
+}
+
 body {
   /* Шрифт системный, без веб-загрузки (приложение должно читаться и офлайн).
      Segoe UI Variable Text — современная «мягкая» версия Segoe в Windows 11:
@@ -1100,7 +1107,7 @@ button.link:hover {
   padding: 1px 6px;
   border-radius: 6px;
   background: var(--brand);
-  color: #fff;
+  color: var(--brand-contrast, #fff);
   font-size: 11px;
   font-weight: 600;
   vertical-align: middle;

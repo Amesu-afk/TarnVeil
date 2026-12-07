@@ -276,7 +276,7 @@
   padding: 8px 16px;
   border-radius: var(--r-sm);
   background: var(--brand);
-  color: #fff;
+  color: var(--brand-contrast, #fff);
   font-size: var(--fs-sm);
   font-weight: 700;
   transition: background 0.14s;
@@ -1305,7 +1305,7 @@ button:is(
 .user-profile-action.primary {
   border-color: transparent;
   background: var(--brand);
-  color: white;
+  color: var(--brand-contrast, #fff);
 }
 .user-profile-action:disabled {
   opacity: 0.55;
@@ -1359,7 +1359,7 @@ button:is(
   padding: 4px 12px;
   border-radius: var(--r-pill);
   background: var(--brand);
-  color: #fff;
+  color: var(--brand-contrast, #fff);
   font-size: 12px;
   font-weight: 700;
   cursor: pointer;
@@ -2055,7 +2055,7 @@ button:is(
   padding: 0 16px;
   border-radius: var(--r-sm);
   background: var(--brand);
-  color: #fff;
+  color: var(--brand-contrast, #fff);
   font-weight: 700;
 }
 .gdm-create-actions button:disabled {
@@ -2545,7 +2545,7 @@ button:is(
 }
 .user-menu-save {
   background: var(--brand);
-  color: #fff;
+  color: var(--brand-contrast, #fff);
 }
 .user-menu-save:hover {
   background: var(--brand-hover);
@@ -3392,7 +3392,7 @@ button:is(
   justify-content: center;
   border-radius: var(--r-pill);
   background: var(--brand);
-  color: #fff;
+  color: var(--brand-contrast, #fff);
   font-size: var(--fs-xs);
   font-weight: 700;
 }
@@ -3524,7 +3524,7 @@ button:is(
   justify-content: center;
   border-radius: var(--r-pill);
   background: var(--brand);
-  color: #fff;
+  color: var(--brand-contrast, #fff);
   font-size: var(--fs-xs);
   font-weight: 700;
 }

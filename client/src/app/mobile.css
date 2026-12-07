@@ -218,7 +218,7 @@
   justify-content: center;
   border-radius: var(--r-pill);
   background: var(--brand);
-  color: #fff;
+  color: var(--brand-contrast, #fff);
   font-size: 10px;
   font-weight: 700;
   box-shadow: 0 0 0 2px var(--bg-topnav);

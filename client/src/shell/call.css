@@ -612,7 +612,7 @@ html.call-screen-open .page-right.open {
 }
 .cs-ctl.accent {
   background: var(--brand);
-  color: #fff;
+  color: var(--brand-contrast, #fff);
 }
 .cs-ctl.danger {
   background: var(--danger);
@@ -838,7 +838,7 @@ html.call-screen-open .page-right.open {
 }
 .cs-iconbtn.active {
   background: var(--brand);
-  color: #fff;
+  color: var(--brand-contrast, #fff);
 }
 /* Рамку фокуса держим ВНУТРИ кнопки — иначе браузерная обводка вылезает на соседнюю */
 .cs-iconbtn:focus {
@@ -1030,7 +1030,7 @@ html.call-screen-open .page-right.open {
   padding: 8px 14px;
   border-radius: var(--r-md);
   background: var(--brand);
-  color: #fff;
+  color: var(--brand-contrast, #fff);
   font-weight: 700;
   font-size: var(--fs-sm);
   transition: background 0.14s;
@@ -1260,7 +1260,7 @@ html.call-screen-open .page-right.open {
 }
 .cs-quick-item.accent .cs-quick-ic {
   background: var(--brand);
-  color: #fff;
+  color: var(--brand-contrast, #fff);
 }
 
 .cs-mctls {
@@ -1635,7 +1635,7 @@ html.call-screen-open .page-right.open {
 }
 .cs-ctl.accent {
   background: var(--brand);
-  color: #fff;
+  color: var(--brand-contrast, #fff);
 }
 
 /* Стрелка-указатель над чатом, направленная к кнопке "Чат" */
@@ -2445,7 +2445,7 @@ html.call-screen-open .page-right.open {
   place-items: center;
   border-radius: 50%;
   background: var(--brand);
-  color: #fff;
+  color: var(--brand-contrast, #fff);
   transition: background 0.14s, transform 0.08s;
 }
 .cs-comp-send:hover {

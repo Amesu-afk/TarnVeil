@@ -23,7 +23,7 @@
   padding: 10px 16px;
   border-radius: var(--r-md);
   background: var(--brand);
-  color: #fff;
+  color: var(--brand-contrast, #fff);
   font-size: var(--fs-sm);
   font-weight: 700;
   transition: background 0.14s, transform 0.08s;

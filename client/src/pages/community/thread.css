@@ -438,7 +438,7 @@
   place-items: center;
   border-radius: 50%;
   background: var(--brand);
-  color: #fff;
+  color: var(--brand-contrast, #fff);
   transition: background 0.14s, transform 0.08s;
 }
 .th-send:hover {
