@@ -4,6 +4,7 @@ import Avatar from '../../components/ui/Avatar'
 import ExpandableAvatar from '../../components/ui/ExpandableAvatar'
 import { ProfileAvatar } from '../../components/ui/UserProfile'
 import { Icon } from '../../components/ui/Icon'
+import { confirmDialog, notifyDialog, reportErrorDialog } from '../../components/ui/Dialogs'
 import Modal from '../../components/ui/Modal'
 import { cx } from '../../lib/ui'
 import { api } from '../../lib/net/api'
@@ -111,19 +112,19 @@ export default function Members() {
       setSelectedFriends([])
       reloadAfterChange()
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Ошибка')
+      reportErrorDialog(err)
     } finally {
       setIsUpdating(false)
     }
   }
 
   async function removeMember(userId: string) {
-    if (!confirm('Удалить участника из сообщества?')) return
+    if (!(await confirmDialog({ title: 'Удалить участника из сообщества?', confirmLabel: 'Удалить', danger: true }))) return
     try {
       await api.removeServerMember(community.id, userId, token)
       reloadAfterChange()
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Ошибка')
+      reportErrorDialog(err)
     }
   }
 
@@ -150,7 +151,7 @@ export default function Members() {
       setPunishTarget(null)
       reloadAfterChange()
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Ошибка')
+      reportErrorDialog(err)
     } finally {
       setIsUpdating(false)
     }
@@ -162,17 +163,17 @@ export default function Members() {
       await api.unmuteServerMember(community.id, userId, token)
       reloadAfterChange()
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Ошибка')
+      reportErrorDialog(err)
     }
   }
 
   async function transferOwner(userId: string) {
-    if (!confirm('Передать права владельца? Вы станете администратором.')) return
+    if (!(await confirmDialog({ title: 'Передать права владельца?', message: 'Вы станете администратором.', confirmLabel: 'Передать' }))) return
     try {
       await api.transferServerOwner(community.id, userId, token)
       reloadAfterChange()
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Ошибка')
+      reportErrorDialog(err)
     }
   }
 
@@ -183,7 +184,8 @@ export default function Members() {
 
   async function handleRemoveFriend(f: PersonUser) {
     if (confirmRemoveFriend(nameOf(f))) {
-      await data.removeFriend(f.id)
+      const result = await data.removeFriend(f.id)
+      if (!result.ok) notifyDialog(result.message ?? 'Не удалось удалить друга')
     }
   }
 

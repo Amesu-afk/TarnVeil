@@ -6,6 +6,7 @@ import AvatarCropModal, { type ImageFitMode } from '../../components/AvatarCropM
 import Modal from '../../components/ui/Modal'
 import InviteModal from '../../components/ui/InviteModal'
 import { Icon } from '../../components/ui/Icon'
+import { confirmDialog, notifyDialog, promptDialog, reportErrorDialog } from '../../components/ui/Dialogs'
 import { cx, copyText } from '../../lib/ui'
 import { api, appOrigin, fileUrl } from '../../lib/net/api'
 import { useAppCtx } from '../../app/AppContext'
@@ -259,24 +260,30 @@ export default function CommunityLayout({ settingsOnlyFor, onSettingsClose }: { 
   }
   async function deleteCommunity() {
     setMenuOpen(false)
-    const conf = window.prompt(`Чтобы удалить сообщество, введите его название:\n${community!.name}`)
+    const conf = await promptDialog({
+      title: 'Удалить сообщество?',
+      message: `Чтобы удалить сообщество, введите его название: ${community!.name}`,
+      label: 'Название сообщества',
+      confirmLabel: 'Удалить',
+      danger: true
+    })
     if (conf !== community!.name) return
     try {
       await api.deleteServer(community!.id, token)
       void nav('/communities')
-    } catch {
-      /* игнор */
+    } catch (err) {
+      reportErrorDialog(err)
     }
   }
   
   async function leaveCommunity() {
     setMenuOpen(false)
-    if (!window.confirm(`Выйти из сообщества «${community!.name}»?`)) return
+    if (!(await confirmDialog({ title: 'Выйти из сообщества?', message: community!.name, confirmLabel: 'Выйти' }))) return
     try {
       await api.removeServerMember(community!.id, user.id, token)
       void nav('/communities')
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Ошибка')
+      reportErrorDialog(err)
     }
   }
 
@@ -298,7 +305,7 @@ export default function CommunityLayout({ settingsOnlyFor, onSettingsClose }: { 
       await reloadServers()
       closeSettings()
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Ошибка')
+      reportErrorDialog(err)
     } finally {
       setIsUpdating(false)
     }
@@ -310,7 +317,7 @@ export default function CommunityLayout({ settingsOnlyFor, onSettingsClose }: { 
     input.value = ''
     if (!file) return
     if (file.size > MAX_IMAGE_UPLOAD_BYTES) {
-      return alert(imageTooLargeMessage)
+      return notifyDialog(imageTooLargeMessage)
     }
     setMediaSourceFiles((current) => ({ ...current, [kind]: file }))
     setMediaCrop({ kind, file })
@@ -329,7 +336,7 @@ export default function CommunityLayout({ settingsOnlyFor, onSettingsClose }: { 
         if (fit) setEditBannerFit(fit)
       }
     } catch {
-      alert(kind === 'avatar' ? 'Не удалось загрузить аватар' : 'Не удалось загрузить обложку')
+      notifyDialog(kind === 'avatar' ? 'Не удалось загрузить аватар' : 'Не удалось загрузить обложку')
     } finally {
       setUploadingMedia(null)
     }
@@ -355,7 +362,7 @@ export default function CommunityLayout({ settingsOnlyFor, onSettingsClose }: { 
       setMediaSourceFiles((current) => ({ ...current, [kind]: file }))
       setMediaCrop({ kind, file })
     } catch {
-      alert('Не удалось открыть изображение для редактирования')
+      notifyDialog('Не удалось открыть изображение для редактирования')
     } finally {
       setPreparingMedia(null)
     }
@@ -367,7 +374,7 @@ export default function CommunityLayout({ settingsOnlyFor, onSettingsClose }: { 
       await api.acceptRules(community!.id, token)
       await reloadServers()
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Ошибка')
+      reportErrorDialog(err)
     } finally {
       setIsAcceptingRules(false)
     }
@@ -413,7 +420,7 @@ export default function CommunityLayout({ settingsOnlyFor, onSettingsClose }: { 
 
   async function revokeWebhook(webhookId: string) {
     if (!community) return
-    if (!window.confirm('Отозвать вебхук? Посты останутся, отправка прекратится.')) return
+    if (!(await confirmDialog({ title: 'Отозвать вебхук?', message: 'Посты останутся, отправка прекратится.', confirmLabel: 'Отозвать' }))) return
     setWebhookError('')
     try {
       await api.revokeWebhook(community.id, webhookId, token)

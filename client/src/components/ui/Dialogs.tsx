@@ -40,6 +40,15 @@ export function promptDialog(options: PromptOptions): Promise<string | null> {
   return new Promise<string | null>((resolve) => enqueueHandler?.({ kind: 'prompt', options, resolve }))
 }
 
+// Уведомление без выбора: заменяет alert.
+export function notifyDialog(message: string): void {
+  void confirmDialog({ title: message, confirmLabel: 'Понятно', cancelLabel: null })
+}
+
+export function reportErrorDialog(error: unknown): void {
+  notifyDialog(error instanceof Error ? error.message : 'Ошибка')
+}
+
 // Стилизованные alert/confirm/prompt с очередью: параллельные запросы не теряют ответ.
 export function DialogProvider({ children }: { children: ReactNode }) {
   const [queue, setQueue] = useState<Pending[]>([])
