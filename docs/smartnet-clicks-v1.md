@@ -22,8 +22,22 @@ render quanta). Unknown/late/invalid evidence preserves the main model output.
 A separate per-call VAD worker is disposed when the microphone node is
 disposed; it never enters the main model's idle pool. A bounded16-block VAD
 queue resynchronises on overflow, and a failed VAD worker gets one in-place
-reconnect before the gate stays on the model head. Native helpers that do not
-recognize the new checkpoint use the existing WASM fallback.
+reconnect before the gate stays on the model head. The optional VAD input uses
+a 63-tap anti-alias resampler; its 31-sample FIR delay is compensated with one
+32 ms source-block lookahead, without renumbering source sequences. Audio stays
+unchanged while that VAD evidence is late. Native helpers that do not recognize
+the new checkpoint use the existing WASM fallback.
+
+The QA-only `VITE_PAUSE_GATE_DEEP=1` profile stays at a conservative 24 dB
+floor without the extra low shelf; ordinary calls remain at 18 dB. The physical
+listening protocol is in `docs/smartnet-qa-24db.md`. A 26 dB variant was screened
+in research but showed no audible gain and was not adopted; its record is in
+`docs/smartnet-qa-26db.md`. Development
+frame diagnostics now retain all three auxiliary probabilities. On eight reused
+click scenes the current transient head reached AUC 0.785 overall and 0.785 for
+click-vs-no-click during speech; this is calibration evidence only, not a
+production click veto or independent acceptance test. Reproduce the measurement
+with `npm run smartnet:aux-audit -- --corpus <corpus.json> --model <model.onnx> --out <report.json>`.
 
 The integrated production build matches the accepted isolated prototype
 sample-for-sample on seven reused public scenes. This establishes migration
@@ -32,8 +46,11 @@ Prior tests retain limitations in very quiet short speech and clicks during
 speech. This release primarily improves pauses and does not claim acoustic
 echo removal. No personal voice training or fresh microphone capture.
 
-Deployment requires both pinned ONNX files in `client/smartnet-assets/`;
-`deploy/deploy.sh` verifies their local and public hashes. Rollback uses the
+Deployment requires both pinned ONNX files in `client/smartnet-assets/`.
+The tracked `smartnet-v54-clicks-v1.json` sidecar pins the graph shapes, delay,
+checkpoint lineage and SHA-256; CI fetches the ignored ONNX asset through
+`npm run smartnet:contract:fetch` and the parity tests fail if it is absent.
+`deploy/deploy.sh` verifies the sidecar and both local/public ONNX hashes. Rollback uses the
 prior client bundle and retained `smartnet-v54-psa.onnx`, whose bytes are not
 replaced. Both participants must reload the web client and rejoin the call
 to leave already-running old audio workers.
