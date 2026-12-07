@@ -245,7 +245,7 @@
   box-sizing: border-box;
 }
 .cmu-head h1 {
-  font-size: var(--fs-2xl);
+  font-size: var(--fs-page-title);
   font-weight: 700;
   color: var(--text-bright);
 }

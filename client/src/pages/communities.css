@@ -58,7 +58,7 @@
 /* Центр. Класс переименован из .cm-head (коллизия с flex-шапкой меню «Создать»
    из shell.css → заголовок и подзаголовок вставали в ряд и жались на узком экране). */
 .cm-list-head h1 {
-  font-size: var(--fs-2xl);
+  font-size: var(--fs-page-title);
   font-weight: 700;
   color: var(--text-bright);
 }
