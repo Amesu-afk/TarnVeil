@@ -10,6 +10,7 @@ import { hasEncryptedHistory } from '../lib/keyRotation'
 import { disconnectUser, emitToUser, getPresenceStats } from '../lib/realtime'
 import { requireActiveUser } from '../lib/requireActiveUser'
 import { revokeTarnMediaUser } from '../lib/tarnmediaAdmin'
+import { DELETED_USER_ID, deleteAccountPreservingSharedContent } from '../lib/accountDeletion'
 import { UPLOAD_DIR } from './upload'
 
 // Дата «по Москве» (UTC+3, переходов на летнее время нет с 2014): пользователи в РФ,
@@ -241,6 +242,9 @@ export async function adminRoutes(app: FastifyInstance) {
     const search = typeof query.search === 'string' ? query.search.trim().slice(0, 80) : ''
     const keyless = query.keyless === '1' || query.keyless === 'true'
     const where = {
+      // Tombstone-аккаунт, на который перепривязан контент удалённых пользователей,
+      // не показываем в админке (и не считаем в total/keyless).
+      id: { not: DELETED_USER_ID },
       ...(search
         ? {
             OR: [
@@ -282,7 +286,7 @@ export async function adminRoutes(app: FastifyInstance) {
       }),
       prisma.user.count({ where }),
       prisma.user.count({
-        where: { isGlobalAdmin: false, escrowEncPrivKey: null, recoveryEncPrivKey: null }
+        where: { id: { not: DELETED_USER_ID }, isGlobalAdmin: false, escrowEncPrivKey: null, recoveryEncPrivKey: null }
       }),
       prisma.user.count({
         where: { bannedAt: { not: null }, OR: [{ bannedUntil: null }, { bannedUntil: { gt: now } }] }
@@ -949,6 +953,7 @@ export async function adminRoutes(app: FastifyInstance) {
 
     const { userId } = request.params as { userId: string }
     if (userId === user.userId) return reply.code(400).send({ error: 'Нельзя удалить самого себя' })
+    if (userId === DELETED_USER_ID) return reply.code(404).send({ error: 'Пользователь не найден' })
 
     const target = await prisma.user.findUnique({ where: { id: userId }, select: { username: true, isGlobalAdmin: true } })
     if (!target) return reply.code(404).send({ error: 'Пользователь не найден' })
@@ -965,11 +970,9 @@ export async function adminRoutes(app: FastifyInstance) {
       return reply.code(503).send({ error: 'Не удалось безопасно завершить активные звонки пользователя. Повторите попытку позже.' })
     }
     disconnectUser(userId)
-    await prisma.$transaction([
-      prisma.server.deleteMany({ where: { ownerId: userId } }),
-      prisma.message.deleteMany({ where: { authorId: userId } }),
-      prisma.user.delete({ where: { id: userId } })
-    ])
+    // Общий контент (группы, темы, посты, события) переживает аккаунт: см.
+    // lib/accountDeletion.ts. Серверы и сообщения удаляемого по-прежнему удаляются.
+    await deleteAccountPreservingSharedContent(userId)
     await logAdminAction(user, 'delete_user', 'user', userId, '', target.username)
     return reply.send({ ok: true })
   })

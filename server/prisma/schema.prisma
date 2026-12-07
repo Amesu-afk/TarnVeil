@@ -453,7 +453,9 @@ model GroupDm {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  owner    User             @relation("GroupDmOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  // Restrict: при удалении аккаунта владелец сначала передаётся живому участнику
+  // (lib/accountDeletion.ts), чтобы каскад не уничтожал чат остальных.
+  owner    User             @relation("GroupDmOwner", fields: [ownerId], references: [id], onDelete: Restrict)
   members  GroupDmMember[]
   messages GroupDmMessage[]
 
@@ -611,7 +613,8 @@ model Discussion {
   updatedAt DateTime @updatedAt // «подпрыгивает» при новом посте (сортировка по активности)
 
   server Server @relation(fields: [serverId], references: [id], onDelete: Cascade)
-  author User   @relation("DiscussionAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  // Restrict: контент переживает автора и перепривязывается к tombstone-пользователю.
+  author User   @relation("DiscussionAuthor", fields: [authorId], references: [id], onDelete: Restrict)
   posts  Post[]
   webhooks Webhook[]
 
@@ -642,8 +645,10 @@ model Post {
   embed String?
 
   discussion Discussion @relation(fields: [discussionId], references: [id], onDelete: Cascade)
-  author     User       @relation("PostAuthor", fields: [authorId], references: [id], onDelete: Cascade)
-  parent     Post?      @relation("PostReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  author     User       @relation("PostAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  // SetNull: удаление поста не должно уносить ответы других людей; они становятся
+  // постами верхнего уровня.
+  parent     Post?      @relation("PostReplies", fields: [parentId], references: [id], onDelete: SetNull)
   replies    Post[]     @relation("PostReplies")
   reactions  Reaction[]
 
@@ -703,7 +708,8 @@ model Event {
   remindedAt  DateTime?
 
   server    Server      @relation(fields: [serverId], references: [id], onDelete: Cascade)
-  organizer User        @relation("EventOrganizer", fields: [organizerId], references: [id], onDelete: Cascade)
+  // Restrict: событие переживает организатора и перепривязывается к tombstone.
+  organizer User        @relation("EventOrganizer", fields: [organizerId], references: [id], onDelete: Restrict)
   rsvps     EventRsvp[]
 
   @@index([serverId, startAt])

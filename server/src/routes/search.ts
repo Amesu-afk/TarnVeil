@@ -4,6 +4,7 @@ import { isAdmin } from '../lib/auth'
 import { requireActiveUser } from '../lib/requireActiveUser'
 import { userCardSelect } from '../lib/userSelect'
 import { blockedIdsFor } from '../lib/blocks'
+import { DELETED_USER_ID } from '../lib/accountDeletion'
 
 const MIN_QUERY_LEN = 2
 const RESULTS_PER_TYPE = 8
@@ -135,7 +136,8 @@ export async function searchRoutes(app: FastifyInstance) {
     const [users, joined] = await Promise.all([
       prisma.user.findMany({
         where: {
-          id: { not: user.userId },
+          // Tombstone-аккаунт удалённых пользователей в поиске людей не показываем.
+          id: { notIn: [user.userId, DELETED_USER_ID] },
           isGuest: false,
           AND: [
             { OR: [{ bannedAt: null }, { bannedUntil: { lte: now } }] },

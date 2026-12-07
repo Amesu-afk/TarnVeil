@@ -22,6 +22,7 @@ import { hasEncryptedHistory, isRotation, retirementData, rotationRefusal } from
 import { createSession, describeDevice, reportNewLogin, reportPasswordRecovered } from '../lib/sessions'
 import { disconnectSessionSockets, disconnectUser, disconnectUserStaleSockets } from '../lib/realtime'
 import { revokeTarnMediaSession, revokeTarnMediaUser } from '../lib/tarnmediaAdmin'
+import { deleteAccountPreservingSharedContent } from '../lib/accountDeletion'
 
 interface AuthBody {
   username?: string
@@ -788,10 +789,11 @@ export async function authRoutes(app: FastifyInstance) {
   })
 
   // Удалить СВОЙ аккаунт со всеми данными (право пользователя на удаление — требование
-  // магазинов приложений). Нужен текущий пароль (подтверждение). Порядок удаления как у
-  // админского: сначала свои серверы (каскад уносит их каналы/сообщения/участников) и свои
-  // сообщения в чужих серверах (у Message.author каскада нет), затем сам пользователь —
-  // остальное (личка, дружбы, блокировки, жалобы, push-токены) уходит каскадом.
+  // магазинов приложений). Нужен текущий пароль (подтверждение). Общая с админским
+  // путём транзакция (lib/accountDeletion.ts) сначала передаёт групповые чаты живым
+  // участникам и перепривязывает темы/посты/события к tombstone-пользователю, потом
+  // удаляет серверы, сообщения и сам аккаунт; остальное (личка, дружбы, блокировки,
+  // жалобы, push-токены) уходит каскадом.
   app.post('/auth/delete', { config: { rateLimit: { max: 5, timeWindow: '5 minutes', keyGenerator: bearerAccountRateKey } } }, async (request, reply) => {
     const active = await requireActiveUser(request, reply)
     if (!active) return
@@ -825,11 +827,7 @@ export async function authRoutes(app: FastifyInstance) {
     // комнаты user:/server: до истечения токена. Рвём сразу, как и админ-удаление.
     disconnectUser(user.id)
 
-    await prisma.$transaction([
-      prisma.server.deleteMany({ where: { ownerId: user.id } }),
-      prisma.message.deleteMany({ where: { authorId: user.id } }),
-      prisma.user.delete({ where: { id: user.id } })
-    ])
+    await deleteAccountPreservingSharedContent(user.id)
     return reply.send({ ok: true })
   })
 }
