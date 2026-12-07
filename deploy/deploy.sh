@@ -67,9 +67,13 @@ SMARTNET_MODEL=$(grep -oE "SMARTNET_MODEL = '[^']+'" "$ROOT/client/src/lib/audio
 SMARTNET_VAD_MODEL=$(grep -oE "SMARTNET_VAD_MODEL = '[^']+'" "$ROOT/client/src/lib/audio/smartnetPauseRuntime.ts" | head -1 | cut -d"'" -f2)
 [ -n "$SMARTNET_MODEL" ] || fail "не удалось прочитать SMARTNET_MODEL из client/src/lib/audio/smartnet.ts"
 [ -f "$SMARTNET_ASSETS/$SMARTNET_MODEL.onnx" ]   || fail "нет $SMARTNET_ASSETS/$SMARTNET_MODEL.onnx — «Умное» шумоподавление на проде не заработает"
+SMARTNET_CONTRACT="$SMARTNET_ASSETS/$SMARTNET_MODEL.json"
+[ -f "$SMARTNET_CONTRACT" ] || fail "нет $SMARTNET_CONTRACT — контракт SmartNet не проверен"
 [ -n "$SMARTNET_VAD_MODEL" ] && [ -f "$SMARTNET_ASSETS/$SMARTNET_VAD_MODEL.onnx" ] || fail "нет закреплённой VAD-модели для защиты речи"
 # Pin the two accepted artifacts before any upload; never replace v54 in place.
-[ "$(sha256sum "$SMARTNET_ASSETS/$SMARTNET_MODEL.onnx" | cut -d' ' -f1)" = 622fcdf43682d3d6a2562360e76a85888e350d391112750ec8a16a9aaeb71d13 ] || fail "неожиданные веса SmartNet clicks-v1"
+SMARTNET_EXPECTED_SHA=$(node -e "const fs=require('node:fs');const c=JSON.parse(fs.readFileSync(process.argv[1],'utf8'));if(c.model!=='$SMARTNET_MODEL'||c.file!=='$SMARTNET_MODEL.onnx')process.exit(2);process.stdout.write(c.sha256)" "$SMARTNET_CONTRACT") || fail "некорректный контракт SmartNet"
+[ "$SMARTNET_EXPECTED_SHA" = 622fcdf43682d3d6a2562360e76a85888e350d391112750ec8a16a9aaeb71d13 ] || fail "неожиданный SHA в контракте SmartNet"
+[ "$(sha256sum "$SMARTNET_ASSETS/$SMARTNET_MODEL.onnx" | cut -d' ' -f1)" = "$SMARTNET_EXPECTED_SHA" ] || fail "неожиданные веса SmartNet clicks-v1"
 [ "$(sha256sum "$SMARTNET_ASSETS/$SMARTNET_VAD_MODEL.onnx" | cut -d' ' -f1)" = 1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3 ] || fail "неожиданные веса Silero VAD"
 echo "-- модель шумоподавления: $SMARTNET_MODEL ($(du -h "$SMARTNET_ASSETS/$SMARTNET_MODEL.onnx" | cut -f1))"
 
@@ -113,7 +117,7 @@ scp -i "$SSH_KEY" "$MEDIA_BINARY" "$HOST:/tmp/tarnmedia.new"
 # Рантайм onnxruntime — единственное, что осталось от прежней папки GTCRN.
 tar -cf - -C "$ORT_ASSETS" ort | ssh -i "$SSH_KEY" "$HOST" "mkdir -p $APP/server/gtcrn && tar xf - -C $APP/server/gtcrn"
 # Только текущий чекпоинт: в папке лежат все прежние (177 МБ), на сервере нужен один.
-tar -cf - -C "$SMARTNET_ASSETS" "$SMARTNET_MODEL.onnx" "$SMARTNET_VAD_MODEL.onnx" | ssh -i "$SSH_KEY" "$HOST" "mkdir -p $APP/server/smartnet && tar xf - -C $APP/server/smartnet"
+tar -cf - -C "$SMARTNET_ASSETS" "$SMARTNET_MODEL.onnx" "$SMARTNET_MODEL.json" "$SMARTNET_VAD_MODEL.onnx" | ssh -i "$SSH_KEY" "$HOST" "mkdir -p $APP/server/smartnet && tar xf - -C $APP/server/smartnet"
 fi
 
 echo "== [4/6] Сборка, миграции и рестарт на сервере =="

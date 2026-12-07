@@ -73,7 +73,10 @@ gtcrn/
 client/gtcrn-assets/
 client/gtcrn-testdata/
 smartnet/*
-client/smartnet-assets/
+!client/smartnet-assets/
+client/smartnet-assets/*
+# Контракт текущей модели версионируется; сами веса остаются вне git.
+!client/smartnet-assets/smartnet-v54-clicks-v1.json
 
 # ...кроме рендерера звука для демо на сайте. Прошлый такой скрипт жил вне репозитория
 # и потерялся вместе с сессией, а вместе с ним - чем и из чего сделан звук на лендинге.
