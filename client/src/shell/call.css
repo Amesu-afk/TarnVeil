@@ -103,7 +103,7 @@ html.call-screen-open .page-right.open {
   color: var(--text-bright);
   font-size: var(--fs-sm);
   line-height: 1.35;
-  box-shadow: var(--shadow-md, 0 6px 20px rgb(0 0 0 / 35%));
+  box-shadow: var(--sh-md, 0 6px 20px rgb(0 0 0 / 35%));
 }
 .cs-feedback-warn svg {
   flex: none;

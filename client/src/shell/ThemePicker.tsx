@@ -47,6 +47,9 @@ export default function ThemePicker({ btnClass = 'icon-btn' }: { btnClass?: stri
             <button className={cx('theme-mode-opt', mode === 'dark' && 'active')} onClick={() => pickMode('dark')}>
               <Icon name="moon" size={16} /> Тёмная
             </button>
+            <button className={cx('theme-mode-opt', mode === 'system' && 'active')} onClick={() => pickMode('system')}>
+              <Icon name="monitor" size={16} /> Система
+            </button>
           </div>
           <div className="theme-menu-title">Цвет оформления</div>
           <div className="theme-swatches">

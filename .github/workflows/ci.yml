@@ -30,6 +30,7 @@ jobs:
       - run: npm run lint
       - run: npm run assets:check-provenance
       - run: npm run secrets:check
+      - run: npm run css:check-tokens
 
   server:
     runs-on: ubuntu-latest

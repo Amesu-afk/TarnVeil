@@ -1011,7 +1011,7 @@ export default function CommunityLayout({ settingsOnlyFor, onSettingsClose }: { 
           <ExpandableAvatar name={community.name} url={community.avatarUrl} size={80} style={{ margin: '0 auto 16px' }} />
           <h2 style={{ fontSize: 24, marginBottom: 8, color: 'var(--text-bright)' }}>Добро пожаловать в {community.name}</h2>
           <p style={{ fontSize: 15, color: 'var(--text-muted)', marginBottom: 24 }}>Перед тем как начать общаться, пожалуйста, ознакомьтесь с правилами.</p>
-          <div style={{ textAlign: 'left', background: 'var(--bg-input)', padding: 16, borderRadius: 8, maxHeight: 300, overflowY: 'auto', marginBottom: 24, color: 'var(--text-base)', whiteSpace: 'pre-wrap', lineHeight: 1.5 }}>
+          <div style={{ textAlign: 'left', background: 'var(--bg-input)', padding: 16, borderRadius: 8, maxHeight: 300, overflowY: 'auto', marginBottom: 24, color: 'var(--text)', whiteSpace: 'pre-wrap', lineHeight: 1.5 }}>
             {community.rules || 'В этом сообществе нет особых правил.'}
           </div>
           <button className="fr-btn-primary" onClick={handleAcceptRules} disabled={isAcceptingRules} style={{ width: '100%', padding: '12px', fontSize: 16 }}>

@@ -69,23 +69,42 @@ function shiftChannels(hex: string, amount: number): string {
   return `#${hx(shift(r))}${hx(shift(g))}${hx(shift(b))}`
 }
 
-// --- Светлый/тёмный режим ---
+// --- Светлый/тёмный/системный режим ---
 // База в CSS тёмная (:root), светлые значения — в :root[data-theme="light"] (tokens.css).
-// Режим ставим атрибутом data-theme на documentElement; акцент (см. applyAccentColor)
-// работает поверх обоих режимов.
-export type ThemeMode = 'dark' | 'light'
+// data-theme всегда содержит РАЗРЕШЁННЫЙ режим (dark|light); 'system' хранится только
+// как предпочтение и разрешается через prefers-color-scheme.
+export type ThemeMode = 'dark' | 'light' | 'system'
+export type ResolvedThemeMode = 'dark' | 'light'
 const MODE_KEY = 'themeMode'
+const SYSTEM_QUERY = '(prefers-color-scheme: light)'
+
+function systemPrefersLight(): boolean {
+  return typeof window !== 'undefined' && window.matchMedia?.(SYSTEM_QUERY).matches === true
+}
 
 export function getThemeMode(): ThemeMode {
   try {
-    return localStorage.getItem(MODE_KEY) === 'light' ? 'light' : 'dark'
+    const stored = localStorage.getItem(MODE_KEY)
+    if (stored === 'light' || stored === 'dark' || stored === 'system') return stored
   } catch {
-    return 'dark'
+    /* приватный режим */
   }
+  // По умолчанию следуем системе, как современные мессенджеры.
+  return 'system'
+}
+
+export function resolvedThemeMode(mode: ThemeMode): ResolvedThemeMode {
+  if (mode !== 'system') return mode
+  return systemPrefersLight() ? 'light' : 'dark'
 }
 
 export function applyThemeMode(mode: ThemeMode): void {
-  document.documentElement.setAttribute('data-theme', mode)
+  const resolved = resolvedThemeMode(mode)
+  document.documentElement.setAttribute('data-theme', resolved)
+  // Нативные контролы (скроллбары, поля, date-picker) должны совпадать с темой.
+  document.documentElement.style.colorScheme = resolved
+  const meta = document.querySelector('meta[name="theme-color"]')
+  if (meta) meta.setAttribute('content', resolved === 'light' ? '#f6f7fb' : '#171719')
   // Пересчитываем акцент: часть его производных зависит от режима (--brand-text
   // на тёмном фоне осветляется). Без этого переключение темы оставляло бы
   // инлайновое значение от прежнего режима — ссылки блёкли или наоборот резали.
@@ -161,5 +180,12 @@ export function applyAccentColor(hex: string): void {
 // Применить сохранённую тему на старте (вызывается в main.tsx до рендера — без мигания)
 export function initTheme(): void {
   applyThemeMode(getThemeMode())
-  applyAccentColor(getAccentColor())
+  // Смена системной темы применяется сразу, если выбран режим «Системная».
+  try {
+    window.matchMedia(SYSTEM_QUERY).addEventListener('change', () => {
+      if (getThemeMode() === 'system') applyThemeMode('system')
+    })
+  } catch {
+    /* старый WebView без addEventListener у MediaQueryList */
+  }
 }

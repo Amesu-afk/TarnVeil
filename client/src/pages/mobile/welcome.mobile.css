@@ -106,7 +106,7 @@
   background: var(--brand-grad);
   border: 1px solid var(--brand-control-border);
   border-radius: 50%;
-  box-shadow: 0 0 0 5px var(--bg);
+  box-shadow: 0 0 0 5px var(--bg-main);
 }
 .mw-step.done .mw-step-num {
   background: var(--success);

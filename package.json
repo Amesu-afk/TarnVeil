@@ -12,7 +12,8 @@
     "lint:react-architecture": "eslint client/src --rule \"react-hooks/set-state-in-effect: warn\" --rule \"react-refresh/only-export-components: warn\"",
     "assets:strip-provenance": "node scripts/strip-image-provenance.mjs",
     "assets:check-provenance": "node scripts/strip-image-provenance.mjs --check --tracked",
-    "secrets:check": "node scripts/check-secrets.mjs"
+    "secrets:check": "node scripts/check-secrets.mjs",
+    "css:check-tokens": "node scripts/check-css-tokens.mjs"
   },
   "overrides": {
     "shell-quote": "1.11.0"

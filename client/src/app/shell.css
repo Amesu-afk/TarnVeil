@@ -644,7 +644,7 @@ button:is(
 .community-join-desc {
   margin: 0;
   font-size: var(--fs-sm);
-  color: var(--text-base);
+  color: var(--text);
   white-space: pre-wrap;
 }
 .community-join-error {
@@ -901,7 +901,7 @@ button:is(
 /* Сегмент-переключатель светлая/тёмная */
 .theme-mode-seg {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
   gap: 4px;
   padding: 4px;
   margin-bottom: var(--sp-4);
@@ -929,7 +929,7 @@ button:is(
 }
 .theme-mode-opt.active {
   background: var(--brand);
-  color: #fff;
+  color: var(--brand-contrast, #fff);
 }
 .theme-swatches {
   display: grid;
@@ -1319,7 +1319,7 @@ button:is(
   color: var(--online);
 }
 .user-profile-feedback.error {
-  color: var(--red);
+  color: var(--danger);
 }
 
 @media (max-width: 720px) {
