@@ -59,7 +59,7 @@ export default function TopNav() {
   const notifCount = useNotifCount()
   const [search, setSearch] = useState('')
   const [searchOpen, setSearchOpen] = useState(false)
-  const searchWrap = useRef<HTMLDivElement>(null)
+  const [searchAnchor, setSearchAnchor] = useState<HTMLDivElement | null>(null)
   const searchInput = useRef<HTMLInputElement>(null)
   // Область поиска: «глобально» — весь сервер (по умолчанию), «свои» — друзья, диалоги,
   // свои сообщества и посты. Переключается тумблером в углу строки поиска.
@@ -106,14 +106,7 @@ export default function TopNav() {
   }, [])
 
   // Закрытие выпадашки поиска по клику вне неё
-  useEffect(() => {
-    if (!searchOpen) return
-    function onDoc(e: MouseEvent) {
-      if (searchWrap.current && !searchWrap.current.contains(e.target as Node)) setSearchOpen(false)
-    }
-    document.addEventListener('mousedown', onDoc)
-    return () => document.removeEventListener('mousedown', onDoc)
-  }, [searchOpen])
+
 
   // Люди/диалоги/сообщества — по уже загруженным данным; contentHits и глобальная выдача —
   // реальные запросы к серверу, см. useQuickSearch.
@@ -207,7 +200,7 @@ export default function TopNav() {
         </Popover>
       </div>
 
-      <div className="topnav-search" ref={searchWrap}>
+      <div className="topnav-search" ref={setSearchAnchor}>
         <Icon name="search" size={18} />
         <input
           ref={searchInput}
@@ -247,6 +240,7 @@ export default function TopNav() {
         </button>
 
         {searchOpen && (
+          <Popover open={searchOpen} anchor={searchAnchor} onClose={() => setSearchOpen(false)} className="bare">
           <div className="search-menu">
             {!sq ? (
               <div className="search-empty">
@@ -362,6 +356,7 @@ export default function TopNav() {
               </>
             )}
           </div>
+          </Popover>
         )}
       </div>
 

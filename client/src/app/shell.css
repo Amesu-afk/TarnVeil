@@ -570,11 +570,9 @@ button:is(
 }
 
 /* Выпадашка результатов поиска */
+/* Геометрию и слой задаёт ui/Popover (bare); здесь только вид панели. */
 .search-menu {
-  position: absolute;
-  top: calc(100% + 8px);
-  left: 0;
-  right: 0;
+  min-width: 320px;
   max-height: 60vh;
   overflow-y: auto;
   padding: var(--sp-2);
