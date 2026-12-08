@@ -24,6 +24,7 @@ import GuestLogoutConfirm from '../components/GuestLogoutConfirm'
 import SettingsNotificationsPanel from './SettingsNotificationsPanel'
 import SettingsLanguagePanel from './SettingsLanguagePanel'
 import SettingsPrivacyPanel from './SettingsPrivacyPanel'
+import SettingsUpdatesPanel from './SettingsUpdatesPanel'
 import { useDesktopUpdate } from '../components/DesktopUpdatePrompt'
 import { copyText, cx } from '../lib/ui'
 import { markRecoveryCodeSaved, markRecoveryCodeShown } from '../lib/crypto/recoveryCodeSaved'
@@ -1337,74 +1338,14 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
           {tab === 'privacy' && <SettingsPrivacyPanel />}
 
           {tab === 'updates' && (
-            <div className="settings-panel">
-              {IS_DESKTOP ? (
-                <>
-                  <label className="settings-label">Версия TarnVeil для Windows</label>
-                  <div className="settings-update-card">
-                    <div>
-                      <strong>{desktopUpdate.installedVersion ? `Установлена версия ${desktopUpdate.installedVersion}` : 'Проверка версии приложения'}</strong>
-                      <span>
-                        {desktopUpdate.supported
-                          ? 'Можно вручную проверить обновление, даже если раньше вы отказались от установки.'
-                          : 'Обновления в этой сборке недоступны.'}
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      className="primary small"
-                      disabled={desktopUpdate.checking || desktopUpdate.installing || !desktopUpdate.supported}
-                      onClick={() => void checkDesktopUpdate()}
-                    >
-                      {desktopUpdate.checking ? 'Проверяем…' : 'Проверить обновления'}
-                    </button>
-                  </div>
-                  {desktopUpdate.installing && desktopUpdate.progress && (
-                    <div className="settings-update-progress">
-                      <span>Загрузка обновления</span>
-                      <b>{desktopUpdate.progress.percent}%</b>
-                    </div>
-                  )}
-                </>
-              ) : (
-                <>
-                  <label className="settings-label">Версия TarnVeil для Android</label>
-                  <div className="settings-update-card">
-                    <div>
-                      <strong>{androidUpdate.installedVersion ? `Установлена версия ${androidUpdate.installedVersion}` : 'Проверка версии приложения'}</strong>
-                      <span>
-                        {androidUpdate.supported
-                          ? 'Можно вручную проверить обновление, даже если раньше вы отказались от установки.'
-                          : 'Откройте этот раздел в приложении TarnVeil на Android или Windows.'}
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      className="primary small"
-                      disabled={androidUpdate.checking || androidUpdate.installing || !androidUpdate.supported}
-                      onClick={() => void checkAndroidUpdate()}
-                    >
-                      {androidUpdate.checking ? 'Проверяем…' : 'Проверить обновления'}
-                    </button>
-                  </div>
-                  {androidUpdate.installing && androidUpdate.progress && (
-                    <div className="settings-update-progress">
-                      <span>Загрузка обновления</span>
-                      <b>{androidUpdate.progress.percent}%</b>
-                    </div>
-                  )}
-                </>
-              )}
-              {updateMessage && <div className="settings-hint settings-update-message">{updateMessage}</div>}
-
-              <div className="settings-hint" style={{ marginTop: 16 }}>
-                Что изменилось в этой и прошлых версиях — в разделе{' '}
-                <button type="button" className="settings-linkish" onClick={() => switchTab('about')}>
-                  «Что нового»
-                </button>
-                .
-              </div>
-            </div>
+            <SettingsUpdatesPanel
+              desktopUpdate={desktopUpdate}
+              androidUpdate={androidUpdate}
+              updateMessage={updateMessage}
+              onCheckDesktop={() => void checkDesktopUpdate()}
+              onCheckAndroid={() => void checkAndroidUpdate()}
+              onOpenAbout={() => switchTab('about')}
+            />
           )}
 
           {tab === 'about' && (
