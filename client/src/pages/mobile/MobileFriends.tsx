@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import Avatar from '../../components/ui/Avatar'
 import ExpandableAvatar from '../../components/ui/ExpandableAvatar'
@@ -7,8 +7,8 @@ import { Icon } from '../../components/ui/Icon'
 import MobileHeader from '../../shell/MobileHeader'
 import { cx } from '../../lib/ui'
 import { sortFriendsPinnedFirst } from '../../lib/friendSort'
-import { confirmRemoveFriend } from '../../lib/relationshipPrompts'
-import { useAppData, type FriendActionResult, type FriendRequest, type PersonUser, useLastSeenLabel } from '../../app/AppData'
+import { useAppData, type FriendRequest, type PersonUser, useLastSeenLabel } from '../../app/AppData'
+import { useFriendActions } from '../../hooks/useFriendActions'
 import { useVoiceCtx } from '../../app/VoiceProvider'
 import './mobile-ui.css'
 import './friends.mobile.css'
@@ -37,13 +37,12 @@ export default function MobileFriends() {
   })
   const [searchOpen, setSearchOpen] = useState(false)
   const [q, setQ] = useState('')
-  const [addOpen, setAddOpen] = useState(false)
-  const [addName, setAddName] = useState('')
-  const [addMsg, setAddMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [profile, setProfile] = useState<PersonUser | null>(null)
-  // Действия с заявками/друзьями: busy на строку и видимая ошибка вместо молчания.
-  const [actionBusy, setActionBusy] = useState<string | null>(null)
-  const [actionError, setActionError] = useState('')
+  // Добавление/заявки/удаление — общая логика с десктопным экраном друзей.
+  const {
+    addOpen, setAddOpen, addName, setAddName, addMsg, openAdd, handleAdd,
+    actionBusy, actionError, runAction, handleRemove
+  } = useFriendActions({ onRemoved: () => setProfile(null) })
 
   const query = q.trim().toLowerCase()
   const match = (f: PersonUser) => !query || nameOf(f).toLowerCase().includes(query)
@@ -67,32 +66,6 @@ export default function MobileFriends() {
 
   function toggleSection(section: SectionKey) {
     setExpanded((current) => ({ ...current, [section]: !current[section] }))
-  }
-
-  async function handleAdd(e: FormEvent) {
-    e.preventDefault()
-    if (!addName.trim()) return
-    const r = await data.addFriend(addName)
-    setAddMsg({ ok: r.ok, text: r.message })
-    if (r.ok) setAddName('')
-  }
-  async function runAction(id: string, action: () => Promise<FriendActionResult>) {
-    if (actionBusy) return
-    setActionBusy(id)
-    setActionError('')
-    const result = await action()
-    setActionBusy(null)
-    if (!result.ok) setActionError(result.message ?? 'Не удалось выполнить действие')
-    return result.ok
-  }
-  async function handleRemove(f: PersonUser) {
-    if (!(await confirmRemoveFriend(nameOf(f)))) return
-    if (await runAction(f.id, () => data.removeFriend(f.id))) setProfile(null)
-  }
-  function openAdd() {
-    setAddMsg(null)
-    setAddName('')
-    setAddOpen(true)
   }
 
   // В списке — аватар и ник. Все действия доступны по тапу в профиле.

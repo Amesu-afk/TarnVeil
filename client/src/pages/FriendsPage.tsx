@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from 'react'
+import { useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate, useLocation } from 'react-router-dom'
 import PageShell from '../components/ui/PageShell'
@@ -9,8 +9,8 @@ import EmptyState from '../components/ui/EmptyState'
 import { Icon } from '../components/ui/Icon'
 import { cx } from '../lib/ui'
 import { sortFriendsPinnedFirst } from '../lib/friendSort'
-import { confirmRemoveFriend } from '../lib/relationshipPrompts'
-import { useAppData, type FriendActionResult, type FriendRequest, type PersonUser, useLastSeenLabel } from '../app/AppData'
+import { useAppData, type FriendRequest, type PersonUser, useLastSeenLabel } from '../app/AppData'
+import { useFriendActions } from '../hooks/useFriendActions'
 import { useVoiceCtx } from '../app/VoiceProvider'
 import { useIsMobile } from '../hooks/useIsMobile'
 import MobileFriends from './mobile/MobileFriends'
@@ -48,16 +48,15 @@ function DesktopFriends() {
     return isFriendsTab(state?.tab) ? state.tab : 'all'
   })
   const [q, setQ] = useState('')
-  const [addOpen, setAddOpen] = useState(false)
-  const [addName, setAddName] = useState('')
-  const [addMsg, setAddMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [profile, setProfile] = useState<PersonUser | null>(null)
   const [moreFor, setMoreFor] = useState<string | null>(null)
   const [morePosition, setMorePosition] = useState({ left: 0, top: 0 })
   const moreTrigger = useRef<HTMLButtonElement | null>(null)
-  // Действия с заявками/друзьями: busy на строку и видимая ошибка вместо молчания.
-  const [actionBusy, setActionBusy] = useState<string | null>(null)
-  const [actionError, setActionError] = useState('')
+  // Добавление/заявки/удаление — общая логика с мобильным экраном друзей.
+  const {
+    addOpen, setAddOpen, addName, setAddName, addMsg, openAdd, handleAdd,
+    actionBusy, actionError, runAction, handleRemove
+  } = useFriendActions({ onRemoved: () => setProfile(null) })
 
   const query = q.trim().toLowerCase()
   const match = (f: PersonUser) => !query || nameOf(f).toLowerCase().includes(query)
@@ -74,33 +73,8 @@ function DesktopFriends() {
     requests: incoming.length,
   }
 
-  async function handleAdd(e: FormEvent) {
-    e.preventDefault()
-    if (!addName.trim()) return
-    const r = await data.addFriend(addName)
-    setAddMsg({ ok: r.ok, text: r.message })
-    if (r.ok) setAddName('')
-  }
-  async function runAction(id: string, action: () => Promise<FriendActionResult>) {
-    if (actionBusy) return
-    setActionBusy(id)
-    setActionError('')
-    const result = await action()
-    setActionBusy(null)
-    if (!result.ok) setActionError(result.message ?? 'Не удалось выполнить действие')
-    return result.ok
-  }
-  async function handleRemove(f: PersonUser) {
-    if (!(await confirmRemoveFriend(nameOf(f)))) return
-    if (await runAction(f.id, () => data.removeFriend(f.id))) setProfile(null)
-  }
   function openChat(f: PersonUser) {
     void nav(`/messages/${f.id}`)
-  }
-  function openAdd() {
-    setAddMsg(null)
-    setAddName('')
-    setAddOpen(true)
   }
 
   // --- рендер-хелперы ---

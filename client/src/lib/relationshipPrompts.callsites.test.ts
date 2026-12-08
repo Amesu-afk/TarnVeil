@@ -31,10 +31,9 @@ const rules = [
     guard: 'confirmRemoveFriend',
     sites: [
       'components/ui/UserProfile.tsx',
+      'hooks/useFriendActions.ts',
       'pages/DmPage.tsx',
-      'pages/FriendsPage.tsx',
       'pages/community/Members.tsx',
-      'pages/mobile/MobileFriends.tsx',
     ],
   },
   { action: 'блокировка', call: /\bblockUser\(/, guard: 'confirmBlockUser', sites: ['pages/DmPage.tsx'] },
