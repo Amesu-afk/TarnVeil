@@ -3,7 +3,6 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { keepFocusOnMouseDown, refocusComposer } from '../lib/composerFocus'
 import PageShell from '../components/ui/PageShell'
 import { confirmDialog, notifyDialog, reportErrorDialog } from '../components/ui/Dialogs'
-import Popover from '../components/ui/Popover'
 import Avatar from '../components/ui/Avatar'
 import ExpandableAvatar from '../components/ui/ExpandableAvatar'
 import ChatImage from '../components/ui/ChatImage'
@@ -12,12 +11,12 @@ import VoiceMessage from '../components/VoiceMessage'
 import MediaPicker, { mediaPickerRecentlyUsed, type MediaTab } from '../components/MediaPicker'
 import { pinChatToBottomDuringLayout } from '../lib/platform/keyboardScroll'
 import { captureHistoryScroll, restoreHistoryScroll, type HistoryScrollAnchor } from '../lib/platform/historyScroll'
-import EmojiImg from '../components/EmojiImg'
 import ChatMediaGallery, { hasChatMedia, type ChatMediaItem } from '../components/ChatMediaGallery'
 import ComposerBanner from '../components/chat/ComposerBanner'
 import ChatFileDropZone from '../components/chat/ChatFileDropZone'
 import MessageReactions from '../components/chat/MessageReactions'
 import MessageText from '../components/chat/MessageText'
+import MessageContextMenu from '../components/chat/MessageContextMenu'
 import MobileInfoSheet from '../components/chat/MobileInfoSheet'
 import ReplyQuote from '../components/chat/ReplyQuote'
 import { Icon } from '../components/ui/Icon'
@@ -40,7 +39,6 @@ import { useVoiceCtx } from '../app/VoiceProvider'
 import CallJoinBanner from '../components/chat/CallJoinBanner'
 import { type Attachment, type DMReactionSummary, type GroupDm, type GroupDmMessage, useAppActions, useGroups, usePresence } from '../app/AppData'
 import { useIsMobile } from '../hooks/useIsMobile'
-import { QUICK_REACTIONS } from '../lib/reactions'
 import MessagesSidebar from './MessagesSidebar'
 import './messages.css'
 
@@ -1129,64 +1127,18 @@ export default function GroupDmPage() {
       )}
 
       {menuFor && (
-        <Popover
-          open
+        <MessageContextMenu
+          message={menuFor.msg}
           point={{ x: menuFor.x, y: menuFor.y }}
+          meId={user.id}
           onClose={() => setMenuFor(null)}
-          className="bare"
-        >
-          <div className="ms-ctx" role="menu">
-            <div className="ms-ctx-reactions" aria-label="Быстрые реакции">
-              {QUICK_REACTIONS.map((emoji) => (
-                <button
-                  type="button"
-                  className={menuFor.msg.reactions?.some((reaction) => reaction.emoji === emoji && reaction.mine) ? 'mine' : ''}
-                  key={emoji}
-                  onClick={() => void toggleGroupReaction(menuFor.msg, emoji)}
-                >
-                  <EmojiImg em={emoji} />
-                </button>
-              ))}
-            </div>
-            <div className="ms-ctx-divider" />
-            {!!menuFor.msg.content && (
-              <button
-                type="button"
-                onClick={() => {
-                  const content = menuFor.msg.content
-                  setMenuFor(null)
-                  void copyText(content)
-                }}
-              >
-                <Icon name="copy" size={16} /> Копировать
-              </button>
-            )}
-            <button type="button" onClick={() => beginReply(menuFor.msg)}>
-              <Icon name="reply" size={16} /> Ответить
-            </button>
-            {menuFor.msg.senderId === user.id && !!menuFor.msg.content && (
-              <button type="button" onClick={() => beginEdit(menuFor.msg)}>
-                <Icon name="edit" size={16} /> Изменить
-              </button>
-            )}
-            <button type="button" onClick={() => void toggleGroupPin(menuFor.msg)}>
-              <Icon name="pin" size={16} /> {menuFor.msg.pinned ? 'Открепить' : 'Закрепить'}
-            </button>
-            {menuFor.msg.senderId === user.id && (
-              <button
-                type="button"
-                className="danger"
-                onClick={() => {
-                  const message = menuFor.msg
-                  setMenuFor(null)
-                  void removeGroupMessage(message)
-                }}
-              >
-                <Icon name="trash" size={16} /> Удалить
-              </button>
-            )}
-          </div>
-        </Popover>
+          onToggleReaction={(m, emoji) => toggleGroupReaction(m, emoji)}
+          onCopy={(content) => copyText(content)}
+          onReply={beginReply}
+          onEdit={beginEdit}
+          onTogglePin={(m) => toggleGroupPin(m)}
+          onDelete={(m) => removeGroupMessage(m)}
+        />
       )}
     </PageShell>
   )

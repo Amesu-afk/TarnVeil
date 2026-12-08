@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent as ReactMouseEvent } from 'react'
 import { Icon } from '../components/ui/Icon'
 import { confirmDialog, notifyDialog } from '../components/ui/Dialogs'
-import Popover from '../components/ui/Popover'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData, type Attachment, type DMMessage, type DMReactionSummary, type PersonUser } from '../app/AppData'
 import { api } from '../lib/net/api'
@@ -25,9 +24,8 @@ import ChatFileDropZone from '../components/chat/ChatFileDropZone'
 import ComposerBanner from '../components/chat/ComposerBanner'
 import MessageReactions from '../components/chat/MessageReactions'
 import MessageText from '../components/chat/MessageText'
+import MessageContextMenu from '../components/chat/MessageContextMenu'
 import ReplyQuote from '../components/chat/ReplyQuote'
-import EmojiImg from '../components/EmojiImg'
-import { QUICK_REACTIONS } from '../lib/reactions'
 import { isVisualAttachment } from '../lib/messagePreview'
 import { isVideoCircle } from '../lib/videoCircle'
 import { MAX_ATTACHMENT_BYTES, attachmentTooLargeMessage } from '../lib/uploadLimits'
@@ -1396,73 +1394,20 @@ export default function CallChatPanel({ peer, open }: Props) {
         )}
       </div>
       {menuFor && (
-        <Popover
-          open
+        <MessageContextMenu
+          message={menuFor.message}
           point={{ x: menuFor.x, y: menuFor.y }}
+          meId={user.id}
           onClose={() => setMenuFor(null)}
-          className="bare"
-        >
-          <div
-            className="ms-ctx cs-chat-actions-menu"
-            role="menu"
-            aria-label="Действия сообщения"
-          >
-            <div className="ms-ctx-reactions" aria-label="Быстрые реакции">
-              {QUICK_REACTIONS.map((emoji) => (
-                <button
-                  type="button"
-                  className={
-                    menuFor.message.reactions?.some((reaction) => reaction.emoji === emoji && reaction.mine)
-                      ? 'mine'
-                      : ''
-                  }
-                  key={emoji}
-                  title={`Реакция ${emoji}`}
-                  onClick={() => void toggleReaction(menuFor.message, emoji)}
-                >
-                  <EmojiImg em={emoji} />
-                </button>
-              ))}
-            </div>
-            <div className="ms-ctx-divider" />
-            {!!menuFor.message.content && (
-              <button
-                type="button"
-                onClick={() => {
-                  const content = menuFor.message.content
-                  setMenuFor(null)
-                  void copyText(content)
-                }}
-              >
-                <Icon name="copy" size={16} /> Копировать
-              </button>
-            )}
-            <button type="button" onClick={() => beginReply(menuFor.message)}>
-              <Icon name="reply" size={16} /> Ответить
-            </button>
-            {menuFor.message.senderId === user.id && !!menuFor.message.content && (
-              <button type="button" onClick={() => beginEdit(menuFor.message)}>
-                <Icon name="edit" size={16} /> Изменить
-              </button>
-            )}
-            <button type="button" onClick={() => void togglePin(menuFor.message)}>
-              <Icon name="pin" size={16} /> {menuFor.message.pinned ? 'Открепить' : 'Закрепить'}
-            </button>
-            {menuFor.message.senderId === user.id && (
-              <button
-                type="button"
-                className="danger"
-                onClick={() => {
-                  const message = menuFor.message
-                  setMenuFor(null)
-                  void removeMessage(message)
-                }}
-              >
-                <Icon name="trash" size={16} /> Удалить
-              </button>
-            )}
-          </div>
-        </Popover>
+          onToggleReaction={(m, emoji) => toggleReaction(m, emoji)}
+          onCopy={(content) => copyText(content)}
+          onReply={beginReply}
+          onEdit={beginEdit}
+          onTogglePin={(m) => togglePin(m)}
+          onDelete={(m) => removeMessage(m)}
+          className="cs-chat-actions-menu"
+          ariaLabel="Действия сообщения"
+        />
       )}
     </section>
   )

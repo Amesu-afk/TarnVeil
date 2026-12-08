@@ -21,12 +21,12 @@ import Modal from '../components/ui/Modal'
 import MediaPicker, { mediaPickerRecentlyUsed, type MediaTab } from '../components/MediaPicker'
 import { pinChatToBottomDuringLayout } from '../lib/platform/keyboardScroll'
 import { captureHistoryScroll, restoreHistoryScroll, type HistoryScrollAnchor } from '../lib/platform/historyScroll'
-import EmojiImg from '../components/EmojiImg'
 import ChatMediaGallery, { hasChatMedia, type ChatMediaItem } from '../components/ChatMediaGallery'
 import ComposerBanner from '../components/chat/ComposerBanner'
 import ChatFileDropZone from '../components/chat/ChatFileDropZone'
 import MessageReactions from '../components/chat/MessageReactions'
 import MessageText from '../components/chat/MessageText'
+import MessageContextMenu from '../components/chat/MessageContextMenu'
 import MobileInfoSheet from '../components/chat/MobileInfoSheet'
 import ReplyQuote from '../components/chat/ReplyQuote'
 import { Icon } from '../components/ui/Icon'
@@ -67,7 +67,6 @@ import { useVoiceCtx } from '../app/VoiceProvider'
 import CallJoinBanner from '../components/chat/CallJoinBanner'
 import { useIsMobile } from '../hooks/useIsMobile'
 import { useHoldToRecord } from '../hooks/useHoldToRecord'
-import { QUICK_REACTIONS } from '../lib/reactions'
 import MessagesSidebar from './MessagesSidebar'
 import './messages.css'
 
@@ -3022,73 +3021,20 @@ export default function DmPage() {
       </PageShell>
 
       {menuFor && (
-        <Popover
-          open
+        <MessageContextMenu
+          message={menuFor.msg}
           point={{ x: menuFor.x, y: menuFor.y }}
+          meId={meId}
           onClose={() => setMenuFor(null)}
-          className="bare"
-        >
-          <div className="ms-ctx" role="menu">
-            <div className="ms-ctx-reactions" aria-label="Быстрые реакции">
-              {QUICK_REACTIONS.map((emoji) => (
-                <button
-                  type="button"
-                  className={menuFor.msg.reactions?.some((reaction) => reaction.emoji === emoji && reaction.mine) ? 'mine' : ''}
-                  key={emoji}
-                  title={`Реакция ${emoji}`}
-                  onClick={() => void toggleDmReaction(menuFor.msg, emoji)}
-                >
-                  <EmojiImg em={emoji} />
-                </button>
-              ))}
-            </div>
-            <div className="ms-ctx-divider" />
-            {!!menuFor.msg.content && (
-              <button
-                type="button"
-                onClick={() => {
-                  const content = menuFor.msg.content
-                  setMenuFor(null)
-                  void copyText(content)
-                }}
-              >
-                <Icon name="copy" size={16} /> Копировать
-              </button>
-            )}
-            <button type="button" onClick={() => { beginReply(menuFor.msg); setMenuFor(null) }}>
-              <Icon name="reply" size={16} /> Ответить
-            </button>
-            <button type="button" onClick={() => { toggleSelect(menuFor.msg.id); setMenuFor(null) }}>
-              <Icon name="check-double" size={16} /> Выбрать
-            </button>
-            {menuFor.msg.senderId === meId && !!menuFor.msg.content && (
-              <button type="button" onClick={() => { beginEdit(menuFor.msg); setMenuFor(null) }}>
-                <Icon name="edit" size={16} /> Изменить
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                const m = menuFor.msg
-                setMenuFor(null)
-                void togglePin(m)
-              }}
-            >
-              <Icon name="pin" size={16} /> {menuFor.msg.pinned ? 'Открепить' : 'Закрепить'}
-            </button>
-            <button
-              type="button"
-              className="danger"
-              onClick={() => {
-                const m = menuFor.msg
-                setMenuFor(null)
-                removeDmMessage(m)
-              }}
-            >
-              <Icon name="trash" size={16} /> Удалить
-            </button>
-          </div>
-        </Popover>
+          onToggleReaction={(m, emoji) => toggleDmReaction(m, emoji)}
+          onCopy={(content) => copyText(content)}
+          onReply={beginReply}
+          onSelect={(m) => toggleSelect(m.id)}
+          onEdit={beginEdit}
+          onTogglePin={(m) => togglePin(m)}
+          onDelete={removeDmMessage}
+          canDelete
+        />
       )}
 
       {deleteDialog &&
