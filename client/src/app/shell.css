@@ -3355,10 +3355,8 @@ button:is(
 .topnav-notif {
   position: relative;
 }
+/* Геометрию и слой задаёт ui/Popover (bare). */
 .notif-menu {
-  position: absolute;
-  top: calc(100% + 8px);
-  right: 0;
   width: 340px;
   max-height: 70vh;
   overflow-y: auto;

@@ -53,7 +53,7 @@ export default function TopNav() {
   const [statusDraft, setStatusDraft] = useState('')
   const [userAnchor, setUserAnchor] = useState<HTMLButtonElement | null>(null)
   const [notifOpen, setNotifOpen] = useState(false)
-  const notifWrap = useRef<HTMLDivElement>(null)
+  const [notifAnchor, setNotifAnchor] = useState<HTMLButtonElement | null>(null)
   const { openSettings, settingsModal } = useSettingsModal()
   const [guestLogoutOpen, setGuestLogoutOpen] = useState(false)
   const notifCount = useNotifCount()
@@ -76,14 +76,7 @@ export default function TopNav() {
 
 
   // Закрытие панели уведомлений по клику вне неё
-  useEffect(() => {
-    if (!notifOpen) return
-    function onDoc(e: MouseEvent) {
-      if (notifWrap.current && !notifWrap.current.contains(e.target as Node)) setNotifOpen(false)
-    }
-    document.addEventListener('mousedown', onDoc)
-    return () => document.removeEventListener('mousedown', onDoc)
-  }, [notifOpen])
+
 
   // Ctrl/⌘+K — фокус на поиск (как подсказывает kbd-хинт)
   useEffect(() => {
@@ -414,12 +407,12 @@ export default function TopNav() {
           </div>
         )}
         <ThemePicker />
-        <div className="topnav-notif" ref={notifWrap}>
-          <button className="icon-btn" title="Уведомления" onClick={() => setNotifOpen((v) => !v)}>
+        <div className="topnav-notif">
+          <button ref={setNotifAnchor} className="icon-btn" title="Уведомления" aria-haspopup="menu" aria-expanded={notifOpen} onClick={() => setNotifOpen((v) => !v)}>
             <Icon name="bell" />
             {notifCount > 0 && <span className="notif-badge">{notifCount > 99 ? '99+' : notifCount}</span>}
           </button>
-          {notifOpen && (
+          <Popover open={notifOpen} anchor={notifAnchor} onClose={() => setNotifOpen(false)} align="end" className="bare">
             <div className="notif-menu">
               <div className="notif-menu-head">
                 <span>Уведомления</span>
@@ -427,7 +420,7 @@ export default function TopNav() {
               </div>
               <NotificationsList onClose={() => setNotifOpen(false)} />
             </div>
-          )}
+          </Popover>
         </div>
         <div className="topnav-user">
           <button ref={setUserAnchor} className="user-chip" onClick={openUserMenu} title={name} aria-label="Открыть меню профиля" aria-haspopup="menu" aria-expanded={userOpen}>
