@@ -7,13 +7,16 @@ import './popover.css'
 export default function Popover({
   open,
   anchor,
+  point,
   onClose,
   children,
   className,
   align = 'start'
 }: {
   open: boolean
-  anchor: HTMLElement | null
+  anchor?: HTMLElement | null
+  // Для контекстных меню: позиция курсора/строки вместо элемента-якоря.
+  point?: { x: number; y: number } | null
   onClose: () => void
   children: ReactNode
   className?: string
@@ -22,13 +25,20 @@ export default function Popover({
   const ref = useRef<HTMLDivElement>(null)
   const [position, setPosition] = useState<{ top: number; left: number } | null>(null)
 
+  // Примитивы, а не объект point: новая ссылка на каждом рендере зациклила бы эффект.
+  const pointX = point?.x
+  const pointY = point?.y
   useLayoutEffect(() => {
-    if (!open || !anchor) {
+    if (!open || (!anchor && pointX === undefined)) {
       setPosition(null)
       return
     }
     const update = () => {
-      const rect = anchor.getBoundingClientRect()
+      if (pointX !== undefined && pointY !== undefined) {
+        setPosition({ top: pointY, left: pointX })
+        return
+      }
+      const rect = anchor!.getBoundingClientRect()
       setPosition({ top: rect.bottom + 6, left: align === 'start' ? rect.left : rect.right })
     }
     update()
@@ -38,7 +48,7 @@ export default function Popover({
       window.removeEventListener('resize', update)
       window.removeEventListener('scroll', update, true)
     }
-  }, [open, anchor, align])
+  }, [open, anchor, pointX, pointY, align])
 
   useEffect(() => {
     if (!open) return
@@ -61,7 +71,7 @@ export default function Popover({
   }, [open, anchor, onClose])
 
   // Роль (menu/listbox) вешает содержимое: поповер общий, а не только меню.
-  if (!open || !anchor || !position) return null
+  if (!open || (!anchor && pointX === undefined) || !position) return null
   return createPortal(
     <div
       ref={ref}

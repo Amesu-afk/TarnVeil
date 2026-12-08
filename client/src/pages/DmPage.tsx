@@ -3022,16 +3022,13 @@ export default function DmPage() {
       </PageShell>
 
       {menuFor && (
-        <>
-          <div
-            className="ms-ctx-backdrop"
-            onClick={() => setMenuFor(null)}
-            onContextMenu={(e) => {
-              e.preventDefault()
-              setMenuFor(null)
-            }}
-          />
-          <div className="ms-ctx" style={{ left: menuFor.x, top: menuFor.y }} role="menu">
+        <Popover
+          open
+          point={{ x: menuFor.x, y: menuFor.y }}
+          onClose={() => setMenuFor(null)}
+          className="bare"
+        >
+          <div className="ms-ctx" role="menu">
             <div className="ms-ctx-reactions" aria-label="Быстрые реакции">
               {QUICK_REACTIONS.map((emoji) => (
                 <button
@@ -3091,7 +3088,7 @@ export default function DmPage() {
               <Icon name="trash" size={16} /> Удалить
             </button>
           </div>
-        </>
+        </Popover>
       )}
 
       {deleteDialog &&

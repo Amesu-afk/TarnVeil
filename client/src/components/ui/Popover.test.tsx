@@ -34,6 +34,17 @@ describe('Popover', () => {
     expect(screen.queryByText('пункт')).toBeNull()
   })
 
+  it('позиционируется по точке для контекстных меню', () => {
+    render(
+      <Popover open point={{ x: 120, y: 80 }} onClose={() => {}}>
+        <button>пункт</button>
+      </Popover>
+    )
+    const popover = document.querySelector('.ui-popover') as HTMLElement
+    expect(popover.style.top).toBe('80px')
+    expect(popover.style.left).toBe('120px')
+  })
+
   it('клик по содержимому не закрывает', () => {
     render(<Demo />)
     fireEvent.click(screen.getByText('меню'))

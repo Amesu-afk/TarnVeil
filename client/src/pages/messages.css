@@ -121,6 +121,11 @@
   inset: 0;
   z-index: 80;
 }
+/* Внутри ui/Popover позицию и слой задаёт сам поповер. */
+.ui-popover .ms-ctx {
+  position: static;
+  z-index: auto;
+}
 .ms-ctx {
   position: fixed;
   z-index: 81;
