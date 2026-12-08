@@ -189,7 +189,6 @@
   "Копировать токен": "Copy token",
   "Копировать curl": "Copy curl",
   "Отозвать": "Revoke",
-  "Отозвать вебхук? Посты останутся, отправка прекратится.": "Revoke the webhook? Posts stay, delivery stops.",
   "Изменить «": "Edit “",
   "Токен останется прежним — интеграцию перенастраивать не нужно.": "The token stays the same — no need to reconfigure the integration.",
   "Сообщество": "Community",
