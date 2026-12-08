@@ -2,6 +2,7 @@ import { lazy, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import PageShell from '../components/ui/PageShell'
 import Avatar from '../components/ui/Avatar'
+import Badge from '../components/ui/Badge'
 import MyProfileModal from '../shell/MyProfileModal'
 import { useSettingsModal } from '../shell/SettingsModalProvider'
 import CreateCommunityModal from '../shell/CreateCommunityModal'
@@ -293,7 +294,7 @@ function DesktopHome() {
             <span className="hm-convo-last">
               <ConversationPreview convo={c} />
             </span>
-            {unread ? <span className="hm-unread">{unread > 99 ? '99+' : unread}</span> : null}
+            {unread ? <Badge tone="brand" className="hm-unread">{unread > 99 ? '99+' : unread}</Badge> : null}
           </div>
         </div>
       </button>

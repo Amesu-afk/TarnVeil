@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import Modal from './Modal'
+import Button from './Button'
 import './dialogs.css'
 
 export interface ConfirmOptions {
@@ -106,17 +107,16 @@ export function DialogProvider({ children }: { children: ReactNode }) {
           )}
           <div className="ui-dialog-actions">
             {current.options.cancelLabel !== null && (
-              <button type="button" className="ui-dialog-cancel" onClick={() => finish(current.kind === 'prompt' ? null : false)}>
+              <Button variant="secondary" onClick={() => finish(current.kind === 'prompt' ? null : false)}>
                 {current.options.cancelLabel ?? 'Отмена'}
-              </button>
+              </Button>
             )}
-            <button
-              type="button"
-              className={`ui-dialog-confirm${current.options.danger ? ' danger' : ''}`}
+            <Button
+              variant={current.options.danger ? 'danger' : 'primary'}
               onClick={() => finish(current.kind === 'prompt' ? value : true)}
             >
               {current.options.confirmLabel ?? 'Подтвердить'}
-            </button>
+            </Button>
           </div>
         </Modal>
       )}

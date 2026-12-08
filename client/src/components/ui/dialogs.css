@@ -31,32 +31,3 @@
   justify-content: flex-end;
   gap: var(--sp-2);
 }
-.ui-dialog-cancel,
-.ui-dialog-confirm {
-  padding: 8px 16px;
-  border: 1px solid transparent;
-  border-radius: var(--r-md);
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  cursor: pointer;
-}
-.ui-dialog-cancel {
-  background: transparent;
-  border-color: var(--line);
-  color: var(--text-muted);
-}
-.ui-dialog-cancel:hover {
-  background: var(--surface-2);
-  color: var(--text-bright);
-}
-.ui-dialog-confirm {
-  background: var(--brand);
-  color: var(--brand-contrast, #fff);
-}
-.ui-dialog-confirm:hover {
-  background: var(--brand-hover, var(--brand));
-}
-.ui-dialog-confirm.danger {
-  background: var(--danger);
-  color: #fff;
-}

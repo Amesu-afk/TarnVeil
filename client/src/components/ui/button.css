@@ -1,0 +1,49 @@
+/* Базовые кнопки (ui/Button). */
+.ui-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 16px;
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--t-fast), color var(--t-fast), border-color var(--t-fast);
+}
+.ui-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.ui-btn-primary {
+  background: var(--brand);
+  color: var(--brand-contrast, #fff);
+}
+.ui-btn-primary:hover:not(:disabled) {
+  background: var(--brand-hover);
+}
+.ui-btn-secondary {
+  background: transparent;
+  border-color: var(--line);
+  color: var(--text-muted);
+}
+.ui-btn-secondary:hover:not(:disabled) {
+  background: var(--surface-2);
+  color: var(--text-bright);
+}
+.ui-btn-ghost {
+  background: transparent;
+  color: var(--text-muted);
+}
+.ui-btn-ghost:hover:not(:disabled) {
+  background: var(--surface-2);
+  color: var(--text-bright);
+}
+.ui-btn-danger {
+  background: var(--danger);
+  color: #fff;
+}
+.ui-btn-danger:hover:not(:disabled) {
+  filter: brightness(1.06);
+}

@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import Avatar from '../components/ui/Avatar'
 import Modal from '../components/ui/Modal'
 import { Icon } from '../components/ui/Icon'
+import Badge from '../components/ui/Badge'
 import { useUserProfile } from '../components/ui/UserProfile'
 import { useAppData, type Conversation, type GroupDm } from '../app/AppData'
 import { useVoiceCtx } from '../app/VoiceProvider'
@@ -175,7 +176,7 @@ export default function MessagesSidebar() {
             </span>
             <span className="ms-row-bottom">
               <span className="ms-row-last">{preview(row)}</span>
-              {unread ? <span className="ms-row-unread">{unread > 99 ? '99+' : unread}</span> : null}
+              {unread ? <Badge tone="brand" className="ms-row-unread">{unread > 99 ? '99+' : unread}</Badge> : null}
             </span>
           </span>
         </button>
