@@ -5,6 +5,7 @@ import PageShell from '../components/ui/PageShell'
 import Avatar from '../components/ui/Avatar'
 import ExpandableAvatar from '../components/ui/ExpandableAvatar'
 import Modal from '../components/ui/Modal'
+import EmptyState from '../components/ui/EmptyState'
 import { Icon } from '../components/ui/Icon'
 import { cx } from '../lib/ui'
 import { sortFriendsPinnedFirst } from '../lib/friendSort'
@@ -237,15 +238,16 @@ function DesktopFriends() {
 
   function renderEmpty(text: string, withAdd: boolean) {
     return (
-      <div className="fr-empty">
-        <div style={{ fontSize: 34 }} aria-hidden="true">👋</div>
-        <div>{text}</div>
-        {withAdd && (
+      <EmptyState
+        className="fr-empty"
+        icon="👋"
+        title={text}
+        action={withAdd ? (
           <button className="fr-btn-primary" onClick={openAdd}>
             <Icon name="user-plus" size={16} /> Добавить друга
           </button>
-        )}
-      </div>
+        ) : undefined}
+      />
     )
   }
 

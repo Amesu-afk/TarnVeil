@@ -1,0 +1,28 @@
+/* Общее пустое состояние (ui/EmptyState). */
+.ui-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  padding: var(--sp-6) var(--sp-4);
+  text-align: center;
+  color: var(--text-muted);
+}
+.ui-empty-icon {
+  font-size: 34px;
+  line-height: 1;
+}
+.ui-empty-title {
+  color: var(--text-bright);
+  font-size: var(--fs-base);
+  font-weight: 600;
+}
+.ui-empty-text {
+  max-width: 42ch;
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+}
+.ui-empty-action {
+  margin-top: var(--sp-2);
+}
