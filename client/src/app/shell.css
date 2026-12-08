@@ -421,10 +421,8 @@ button:is(
   filter: none;
 }
 
+/* Геометрию и слой задаёт ui/Popover (bare); здесь только вид панели. */
 .create-menu {
-  position: absolute;
-  top: calc(100% + 10px);
-  left: 0;
   width: 340px;
   padding: var(--sp-2);
   background: var(--surface-pop);

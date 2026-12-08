@@ -42,7 +42,7 @@ export default function TopNav() {
   const communityId = useMatch('/communities/:id/*')?.params.id
   const [createOpen, setCreateOpen] = useState(false)
   const [createFlow, setCreateFlow] = useState<CreateFlow | null>(null)
-  const createWrap = useRef<HTMLDivElement>(null)
+  const [createAnchor, setCreateAnchor] = useState<HTMLButtonElement | null>(null)
   const [downloadOpen, setDownloadOpen] = useState(false)
   const [downloadAnchor, setDownloadAnchor] = useState<HTMLButtonElement | null>(null)
   const [userOpen, setUserOpen] = useState(false)
@@ -70,15 +70,7 @@ export default function TopNav() {
   // Плейсхолдер теперь всегда короткий («Поиск»), прежняя адаптация под ширину
   // поля (≥1340px) не нужна — убрал вместе с matchMedia-слушателем.
 
-  // Закрытие меню «Создать» по клику вне него
-  useEffect(() => {
-    if (!createOpen) return
-    function onDoc(e: MouseEvent) {
-      if (createWrap.current && !createWrap.current.contains(e.target as Node)) setCreateOpen(false)
-    }
-    document.addEventListener('mousedown', onDoc)
-    return () => document.removeEventListener('mousedown', onDoc)
-  }, [createOpen])
+
 
   // Закрытие меню пользователя по клику вне него
   useEffect(() => {
@@ -194,12 +186,17 @@ export default function TopNav() {
         })}
       </nav>
 
-      <div className="topnav-create" ref={createWrap}>
-        <button className={cx('btn-create', createOpen && 'open')} onClick={() => setCreateOpen((v) => !v)} aria-label="Создать" aria-expanded={createOpen}>
+      <div className="topnav-create">
+        <button ref={setCreateAnchor} className={cx('btn-create', createOpen && 'open')} onClick={() => setCreateOpen((v) => !v)} aria-label="Создать" aria-haspopup="menu" aria-expanded={createOpen}>
           <Icon name="plus" size={18} />
           <span>Создать</span>
         </button>
-        {createOpen && (
+        <Popover
+          open={createOpen}
+          anchor={createAnchor}
+          onClose={() => setCreateOpen(false)}
+          className="bare"
+        >
           <CreateMenu
             onClose={() => setCreateOpen(false)}
             onPick={(flow) => {
@@ -207,7 +204,7 @@ export default function TopNav() {
               setCreateFlow(flow)
             }}
           />
-        )}
+        </Popover>
       </div>
 
       <div className="topnav-search" ref={searchWrap}>

@@ -1,4 +1,12 @@
 /* Общий поповер (ui/Popover): позицию задаёт JS, здесь только вид. */
+/* bare — когда содержимое приносит свою панель (готовое меню со своим фоном). */
+.ui-popover.bare {
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
 .ui-popover {
   position: fixed;
   z-index: var(--z-menu);
