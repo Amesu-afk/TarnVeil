@@ -880,11 +880,8 @@ button:is(
 .theme-pick {
   position: relative;
 }
+/* Геометрию и слой задаёт ui/Popover; здесь только вид меню. */
 .theme-menu {
-  position: absolute;
-  top: calc(100% + 8px);
-  right: 0;
-  z-index: 60;
   width: 208px;
   padding: var(--sp-3);
   background: var(--surface-pop);
