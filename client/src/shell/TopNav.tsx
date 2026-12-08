@@ -5,6 +5,7 @@ import { useAppCtx } from '../app/AppContext'
 import { useAppData } from '../app/AppData'
 import Avatar from '../components/ui/Avatar'
 import { Icon } from '../components/ui/Icon'
+import Popover from '../components/ui/Popover'
 import { ANDROID_APK_DOWNLOAD_URL, WINDOWS_SETUP_DOWNLOAD_URL } from '../lib/updateSource'
 // Логотип импортом через сборщик, а не src="/logo-ghost.svg": абсолютный путь
 // ломается в упакованном Electron (страница открыта с file://, корень — корень диска)
@@ -43,7 +44,7 @@ export default function TopNav() {
   const [createFlow, setCreateFlow] = useState<CreateFlow | null>(null)
   const createWrap = useRef<HTMLDivElement>(null)
   const [downloadOpen, setDownloadOpen] = useState(false)
-  const downloadWrap = useRef<HTMLDivElement>(null)
+  const [downloadAnchor, setDownloadAnchor] = useState<HTMLButtonElement | null>(null)
   const [userOpen, setUserOpen] = useState(false)
   // Логин скрыт до первого нажатия — как в карточке чужого профиля. Раскрываем ПОСЛЕ
   // клика, в том числе когда копирование не удалось: иначе выделить его руками нечем.
@@ -78,23 +79,6 @@ export default function TopNav() {
     document.addEventListener('mousedown', onDoc)
     return () => document.removeEventListener('mousedown', onDoc)
   }, [createOpen])
-
-  // Выбор сборки приложения закрывается кликом вне меню или клавишей Escape.
-  useEffect(() => {
-    if (!downloadOpen) return
-    function onDoc(e: MouseEvent) {
-      if (downloadWrap.current && !downloadWrap.current.contains(e.target as Node)) setDownloadOpen(false)
-    }
-    function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') setDownloadOpen(false)
-    }
-    document.addEventListener('mousedown', onDoc)
-    document.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('mousedown', onDoc)
-      document.removeEventListener('keydown', onKey)
-    }
-  }, [downloadOpen])
 
   // Закрытие меню пользователя по клику вне него
   useEffect(() => {
@@ -387,9 +371,10 @@ export default function TopNav() {
       <div className="topnav-actions">
         <LanguageSwitcher />
         {!Capacitor.isNativePlatform() && (
-          <div className="topnav-download" ref={downloadWrap}>
+          <div className="topnav-download">
             <button
               type="button"
+              ref={setDownloadAnchor}
               className={cx('icon-btn download', downloadOpen && 'active')}
               title="Скачать приложение"
               aria-label="Выбрать версию приложения"
@@ -404,8 +389,14 @@ export default function TopNav() {
             >
               <Icon name="download" />
             </button>
-            {downloadOpen && (
-              <div className="download-menu" role="menu" aria-label="Версии приложения">
+            <Popover
+              open={downloadOpen}
+              anchor={downloadAnchor}
+              onClose={() => setDownloadOpen(false)}
+              align="end"
+              className="download-menu"
+            >
+              <div role="menu" aria-label="Версии приложения">
                 <div className="download-menu-title">Скачать TarnVeil</div>
                 <a
                   className="download-menu-item"
@@ -434,7 +425,7 @@ export default function TopNav() {
                   <Icon name="download" size={17} />
                 </a>
               </div>
-            )}
+            </Popover>
           </div>
         )}
         <ThemePicker />

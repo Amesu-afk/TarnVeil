@@ -798,11 +798,8 @@ button:is(
 .topnav-download {
   position: relative;
 }
+/* Геометрию и слой задаёт ui/Popover. */
 .download-menu {
-  position: absolute;
-  top: calc(100% + 8px);
-  right: 0;
-  z-index: 70;
   width: 300px;
   padding: var(--sp-2);
   background: var(--surface-pop);
