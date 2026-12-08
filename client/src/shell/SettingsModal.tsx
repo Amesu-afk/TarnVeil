@@ -2,25 +2,20 @@ import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'r
 import { useNavigate } from 'react-router-dom'
 import { Capacitor } from '@capacitor/core'
 import Modal from '../components/ui/Modal'
-import Avatar from '../components/ui/Avatar'
 import ExpandableAvatar from '../components/ui/ExpandableAvatar'
 import AvatarCropModal from '../components/AvatarCropModal'
 import { Icon } from '../components/ui/Icon'
-import { confirmDialog } from '../components/ui/Dialogs'
-import { api, appOrigin, setMediaToken, IS_DESKTOP, IS_ELECTRON, IS_TAURI } from '../lib/net/api'
+import { api, setMediaToken, IS_DESKTOP, IS_ELECTRON, IS_TAURI } from '../lib/net/api'
 import { formatAgo } from '../lib/format'
 import { MAX_IMAGE_UPLOAD_BYTES, imageTooLargeMessage } from '../lib/uploadLimits'
 import {
   countRetiredOnServer,
   createRecoveryCode,
-  hasSecretKeysLocally,
   inspectRewrapOutlook,
   prepareRewrapForNewPassword,
   recoverWithCode,
   recoveryCodeFileContents,
   retiredKeyCount,
-  rotateSecretRecoveryCode,
-  secretRecoveryCodeFileContents,
   unlockRetiredKeys,
   type RewrapOutlook
 } from '../lib/crypto/e2ee'
@@ -28,12 +23,12 @@ import type { Release } from '../data/changelog'
 import GuestLogoutConfirm from '../components/GuestLogoutConfirm'
 import SettingsNotificationsPanel from './SettingsNotificationsPanel'
 import SettingsLanguagePanel from './SettingsLanguagePanel'
+import SettingsPrivacyPanel from './SettingsPrivacyPanel'
 import { useDesktopUpdate } from '../components/DesktopUpdatePrompt'
 import { copyText, cx } from '../lib/ui'
 import { markRecoveryCodeSaved, markRecoveryCodeShown } from '../lib/crypto/recoveryCodeSaved'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData } from '../app/AppData'
-import { privacyPolicyPath, useLanguage } from '../i18n/LanguageProvider'
 import { useVoiceCtx } from '../app/VoiceProvider'
 import { isMobileAudioPath } from '../lib/platform/mobileAudio'
 import { readVoicePacketDuration, saveVoicePacketDuration } from '../lib/net/voicePacketDuration'
@@ -69,15 +64,6 @@ import {
   type MicToggleKey,
 } from '../lib/audio/micControls'
 
-
-interface AdminUser {
-  id: string
-  username: string
-  displayName?: string | null
-  avatarUrl?: string | null
-  serverCount?: number
-  messageCount?: number
-}
 
 // Активный вход с одного устройства (GET /auth/sessions)
 interface DeviceSession {
@@ -157,8 +143,6 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
   const voiceCallActive = !!voice.voiceChannelId || voice.callStatus !== null || voice.incomingCall !== null
 
   const [tab, setTab] = useState<SettingsTab>(initialTab ?? 'profile')
-  const { language } = useLanguage()
-
   const [nick, setNick] = useState(user.displayName || '')
   const [bio, setBio] = useState(user.bio || '')
   const [profileBusy, setProfileBusy] = useState(false)
@@ -167,54 +151,6 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
   const [avatarBusy, setAvatarBusy] = useState(false)
   const [avatarCropFile, setAvatarCropFile] = useState<File | null>(null)
   const avatarInput = useRef<HTMLInputElement>(null)
-
-  // Ключ секретных чатов на этом устройстве: без него перевыпуск кода восстановления
-  // недоступен — бэкап пересобирается из SMK, которого локально нет.
-  const [secretKeysHere, setSecretKeysHere] = useState<boolean | null>(null)
-  const [rotatingSecret, setRotatingSecret] = useState(false)
-  const [secretCodeError, setSecretCodeError] = useState('')
-  const [rotatedSecretCode, setRotatedSecretCode] = useState('')
-  const [secretCodeCopied, setSecretCodeCopied] = useState(false)
-
-  useEffect(() => {
-    if (tab !== 'privacy') return
-    let cancelled = false
-    void hasSecretKeysLocally()
-      .then((has) => !cancelled && setSecretKeysHere(has))
-      .catch(() => !cancelled && setSecretKeysHere(false))
-    return () => {
-      cancelled = true
-    }
-  }, [tab])
-
-  async function rotateSecretCode() {
-    if (rotatingSecret) return
-    if (!(await confirmDialog({ title: 'Перевыпустить код восстановления?', message: 'Старый код перестанет работать. Новый код показываем один раз — сохраните его.', confirmLabel: 'Перевыпустить' }))) return
-    setRotatingSecret(true)
-    setSecretCodeError('')
-    try {
-      setRotatedSecretCode(await rotateSecretRecoveryCode())
-      setSecretCodeCopied(false)
-    } catch (error) {
-      setSecretCodeError(error instanceof Error ? error.message : 'Не удалось перевыпустить код')
-    } finally {
-      setRotatingSecret(false)
-    }
-  }
-
-  function downloadSecretCode() {
-    const blob = new Blob([secretRecoveryCodeFileContents(rotatedSecretCode, user.username)], {
-      type: 'text/plain;charset=utf-8'
-    })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `tarnveil-secret-recovery-${user.username}.txt`
-    document.body.appendChild(link)
-    link.click()
-    link.remove()
-    window.setTimeout(() => URL.revokeObjectURL(url), 10_000)
-  }
 
   const [mics, setMics] = useState<MediaDeviceInfo[]>([])
   const [spks, setSpks] = useState<MediaDeviceInfo[]>([])
@@ -276,8 +212,6 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
   const [claimMsg, setClaimMsg] = useState('')
   const [claimBusy, setClaimBusy] = useState(false)
   const [guestLogoutOpen, setGuestLogoutOpen] = useState(false)
-
-  const [blocked, setBlocked] = useState<AdminUser[] | null>(null)
 
   // Активные входы (устройства). null — ещё не загружали.
   const [sessions, setSessions] = useState<DeviceSession[] | null>(null)
@@ -360,15 +294,6 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
       alive = false
     }
   }, [tab, androidAudioPath, voiceCallActive])
-
-  // Заблокированные подгружаются сами при заходе на вкладку приватности
-  useEffect(() => {
-    if (tab !== 'privacy' || blocked !== null) return
-    api
-      .listBlocks(token)
-      .then((r) => setBlocked(r.blocked))
-      .catch(() => setBlocked([]))
-  }, [tab, blocked, token])
 
   // Что за сборка на сервере — при заходе на вкладку «Что нового»
   useEffect(() => {
@@ -991,14 +916,6 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
     }
   }
 
-  async function unblock(id: string) {
-    try {
-      await api.unblockUser(id, token)
-      setBlocked((prev) => prev?.filter((u) => u.id !== id) ?? null)
-    } catch {
-      /* игнор */
-    }
-  }
   async function doDeleteAccount(e: FormEvent) {
     e.preventDefault()
     if (!delPw || delBusy) return
@@ -1417,97 +1334,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
 
           {tab === 'language' && <SettingsLanguagePanel />}
 
-          {tab === 'privacy' && (
-            <div className="settings-panel">
-              <label className="settings-label">Заблокированные пользователи</label>
-              {blocked === null && <div className="settings-hint">Загрузка…</div>}
-              {blocked !== null && blocked.length === 0 && (
-                <div className="settings-hint">Вы никого не заблокировали</div>
-              )}
-              {blocked !== null && blocked.length > 0 && (
-                <div className="admin-user-list">
-                  {blocked.map((u) => (
-                    <div className="admin-user-row" key={u.id}>
-                      <Avatar name={u.displayName || u.username} url={u.avatarUrl} size={32} />
-                      <div className="au-meta">
-                        <div className="au-name">{u.displayName || u.username}</div>
-                        <div className="au-stats">@{u.username}</div>
-                      </div>
-                      <button className="ghost-btn small" onClick={() => unblock(u.id)}>
-                        Разблокировать
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              <label className="settings-label">Секретные чаты</label>
-              {secretKeysHere === null && (
-                <div className="settings-hint">Проверяем ключ на этом устройстве…</div>
-              )}
-              {secretKeysHere === false && (
-                <div className="settings-hint">
-                  Ключа секретных чатов на этом устройстве нет. Откройте его кодом восстановления в
-                  секретном чате — после этого код можно будет перевыпустить здесь.
-                </div>
-              )}
-              {secretKeysHere && !rotatedSecretCode && (
-                <>
-                  <div className="settings-hint">
-                    Ключ восстановления секретных чатов открывает резервную копию их ключей. Если старый
-                    ключ мог попасть к другим, перевыпустите его: прежний перестанет работать, а ключ и
-                    переписка останутся прежними.
-                  </div>
-                  <button
-                    type="button"
-                    className="ghost-btn small"
-                    disabled={rotatingSecret}
-                    onClick={() => void rotateSecretCode()}
-                  >
-                    {rotatingSecret ? 'Перевыпускаем…' : 'Перевыпустить ключ восстановления'}
-                  </button>
-                </>
-              )}
-              {secretCodeError && <div className="ms-secret-error">{secretCodeError}</div>}
-              {rotatedSecretCode && (
-                <>
-                  <div className="settings-hint">
-                    Новый ключ показан один раз и уже заменил прежний. Сохраните его — на сервере ключа нет.
-                  </div>
-                  <code className="auth-recovery-code">{rotatedSecretCode}</code>
-                  <div className="auth-recovery-actions">
-                    <button type="button" className="primary" onClick={downloadSecretCode}>
-                      Сохранить файл
-                    </button>
-                    <button
-                      type="button"
-                      className="auth-guest-btn"
-                      onClick={async () => {
-                        await copyText(rotatedSecretCode)
-                        setSecretCodeCopied(true)
-                      }}
-                    >
-                      {secretCodeCopied ? 'Скопировано' : 'Скопировать код'}
-                    </button>
-                  </div>
-                </>
-              )}
-
-              <label className="settings-label">О приложении</label>
-              <div className="settings-hint">
-                {/* Абсолютный адрес: в Electron/Android относительный /privacy.html вёл бы
-                    в никуда. Путь зависит от языка: статическая страница живёт вне React */}
-                <a
-                  href={`${appOrigin()}${privacyPolicyPath(language)}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  style={{ color: 'var(--brand)', fontWeight: 600 }}
-                >
-                  Политика конфиденциальности
-                </a>
-              </div>
-            </div>
-          )}
+          {tab === 'privacy' && <SettingsPrivacyPanel />}
 
           {tab === 'updates' && (
             <div className="settings-panel">
