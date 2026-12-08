@@ -26,6 +26,7 @@ import {
 } from '../lib/crypto/e2ee'
 import type { Release } from '../data/changelog'
 import GuestLogoutConfirm from '../components/GuestLogoutConfirm'
+import SettingsNotificationsPanel from './SettingsNotificationsPanel'
 import { useDesktopUpdate } from '../components/DesktopUpdatePrompt'
 import { copyText, cx } from '../lib/ui'
 import { markRecoveryCodeSaved, markRecoveryCodeShown } from '../lib/crypto/recoveryCodeSaved'
@@ -1414,46 +1415,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
           )}
 
           {tab === 'notifications' && (
-            <div className="settings-panel">
-              <label className="settings-label">Push-уведомления</label>
-              <div className="settings-toggles settings-toggles-flat">
-                <label className="toggle-row">
-                  <span className="toggle-text">
-                    <span className="toggle-title">Личные сообщения</span>
-                    <span className="toggle-sub">Push, когда пишут в личку, а ты не в сети</span>
-                  </span>
-                  <input type="checkbox" className="toggle-switch" checked={user.notifyDm ?? true} onChange={() => toggleNotifPref('notifyDm')} />
-                </label>
-                <label className="toggle-row">
-                  <span className="toggle-text">
-                    <span className="toggle-title">Упоминания</span>
-                    <span className="toggle-sub">Push на @упоминания в сообществах</span>
-                  </span>
-                  <input type="checkbox" className="toggle-switch" checked={user.notifyMention ?? true} onChange={() => toggleNotifPref('notifyMention')} />
-                </label>
-                <label className="toggle-row">
-                  <span className="toggle-text">
-                    <span className="toggle-title">Звонки</span>
-                    <span className="toggle-sub">Push на входящий звонок</span>
-                  </span>
-                  <input type="checkbox" className="toggle-switch" checked={user.notifyCall ?? true} onChange={() => toggleNotifPref('notifyCall')} />
-                </label>
-                <label className="toggle-row">
-                  <span className="toggle-text">
-                    <span className="toggle-title">События</span>
-                    <span className="toggle-sub">Напоминание за 15 минут до начала встречи сообщества</span>
-                  </span>
-                  <input type="checkbox" className="toggle-switch" checked={user.notifyEvent ?? true} onChange={() => toggleNotifPref('notifyEvent')} />
-                </label>
-                <label className="toggle-row">
-                  <span className="toggle-text">
-                    <span className="toggle-title">Не беспокоить</span>
-                    <span className="toggle-sub">Отключает все push-уведомления, независимо от настроек выше</span>
-                  </span>
-                  <input type="checkbox" className="toggle-switch" checked={user.dndEnabled ?? false} onChange={() => toggleNotifPref('dndEnabled')} />
-                </label>
-              </div>
-            </div>
+            <SettingsNotificationsPanel user={user} onToggle={toggleNotifPref} />
           )}
 
           {tab === 'language' && (
