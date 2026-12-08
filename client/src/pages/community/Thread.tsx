@@ -7,6 +7,7 @@ import MediaPicker, { type MediaTab } from '../../components/MediaPicker'
 import { Icon } from '../../components/ui/Icon'
 import { confirmDialog, notifyDialog, promptDialog } from '../../components/ui/Dialogs'
 import Skeleton from '../../components/ui/Skeleton'
+import Popover from '../../components/ui/Popover'
 import MessageText from '../../components/chat/MessageText'
 import { cx } from '../../lib/ui'
 import { downloadFile } from '../../lib/download'
@@ -143,6 +144,9 @@ export default function Thread() {
   const [sendError, setSendError] = useState('')
   const [sending, setSending] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  // Якорь всплывашки упоминаний — форма композера: она задаёт ширину и левый край,
+  // как раньше при абсолютном позиционировании внутри формы.
+  const [composerAnchor, setComposerAnchor] = useState<HTMLFormElement | null>(null)
   const [mentionQuery, setMentionQuery] = useState<string | null>(null)
   const [mentionIdx, setMentionIdx] = useState(0)
   const [rightOpen, setRightOpen] = useState(false)
@@ -769,18 +773,26 @@ export default function Thread() {
           </div>
         </div>
 
-        <form className="th-composer" onSubmit={send}>
+        <form className="th-composer" ref={setComposerAnchor} onSubmit={send}>
           <input type="file" ref={fileInputRef} hidden onChange={handleFilePick} />
           {mentionQuery !== null && mentionCandidates.length > 0 && (
-            <div className="mention-popup">
-              {mentionCandidates.map((m, idx) => (
-                <button type="button" key={m.id} className={cx('mention-item', idx === mentionIdx && 'active')} onMouseEnter={() => setMentionIdx(idx)} onClick={() => insertMention(m)}>
-                  <Avatar name={displayOf(m)} url={m.avatarUrl} size={26} />
-                  <span className="mention-item-name">{displayOf(m)}</span>
-                  <span className="mention-item-username">{m.username}</span>
-                </button>
-              ))}
-            </div>
+            <Popover
+              open
+              anchor={composerAnchor}
+              placement="above"
+              onClose={() => setMentionQuery(null)}
+              className="bare"
+            >
+              <div className="mention-popup" role="listbox" aria-label="Упоминания">
+                {mentionCandidates.map((m, idx) => (
+                  <button type="button" key={m.id} className={cx('mention-item', idx === mentionIdx && 'active')} onMouseEnter={() => setMentionIdx(idx)} onClick={() => insertMention(m)}>
+                    <Avatar name={displayOf(m)} url={m.avatarUrl} size={26} />
+                    <span className="mention-item-name">{displayOf(m)}</span>
+                    <span className="mention-item-username">{m.username}</span>
+                  </button>
+                ))}
+              </div>
+            </Popover>
           )}
           {pickerTab && (
             <MediaPicker

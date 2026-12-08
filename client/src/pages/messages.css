@@ -36,11 +36,6 @@
 .ms-more-wrap {
   position: relative;
 }
-.ms-header-menu-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 90;
-}
 /* Геометрию и слой задаёт ui/Popover (bare). */
 .ms-header-menu {
   display: flex;
@@ -116,11 +111,6 @@
 
 /* Действия по сообщению — контекстное меню (клик/правая кнопка/тап по пузырю).
    Колонку кнопок сбоку убрали: на узком экране она теснила пузыри и ломала раскладку. */
-.ms-ctx-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 80;
-}
 /* Внутри ui/Popover позицию и слой задаёт сам поповер. */
 .ui-popover .ms-ctx {
   position: static;

@@ -1363,18 +1363,15 @@ button.link:hover {
   background: var(--card-hover);
 }
 
-/* --- Попап автодополнения @упоминаний (Thread.tsx, DmPage.tsx) --- */
+/* --- Попап автодополнения @упоминаний (Thread.tsx) ---
+   Позицию (над композером) и слой задаёт ui/Popover, здесь только вид и ширина. */
 .mention-popup {
-  position: absolute;
-  bottom: 64px;
-  left: 16px;
-  right: 16px;
+  width: min(560px, calc(100vw - 32px));
   max-height: 260px;
   overflow-y: auto;
   background: var(--bg-channels);
   border-radius: var(--r-sm);
   box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.45);
-  z-index: 11;
   padding: 6px 0;
 }
 .mention-item {

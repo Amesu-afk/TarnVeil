@@ -11,7 +11,8 @@ export default function Popover({
   onClose,
   children,
   className,
-  align = 'start'
+  align = 'start',
+  placement = 'below'
 }: {
   open: boolean
   anchor?: HTMLElement | null
@@ -21,6 +22,8 @@ export default function Popover({
   children: ReactNode
   className?: string
   align?: 'start' | 'end'
+  // 'above' — над якорем (автоподсказки композера), иначе под ним.
+  placement?: 'below' | 'above'
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const [position, setPosition] = useState<{ top: number; left: number } | null>(null)
@@ -39,7 +42,10 @@ export default function Popover({
         return
       }
       const rect = anchor!.getBoundingClientRect()
-      setPosition({ top: rect.bottom + 6, left: align === 'start' ? rect.left : rect.right })
+      setPosition({
+        top: placement === 'above' ? rect.top - 6 : rect.bottom + 6,
+        left: align === 'start' ? rect.left : rect.right
+      })
     }
     update()
     window.addEventListener('resize', update)
@@ -48,7 +54,7 @@ export default function Popover({
       window.removeEventListener('resize', update)
       window.removeEventListener('scroll', update, true)
     }
-  }, [open, anchor, pointX, pointY, align])
+  }, [open, anchor, pointX, pointY, align, placement])
 
   useEffect(() => {
     if (!open) return
@@ -72,11 +78,14 @@ export default function Popover({
 
   // Роль (menu/listbox) вешает содержимое: поповер общий, а не только меню.
   if (!open || (!anchor && pointX === undefined) || !position) return null
+  const transforms: string[] = []
+  if (align === 'end') transforms.push('translateX(-100%)')
+  if (placement === 'above') transforms.push('translateY(-100%)')
   return createPortal(
     <div
       ref={ref}
       className={className ? `ui-popover ${className}` : 'ui-popover'}
-      style={{ top: position.top, left: position.left, transform: align === 'end' ? 'translateX(-100%)' : undefined }}
+      style={{ top: position.top, left: position.left, transform: transforms.length ? transforms.join(' ') : undefined }}
     >
       {children}
     </div>,

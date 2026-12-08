@@ -45,6 +45,23 @@ describe('Popover', () => {
     expect(popover.style.left).toBe('120px')
   })
 
+  it('placement=above ставит поповер над якорем', () => {
+    const anchor = document.createElement('button')
+    anchor.getBoundingClientRect = () =>
+      ({ top: 200, bottom: 240, left: 100, right: 300, width: 200, height: 40, x: 100, y: 200, toJSON: () => {} }) as DOMRect
+    document.body.appendChild(anchor)
+    render(
+      <Popover open anchor={anchor} placement="above" onClose={() => {}}>
+        <button>пункт</button>
+      </Popover>
+    )
+    const popover = document.querySelector('.ui-popover') as HTMLElement
+    expect(popover.style.top).toBe('194px')
+    expect(popover.style.left).toBe('100px')
+    expect(popover.style.transform).toContain('translateY(-100%)')
+    anchor.remove()
+  })
+
   it('клик по содержимому не закрывает', () => {
     render(<Demo />)
     fireEvent.click(screen.getByText('меню'))
