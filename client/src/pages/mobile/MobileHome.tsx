@@ -80,55 +80,31 @@ export default function MobileHome() {
     () => JSON.stringify(servers.map((s) => [s.id, s.name])),
     [servers]
   )
-  const serverCards = useMemo(
-    () => JSON.parse(serverCardsKey) as Array<[string, string]>,
-    [serverCardsKey]
-  )
+  // Одним запросом на все сообщества (раньше — по одному на каждое).
   useEffect(() => {
-    if (serverCards.length === 0) {
-      setDiscussions([])
-      return
-    }
     let cancelled = false
-    void Promise.all(
-      serverCards.map(([serverId, serverName]) =>
-        api
-          .listDiscussions(serverId, token)
-          .then((d) =>
-            (
-              d.discussions as Array<{ id: string; title: string; posts: number; updatedAt: string; pinned: boolean }>
-            ).map((x) => ({
-              id: x.id,
-              serverId,
-              serverName,
-              title: x.title,
-              posts: x.posts,
-              updatedAt: x.updatedAt,
-              pinned: x.pinned,
-            }))
+    void api
+      .recentDiscussions(token, 4)
+      .then((d) => {
+        if (cancelled) return
+        const all = (d.discussions || []) as RecentDiscussion[]
+        setDiscussions((prev) => {
+          const same = prev.length === all.length && prev.every((item, index) =>
+            item.id === all[index].id &&
+            item.updatedAt === all[index].updatedAt &&
+            item.posts === all[index].posts &&
+            item.title === all[index].title
           )
-          .catch(() => [] as RecentDiscussion[])
-      )
-    ).then((lists) => {
-      if (cancelled) return
-      const all = lists
-        .flat()
-        .sort((a, b) => +new Date(b.updatedAt) - +new Date(a.updatedAt))
-        .slice(0, 4)
-      setDiscussions((prev) => {
-        const same = prev.length === all.length && prev.every((item, index) =>
-          item.id === all[index].id &&
-          item.updatedAt === all[index].updatedAt &&
-          item.posts === all[index].posts &&
-          item.title === all[index].title
-        )
-        return same ? prev : all
+          return same ? prev : all
+        })
       })
-    })
+      .catch(() => {
+        // Сбой запроса не стирает уже показанную ленту.
+      })
     return () => {
       cancelled = true
     }
-  }, [serverCards, token])
+  }, [serverCardsKey, token])
 
   const meName = user.displayName || user.username
   const totalUnread =

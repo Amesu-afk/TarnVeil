@@ -33,24 +33,27 @@ export default function MobileCommunities() {
   const [busy, setBusy] = useState(false)
   const [discCounts, setDiscCounts] = useState<Record<string, number>>({})
 
-  // Счётчики обсуждений по сообществам (как на Главной) — для строки «N обсуждений».
+  // Счётчики обсуждений по сообществам одним запросом (раньше — список тем
+  // на каждое сообщество). Ключ стабильный по составу, а не по ссылке на массив.
+  const serverIdsKey = JSON.stringify(servers.map((s) => s.id))
   useEffect(() => {
-    if (servers.length === 0) return
+    if (JSON.parse(serverIdsKey).length === 0) {
+      setDiscCounts({})
+      return
+    }
     let cancelled = false
-    void Promise.all(
-      servers.map((s) =>
-        api
-          .listDiscussions(s.id, token)
-          .then((d) => [s.id, (d.discussions as unknown[]).length] as const)
-          .catch(() => [s.id, 0] as const)
-      )
-    ).then((pairs) => {
-      if (!cancelled) setDiscCounts(Object.fromEntries(pairs))
-    })
+    void api
+      .recentDiscussions(token, 1)
+      .then((d) => {
+        if (!cancelled) setDiscCounts((d.counts || {}) as Record<string, number>)
+      })
+      .catch(() => {
+        // Сбой не стирает уже показанное.
+      })
     return () => {
       cancelled = true
     }
-  }, [servers, token])
+  }, [serverIdsKey, token])
 
   const totalMembers = servers.reduce((sum, s) => sum + (s.memberCount ?? s.members.length), 0)
   const query = q.trim().toLowerCase()

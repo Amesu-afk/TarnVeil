@@ -164,61 +164,27 @@ function DesktopHome() {
     () => JSON.stringify(servers.map((s) => [s.id, s.name, s.avatarUrl])),
     [servers]
   )
-  // Разбираем ключ обратно: эффект зависит от стабильного значения, а не от
-  // ссылки на массив, которую пересоздаёт каждый reconnect.
-  const serverCards = useMemo(
-    () => JSON.parse(serverCardsKey) as Array<[string, string, string | null]>,
-    [serverCardsKey]
-  )
+  // Одним запросом на все сообщества (раньше — по одному listDiscussions на
+  // каждое). Зависимость по-прежнему по стабильному ключу состава/имён, а не
+  // по ссылке на массив: reconnect не должен давать лавину повторных запросов.
   useEffect(() => {
-    if (serverCards.length === 0) {
-      setDiscussions([])
-      return
-    }
     let cancelled = false
     const controller = new AbortController()
-    void Promise.all(
-      serverCards.map(([serverId, serverName, serverAvatarUrl]) =>
-        api
-          .listDiscussions(serverId, token, controller.signal)
-          .then((d) =>
-            (
-              d.discussions as Array<{
-                id: string
-                title: string
-                preview?: string
-                tags?: string[]
-                author?: PersonUser | null
-                posts: number
-                updatedAt: string
-                pinned: boolean
-              }>
-            ).map((x) => ({
-              id: x.id,
-              serverId,
-              serverName,
-              serverAvatarUrl,
-              title: x.title,
-              preview: x.preview || '',
-              tags: x.tags || [],
-              author: x.author || null,
-              posts: x.posts,
-              updatedAt: x.updatedAt,
-              pinned: x.pinned,
-            }))
-          )
-          .catch(() => [] as RecentDiscussion[])
-      )
-    ).then((lists) => {
-      if (cancelled) return
-      const all = lists.flat().sort((a, b) => +new Date(b.updatedAt) - +new Date(a.updatedAt))
-      setDiscussions((prev) => (sameRecentDiscussions(prev, all) ? prev : all))
-    })
+    void api
+      .recentDiscussions(token, 20, controller.signal)
+      .then((d) => {
+        if (cancelled) return
+        const all = (d.discussions || []) as RecentDiscussion[]
+        setDiscussions((prev) => (sameRecentDiscussions(prev, all) ? prev : all))
+      })
+      .catch(() => {
+        // Сбой запроса не стирает уже показанную ленту.
+      })
     return () => {
       cancelled = true
       controller.abort()
     }
-  }, [serverCards, token])
+  }, [serverCardsKey, token])
   function joinEvent(ev: UpcomingEvent) {
     if (ev.channelId) voice.joinChannel(ev.channelId, ev.title)
   }

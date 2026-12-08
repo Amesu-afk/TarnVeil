@@ -85,6 +85,85 @@ export async function discussionsRoutes(app: FastifyInstance) {
     })
   })
 
+  // Лента обсуждений по всем моим сообществам одним запросом (для Главной):
+  // раньше клиент делал по запросу на каждое сообщество. Права — тот же
+  // предикат, что canAccessDiscussion (членство + онбординг), но membership'и
+  // читаются одним запросом вместо двух на сообщество.
+  app.get('/discussions/recent', async (request, reply) => {
+    const user = await requireActiveUser(request, reply)
+    if (!user) return
+
+    const rawLimit = Number((request.query as { limit?: string }).limit)
+    const limit = Number.isInteger(rawLimit) ? Math.min(50, Math.max(1, rawLimit)) : 20
+
+    const admin = isAdmin(user)
+    const memberships = await prisma.membership.findMany({
+      where: { userId: user.userId },
+      select: {
+        serverId: true,
+        role: true,
+        rulesAccepted: true,
+        server: { select: { ownerId: true, onboardingEnabled: true } }
+      }
+    })
+    const serverIds = memberships
+      .filter((m) => admin
+        || m.server.ownerId === user.userId
+        || m.role === 'admin'
+        || m.role === 'moderator'
+        || !(m.server.onboardingEnabled && !m.rulesAccepted))
+      .map((m) => m.serverId)
+    if (serverIds.length === 0) return reply.send({ discussions: [], counts: {} })
+
+    const [rows, grouped] = await Promise.all([
+      prisma.discussion.findMany({
+        where: { serverId: { in: serverIds } },
+        orderBy: { updatedAt: 'desc' },
+        take: limit,
+        select: {
+          id: true,
+          title: true,
+          tags: true,
+          pinned: true,
+          createdAt: true,
+          updatedAt: true,
+          serverId: true,
+          author: { select: userCardSelect },
+          server: { select: { name: true, avatarUrl: true } },
+          _count: { select: { posts: true } },
+          posts: { orderBy: { createdAt: 'asc' }, take: 1, select: { content: true, authorId: true } }
+        }
+      }),
+      // Точные счётчики тем по сообществам (раньше клиент считал длину списка,
+      // обрезанного на сервере сотней).
+      prisma.discussion.groupBy({
+        by: ['serverId'],
+        where: { serverId: { in: serverIds } },
+        _count: { _all: true }
+      })
+    ])
+    const blockedIds = new Set(await blockedIdsFor(user.userId))
+    return reply.send({
+      discussions: rows.map((d) => ({
+        id: d.id,
+        serverId: d.serverId,
+        serverName: d.server.name,
+        serverAvatarUrl: d.server.avatarUrl,
+        title: d.title,
+        tags: d.tags ? d.tags.split(',').filter(Boolean) : [],
+        pinned: d.pinned,
+        createdAt: d.createdAt,
+        updatedAt: d.updatedAt,
+        author: d.author,
+        posts: d._count.posts,
+        preview: d.posts[0] && !blockedIds.has(d.posts[0].authorId)
+          ? (d.posts[0].content.length > 1000 ? `${d.posts[0].content.slice(0, 1000)}…` : d.posts[0].content)
+          : ''
+      })),
+      counts: Object.fromEntries(grouped.map((g) => [g.serverId, g._count._all]))
+    })
+  })
+
   // Создать обсуждение (тема + первый пост, если задан текст)
   app.post('/servers/:serverId/discussions', { config: { rateLimit: { max: 10, timeWindow: '10 minutes', keyGenerator: bearerAccountRateKey } } }, async (request, reply) => {
     const user = await requireActiveUser(request, reply)

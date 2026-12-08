@@ -831,6 +831,9 @@ export const api = {
   // --- Форум (обсуждения / посты / реакции) ---
   listDiscussions: (serverId: string, token: string, signal?: AbortSignal) =>
     request(`/servers/${serverId}/discussions`, { signal }, token),
+  // Лента последних обсуждений по всем сообществам + счётчики тем одним запросом.
+  recentDiscussions: (token: string, limit = 20, signal?: AbortSignal) =>
+    request(`/discussions/recent?limit=${limit}`, { signal }, token),
   createDiscussion: (
     serverId: string,
     data: { title: string; content?: string; tags?: string[] },
