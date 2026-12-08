@@ -311,7 +311,20 @@ export default function Members() {
           const role = m.role || 'member'
           const showMenu = (canManage || canModerate) && m.id !== community.ownerId && m.id !== user.id
           return (
-            <div className="cmu-mrow" key={m.id} onClick={() => { setProfile(m); setAddMsg(null); }} style={{ cursor: 'pointer' }}>
+            <div
+              className="cmu-mrow"
+              key={m.id}
+              role="button"
+              tabIndex={0}
+              onClick={() => { setProfile(m); setAddMsg(null) }}
+              onKeyDown={(event) => {
+                if (event.key !== 'Enter' && event.key !== ' ') return
+                event.preventDefault()
+                setProfile(m)
+                setAddMsg(null)
+              }}
+              style={{ cursor: 'pointer' }}
+            >
               <Avatar name={nameOf(m)} url={m.avatarUrl} size={40} online={on} />
               <div className="cmu-mrow-info">
                 <div className="cmu-mrow-name">

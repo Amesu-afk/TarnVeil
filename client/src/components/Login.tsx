@@ -515,6 +515,7 @@ export default function Login({ onAuth }: Props) {
             <label>Ник для отображения (необязательно)</label>
             <input
               className="ym-disable-keys"
+              aria-label="Ник для отображения"
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
               placeholder="как тебя видят в чатах"
@@ -528,6 +529,7 @@ export default function Login({ onAuth }: Props) {
             <label>Код восстановления аккаунта</label>
             <input
               className="ym-disable-keys"
+              aria-label="Код восстановления"
               value={recoveryCode}
               onChange={(e) => setRecoveryCode(e.target.value)}
               placeholder="abcde-fghij-klmno-pqrst-uvwxy"
@@ -554,6 +556,7 @@ export default function Login({ onAuth }: Props) {
             <input
               className="ym-disable-keys"
               type="password"
+              aria-label="Новый пароль"
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
               placeholder="минимум 10 символов"
@@ -564,6 +567,7 @@ export default function Login({ onAuth }: Props) {
             <input
               className="ym-disable-keys"
               type="password"
+              aria-label="Новый пароль ещё раз"
               value={newPasswordAgain}
               onChange={(e) => setNewPasswordAgain(e.target.value)}
               placeholder="повторите пароль"
