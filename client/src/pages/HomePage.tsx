@@ -18,6 +18,7 @@ import { useAppData, type Conversation, type PersonUser } from '../app/AppData'
 import { useVoiceCtx } from '../app/VoiceProvider'
 import { useIsMobile } from '../hooks/useIsMobile'
 import { useIsNewcomer } from '../hooks/useWelcome'
+import { useRecentDiscussions } from '../hooks/useRecentDiscussions'
 import MobileHome from './mobile/MobileHome'
 import HomeFriends from './HomeFriends'
 import './home.css'
@@ -38,36 +39,6 @@ interface UpcomingEvent {
   going: number
   myRsvp: 'going' | 'declined' | null
   live: boolean
-}
-
-interface RecentDiscussion {
-  id: string
-  serverId: string
-  serverName: string
-  serverAvatarUrl?: string | null
-  title: string
-  preview: string
-  tags: string[]
-  author?: PersonUser | null
-  posts: number
-  updatedAt: string
-  pinned: boolean
-}
-
-// Список пересобирается после каждого запроса; если данные те же, оставляем
-// прежний массив, чтобы не перерисовывать главную.
-function sameRecentDiscussions(a: RecentDiscussion[], b: RecentDiscussion[]): boolean {
-  if (a.length !== b.length) return false
-  return a.every((item, index) => {
-    const other = b[index]
-    return item.id === other.id &&
-      item.title === other.title &&
-      item.preview === other.preview &&
-      item.posts === other.posts &&
-      item.updatedAt === other.updatedAt &&
-      item.pinned === other.pinned &&
-      item.serverName === other.serverName
-  })
 }
 
 function communityActivity(iso?: string): string {
@@ -155,36 +126,8 @@ function DesktopHome() {
       .catch(() => {})
   }, [token])
 
-  // Лента последних обсуждений по всем сообществам пользователя.
-  // Ключ — состав и отображаемые поля сообществ, а не ссылка на массив: reconnect
-  // пересоздаёт servers даже когда ничего не изменилось, и раньше это давало
-  // лавину listDiscussions на пустом месте.
-  const [discussions, setDiscussions] = useState<RecentDiscussion[]>([])
-  const serverCardsKey = useMemo(
-    () => JSON.stringify(servers.map((s) => [s.id, s.name, s.avatarUrl])),
-    [servers]
-  )
-  // Одним запросом на все сообщества (раньше — по одному listDiscussions на
-  // каждое). Зависимость по-прежнему по стабильному ключу состава/имён, а не
-  // по ссылке на массив: reconnect не должен давать лавину повторных запросов.
-  useEffect(() => {
-    let cancelled = false
-    const controller = new AbortController()
-    void api
-      .recentDiscussions(token, 20, controller.signal)
-      .then((d) => {
-        if (cancelled) return
-        const all = (d.discussions || []) as RecentDiscussion[]
-        setDiscussions((prev) => (sameRecentDiscussions(prev, all) ? prev : all))
-      })
-      .catch(() => {
-        // Сбой запроса не стирает уже показанную ленту.
-      })
-    return () => {
-      cancelled = true
-      controller.abort()
-    }
-  }, [serverCardsKey, token])
+  // Лента последних обсуждений: общий хук с мобильной Главной.
+  const discussions = useRecentDiscussions(20)
   function joinEvent(ev: UpcomingEvent) {
     if (ev.channelId) voice.joinChannel(ev.channelId, ev.title)
   }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import Avatar from '../../components/ui/Avatar'
 import ExpandableAvatar from '../../components/ui/ExpandableAvatar'
@@ -18,6 +18,7 @@ import { useAppCtx } from '../../app/AppContext'
 import { useAppData, type Conversation, type PersonUser, useLastSeenLabel } from '../../app/AppData'
 import { useVoiceCtx } from '../../app/VoiceProvider'
 import { useQuickSearch, type SearchScope } from '../../hooks/useQuickSearch'
+import { useRecentDiscussions } from '../../hooks/useRecentDiscussions'
 import { useUserProfile } from '../../components/ui/UserProfile'
 import type { GlobalServerHit } from '../../lib/net/api'
 import CommunityJoinModal from '../../components/search/CommunityJoinModal'
@@ -35,16 +36,6 @@ interface UpcomingEvent {
   going: number
   myRsvp: 'going' | 'declined' | null
   live: boolean
-}
-
-interface RecentDiscussion {
-  id: string
-  serverId: string
-  serverName: string
-  title: string
-  posts: number
-  updatedAt: string
-  pinned: boolean
 }
 
 // Мелкие хелперы — зеркалят логику десктопной HomePage (вынесем в общий модуль при миграции).
@@ -73,38 +64,8 @@ export default function MobileHome() {
   const [searchQ, setSearchQ] = useState('')
   const notifCount = useNotifCount()
 
-  const [discussions, setDiscussions] = useState<RecentDiscussion[]>([])
-  // Тот же приём, что на десктопе: reconnect пересоздаёт массив сообществ,
-  // но запросы нужны только при реальной смене состава/названий.
-  const serverCardsKey = useMemo(
-    () => JSON.stringify(servers.map((s) => [s.id, s.name])),
-    [servers]
-  )
-  // Одним запросом на все сообщества (раньше — по одному на каждое).
-  useEffect(() => {
-    let cancelled = false
-    void api
-      .recentDiscussions(token, 4)
-      .then((d) => {
-        if (cancelled) return
-        const all = (d.discussions || []) as RecentDiscussion[]
-        setDiscussions((prev) => {
-          const same = prev.length === all.length && prev.every((item, index) =>
-            item.id === all[index].id &&
-            item.updatedAt === all[index].updatedAt &&
-            item.posts === all[index].posts &&
-            item.title === all[index].title
-          )
-          return same ? prev : all
-        })
-      })
-      .catch(() => {
-        // Сбой запроса не стирает уже показанную ленту.
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [serverCardsKey, token])
+  // Лента последних обсуждений: общий хук с десктопной Главной.
+  const discussions = useRecentDiscussions(4)
 
   const meName = user.displayName || user.username
   const totalUnread =
