@@ -27,15 +27,13 @@ import {
 import type { Release } from '../data/changelog'
 import GuestLogoutConfirm from '../components/GuestLogoutConfirm'
 import SettingsNotificationsPanel from './SettingsNotificationsPanel'
+import SettingsLanguagePanel from './SettingsLanguagePanel'
 import { useDesktopUpdate } from '../components/DesktopUpdatePrompt'
 import { copyText, cx } from '../lib/ui'
 import { markRecoveryCodeSaved, markRecoveryCodeShown } from '../lib/crypto/recoveryCodeSaved'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData } from '../app/AppData'
-import LanguageSwitcher from '../i18n/LanguageSwitcher'
 import { privacyPolicyPath, useLanguage } from '../i18n/LanguageProvider'
-import { useTranslationSettings } from '../i18n/translation'
-import { TRANSLATION_LANGUAGES, languageName } from '../lib/translate/languages'
 import { useVoiceCtx } from '../app/VoiceProvider'
 import { isMobileAudioPath } from '../lib/platform/mobileAudio'
 import { readVoicePacketDuration, saveVoicePacketDuration } from '../lib/net/voicePacketDuration'
@@ -160,7 +158,6 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
 
   const [tab, setTab] = useState<SettingsTab>(initialTab ?? 'profile')
   const { language } = useLanguage()
-  const translation = useTranslationSettings()
 
   const [nick, setNick] = useState(user.displayName || '')
   const [bio, setBio] = useState(user.bio || '')
@@ -1418,61 +1415,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
             <SettingsNotificationsPanel user={user} onToggle={toggleNotifPref} />
           )}
 
-          {tab === 'language' && (
-            <div className="settings-panel">
-              <label className="settings-label">Язык интерфейса</label>
-              <LanguageSwitcher />
-
-              <label className="settings-label">Перевод сообщений</label>
-              {!translation.supported ? (
-                // Молча показывать выключенный тумблер нельзя: человек будет думать, что
-                // сломалось у него. Причина в браузере, и сказать про неё надо прямо.
-                <div className="settings-hint">
-                  Этот браузер не умеет переводить на устройстве. Перевод работает в Chrome и Edge,
-                  в приложении для Windows и в приложении для Android.
-                </div>
-              ) : (
-                <>
-                  <div className="settings-toggles">
-                    <label className="toggle-row">
-                      <span className="toggle-text">
-                        <span className="toggle-title">Переводить входящие</span>
-                        <span className="toggle-sub">
-                          Сообщения на других языках показываются на вашем; оригинал открывается по клику
-                        </span>
-                      </span>
-                      <input
-                        type="checkbox"
-                        className="toggle-switch"
-                        checked={translation.enabled}
-                        onChange={(e) => translation.setEnabled(e.target.checked)}
-                      />
-                    </label>
-                  </div>
-
-                  <label className="settings-label">Переводить на</label>
-                  <select
-                    className="settings-select"
-                    value={translation.targetOverride ?? ''}
-                    onChange={(e) => translation.setTargetOverride(e.target.value || null)}
-                  >
-                    <option value="">Как язык интерфейса</option>
-                    {TRANSLATION_LANGUAGES.map((item) => (
-                      <option key={item.code} value={item.code}>
-                        {languageName(item.code, language)}
-                      </option>
-                    ))}
-                  </select>
-                  <div className="settings-hint">
-                    Перевод считается на самом устройстве — текст переписки никуда не отправляется.
-                    Для каждой пары языков браузер один раз скачивает модель: при первом таком
-                    сообщении под ним появится кнопка «Перевести». Ваши собственные сообщения
-                    остаются как написаны: их переводит у себя тот, кто читает.
-                  </div>
-                </>
-              )}
-            </div>
-          )}
+          {tab === 'language' && <SettingsLanguagePanel />}
 
           {tab === 'privacy' && (
             <div className="settings-panel">
