@@ -5,6 +5,7 @@ import Modal from '../components/ui/Modal'
 import { Icon } from '../components/ui/Icon'
 import Badge from '../components/ui/Badge'
 import { useUserProfile } from '../components/ui/UserProfile'
+import Popover from '../components/ui/Popover'
 import { useAppData, type Conversation, type GroupDm } from '../app/AppData'
 import { useVoiceCtx } from '../app/VoiceProvider'
 import { cx } from '../lib/ui'
@@ -53,7 +54,12 @@ export default function MessagesSidebar() {
   })
   const [q, setQ] = useState('')
   const [expanded, setExpanded] = useState(false)
-  const [menuFor, setMenuFor] = useState<string | null>(null)
+  // Точка задаётся при открытии: у строки меню открывается и по «…», и по
+  // правому клику в любом месте строки, единого элемента-якоря у них нет.
+  const [menuFor, setMenuFor] = useState<{ key: string; x: number; y: number } | null>(null)
+  function toggleMenu(key: string, x: number, y: number) {
+    setMenuFor((current) => (current?.key === key ? null : { key, x, y }))
+  }
   const [newOpen, setNewOpen] = useState(false)
   const [groupOpen, setGroupOpen] = useState(false)
   const [newQ, setNewQ] = useState('')
@@ -156,7 +162,8 @@ export default function MessagesSidebar() {
           onClick={() => open(row)}
           onContextMenu={(event) => {
             event.preventDefault()
-            setMenuFor((current) => (current === key ? null : key))
+            const rect = event.currentTarget.getBoundingClientRect()
+            toggleMenu(key, rect.right - 6, rect.top + 32)
           }}
         >
           <Avatar
@@ -183,19 +190,27 @@ export default function MessagesSidebar() {
 
         <button
           type="button"
-          className={cx('ms-row-more', menuFor === key && 'active')}
+          className={cx('ms-row-more', menuFor?.key === key && 'active')}
           title="Ещё"
           aria-label={`Действия: ${name}`}
           aria-haspopup="menu"
-          aria-expanded={menuFor === key}
-          onClick={() => setMenuFor((current) => (current === key ? null : key))}
+          aria-expanded={menuFor?.key === key}
+          onClick={(event) => {
+            const rect = event.currentTarget.getBoundingClientRect()
+            toggleMenu(key, rect.right + 2, rect.bottom + 2)
+          }}
         >
           <Icon name="dots" size={16} />
         </button>
 
-        {menuFor === key && (
-          <>
-            <div className="ms-header-menu-backdrop" onClick={() => setMenuFor(null)} />
+        {menuFor?.key === key && (
+          <Popover
+            open
+            point={{ x: menuFor.x, y: menuFor.y }}
+            align="end"
+            onClose={() => setMenuFor(null)}
+            className="bare"
+          >
             <div className="ms-header-menu ms-row-menu" role="menu" aria-label={`Действия: ${name}`}>
               {row.kind === 'dm' ? (
                 <>
@@ -235,7 +250,7 @@ export default function MessagesSidebar() {
                 </button>
               )}
             </div>
-          </>
+          </Popover>
         )}
       </div>
     )

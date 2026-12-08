@@ -755,12 +755,10 @@
 .ms-row-more.active {
   color: var(--text-bright);
 }
-/* Колонка узкая: общая ширина меню (250px) вылезала за её левый край. */
+/* Колонка узкая: общая ширина меню (250px) вылезала за её левый край.
+   Позицию задаёт ui/Popover по точке, здесь только ширина. */
 .ms-row-menu {
-  top: 32px;
-  right: 6px;
-  left: auto;
-  width: min(230px, 100%);
+  width: min(230px, calc(100vw - 24px));
 }
 .ms-rows-more {
   display: flex;
