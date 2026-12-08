@@ -46,18 +46,21 @@ export default function MessageReactions({
 
   if (!reactions?.length) return null
 
-  function openDetails(event: MouseEvent<HTMLButtonElement>, reaction: DMReactionSummary) {
-    // Меню сообщения под реакцией открывать не нужно: это отдельное окно.
-    event.preventDefault()
-    event.stopPropagation()
+  function openDetailsAt(reaction: DMReactionSummary, clientX: number, clientY: number) {
     const reactors = reaction.reactors?.length ?? 0
     const width = 280
     const height = Math.min(320, 16 + Math.max(1, reactors) * 48)
     setDetails({
       reaction,
-      x: Math.max(8, Math.min(event.clientX + 6, window.innerWidth - width - 8)),
-      y: Math.max(8, Math.min(event.clientY + 6, window.innerHeight - height - 8)),
+      x: Math.max(8, Math.min(clientX + 6, window.innerWidth - width - 8)),
+      y: Math.max(8, Math.min(clientY + 6, window.innerHeight - height - 8)),
     })
+  }
+  function openDetails(event: MouseEvent<HTMLButtonElement>, reaction: DMReactionSummary) {
+    // Меню сообщения под реакцией открывать не нужно: это отдельное окно.
+    event.preventDefault()
+    event.stopPropagation()
+    openDetailsAt(reaction, event.clientX, event.clientY)
   }
 
   return (
@@ -76,6 +79,13 @@ export default function MessageReactions({
             } реакцию, правой кнопкой — кто поставил`}
             onClick={() => onToggle(reaction.emoji)}
             onContextMenu={(event) => openDetails(event, reaction)}
+            onKeyDown={(event) => {
+              // Контекстное меню с клавиатуры (Shift+F10 / клавиша Menu) открывает тот же список.
+              if (!(event.shiftKey && event.key === 'F10') && event.key !== 'ContextMenu') return
+              event.preventDefault()
+              const rect = event.currentTarget.getBoundingClientRect()
+              openDetailsAt(reaction, rect.left, rect.bottom)
+            }}
           >
             <EmojiImg em={reaction.emoji} />
             {shown.length > 0 ? (

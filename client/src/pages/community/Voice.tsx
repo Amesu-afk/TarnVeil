@@ -650,13 +650,13 @@ export default function Voice() {
         <Modal title="Новая встреча" onClose={() => setEvOpen(false)}>
           <form className="cm-form" onSubmit={createEvent}>
             <label>Название</label>
-            <input autoFocus value={evTitle} onChange={(e) => setEvTitle(e.target.value)} placeholder="Планёрка команды" />
+            <input autoFocus aria-label="Название встречи" value={evTitle} onChange={(e) => setEvTitle(e.target.value)} placeholder="Планёрка команды" />
             <label>Описание (необязательно)</label>
-            <textarea value={evDesc} onChange={(e) => setEvDesc(e.target.value)} rows={2} placeholder="О чём встреча…" />
+            <textarea aria-label="Описание встречи" value={evDesc} onChange={(e) => setEvDesc(e.target.value)} rows={2} placeholder="О чём встреча…" />
             <label>Когда</label>
-            <input type="datetime-local" value={evWhen} onChange={(e) => setEvWhen(e.target.value)} />
+            <input type="datetime-local" aria-label="Когда" value={evWhen} onChange={(e) => setEvWhen(e.target.value)} />
             <label>Длительность</label>
-            <select value={evDur} onChange={(e) => setEvDur(e.target.value)}>
+            <select aria-label="Длительность" value={evDur} onChange={(e) => setEvDur(e.target.value)}>
               <option value="15">15 минут</option>
               <option value="30">30 минут</option>
               <option value="45">45 минут</option>

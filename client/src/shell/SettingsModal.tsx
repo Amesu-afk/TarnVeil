@@ -1201,7 +1201,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
           {tab === 'voice' && (
             <div className="settings-panel">
               <label className="settings-label">Микрофон</label>
-              <select className="settings-select" value={voice.micId} onChange={(e) => voice.setMicId(e.target.value)}>
+              <select className="settings-select" aria-label="Микрофон" value={voice.micId} onChange={(e) => voice.setMicId(e.target.value)}>
                 <option value="">По умолчанию</option>
                 {mics.map((d) => (
                   <option key={d.deviceId} value={d.deviceId}>
@@ -1211,7 +1211,7 @@ export default function SettingsModal({ onClose, initialTab }: { onClose: () => 
               </select>
 
               <label className="settings-label">Динамик</label>
-              <select className="settings-select" value={voice.spkId} onChange={(e) => voice.setSpkId(e.target.value)}>
+              <select className="settings-select" aria-label="Динамик" value={voice.spkId} onChange={(e) => voice.setSpkId(e.target.value)}>
                 <option value="">По умолчанию</option>
                 {spks.map((d) => (
                   <option key={d.deviceId} value={d.deviceId}>

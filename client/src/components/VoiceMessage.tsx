@@ -110,7 +110,25 @@ export default function VoiceMessage({ src }: { src: string }) {
       >
         <Icon name={playing ? 'pause' : 'play'} size={16} />
       </button>
-      <div className="ms-voice-wave" onClick={seek}>
+      <div
+        className="ms-voice-wave"
+        role="slider"
+        tabIndex={0}
+        aria-label="Позиция воспроизведения"
+        aria-valuemin={0}
+        aria-valuemax={Math.round(dur)}
+        aria-valuenow={Math.round(cur)}
+        onClick={seek}
+        onKeyDown={(event) => {
+          if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+          const audio = audioRef.current
+          if (!audio || !dur) return
+          event.preventDefault()
+          const next = Math.min(dur, Math.max(0, audio.currentTime + (event.key === 'ArrowRight' ? 5 : -5)))
+          audio.currentTime = next
+          setCur(next)
+        }}
+      >
         {bars.map((h, i) => (
           <span
             key={i}
