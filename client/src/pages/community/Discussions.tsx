@@ -3,6 +3,7 @@ import { useNavigate, useOutletContext } from 'react-router-dom'
 import { ProfileAvatar, ProfileName } from '../../components/ui/UserProfile'
 import CreateDiscussionModal from './CreateDiscussionModal'
 import { Icon } from '../../components/ui/Icon'
+import Skeleton from '../../components/ui/Skeleton'
 import { cx } from '../../lib/ui'
 import { api } from '../../lib/net/api'
 import { formatAgo, plural } from '../../lib/format'
@@ -227,7 +228,11 @@ export default function Discussions() {
       </div>
 
       {loading ? (
-        <div className="ds-empty">Загрузка…</div>
+        <div className="ds-empty" role="status" aria-label="Загрузка" style={{ display: 'grid', gap: 10 }}>
+          <Skeleton width="60%" height={18} />
+          <Skeleton width="45%" height={18} />
+          <Skeleton width="70%" height={18} />
+        </div>
       ) : shown.length === 0 ? (
         <div className="ds-empty">
           {items.length === 0 ? 'Текстовых каналов пока нет. Создайте первый!' : 'Ничего не найдено'}

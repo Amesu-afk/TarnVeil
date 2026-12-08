@@ -6,6 +6,7 @@ import { ProfileAvatar, ProfileName } from '../../components/ui/UserProfile'
 import MediaPicker, { type MediaTab } from '../../components/MediaPicker'
 import { Icon } from '../../components/ui/Icon'
 import { confirmDialog, notifyDialog, promptDialog } from '../../components/ui/Dialogs'
+import Skeleton from '../../components/ui/Skeleton'
 import MessageText from '../../components/chat/MessageText'
 import { cx } from '../../lib/ui'
 import { downloadFile } from '../../lib/download'
@@ -460,7 +461,11 @@ export default function Thread() {
       <div className="cmu-2col no-right">
         <div className="cmu-center">
           {backBtn}
-          <div className="ds-empty">Загрузка…</div>
+          <div className="ds-empty" role="status" aria-label="Загрузка" style={{ display: 'grid', gap: 10 }}>
+            <Skeleton width="50%" height={18} />
+            <Skeleton width="70%" height={18} />
+            <Skeleton width="40%" height={18} />
+          </div>
         </div>
       </div>
     )
