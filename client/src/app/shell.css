@@ -21,7 +21,7 @@
 }
 .route-error-text {
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-sm);
   overflow-wrap: anywhere;
 }
 .route-error-retry {
@@ -47,7 +47,7 @@
   gap: var(--sp-2);
   padding: 7px 14px;
   border-radius: var(--r-pill);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--warning, #f0b429);
   background: var(--surface-2, rgba(20, 21, 26, 0.94));
@@ -71,7 +71,7 @@
   border-radius: var(--r-pill);
   background: transparent;
   color: inherit;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   cursor: pointer;
 }
@@ -596,7 +596,7 @@ button:is(
   gap: 5px;
   flex: none;
   padding: 5px 9px;
-  border-radius: 999px;
+  border-radius: var(--r-pill);
   background: var(--surface-2);
   color: var(--text-muted);
   font-size: var(--fs-xs);
@@ -1156,7 +1156,7 @@ button:is(
   border-radius: 14px;
   background: rgba(255, 255, 255, 0.12);
   color: #fff;
-  font-size: 32px;
+  font-size: var(--fs-3xl);
   line-height: 1;
 }
 .avatar-viewer-close:hover,
@@ -1237,7 +1237,7 @@ button:is(
   gap: 4px;
   margin-top: 4px;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-sm);
 }
 .user-profile-username code {
   font-family: inherit;
@@ -1277,7 +1277,7 @@ button:is(
 .user-profile-status {
   margin-top: 8px;
   color: var(--text-muted);
-  font-size: 14px;
+  font-size: var(--fs-base);
 }
 .user-profile-status.online {
   color: var(--online);
@@ -1298,7 +1298,7 @@ button:is(
   min-height: 40px;
   padding: 9px 15px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--r-md);
   background: var(--surface-2);
   color: var(--text-bright);
   font: inherit;
@@ -1316,7 +1316,7 @@ button:is(
 }
 .user-profile-feedback {
   margin-top: 12px;
-  font-size: 13px;
+  font-size: var(--fs-sm);
 }
 .user-profile-feedback.ok {
   color: var(--online);
@@ -1350,7 +1350,7 @@ button:is(
   padding: 7px 14px;
   background: var(--brand-soft);
   border-bottom: 1px solid var(--line);
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--text);
 }
 .guest-banner-text {
@@ -1363,7 +1363,7 @@ button:is(
   border-radius: var(--r-pill);
   background: var(--brand);
   color: var(--brand-contrast, #fff);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-weight: 700;
   cursor: pointer;
 }
@@ -1855,7 +1855,7 @@ button:is(
 }
 .settings-release-badge {
   padding: 1px 8px;
-  border-radius: 999px;
+  border-radius: var(--r-pill);
   background: color-mix(in srgb, var(--accent) 20%, transparent);
   color: var(--accent);
   font-size: var(--fs-xs);
@@ -2323,7 +2323,7 @@ button:is(
   margin-top: var(--sp-3);
   padding: 6px 14px;
   border: 1px solid var(--line-strong);
-  border-radius: 999px;
+  border-radius: var(--r-pill);
   background: transparent;
   color: var(--text-muted);
   font-size: var(--fs-sm);
@@ -3350,8 +3350,8 @@ button:is(
    кнопка «Удалить навсегда» (.btn-danger.small внутри .set-pw-form) остаётся сплошной. */
 .settings-danger-zone > .btn-danger {
   padding: 10px;
-  border-radius: 6px;
-  font-size: 14px;
+  border-radius: var(--r-xs);
+  font-size: var(--fs-base);
   font-weight: 600;
   background: transparent;
   border: 1px solid rgba(240, 67, 106, 0.45);
@@ -3904,7 +3904,7 @@ button:is(
   display: grid;
   place-items: center;
   border-radius: var(--r-sm);
-  font-size: 20px;
+  font-size: var(--fs-xl);
   transition: background 0.14s;
 }
 .gif-picker-emoji-btn:hover {
@@ -4045,7 +4045,7 @@ button:is(
   background: var(--bg-3, rgba(255, 255, 255, 0.06));
   border: 1px solid var(--border, rgba(255, 255, 255, 0.12));
   font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
-  font-size: 15px;
+  font-size: var(--fs-md);
   letter-spacing: 0.06em;
   user-select: all;
   word-break: break-all;

@@ -481,7 +481,7 @@
 .th-attach-thumb {
   width: 36px;
   height: 36px;
-  border-radius: 6px;
+  border-radius: var(--r-xs);
   object-fit: cover;
 }
 .th-attach-name {
@@ -616,7 +616,7 @@
 .th-embed-image {
   display: block;
   max-width: 100%;
-  border-radius: 8px;
+  border-radius: var(--r-sm);
 }
 .th-embed-footer {
   margin-top: 6px;

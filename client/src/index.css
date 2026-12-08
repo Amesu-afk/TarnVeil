@@ -187,7 +187,7 @@ summary,
 .auth-eyebrow {
   margin-bottom: 10px;
   color: #9f8cff;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -264,12 +264,12 @@ summary,
 .auth-features strong {
   margin-bottom: 6px;
   color: var(--text-bright);
-  font-size: 15px;
+  font-size: var(--fs-md);
 }
 
 .auth-features span {
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-sm);
   line-height: 1.45;
 }
 
@@ -301,21 +301,21 @@ summary,
   border: 1px dashed var(--border);
   border-radius: 14px;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-sm);
 }
 
 .auth-qr-hint {
   max-width: 300px;
   margin: 0;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-sm);
   line-height: 1.45;
 }
 
 .auth-qr-code {
   margin: 0;
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--fs-base);
 }
 
 .auth-qr-code b { letter-spacing: 0.08em; }
@@ -323,13 +323,13 @@ summary,
 .auth-qr-timer {
   margin: 0;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 
 .auth-qr-status {
   margin: 12px 0 4px;
   color: var(--text);
-  font-size: 15px;
+  font-size: var(--fs-md);
 }
 
 /* Подтверждение QR-входа на устройстве с сессией (#/qr). */
@@ -361,7 +361,7 @@ summary,
 .qr-approve-lead {
   margin: 0;
   color: var(--text);
-  font-size: 15px;
+  font-size: var(--fs-md);
   line-height: 1.5;
 }
 
@@ -372,12 +372,12 @@ summary,
   padding: 10px 12px;
   border: 1px solid var(--border);
   border-radius: 10px;
-  font-size: 14px;
+  font-size: var(--fs-base);
 }
 
 .qr-approve-device span {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 
 .qr-approve-warning {
@@ -386,14 +386,14 @@ summary,
   border-radius: 10px;
   background: rgba(255, 176, 32, 0.1);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-sm);
   line-height: 1.45;
 }
 
 .qr-approve-note {
   margin: 0;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-sm);
   line-height: 1.45;
 }
 
@@ -406,7 +406,7 @@ summary,
 .qr-approve-video {
   width: 100%;
   aspect-ratio: 4 / 3;
-  border-radius: 12px;
+  border-radius: var(--r-md);
   background: #000;
   object-fit: cover;
 }
@@ -415,7 +415,7 @@ summary,
 
 .qr-approve-label {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 
 .auth-intro-actions {
@@ -429,7 +429,7 @@ summary,
 .auth-more {
   display: inline-block;
   color: #a998ff;
-  font-size: 14px;
+  font-size: var(--fs-base);
   font-weight: 600;
   text-decoration: none;
 }
@@ -442,10 +442,10 @@ summary,
 .auth-share {
   padding: 8px 12px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--r-sm);
   background: rgba(30, 30, 30, 0.72);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-sm);
   font-weight: 600;
 }
 
@@ -457,7 +457,7 @@ summary,
 .auth-card {
   background: var(--bg-channels);
   padding: 32px;
-  border-radius: 12px;
+  border-radius: var(--r-md);
   width: 380px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
   display: flex;
@@ -479,7 +479,7 @@ summary,
 
 .auth-recovery-lead {
   color: var(--text-muted);
-  font-size: 14px;
+  font-size: var(--fs-base);
   line-height: 1.5;
   margin: 0;
   text-align: left;
@@ -491,7 +491,7 @@ summary,
   border-radius: 10px;
   background: #1e1f22;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 15px;
+  font-size: var(--fs-md);
   letter-spacing: 0.04em;
   /* Переносим по дефисам между группами, а не посреди группы: код читают вслух
      и переписывают с экрана, разрезанная пятёрка сбивает. */
@@ -534,7 +534,7 @@ summary,
 
 .auth-card .logo {
   text-align: center;
-  font-size: 32px;
+  font-size: var(--fs-3xl);
   margin-bottom: 4px;
   background: linear-gradient(100deg, #5865f2, #8a5cf6, #c08cff, #8a5cf6, #5865f2);
   background-size: 220% auto;
@@ -557,7 +557,7 @@ summary,
 }
 
 .auth-card label {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-weight: 700;
   text-transform: uppercase;
   color: var(--text-muted);
@@ -567,10 +567,10 @@ summary,
 .auth-card input {
   background: #1e1f22;
   border: 1px solid #1e1f22;
-  border-radius: 6px;
+  border-radius: var(--r-xs);
   padding: 10px 12px;
   color: var(--text-bright);
-  font-size: 15px;
+  font-size: var(--fs-md);
   margin-bottom: 16px;
   outline: none;
 }
@@ -582,9 +582,9 @@ summary,
 .auth-card .error {
   background: rgba(242, 63, 67, 0.1);
   color: #f5a3a5;
-  border-radius: 6px;
+  border-radius: var(--r-xs);
   padding: 8px 12px;
-  font-size: 14px;
+  font-size: var(--fs-base);
   margin-bottom: 16px;
 }
 
@@ -594,7 +594,7 @@ button.primary {
   padding: 11px;
   border: 1px solid var(--brand-control-border);
   border-radius: 10px;
-  font-size: 15px;
+  font-size: var(--fs-md);
   font-weight: 600;
   box-shadow: var(--brand-control-shadow);
   transition: background 0.16s, box-shadow 0.16s, opacity 0.15s;
@@ -612,7 +612,7 @@ button.primary:disabled {
 
 button.link {
   color: var(--text-muted);
-  font-size: 14px;
+  font-size: var(--fs-base);
   margin-top: 12px;
 }
 
@@ -626,7 +626,7 @@ button.link:hover {
 .auth-signup-hint {
   margin: -6px 0 16px;
   color: var(--text-muted, #9a9aab);
-  font-size: 14px;
+  font-size: var(--fs-base);
 }
 
 .auth-signup-hint button.link {
@@ -640,7 +640,7 @@ button.link:hover {
 .auth-hint {
   margin: 0 0 14px;
   color: var(--text-muted, #9a9aab);
-  font-size: 13px;
+  font-size: var(--fs-sm);
   line-height: 1.45;
   text-align: left;
 }
@@ -652,7 +652,7 @@ button.link:hover {
   gap: 10px;
   margin: 14px 0 10px;
   color: var(--text-muted, #9a9aab);
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 .auth-divider::before,
 .auth-divider::after {
@@ -672,11 +672,11 @@ button.link:hover {
   width: 100%;
   box-sizing: border-box;
   padding: 11px 14px;
-  border-radius: 8px;
+  border-radius: var(--r-sm);
   border: 1px solid var(--brand, #7c5cff);
   color: var(--brand, #7c5cff);
   background: transparent;
-  font-size: 14px;
+  font-size: var(--fs-base);
   font-weight: 600;
   transition: background 0.15s;
 }
@@ -701,10 +701,10 @@ button.link:hover {
   box-sizing: border-box;
   margin-top: 8px;
   padding: 11px 14px;
-  border-radius: 8px;
+  border-radius: var(--r-sm);
   background: #23a55a;
   color: #fff;
-  font-size: 14px;
+  font-size: var(--fs-base);
   font-weight: 600;
   text-decoration: none;
   border: 0;
@@ -736,7 +736,7 @@ button.link:hover {
   display: block;
   margin-top: 14px;
   text-align: center;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--text-muted, #9a9aab);
   text-decoration: none;
 }
@@ -830,7 +830,7 @@ button.link:hover {
   }
 
   .auth-intro h1 {
-    font-size: 32px;
+    font-size: var(--fs-3xl);
   }
 
   .auth-intro-lead {
@@ -862,7 +862,7 @@ button.link:hover {
 /* --- Настройки аккаунта (SettingsModal) --- */
 .settings-label {
   display: block;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.4px;
@@ -875,7 +875,7 @@ button.link:hover {
   align-items: center;
 }
 .settings-hint {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--text-muted);
   margin-top: 6px;
 }
@@ -883,7 +883,7 @@ button.link:hover {
   margin-top: 12px;
   padding: 12px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--r-md);
   background: var(--bg-input);
 }
 .mic-test-status-grid {
@@ -891,7 +891,7 @@ button.link:hover {
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px 14px;
   align-items: center;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--text-muted);
 }
 .mic-test-status-grid strong {
@@ -939,7 +939,7 @@ button.link:hover {
 .mic-ab-head > div > span,
 .mic-ab-verdict span {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 .mic-ab-countdown {
   color: var(--accent);
@@ -950,7 +950,7 @@ button.link:hover {
   margin: 10px 0 0;
   padding-left: 22px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   line-height: 1.5;
 }
 .mic-ab-actions {
@@ -992,7 +992,7 @@ button.link:hover {
 .mic-ab-raw {
   margin-top: 12px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 .mic-ab-raw audio {
   display: block;
@@ -1018,7 +1018,7 @@ button.link:hover {
 .noise-dataset-card {
   padding: 14px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--r-md);
   background: var(--bg-input);
 }
 .noise-dataset-head {
@@ -1037,12 +1037,12 @@ button.link:hover {
 .noise-dataset-head strong,
 .noise-dataset-task strong {
   color: var(--text-bright);
-  font-size: 14px;
+  font-size: var(--fs-base);
 }
 .noise-dataset-head span,
 .noise-dataset-task-copy span {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   overflow-wrap: anywhere;
 }
 .noise-dataset-warning {
@@ -1052,7 +1052,7 @@ button.link:hover {
   border-radius: 9px;
   background: rgba(250, 166, 26, 0.08);
   color: var(--text-bright);
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 .noise-dataset-tasks {
   margin-top: 10px;
@@ -1076,7 +1076,7 @@ button.link:hover {
   height: 6px;
   margin-top: 9px;
   overflow: hidden;
-  border-radius: 999px;
+  border-radius: var(--r-pill);
   background: var(--surface-inset);
 }
 .noise-dataset-progress span {
@@ -1105,7 +1105,7 @@ button.link:hover {
 .settings-badge {
   margin-left: 8px;
   padding: 1px 6px;
-  border-radius: 6px;
+  border-radius: var(--r-xs);
   background: var(--brand);
   color: var(--brand-contrast, #fff);
   font-size: 11px;
@@ -1119,7 +1119,7 @@ button.link:hover {
   border-radius: 10px;
   padding: 11px 12px;
   color: var(--text-bright);
-  font-size: 14px;
+  font-size: var(--fs-base);
   outline: none;
   transition: border-color 0.15s;
 }
@@ -1143,7 +1143,7 @@ button.link:hover {
   background: transparent;
   color: var(--text-muted);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   cursor: pointer;
   transition: background 0.15s, color 0.15s;
 }
@@ -1162,7 +1162,7 @@ button.link:hover {
   position: relative;
   flex: 1;
   height: 12px;
-  border-radius: 6px;
+  border-radius: var(--r-xs);
   background: var(--bg-input);
   border: 1px solid var(--border);
   overflow: hidden;
@@ -1193,7 +1193,7 @@ button.link:hover {
   min-width: 5.5em;
   text-align: right;
   font-variant-numeric: tabular-nums;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--text-muted, var(--text-dim));
   white-space: nowrap;
 }
@@ -1208,7 +1208,7 @@ button.link:hover {
   flex-direction: column;
   background: var(--bg-input);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--r-md);
   padding: 0 14px;
 }
 .settings-toggles-flat {
@@ -1238,12 +1238,12 @@ button.link:hover {
   min-width: 0;
 }
 .toggle-title {
-  font-size: 14px;
+  font-size: var(--fs-base);
   font-weight: 600;
   color: var(--text-bright);
 }
 .toggle-sub {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--text-muted);
 }
 .toggle-switch {
@@ -1285,12 +1285,12 @@ button.link:hover {
 }
 .settings-actions button {
   padding: 10px;
-  border-radius: 6px;
+  border-radius: var(--r-xs);
   font-weight: 600;
-  font-size: 14px;
+  font-size: var(--fs-base);
 }
 .add-friend-msg {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--text-muted);
   margin-bottom: 8px;
 }
@@ -1309,7 +1309,7 @@ button.link:hover {
   align-items: center;
   gap: 10px;
   padding: 6px 8px;
-  border-radius: 6px;
+  border-radius: var(--r-xs);
   background: var(--bg-input);
 }
 .au-meta {
@@ -1326,7 +1326,7 @@ button.link:hover {
   text-overflow: ellipsis;
 }
 .au-stats {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--text-muted);
 }
 
@@ -1342,15 +1342,15 @@ button.link:hover {
 .btn-danger.small,
 .primary.small {
   padding: 6px 12px;
-  font-size: 13px;
-  border-radius: 6px;
+  font-size: var(--fs-sm);
+  border-radius: var(--r-xs);
   flex-shrink: 0;
 }
 .ghost-btn {
   height: 38px;
   padding: 0 16px;
   border-radius: 10px;
-  font-size: 14px;
+  font-size: var(--fs-base);
   font-weight: 600;
   color: var(--text-muted);
   background: var(--bg-input);
@@ -1372,7 +1372,7 @@ button.link:hover {
   max-height: 260px;
   overflow-y: auto;
   background: var(--bg-channels);
-  border-radius: 8px;
+  border-radius: var(--r-sm);
   box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.45);
   z-index: 11;
   padding: 6px 0;
@@ -1388,7 +1388,7 @@ button.link:hover {
   width: 100%;
   text-align: left;
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--fs-base);
 }
 .mention-item.active,
 .mention-item:hover {
@@ -1427,12 +1427,12 @@ button.link:hover {
   }
 }
 .reconnect-title {
-  font-size: 17px;
+  font-size: var(--fs-lg);
   font-weight: 700;
   color: var(--text-bright);
 }
 .reconnect-sub {
-  font-size: 14px;
+  font-size: var(--fs-base);
   color: var(--text-muted);
 }
 .reconnect .link {

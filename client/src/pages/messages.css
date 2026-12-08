@@ -282,7 +282,7 @@
   background: var(--surface-2, rgba(255, 255, 255, 0.06));
   color: var(--text-muted);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   cursor: pointer;
 }
 .ms-history-more button:hover {
@@ -589,7 +589,7 @@
      счётчик непрочитанных снова уводил «Группы» на вторую строку. */
   gap: 5px;
   padding: 5px 10px;
-  border-radius: 999px;
+  border-radius: var(--r-pill);
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--text-muted);
@@ -713,7 +713,7 @@
   min-width: 20px;
   height: 20px;
   padding: 0 6px;
-  border-radius: 999px;
+  border-radius: var(--r-pill);
   background: var(--brand);
   color: var(--brand-contrast, #fff);
   font-size: var(--fs-xs);
@@ -1589,7 +1589,7 @@ button.ms-e2e:hover {
   margin: var(--sp-2) var(--sp-4) 0;
   padding: var(--sp-2) var(--sp-3);
   border-radius: var(--r-md);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--text-muted);
   background: rgba(45, 212, 111, 0.08);
 }
@@ -2208,7 +2208,7 @@ button.ms-e2e:hover {
   overflow: hidden;
   border: none;
   border-left: 3px solid var(--brand);
-  border-radius: 6px;
+  border-radius: var(--r-xs);
   background: rgba(0, 0, 0, 0.16);
   color: inherit;
   text-align: left;
@@ -2231,7 +2231,7 @@ button.ms-e2e:hover {
   color: #fff;
 }
 .ms-reply-quote span {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   opacity: 0.82;
 }
 .ms-file {
@@ -2240,7 +2240,7 @@ button.ms-e2e:hover {
   gap: 8px;
   margin-top: 4px;
   padding: 8px 10px;
-  border-radius: 8px;
+  border-radius: var(--r-sm);
   background: rgba(0, 0, 0, 0.2);
   color: inherit;
   font-size: var(--fs-sm);
@@ -2580,7 +2580,7 @@ button.ms-e2e:hover {
   color: var(--brand);
 }
 .ms-reaction span {
-  font-size: 15px;
+  font-size: var(--fs-md);
   line-height: 1;
 }
 .ms-reaction .emoji-img {
@@ -3107,7 +3107,7 @@ button.ms-e2e:hover {
   width: 34px;
   height: 34px;
   flex: none;
-  border-radius: 6px;
+  border-radius: var(--r-xs);
   object-fit: cover;
 }
 .ms-attach-name {
@@ -3262,7 +3262,7 @@ button.ms-e2e:hover {
   padding: 0 12px;
   border: none;
   background: transparent;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   pointer-events: none;
   user-select: none;
   transition: opacity 0.14s;
@@ -3275,7 +3275,7 @@ button.ms-e2e:hover {
   justify-content: center;
   gap: 5px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   white-space: nowrap;
   opacity: 0;
   pointer-events: none;
@@ -3346,7 +3346,7 @@ button.ms-e2e:hover {
 }
 .ms-record-hint {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   text-align: center;
   user-select: none;
 }
@@ -3963,7 +3963,7 @@ button.ms-e2e:hover {
   height: 26px;
   transform: translateY(-50%);
   border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 999px;
+  border-radius: var(--r-pill);
   background: var(--brand-grad);
   color: #fff;
   box-shadow: 0 0 0 4px rgba(18, 19, 28, 0.9), 0 10px 18px var(--brand-glow, rgba(124, 92, 255, 0.24));

@@ -883,7 +883,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--text-3, #8e9297);
 }
 .adm-escrow-state.ok { color: var(--success, #3ba55d); }
@@ -892,7 +892,7 @@
   align-items: center;
   gap: 8px;
   margin: 2px 0 8px;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--text-2, #b9bbbe);
   cursor: pointer;
 }
@@ -905,7 +905,7 @@
   background: rgba(230, 162, 60, 0.09);
   border: 1px solid rgba(230, 162, 60, 0.24);
   color: #e6b86d;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   line-height: 1.45;
 }
 

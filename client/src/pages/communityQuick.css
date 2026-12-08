@@ -47,7 +47,7 @@
 .cmq-server-row .cmq-server { margin-bottom: 0; }
 .cmq-server-row .cmq-server-gear + .cmq-server,
 .cmq-server-row:has(.cmq-server-gear) .cmq-server { padding-right: 38px; }
-.cmq-server-gear { position: absolute; top: 50%; right: 6px; display: grid; width: 28px; height: 28px; place-items: center; transform: translateY(-50%); border: 0; border-radius: 8px; background: transparent; color: var(--text-muted); cursor: pointer; opacity: 0; transition: opacity var(--t-fast), background var(--t-fast), color var(--t-fast); }
+.cmq-server-gear { position: absolute; top: 50%; right: 6px; display: grid; width: 28px; height: 28px; place-items: center; transform: translateY(-50%); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-muted); cursor: pointer; opacity: 0; transition: opacity var(--t-fast), background var(--t-fast), color var(--t-fast); }
 .cmq-server-row:hover .cmq-server-gear,
 .cmq-server-row:focus-within .cmq-server-gear,
 .cmq-server-row.active .cmq-server-gear { opacity: 1; }

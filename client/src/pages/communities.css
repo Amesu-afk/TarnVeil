@@ -379,7 +379,7 @@
   overflow: hidden;
   padding: 5px 9px;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: var(--r-sm);
   background: rgba(255, 255, 255, 0.045);
   color: var(--text-muted);
   font-size: var(--fs-xs);

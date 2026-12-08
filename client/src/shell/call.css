@@ -1555,7 +1555,7 @@ html.call-screen-open .page-right.open {
     padding-bottom: max(6px, env(safe-area-inset-bottom));
   }
   .cs-sheet {
-    border-radius: 20px;
+    border-radius: var(--r-xl);
   }
   .cs-sheet-head,
   .cs-sheet-body {
@@ -1597,7 +1597,7 @@ html.call-screen-open .page-right.open {
   visibility: hidden;
   pointer-events: none;
   border: 1px solid transparent;
-  border-radius: 20px;
+  border-radius: var(--r-xl);
   background: var(--surface-pop);
   margin: 0 16px;
   max-height: 0;
@@ -1882,7 +1882,7 @@ html.call-screen-open .page-right.open {
   flex: none;
   display: grid;
   place-items: center;
-  border-radius: 8px;
+  border-radius: var(--r-sm);
   color: var(--text-muted);
   transition: color 0.14s, background 0.14s;
 }
@@ -2074,7 +2074,7 @@ html.call-screen-open .page-right.open {
   align-self: flex-start;
   max-width: 100%;
   padding: 10px 16px;
-  border-radius: 16px;
+  border-radius: var(--r-lg);
   background: var(--surface-2);
   color: var(--text-bright);
   font-size: var(--fs-md);
