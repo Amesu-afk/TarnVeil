@@ -5,26 +5,8 @@
   font-size: var(--fs-sm);
   line-height: 1.5;
 }
-.ui-dialog-label {
-  display: block;
-  margin-bottom: var(--sp-2);
-  color: var(--text-muted);
-  font-size: var(--fs-xs);
-  font-weight: 600;
-}
-.ui-dialog-input {
-  width: 100%;
+.ui-dialog-field {
   margin-bottom: var(--sp-4);
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
-  background: var(--surface-inset);
-  color: var(--text-bright);
-  font-size: var(--fs-sm);
-}
-.ui-dialog-input:focus {
-  outline: none;
-  border-color: var(--brand);
 }
 .ui-dialog-actions {
   display: flex;

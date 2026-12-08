@@ -1,0 +1,35 @@
+/* Поле ввода (ui/TextField). */
+.ui-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ui-field-label {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+.ui-input {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-inset);
+  color: var(--text-bright);
+  font-size: var(--fs-sm);
+}
+.ui-input:focus-visible {
+  outline: 2px solid var(--brand-text);
+  outline-offset: 2px;
+}
+.ui-input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+.ui-field-hint {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+.ui-field-error {
+  color: var(--danger);
+  font-size: var(--fs-xs);
+}

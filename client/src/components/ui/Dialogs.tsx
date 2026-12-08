@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import Modal from './Modal'
 import Button from './Button'
+import TextField from './TextField'
 import './dialogs.css'
 
 export interface ConfirmOptions {
@@ -88,11 +89,9 @@ export function DialogProvider({ children }: { children: ReactNode }) {
         >
           {current.options.message && <p className="ui-dialog-text">{current.options.message}</p>}
           {current.kind === 'prompt' && (
-            <>
-              {current.options.label && <label className="ui-dialog-label" htmlFor="ui-dialog-input">{current.options.label}</label>}
-              <input
-                id="ui-dialog-input"
-                className="ui-dialog-input"
+            <div className="ui-dialog-field">
+              <TextField
+                label={current.options.label}
                 value={value}
                 placeholder={current.options.placeholder}
                 onChange={(event) => setValue(event.target.value)}
@@ -103,7 +102,7 @@ export function DialogProvider({ children }: { children: ReactNode }) {
                   }
                 }}
               />
-            </>
+            </div>
           )}
           <div className="ui-dialog-actions">
             {current.options.cancelLabel !== null && (
