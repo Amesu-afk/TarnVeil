@@ -502,6 +502,7 @@ export default function Login({ onAuth }: Props) {
         <label>{mode === 'register' ? 'Логин (для входа)' : 'Имя пользователя'}</label>
         <input
           className="ym-disable-keys"
+          aria-label={mode === 'register' ? 'Логин (для входа)' : 'Имя пользователя'}
           value={username}
           onChange={(e) => setUsername(e.target.value)}
           placeholder="например, alex"
@@ -575,6 +576,7 @@ export default function Login({ onAuth }: Props) {
             <input
               className="ym-disable-keys"
               type="password"
+              aria-label="Пароль"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="минимум 10 символов"

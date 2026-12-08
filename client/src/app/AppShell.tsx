@@ -18,6 +18,7 @@ import { DialogProvider } from '../components/ui/Dialogs'
 import { UserProfileProvider } from '../components/ui/UserProfile'
 import { VoiceProvider } from './VoiceProvider'
 import { useIsMobile } from '../hooks/useIsMobile'
+import { useAndroidBack } from '../hooks/useAndroidBack'
 import { cx } from '../lib/ui'
 import { SettingsModalProvider } from '../shell/SettingsModalProvider'
 import './mobile.css'
@@ -40,6 +41,8 @@ export default function AppShell() {
   // вкладок навбара, но без переанимации/перемонтирования при заходе внутрь
   // диалога или сообщества (там тот же раздел).
   const section = location.pathname.split('/')[1] || 'home'
+  // Аппаратная «Назад» на Android: слой → история → свернуть (см. хук).
+  useAndroidBack()
   return (
     <ClockProvider>
       <DialogProvider>

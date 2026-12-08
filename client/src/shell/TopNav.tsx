@@ -230,6 +230,7 @@ export default function TopNav() {
         <Icon name="search" size={18} />
         <input
           ref={searchInput}
+          aria-label="Поиск"
           value={search}
           onChange={(e) => {
             setSearch(e.target.value)

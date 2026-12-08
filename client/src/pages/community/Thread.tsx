@@ -758,7 +758,7 @@ export default function Thread() {
             </button>
           </nav>}
           {pageError && <div role="alert" className="th-page-error">{pageError} <button disabled={paging} onClick={() => { void load(false, pageRequest.current) }}>Повторить</button></div>}
-          <div className="th-posts">
+          <div className="th-posts" role="log" aria-live="polite" aria-relevant="additions">
             {posts.length === 0 && <div className="ds-empty">Пока нет сообщений — напишите первое.</div>}
             {posts.map((p) => renderPost(p, !!p.parentId))}
           </div>

@@ -2646,7 +2646,7 @@ export default function DmPage() {
         )}
 
         <div className="ms-scrollwrap">
-          <div className="ms-msgs" ref={msgsRef} onScroll={onMsgsScroll}>
+          <div className="ms-msgs" ref={msgsRef} onScroll={onMsgsScroll} role="log" aria-live="polite" aria-relevant="additions">
             {windowStart > 0 && (
               <div className="ms-history-more">
                 <button type="button" onClick={showEarlier}>

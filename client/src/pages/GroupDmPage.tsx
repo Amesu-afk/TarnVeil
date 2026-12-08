@@ -946,7 +946,7 @@ export default function GroupDmPage() {
         {group && <CallJoinBanner groupId={group.id} />}
 
         <div className="ms-scrollwrap">
-          <div className="ms-msgs" ref={listRef} onScroll={(event) => { if (event.currentTarget.scrollTop < 100) void loadOlder() }}>
+          <div className="ms-msgs" ref={listRef} onScroll={(event) => { if (event.currentTarget.scrollTop < 100) void loadOlder() }} role="log" aria-live="polite" aria-relevant="additions">
             {(loading || loadingOlder) && <div className="ms-history-state">{loading ? 'Загрузка чата…' : 'Загрузка старых сообщений…'}</div>}
             {error && <div className="ms-history-state error">{error}</div>}
             {!loading && messages.length === 0 && !error && <div className="ms-empty">Напишите первое сообщение группе 👋</div>}
