@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent as ReactMouseEvent } from 'react'
 import { Icon } from '../components/ui/Icon'
 import { confirmDialog, notifyDialog } from '../components/ui/Dialogs'
+import Popover from '../components/ui/Popover'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData, type Attachment, type DMMessage, type DMReactionSummary, type PersonUser } from '../app/AppData'
 import { api } from '../lib/net/api'
@@ -1395,18 +1396,14 @@ export default function CallChatPanel({ peer, open }: Props) {
         )}
       </div>
       {menuFor && (
-        <>
-          <div
-            className="ms-ctx-backdrop cs-chat-actions-backdrop"
-            onClick={() => setMenuFor(null)}
-            onContextMenu={(event) => {
-              event.preventDefault()
-              setMenuFor(null)
-            }}
-          />
+        <Popover
+          open
+          point={{ x: menuFor.x, y: menuFor.y }}
+          onClose={() => setMenuFor(null)}
+          className="bare"
+        >
           <div
             className="ms-ctx cs-chat-actions-menu"
-            style={{ left: menuFor.x, top: menuFor.y }}
             role="menu"
             aria-label="Действия сообщения"
           >
@@ -1465,7 +1462,7 @@ export default function CallChatPanel({ peer, open }: Props) {
               </button>
             )}
           </div>
-        </>
+        </Popover>
       )}
     </section>
   )
