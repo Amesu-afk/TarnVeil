@@ -33,6 +33,7 @@ import { Icon } from '../components/ui/Icon'
 import { copyText, cx } from '../lib/ui'
 import { confirmBlockUser, confirmClearConversation, confirmRemoveFriend } from '../lib/relationshipPrompts'
 import { notifyDialog, promptDialog } from '../components/ui/Dialogs'
+import Popover from '../components/ui/Popover'
 import Skeleton from '../components/ui/Skeleton'
 import { api, fileUrl } from '../lib/net/api'
 import { decryptList, getStatus, encryptFile, safetyCode, secretStatusFor, type SecretKeyStatus } from '../lib/crypto/e2ee'
@@ -157,6 +158,7 @@ export default function DmPage() {
   const [searchError, setSearchError] = useState('')
   const [searchRetryKey, setSearchRetryKey] = useState(0)
   const [moreOpen, setMoreOpen] = useState(false)
+  const [moreAnchor, setMoreAnchor] = useState<HTMLButtonElement | null>(null)
   const [profileOpen, setProfileOpen] = useState(false)
   const [infoOpen, setInfoOpen] = useState(false)
   // Десктоп: правая инфо-панель выезжает по клику на аватар/имя и прячется повторным кликом.
@@ -2497,15 +2499,17 @@ export default function DmPage() {
             )}
             <div className="ms-more-wrap">
               <button
+                ref={setMoreAnchor}
                 className={cx('ms-icon-btn', 'ms-action-more', moreOpen && 'active')}
                 title="Ещё"
+                aria-haspopup="menu"
+                aria-expanded={moreOpen}
                 onClick={() => setMoreOpen((o) => !o)}
               >
                 <Icon name="dots" size={20} />
               </button>
               {moreOpen && (
-                <>
-                  <div className="ms-header-menu-backdrop" onClick={() => setMoreOpen(false)} />
+                <Popover open={moreOpen} anchor={moreAnchor} onClose={() => setMoreOpen(false)} align="end" className="bare">
                   <div className="ms-header-menu" role="menu" aria-label="Действия с пользователем">
                     <button
                       type="button"
@@ -2555,7 +2559,7 @@ export default function DmPage() {
                       <Icon name="close" size={16} /> Заблокировать
                     </button>
                   </div>
-                </>
+                </Popover>
               )}
             </div>
           </div>
