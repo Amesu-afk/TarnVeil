@@ -2354,10 +2354,8 @@ button:is(
 .topnav-user {
   position: relative;
 }
+/* Геометрию и слой задаёт ui/Popover (bare). */
 .user-menu {
-  position: absolute;
-  top: calc(100% + 8px);
-  right: 0;
   width: 290px;
   padding: var(--sp-3);
   background: var(--surface-pop);

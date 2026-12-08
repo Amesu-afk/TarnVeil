@@ -51,7 +51,7 @@ export default function TopNav() {
   const [loginRevealed, setLoginRevealed] = useState(false)
   const [loginCopied, setLoginCopied] = useState(false)
   const [statusDraft, setStatusDraft] = useState('')
-  const userWrap = useRef<HTMLDivElement>(null)
+  const [userAnchor, setUserAnchor] = useState<HTMLButtonElement | null>(null)
   const [notifOpen, setNotifOpen] = useState(false)
   const notifWrap = useRef<HTMLDivElement>(null)
   const { openSettings, settingsModal } = useSettingsModal()
@@ -73,14 +73,7 @@ export default function TopNav() {
 
 
   // Закрытие меню пользователя по клику вне него
-  useEffect(() => {
-    if (!userOpen) return
-    function onDoc(e: MouseEvent) {
-      if (userWrap.current && !userWrap.current.contains(e.target as Node)) setUserOpen(false)
-    }
-    document.addEventListener('mousedown', onDoc)
-    return () => document.removeEventListener('mousedown', onDoc)
-  }, [userOpen])
+
 
   // Закрытие панели уведомлений по клику вне неё
   useEffect(() => {
@@ -436,13 +429,14 @@ export default function TopNav() {
             </div>
           )}
         </div>
-        <div className="topnav-user" ref={userWrap}>
-          <button className="user-chip" onClick={openUserMenu} title={name} aria-label="Открыть меню профиля" aria-expanded={userOpen}>
+        <div className="topnav-user">
+          <button ref={setUserAnchor} className="user-chip" onClick={openUserMenu} title={name} aria-label="Открыть меню профиля" aria-haspopup="menu" aria-expanded={userOpen}>
             <Avatar name={name} url={user.avatarUrl} size={32} online />
             <span className="user-chip-name">{name}</span>
             <Icon name="chevron" size={16} className="user-chip-arrow" />
           </button>
           {userOpen && (
+            <Popover open={userOpen} anchor={userAnchor} onClose={() => setUserOpen(false)} align="end" className="bare">
             <div className="user-menu">
               <div className="user-menu-head">
                 <Avatar name={name} url={user.avatarUrl} size={40} online />
@@ -529,6 +523,7 @@ export default function TopNav() {
                 <Icon name="leave" size={16} /> Выйти
               </button>
             </div>
+            </Popover>
           )}
         </div>
       </div>
