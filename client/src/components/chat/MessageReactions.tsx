@@ -1,5 +1,5 @@
 import { useEffect, useState, type MouseEvent } from 'react'
-import { createPortal } from 'react-dom'
+import Popover from '../ui/Popover'
 import EmojiImg from '../EmojiImg'
 import Avatar from '../ui/Avatar'
 import { cx } from '../../lib/ui'
@@ -110,20 +110,15 @@ export default function MessageReactions({
           </button>
         )
       })}
-      {details &&
-        createPortal(
-          <>
-            <div
-              className="ms-ctx-backdrop"
-              onClick={() => setDetails(null)}
-              onContextMenu={(event) => {
-                event.preventDefault()
-                setDetails(null)
-              }}
-            />
+      {details && (
+        <Popover
+          open
+          point={{ x: details.x, y: details.y }}
+          onClose={() => setDetails(null)}
+          className="bare"
+        >
             <div
               className="ms-ctx ms-reaction-pop"
-              style={{ left: details.x, top: details.y }}
               role="dialog"
               aria-label="Кто поставил реакцию"
             >
@@ -141,9 +136,8 @@ export default function MessageReactions({
                 <div className="ms-reaction-pop-empty">Пока никто не поставил</div>
               )}
             </div>
-          </>,
-          document.body
-        )}
+        </Popover>
+      )}
     </div>
   )
 }
