@@ -11,11 +11,12 @@ import {
 import type { Socket } from 'socket.io-client'
 import { api } from '../lib/net/api'
 import { connectSocket, disconnectSocket } from '../lib/net/socket'
-import { activate as e2eeActivate, configure as e2eeConfigure, encryptDmContent, decryptDmContent, decryptList } from '../lib/crypto/e2ee'
+import { activate as e2eeActivate, configure as e2eeConfigure, encryptDmContent, decryptList } from '../lib/crypto/e2ee'
 import { formatLastSeen } from '../lib/format'
 import { setTabBadge } from '../lib/platform/tabBadge'
 import { useAppCtx } from './AppContext'
 import { useClock } from './Clock'
+import { useAppDataLoaders } from './appDataLoaders'
 import {
   registerDmHandlers,
   registerDiscussionHandlers,
@@ -524,142 +525,40 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     blockedIdsRef.current = blockedIds
   }, [blockedIds])
 
-  const loadFriends = useCallback(async (signal?: AbortSignal) => {
-    try {
-      const d = await api.listFriends(token, signal)
-      setFriends(d.friends)
-      clearLoad('friends')
-    } catch {
-      // Отмена при реконнекте/размонтировании — не сбой сети.
-      if (!signal?.aborted) failLoad('friends')
-    }
-  }, [token, clearLoad, failLoad])
-  const loadBlocks = useCallback(async (signal?: AbortSignal) => {
-    try {
-      const d = await api.listBlocks(token, signal)
-      setBlockedIds(new Set<string>(d.ids || []))
-    } catch {
-      /* игнор */
-    }
-  }, [token])
-  const loadRequests = useCallback(async (signal?: AbortSignal) => {
-    try {
-      const d = await api.listFriendRequests(token, signal)
-      setIncoming(d.incoming)
-      setOutgoing(d.outgoing)
-      clearLoad('requests')
-    } catch {
-      if (!signal?.aborted) failLoad('requests')
-    }
-  }, [token, clearLoad, failLoad])
-  const loadNicknames = useCallback(async (signal?: AbortSignal) => {
-    try {
-      const d = await api.getNicknames(token, signal)
-      setNicknames(d.nicknames || {})
-    } catch {
-      /* игнор */
-    }
-  }, [token])
-  const loadConversations = useCallback(async (signal?: AbortSignal) => {
-    try {
-      const d = await api.listConversations(token, signal)
-      // Превью последнего сообщения может быть E2E-шифроблобом — расшифровываем на клиенте.
-      const convs: Conversation[] = await Promise.all(
-        (d.conversations as Conversation[]).map(async (c) => ({
-          ...c,
-          // Старый сервер поля не присылает — такой диалог считаем обычным.
-          thread: c.thread === 'secret' ? 'secret' : 'main',
-          lastContent: await decryptDmContent(c.user.id, c.lastContent, c.thread === 'secret' ? 'secret' : 'main'),
-        }))
-      )
-      setConversations(convs)
-      clearLoad('conversations')
-      // dataReady только после успеха: при сбое экран не должен решать, что человек новичок.
-      markLoaded('conversations')
-    } catch {
-      if (!signal?.aborted) failLoad('conversations')
-    }
-  }, [token, markLoaded, clearLoad, failLoad])
-  const loadGroupDms = useCallback(async (signal?: AbortSignal) => {
-    try {
-      const data = await api.listGroupDms(token, signal)
-      const groups = (data.groups || []) as GroupDm[]
-      setGroupDms(groups)
-      setUnreadGroupDms(
-        Object.fromEntries(groups.filter((group) => group.unreadCount > 0).map((group) => [group.id, group.unreadCount]))
-      )
-      clearLoad('groupDms')
-    } catch {
-      if (!signal?.aborted) failLoad('groupDms')
-    }
-  }, [token, clearLoad, failLoad])
-  const loadServers = useCallback(async (signal?: AbortSignal) => {
-    try {
-      const d = await api.getServers(token, signal)
-      if (Array.isArray(d.servers)) setServers(d.servers)
-      clearLoad('servers')
-      markLoaded('servers')
-    } catch {
-      if (!signal?.aborted) failLoad('servers')
-    }
-  }, [token, markLoaded, clearLoad, failLoad])
-  const loadAnnouncements = useCallback(async (signal?: AbortSignal) => {
-    try {
-      const d = await api.listAnnouncements(token, signal)
-      setAnnouncements(d.announcements || [])
-      setSeenAnnouncementsAt(d.seenAt ? new Date(d.seenAt).getTime() : 0)
-    } catch {
-      /* игнор */
-    }
-  }, [token])
-
-  const loadSecurityAlerts = useCallback(async (signal?: AbortSignal) => {
-    try {
-      const d = await api.listSecurityAlerts(token, signal)
-      setSecurityAlerts(d.alerts || [])
-      setSeenSecurityAlertsAt(d.seenAt ? new Date(d.seenAt).getTime() : 0)
-    } catch {
-      /* игнор */
-    }
-  }, [token])
-
-  // Просто перечитать избранное с сервера — вызывается и при старте, и по живому сигналу
-  // favorites_update (другая вкладка/устройство что-то изменили).
-  const refetchFavorites = useCallback(async (signal?: AbortSignal) => {
-    try {
-      const d = await api.getFavorites(token, signal)
-      setFavorites(new Set<string>(d.favorites || []))
-    } catch {
-      /* игнор */
-    }
-  }, [token])
-
-  // Загрузка при старте + ОДНОРАЗОВАЯ миграция из localStorage (там избранное жило до
-  // переезда на сервер). Гейт "на сервере пусто": если там уже есть хоть одна запись — не
-  // первый запуск после обновления, миграцию не трогаем. Ключ localStorage не чистим —
-  // просто больше не читаем и не пишем в него.
-  const loadFavorites = useCallback(async (signal?: AbortSignal) => {
-    try {
-      const d = await api.getFavorites(token, signal)
-      const serverFavorites: string[] = d.favorites || []
-      if (serverFavorites.length === 0) {
-        let local: string[] = []
-        try {
-          local = JSON.parse(localStorage.getItem('favorites') || '[]')
-        } catch {
-          local = []
-        }
-        if (local.length > 0) {
-          await Promise.all(local.map((id) => api.addFavorite(id, token).catch(() => {})))
-          await refetchFavorites()
-          return
-        }
-      }
-      setFavorites(new Set<string>(serverFavorites))
-    } catch {
-      /* игнор */
-    }
-  }, [token, refetchFavorites])
+  // Загрузчики списков живут в appDataLoaders.ts; здесь только состояние,
+  // которое они перезачитывают, и отметки о сбое/успехе первичной загрузки.
+  const {
+    loadFriends,
+    loadBlocks,
+    loadRequests,
+    loadNicknames,
+    loadConversations,
+    loadGroupDms,
+    loadServers,
+    loadAnnouncements,
+    loadSecurityAlerts,
+    refetchFavorites,
+    loadFavorites,
+  } = useAppDataLoaders({
+    token,
+    setFriends,
+    setBlockedIds,
+    setIncoming,
+    setOutgoing,
+    setNicknames,
+    setConversations,
+    setGroupDms,
+    setUnreadGroupDms,
+    setServers,
+    setAnnouncements,
+    setSeenAnnouncementsAt,
+    setSecurityAlerts,
+    setSeenSecurityAlertsAt,
+    setFavorites,
+    failLoad,
+    clearLoad,
+    markLoaded,
+  })
 
   // Сокет (presence + личка) + первичная загрузка. Живёт, пока смонтирована оболочка.
   useEffect(() => {
