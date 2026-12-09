@@ -134,6 +134,28 @@ jobs:
       - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
         working-directory: tarnmedia
 
+  # Rust: нативный помощник SmartNet (path-зависимость Tauri-оболочки) и сама оболочка.
+  # Оболочка windows-целевая (cfg(windows)-зависимости), поэтому джоб на windows-latest:
+  # на ubuntu ради cargo check пришлось бы тянуть webkit/gtk-системные пакеты.
+  # Исследовательские пробники sonora-* в CI не входят — это разовые инструменты замеров.
+  rust:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            client/src-tauri/target
+            client/smartnet-native/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('client/src-tauri/Cargo.lock', 'client/smartnet-native/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+      - run: cargo check --manifest-path client/smartnet-native/Cargo.toml
+      - run: cargo check --manifest-path client/src-tauri/Cargo.toml
+
   # Релизные PowerShell-гейты (Authenticode, отпечаток APK-ключа, загрузчик Tauri-ключа)
   # исполняются только на win32: в release-hardening.test.cjs кейсы помечены
   # `process.platform === 'win32' ? test : test.skip`, и на ubuntu-latest они
