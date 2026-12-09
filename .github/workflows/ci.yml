@@ -187,6 +187,16 @@ jobs:
           key: ${{ runner.os }}-cargo-${{ hashFiles('client/src-tauri/Cargo.lock', 'client/smartnet-native/Cargo.lock') }}
           restore-keys: |
             ${{ runner.os }}-cargo-
+      # tauri-build требует существования bundle-ресурсов уже на этапе build script;
+      # настоящие ассеты SmartNet в чекауте отсутствуют (качает релизный конвейер),
+      # для compile-check достаточно пустых файлов с теми же именами.
+      - name: Placeholder SmartNet assets for cargo check
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force client/smartnet-native-assets | Out-Null
+          foreach ($f in 'onnxruntime.dll','onnxruntime_providers_shared.dll','smartnet-v54-psa.onnx','smartnet-v54-clicks-v1.onnx','LICENSE','ThirdPartyNotices.txt') {
+            New-Item -ItemType File -Force "client/smartnet-native-assets/$f" | Out-Null
+          }
       - run: cargo check --manifest-path client/smartnet-native/Cargo.toml
       - run: cargo check --manifest-path client/src-tauri/Cargo.toml
 
