@@ -254,7 +254,9 @@ jobs:
         working-directory: client/android
       # Одной компиляции мало: атрибуты тем новее minSdk ломают приложение только на
       # устройстве, а lint ловит их статически (см. res/values-v27, values-v35).
-      - run: ./gradlew :app:lintDebug
+      # У проекта два flavor'а (direct/store) — задачи lint/test существуют
+      # только во flavored-вариантах, голый lintDebug ambiguous.
+      - run: ./gradlew :app:lintDirectDebug :app:lintStoreDebug
         working-directory: client/android
-      - run: ./gradlew :app:testDebugUnitTest
+      - run: ./gradlew :app:testDirectDebugUnitTest :app:testStoreDebugUnitTest
         working-directory: client/android
