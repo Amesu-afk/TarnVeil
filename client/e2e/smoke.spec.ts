@@ -90,6 +90,30 @@ test.beforeAll(async ({ browser }) => {
   // (en-US в CI даст английские подписи кнопок) и селекторы поплывут.
   contextA = await browser.newContext({ locale: 'ru-RU' })
   contextB = await browser.newContext({ locale: 'ru-RU' })
+  // Фейковые медиаустройства для звонкового сценария: настоящий микрофон
+  // в headless-браузере недоступен, а без него звонок не поднимается.
+  // Document.hidden патчим, чтобы фоновая вкладка не душила таймеры и сокет.
+  for (const context of [contextA, contextB]) {
+    await context.addInitScript(() => {
+      const audioCtx = new AudioContext()
+      const destination = audioCtx.createMediaStreamDestination()
+      const oscillator = audioCtx.createOscillator()
+      oscillator.connect(destination)
+      oscillator.start()
+      Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+        value: async () => destination.stream.clone(),
+        writable: true,
+        configurable: true,
+      })
+      Object.defineProperty(Document.prototype, 'hidden', { get: () => false, configurable: true })
+      const keep = audioCtx.createOscillator()
+      const gain = audioCtx.createGain()
+      gain.gain.value = 0.0001
+      keep.connect(gain)
+      gain.connect(audioCtx.destination)
+      keep.start()
+    })
+  }
   pageA = await contextA.newPage()
   pageB = await contextB.newPage()
 
@@ -220,4 +244,31 @@ test('реакции, правка и удаление в личке доход�
   await pageA.locator('.ms-del-opt.danger').click()
   await expect(bubbleA('Отредактировано в e2e')).toBeHidden({ timeout: 15_000 })
   await expect(bubbleB('Отредактировано в e2e')).toBeHidden({ timeout: 15_000 })
+})
+
+test('звонок между двумя аккаунтами поднимается и завершается', async () => {
+  await pageA.goto(`/#/messages/${bId}`)
+  await pageA.locator('button.ms-action-call[title="Позвонить"]').click()
+
+  // B получает входящий звонок и принимает.
+  await expect(pageB.locator('.incall')).toBeVisible({ timeout: 30_000 })
+  await pageB.locator('.incall-accept').click()
+
+  // У обеих сторон активный звонок: экран звонка с кнопкой завершения.
+  const endCallA = pageA.locator('button[aria-label="Завершить звонок"]')
+  const endCallB = pageB.locator('button[aria-label="Завершить звонок"]')
+  await expect(endCallA).toBeVisible({ timeout: 30_000 })
+  await expect(endCallB).toBeVisible({ timeout: 30_000 })
+
+  // A завершает. Программный клик: панель управления анимируется от движения
+  // мыши, и обычный клик Playwright не проходит проверку хитбокса до таймаута.
+  await endCallA.evaluate((el) => (el as HTMLButtonElement).click())
+  await expect(endCallA).toBeHidden({ timeout: 15_000 })
+
+  // У B звонок персистентный: экран не закрывается, а уходит в ожидание
+  // («Ожидаем участников…») — завершает его уже сам B.
+  await expect(pageB.locator('text=Ожидаем участников…').first()).toBeVisible({ timeout: 15_000 })
+  await expect(endCallB).toBeVisible()
+  await endCallB.evaluate((el) => (el as HTMLButtonElement).click())
+  await expect(endCallB).toBeHidden({ timeout: 15_000 })
 })

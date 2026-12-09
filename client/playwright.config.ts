@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { defineConfig } from '@playwright/test'
 
 // E2E-дым по-настоящему поднимает стек: миграции на тестовой БД, собранный
@@ -6,6 +8,20 @@ import { defineConfig } from '@playwright/test'
 // E2E_DATABASE_URL перекрывает адрес БД в обеих средах.
 const e2eDatabaseUrl =
   process.env.E2E_DATABASE_URL ?? 'postgresql://postgres:postgres@127.0.0.1:5544/tarnveil_test'
+
+// SFU и сервер должны делить секреты TarnMedia: берём их из server/.env
+// (тот же файл читает сам сервер при старте), в конфиг и логи они не печатаются.
+function serverEnvValue(name: string): string {
+  try {
+    const text = readFileSync(resolve(process.cwd(), '../server/.env'), 'utf8')
+    const line = text.split(/\r?\n/).find((l) => l.startsWith(`${name}=`))
+    return line ? line.slice(name.length + 1).trim().replace(/^"|"$/g, '') : ''
+  } catch {
+    return ''
+  }
+}
+const tarnmediaJwtSecret = serverEnvValue('TARNMEDIA_JWT_SECRET')
+const tarnmediaControlSecret = serverEnvValue('TARNMEDIA_CONTROL_SECRET')
 
 export default defineConfig({
   testDir: './e2e',
@@ -38,6 +54,19 @@ export default defineConfig({
       url: 'http://127.0.0.1:5173/',
       reuseExistingServer: !process.env.CI,
       timeout: 180_000,
+    },
+    {
+      // SFU для звонкового сценария. Дефолтные адреса конфига TarnMedia
+      // (control 127.0.0.1:8089, origins 5173) e2e-стеку подходят как есть.
+      command: 'go run ./cmd/tarnmedia',
+      cwd: '../tarnmedia',
+      url: 'http://127.0.0.1:8089/health',
+      reuseExistingServer: !process.env.CI,
+      timeout: 300_000,
+      env: {
+        TARNMEDIA_JWT_SECRET: tarnmediaJwtSecret,
+        TARNMEDIA_CONTROL_SECRET: tarnmediaControlSecret,
+      },
     },
   ],
 })
