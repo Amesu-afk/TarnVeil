@@ -4,40 +4,20 @@ import { useAppCtx } from '../app/AppContext'
 import { useLastSeenLabel } from '../app/AppData'
 import PageShell from '../components/ui/PageShell'
 import Modal from '../components/ui/Modal'
-import Avatar from '../components/ui/Avatar'
 import { Icon } from '../components/ui/Icon'
 import { confirmDialog } from '../components/ui/Dialogs'
-import Skeleton from '../components/ui/Skeleton'
 import AdminAnnouncementsPanel from './AdminAnnouncementsPanel'
 import AdminReportsPanel, { type ReportItem } from './AdminReportsPanel'
 import AdminAuditPanel, { type AuditItem } from './AdminAuditPanel'
 import AdminCommunitiesPanel from './AdminCommunitiesPanel'
 import AdminOverviewPanel from './AdminOverviewPanel'
+import AdminUsersPanel, { type AdminUser } from './AdminUsersPanel'
 import { api, ApiError, type AdminServer } from '../lib/net/api'
 import { issueRecoveryFromEscrow, readSealedRecoveryCode, rewrapEscrowedKey } from '../lib/crypto/e2ee'
 import { escrowStoreAvailable, forgetEscrowKey, loadEscrowKey, saveEscrowKey } from '../lib/crypto/escrowStore'
 import { cx } from '../lib/ui'
-import { formatAgo, plural } from '../lib/format'
+import { formatAgo } from '../lib/format'
 import './admin.css'
-
-interface AdminUser {
-  id: string
-  username: string
-  displayName?: string | null
-  avatarUrl?: string | null
-  isGuest?: boolean
-  createdAt: string
-  lastSeenAt?: string | null
-  bannedAt?: string | null
-  bannedUntil?: string | null
-  bannedReason?: string | null
-  isAdmin?: boolean
-  mustChangePassword?: boolean
-  // Признаки резервных копий ключа переписки: видно ДО сброса пароля, чем он кончится.
-  hasEscrowBackup?: boolean
-  hasRecoveryCode?: boolean
-  _count?: { messages: number; ownedServers: number; memberships: number }
-}
 
 // Шаги окна восстановления доступа: сначала выбор по ситуации, затем один из двух
 // сценариев. 'reset' — сброс пароля (он же сам возвращает переписку, если под рукой
@@ -51,14 +31,6 @@ function generateTemporaryPassword(): string {
   const random = crypto.getRandomValues(new Uint32Array(16))
   return Array.from(random, (value) => alphabet[value % alphabet.length]).join('')
 }
-
-// Активен ли бан (срок не истёк или бессрочный) — то же правило, что на сервере.
-function banActive(u: AdminUser): boolean {
-  if (!u.bannedAt) return false
-  if (!u.bannedUntil) return true
-  return new Date(u.bannedUntil).getTime() > Date.now()
-}
-
 
 type Tab = 'overview' | 'users' | 'communities' | 'reports' | 'audit' | 'announcements'
 
@@ -534,12 +506,6 @@ export default function AdminPage() {
     }
   }
 
-  // Аккаунты без единой копии ключа. Пока такой человек не зашёл в приложение хотя бы
-  // раз, первый же забытый им пароль стоит ему всей личной переписки — и сделать с этим
-  // задним числом будет нельзя ничего. Их надо видеть списком и звать зайти.
-  // Поиск и фильтр «без копии ключа» выполняет сервер: список пользователей
-  // пагинирован, и фильтровать только загруженную страницу было бы неверно.
-  const shownUsers = users ?? []
   const openReports = reports?.length ?? 0
 
   return (
@@ -600,106 +566,22 @@ export default function AdminPage() {
         {tab === 'overview' && <AdminOverviewPanel onError={setErr} />}
 
         {tab === 'users' && (
-          <>
-            <div className="adm-toolbar">
-              <div className="adm-search">
-                <Icon name="search" size={18} />
-                <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Поиск по имени или логину" />
-              </div>
-              {keylessCount > 0 && (
-                <button
-                  type="button"
-                  className={cx('ghost-btn small', onlyKeyless && 'active')}
-                  onClick={() => setOnlyKeyless((v) => !v)}
-                  title="Ни копии ключа у администратора, ни своего кода: забудут пароль — переписка пропадёт безвозвратно. Попросите их зайти в приложение."
-                >
-                  Без копии ключа: {keylessCount}
-                </button>
-              )}
-            </div>
-            {onlyKeyless && (
-              <div className="adm-keyless-hint">
-                Этим людям нечем вернуть переписку, если они забудут пароль. Достаточно, чтобы
-                каждый из них один раз вошёл в приложение — копия ключа создастся сама.
-              </div>
-            )}
-            {users === null ? (
-              <div className="adm-empty" role="status" aria-label="Загрузка" style={{ display: 'grid', gap: 8 }}><Skeleton width="60%" height={14} /><Skeleton width="40%" height={14} /></div>
-            ) : shownUsers.length === 0 ? (
-              <div className="adm-empty">Никого не найдено</div>
-            ) : (
-              <div className="adm-list">
-                {shownUsers.map((u) => {
-                  const banned = banActive(u)
-                  return (
-                    <div className={cx('adm-row', banned && 'banned')} key={u.id}>
-                      <Avatar name={u.displayName || u.username} url={u.avatarUrl} size={40} />
-                      <div className="adm-meta">
-                        <div className="adm-name">
-                          {u.displayName || u.username}
-                          {u.isAdmin && <span className="adm-badge admin">админ</span>}
-                          {u.isGuest && <span className="adm-badge guest">гость</span>}
-                          {u.mustChangePassword && <span className="adm-badge password">смена пароля</span>}
-                          {banned && <span className="adm-badge ban">бан</span>}
-                          {!u.isAdmin && !u.hasEscrowBackup && !u.hasRecoveryCode && (
-                            <span className="adm-badge nokey" title="Ни копии ключа у администратора, ни своего кода: если этот человек забудет пароль, прежнюю переписку не вернуть ничем">
-                              без копии ключа
-                            </span>
-                          )}
-                        </div>
-                        <div className="adm-sub2">
-                          @{u.username} · {u._count?.messages ?? 0}{' '}
-                          {plural(u._count?.messages ?? 0, 'сообщение', 'сообщения', 'сообщений')} ·{' '}
-                          {u._count?.ownedServers ?? 0}{' '}
-                          {plural(u._count?.ownedServers ?? 0, 'сообщество', 'сообщества', 'сообществ')} ·{' '}
-                          {lastSeenLabel(u.id, u.lastSeenAt)}
-                        </div>
-                        {banned && (
-                          <div className="adm-baninfo">
-                            🔒 {u.bannedReason || 'без причины'}
-                            {u.bannedUntil
-                              ? ` · до ${new Date(u.bannedUntil).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', year: 'numeric' })}`
-                              : ' · бессрочно'}
-                          </div>
-                        )}
-                      </div>
-                      {!u.isAdmin && (
-                        <div className="adm-actions">
-                          <button className="ghost-btn small" onClick={() => void openAccessRecovery(u)}>
-                            Восстановить доступ
-                          </button>
-                          {banned ? (
-                            <button className="ghost-btn small" onClick={() => doUnban(u)}>
-                              Разбанить
-                            </button>
-                          ) : (
-                            <button className="ghost-btn small" onClick={() => setBanTarget(u)}>
-                              Бан
-                            </button>
-                          )}
-                          <button className="btn-danger small" onClick={() => doDelete(u)}>
-                            Удалить
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  )
-                })}
-              </div>
-            )}
-            {usersNextOffset !== null && (
-              <div style={{ display: 'flex', justifyContent: 'center', marginTop: 'var(--sp-3)' }}>
-                <button
-                  type="button"
-                  className="ghost-btn small"
-                  disabled={usersLoading}
-                  onClick={() => void loadUsers(usersNextOffset)}
-                >
-                  {usersLoading ? 'Загрузка…' : 'Показать ещё'}
-                </button>
-              </div>
-            )}
-          </>
+          <AdminUsersPanel
+            users={users}
+            q={q}
+            onQueryChange={setQ}
+            onlyKeyless={onlyKeyless}
+            onToggleKeyless={() => setOnlyKeyless((v) => !v)}
+            keylessCount={keylessCount}
+            usersNextOffset={usersNextOffset}
+            usersLoading={usersLoading}
+            onLoadMore={() => void loadUsers(usersNextOffset ?? 0)}
+            onBan={setBanTarget}
+            onUnban={(u) => void doUnban(u)}
+            onDelete={(u) => void doDelete(u)}
+            onOpenAccess={(u) => void openAccessRecovery(u)}
+            lastSeenLabel={lastSeenLabel}
+          />
         )}
 
         {/* --- Сообщества: отметка «официальное» для экрана первого входа --- */}
