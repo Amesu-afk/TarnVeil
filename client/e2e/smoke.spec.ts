@@ -181,3 +181,43 @@ test('группа: создание через UI, сообщение с дес
     await mobileContext.close()
   }
 })
+
+test('реакции, правка и удаление в личке доходят до собеседника', async () => {
+  const bubbleA = (text: string) => pageA.locator('.ms-bubble', { hasText: text })
+  const bubbleB = (text: string) => pageB.locator('.ms-bubble', { hasText: text })
+
+  await pageA.goto(`/#/messages/${bId}`)
+  const composerA = pageA.locator('textarea[placeholder^="Сообщение для"]')
+  await composerA.fill('Сообщение для проверки действий')
+  await composerA.press('Enter')
+  await expect(bubbleA('Сообщение для проверки действий')).toBeVisible()
+
+  // Реакция через контекстное меню: видна у обеих сторон.
+  await bubbleA('Сообщение для проверки действий').click({ button: 'right' })
+  await expect(pageA.locator('.ms-ctx')).toBeVisible()
+  await pageA.getByTitle('Реакция 👍').click()
+  await expect(bubbleA('Сообщение для проверки действий').locator('.ms-reactions')).toBeVisible()
+
+  await pageB.goto(`/#/messages/${aId}`)
+  await expect(bubbleB('Сообщение для проверки действий').locator('.ms-reactions')).toBeVisible()
+
+  // Правка своего сообщения: B видит новый текст живым обновлением.
+  await bubbleA('Сообщение для проверки действий').click({ button: 'right' })
+  await expect(pageA.locator('.ms-ctx')).toBeVisible()
+  await pageA.getByRole('button', { name: 'Изменить' }).click()
+  const editor = pageA.locator('textarea[placeholder="Измените сообщение…"]')
+  await expect(editor).toBeVisible()
+  await editor.fill('Отредактировано в e2e')
+  await editor.press('Enter')
+  await expect(bubbleA('Отредактировано в e2e')).toBeVisible()
+  await expect(bubbleB('Отредактировано в e2e')).toBeVisible()
+
+  // Удаление у всех: сообщение исчезает у обеих сторон.
+  await bubbleA('Отредактировано в e2e').click({ button: 'right' })
+  await expect(pageA.locator('.ms-ctx')).toBeVisible()
+  await pageA.getByRole('button', { name: 'Удалить' }).click()
+  await pageA.locator('.ms-del-check input[type="checkbox"]').check()
+  await pageA.locator('.ms-del-opt.danger').click()
+  await expect(bubbleA('Отредактировано в e2e')).toBeHidden({ timeout: 15_000 })
+  await expect(bubbleB('Отредактировано в e2e')).toBeHidden({ timeout: 15_000 })
+})
