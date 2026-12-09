@@ -65,6 +65,7 @@ export default defineConfig({
         TARNMEDIA_JWT_SECRET: tarnmediaJwtSecret,
         TARNMEDIA_CONTROL_SECRET: tarnmediaControlSecret,
         TARNMEDIA_CONTROL_URL: 'http://127.0.0.1:8089',
+        TARNMEDIA_PUBLIC_URL: 'ws://127.0.0.1:8088/v1/ws',
       },
     },
     {
