@@ -22,11 +22,11 @@ function serverEnvValue(name: string): string {
 }
 // В CI server/.env нет (файл вне git) — тогда тестовые секреты из env или дефолты:
 const tarnmediaJwtSecret =
-  process.env.TARNMEDIA_JWT_SECRET || serverEnvValue('TARNMEDIA_JWT_SECRET') || 'e2e-tarnmedia-jwt-secret'
+  process.env.TARNMEDIA_JWT_SECRET || serverEnvValue('TARNMEDIA_JWT_SECRET') || 'e2e-tarnmedia-jwt-secret-not-for-production'
 const tarnmediaControlSecret =
   process.env.TARNMEDIA_CONTROL_SECRET ||
   serverEnvValue('TARNMEDIA_CONTROL_SECRET') ||
-  'e2e-tarnmedia-control-secret'
+  'e2e-tarnmedia-control-secret-not-for-production'
 
 export default defineConfig({
   testDir: './e2e',
