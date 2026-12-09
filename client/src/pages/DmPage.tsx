@@ -10,6 +10,7 @@ import {
   type FormEvent,
   type MouseEvent,
   type ReactNode,
+  type TouchEvent,
 } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { refocusComposer } from '../lib/composerFocus'
@@ -23,13 +24,11 @@ import { pinChatToBottomDuringLayout } from '../lib/platform/keyboardScroll'
 import { captureHistoryScroll, restoreHistoryScroll, type HistoryScrollAnchor } from '../lib/platform/historyScroll'
 import { hasChatMedia, type ChatMediaItem } from '../components/ChatMediaGallery'
 import ChatFileDropZone from '../components/chat/ChatFileDropZone'
-import MessageReactions from '../components/chat/MessageReactions'
-import MessageText from '../components/chat/MessageText'
 import MessageContextMenu from '../components/chat/MessageContextMenu'
 import DmInfoPanel from '../components/chat/DmInfoPanel'
+import DmMessageRow from '../components/chat/DmMessageRow'
 import DmComposer, { type PendingDmAttachment } from '../components/chat/DmComposer'
 import MobileInfoSheet from '../components/chat/MobileInfoSheet'
-import ReplyQuote from '../components/chat/ReplyQuote'
 import { Icon } from '../components/ui/Icon'
 import { copyText, cx } from '../lib/ui'
 import { confirmBlockUser, confirmClearConversation, confirmRemoveFriend } from '../lib/relationshipPrompts'
@@ -38,28 +37,23 @@ import Popover from '../components/ui/Popover'
 import Skeleton from '../components/ui/Skeleton'
 import { api } from '../lib/net/api'
 import { decryptList, getStatus, encryptFile, safetyCode, secretStatusFor, type SecretKeyStatus } from '../lib/crypto/e2ee'
-import { VIDEO_CIRCLE_NAME, isVideoCircle } from '../lib/videoCircle'
+import { VIDEO_CIRCLE_NAME } from '../lib/videoCircle'
 import { CircleCameraSwitchError, createCircleCapture, type CircleCapture, type CircleCameraFacing } from '../lib/circleCapture'
 import E2eeVerifyModal, { readSeenCode, readVerifiedCode, rememberSeenCode } from '../components/E2eeVerifyModal'
 import SecretKeySetupModal from '../components/SecretKeySetupModal'
 import { downscaleImage } from '../lib/image'
 import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENT_MB } from '../lib/uploadLimits'
-import { formatDayLabel, formatTime, isGifOnly, isStickerOnly, isEmojiOnly, renderContent } from '../lib/format'
+import { formatDayLabel, formatTime } from '../lib/format'
 import { HISTORY_WINDOW, HISTORY_WINDOW_STEP, maxWindowStart, normalizeWindowStart, windowStartForIndex } from '../lib/messageWindow'
-import { findInviteInText } from '../lib/inviteLink'
-import { isVisualAttachment } from '../lib/messagePreview'
-import InviteCard from '../components/chat/InviteCard'
 import {
   applyMessageUpdate,
   applyReactionUpdate,
   mergeDelivered,
   newDmClientId,
-  replyPreviewText,
   withDeliveryFromRead,
   type ReplySource,
 } from '../lib/dmMessages'
 import { highlight } from '../lib/highlight'
-import DmAttachmentView from '../components/DmAttachmentView'
 import { useAppCtx } from '../app/AppContext'
 import { type Attachment, type DMMessage, type DMReactionSummary, type PersonUser, useAppActions, useKnownUsers, useLastSeenLabel, usePresence } from '../app/AppData'
 import { useVoiceCtx } from '../app/VoiceProvider'
@@ -1086,6 +1080,46 @@ export default function DmPage() {
       return next
     })
   }
+  // Клик по строке в режиме выбора. После двойного тапа гасим следующий
+  // синтетический click (swallowClickRef ставит обработчик touch ниже), чтобы
+  // он не снял только что начатое выделение.
+  function handleSelectRowClick(m: DMMessage) {
+    if (swallowClickRef.current) {
+      swallowClickRef.current = false
+      return
+    }
+    toggleSelect(m.id)
+  }
+
+  // Двойной тап по строке на мобилке → режим выбора. Условия навешивания
+  // (мобилка, не режим выбора, не удаление) держит строка DmMessageRow;
+  // здесь только сама логика жеста.
+  function handleMessageTouchEnd(e: TouchEvent<HTMLDivElement>, m: DMMessage) {
+    const touch = e.changedTouches[0]
+    if (!touch) return
+    if (m.deletedAt || m.delivery === 'sending' || m.delivery === 'error') return
+    if ((e.target as HTMLElement).closest('a, button, video, audio')) return
+    const now = Date.now()
+    const last = lastTapRef.current
+    if (
+      last &&
+      last.id === m.id &&
+      now - last.t < 300 &&
+      Math.abs(touch.clientX - last.x) < 24 &&
+      Math.abs(touch.clientY - last.y) < 24
+    ) {
+      // Двойной тап → выделяем сообщение (входим в режим выбора).
+      e.preventDefault()
+      window.getSelection()?.removeAllRanges()
+      lastTapRef.current = null
+      swallowClickRef.current = true // гасим следующий click, чтобы не снял выбор
+      window.setTimeout(() => (swallowClickRef.current = false), 400)
+      toggleSelect(m.id)
+    } else {
+      lastTapRef.current = { t: now, x: touch.clientX, y: touch.clientY, id: m.id }
+    }
+  }
+
   function exitSelect() {
     setSelectMode(false)
     setSelectedIds(new Set())
@@ -1850,230 +1884,36 @@ export default function DmPage() {
       )
       lastDay = day
     }
-    const own = m.senderId === meId
-    // Ищем приглашение только в живом тексте: у удалённого сообщения содержимого нет,
-    // а поиск по переписке подсвечивает совпадения в исходном тексте.
-    const invite = isDeleted || sq ? null : findInviteInText(m.content)
-    // Кружок без текста, ответа и приглашения — вообще без пузыря: только сам круг,
-    // прямоугольная обводка вокруг него не нужна (у круга своя, кольцевая).
-    const circleOnly =
-      !isDeleted && !m.replyTo && !m.content && !invite && isVideoCircle(m.attachmentName, m.attachmentType || '')
-
-    // Пропущенный звонок — не сообщение, а отметка о событии: без пузыря, аватарки и
-    // действий (отвечать, реагировать и закреплять тут нечего). Зато с кнопкой
-    // «Перезвонить» — за ней сюда и приходят.
-    if (m.kind === 'missed_call') {
-      items.push(
-        <div className={cx('ms-system', isDeleting && 'ms-deleting')} key={m.id} data-mid={m.id}>
-          <Icon name="phone" size={14} className="ms-system-ic" />
-          <span>{own ? 'Вы звонили — не дозвонились' : 'Пропущенный звонок'}</span>
-          <span className="ms-system-time">{formatTime(m.createdAt)}</span>
-          {!own && (
-            <button type="button" className="ms-system-action" onClick={() => voice.startCall(peer)}>
-              Перезвонить
-            </button>
-          )}
-        </div>
-      )
-      continue
-    }
-
-    // Время и состояние доставки — в одной коробке. Обычно она «прозрачная»
-    // (display: contents), и оба значка ведут себя как раньше; а там, где подпись
-    // кладётся плашкой поверх снимка, коробка становится самой плашкой — тогда
-    // время и галочка стоят в строке и наложиться друг на друга не могут.
-    const meta = (
-      <span className="ms-meta">
-        <span
-          className="ms-time ms-time-select"
-          title="Выбрать сообщение"
-          onClick={(e) => {
-            e.stopPropagation()
-            if (!isDeleting) toggleSelect(m.id)
-          }}
-        >
-          {formatTime(m.createdAt)}
-        </span>
-        {own &&
-          (m.delivery === 'error' ? (
-            <button
-              type="button"
-              className="ms-delivery error"
-              title="Не отправлено — нажмите, чтобы повторить"
-              aria-label="Повторить отправку"
-              onClick={() => retryMessage(m)}
-            >
-              <Icon name="retry" size={12} />
-            </button>
-          ) : m.delivery === 'sending' ? (
-            <span className="ms-delivery sending" title="Отправляется">
-              <Icon name="clock" size={13} />
-            </span>
-          ) : m.delivery === 'read' ? (
-            <span className="ms-delivery read" title="Прочитано">
-              <Icon name="check-double" size={15} />
-            </span>
-          ) : (
-            <span className="ms-delivery" title="Доставлено">
-              <Icon name="check" size={14} />
-            </span>
-          ))}
-      </span>
-    )
-    // Реакции живут ВНУТРИ пузыря: под текстом, слева, а время уходит вправо от них.
-    // Отдельной пилюлей под пузырём они читались как ещё одно сообщение — и визуально
-    // отрывались от того, на что поставлены.
-    const reactions = !isDeleted && m.reactions?.length ? m.reactions : undefined
-
+    // Ключ стабилен по clientId: пузырь не пересоздаётся при доставке, и анимация
+    // «вылета из кнопки» (см. useLayoutEffect выше) не обрывается.
     items.push(
-      <div
-        className={cx(
-          'ms-row',
-          own && 'own',
-          isDeleting && 'ms-deleting',
-          m.pinned && 'pinned',
-          selectMode && 'selecting',
-          selectedIds.has(m.id) && 'selected',
-        )}
-        // Ключ стабилен по clientId: пузырь не пересоздаётся при доставке, и анимация
-        // «вылета из кнопки» (см. useLayoutEffect) не обрывается.
+      <DmMessageRow
         key={m.clientId || m.id}
-        data-mid={m.id}
-        onClick={
-          selectMode && !isDeleting
-            ? () => {
-                if (swallowClickRef.current) {
-                  swallowClickRef.current = false
-                  return
-                }
-                toggleSelect(m.id)
-              }
-            : undefined
-        }
-        onTouchEnd={
-          isMobile && !selectMode && !isDeleting
-            ? (e) => {
-                const touch = e.changedTouches[0]
-                if (!touch) return
-                if (m.deletedAt || m.delivery === 'sending' || m.delivery === 'error') return
-                if ((e.target as HTMLElement).closest('a, button, video, audio')) return
-                const now = Date.now()
-                const last = lastTapRef.current
-                if (
-                  last &&
-                  last.id === m.id &&
-                  now - last.t < 300 &&
-                  Math.abs(touch.clientX - last.x) < 24 &&
-                  Math.abs(touch.clientY - last.y) < 24
-                ) {
-                  // Двойной тап → выделяем сообщение (входим в режим выбора).
-                  e.preventDefault()
-                  window.getSelection()?.removeAllRanges()
-                  lastTapRef.current = null
-                  swallowClickRef.current = true // гасим следующий click, чтобы не снял выбор
-                  window.setTimeout(() => (swallowClickRef.current = false), 400)
-                  toggleSelect(m.id)
-                } else {
-                  lastTapRef.current = { t: now, x: touch.clientX, y: touch.clientY, id: m.id }
-                }
-              }
-            : undefined
-        }
-      >
-        {own && !isDeleted && m.delivery !== 'sending' && m.delivery !== 'error' && (
-          <button type="button" className="ms-message-more" aria-label="Действия сообщения" onClick={(event) => openMessageMenuFromButton(event, m)}>⋯</button>
-        )}
-        <div className="ms-message">
-          {copyAction?.messageId === m.id && (
-            <button
-              type="button"
-              className="ms-copy-action"
-              onClick={() => void runCopyAction()}
-            >
-              <Icon name="copy" size={14} />
-              {copyAction.label}
-            </button>
-          )}
-          <div className="ms-bubble-stage">
-            <div
-              className={cx(
-                'ms-bubble',
-                isDeleted && 'deleted',
-                // Одна гифка/стикер без ответа и вложений — без пузыря (media-only)
-                !isDeleted && !m.attachmentUrl && !m.replyTo && !!m.content && isGifOnly(m.content) && 'media-only',
-                // Стикер компактнее гифки — пузырь не растягивается на мобильную ширину
-                !isDeleted && !m.attachmentUrl && !m.replyTo && !!m.content && isStickerOnly(m.content) && 'sticker-only',
-                // Сообщение из одних эмодзи — тоже без фиолетового пузыря, только крупные эмодзи
-                !isDeleted && !m.attachmentUrl && !m.replyTo && !!m.content && isEmojiOnly(m.content) && 'emoji-only',
-                // Картинка/видео и карточка приглашения — от пузыря только тонкий контур
-                !isDeleted && !circleOnly && (!!invite || isVisualAttachment(m)) && 'slim',
-                // Кружок — совсем без пузыря и рамки
-                circleOnly && 'circle'
-              )}
-              onMouseUp={(event) => showCopyAction(event, m)}
-              onDoubleClick={(event) => replyOnDoubleClick(event, m)}
-              onContextMenu={(event) => openMessageMenu(event, m)}
-            >
-          {!isDeleted && m.replyTo && (
-            <ReplyQuote
-              name={nameOf(m.replyTo.sender)}
-              preview={replyPreviewText(m.replyTo)}
-              onClick={() => scrollToMessage(m.replyTo!.id)}
-            />
-          )}
-          {isDeleted ? (
-            <span className="ms-deleted-text">Сообщение удалено</span>
-          ) : (
-            <>
-              {invite ? (
-                // Приглашение показываем карточкой, а саму ссылку из текста убираем:
-                // длинный /#/join/КОД в переписке не читают, по нему щёлкают вслепую.
-                <>
-                  {invite.text && <span data-i18n-skip>{renderContent(invite.text, membersMap, undefined, undefined, undefined, thread === 'main' ? token : undefined)}</span>}
-                  <InviteCard code={invite.code} />
-                </>
-              ) : (
-                // При поиске показываем оригинал: подсветка совпадений считается по
-                // исходному тексту, в переводе искомых слов может не быть вовсе.
-                m.content && (sq && m.content.toLocaleLowerCase('ru-RU').includes(sq) ? (
-                  <span data-i18n-skip>{highlight(m.content, sq)}</span>
-                ) : (
-                  <MessageText
-                    text={m.content}
-                    own={own}
-                    render={(value) => renderContent(value, membersMap, undefined, undefined, undefined, thread === 'main' && !m.encrypted ? token : undefined)}
-                  />
-                ))
-              )}
-              {m.attachmentUrl && (
-                <DmAttachmentView
-                  url={m.attachmentUrl}
-                  fileKey={m.fileKey}
-                  mimeType={m.attachmentType || ''}
-                  name={m.attachmentName || 'файл'}
-                />
-              )}
-            </>
-          )}
-          {m.editedAt && !isDeleted && <span className="ms-edited">изменено</span>}
-          {reactions ? (
-            <div className="ms-bubble-foot">
-              <MessageReactions reactions={reactions} onToggle={(emoji) => void toggleDmReaction(m, emoji)} />
-              {meta}
-            </div>
-          ) : (
-            meta
-          )}
-            </div>
-            {/* При удалении сам пузырь дробится на кусочки-клоны и разлетается — их строит
-                playMessageDeletionAnimation в JS (оверлей поверх пузыря). Декоративных
-                частиц в разметке нет. */}
-          </div>
-        </div>
-        {!own && !isDeleted && m.delivery !== 'sending' && m.delivery !== 'error' && (
-          <button type="button" className="ms-message-more" aria-label="Действия сообщения" onClick={(event) => openMessageMenuFromButton(event, m)}>⋯</button>
-        )}
-      </div>
+        message={m}
+        meId={meId}
+        isDeleting={isDeleting}
+        selectMode={selectMode}
+        selected={selectedIds.has(m.id)}
+        searchQuery={sq}
+        membersMap={membersMap}
+        nameOf={nameOf}
+        thread={thread}
+        token={token}
+        copyLabel={copyAction?.messageId === m.id ? copyAction.label : null}
+        isMobile={isMobile}
+        onToggleSelect={toggleSelect}
+        onRetry={retryMessage}
+        onToggleReaction={toggleDmReaction}
+        onScrollToMessage={scrollToMessage}
+        onCopyAction={runCopyAction}
+        onShowCopyAction={showCopyAction}
+        onReplyDoubleClick={replyOnDoubleClick}
+        onOpenMenu={openMessageMenu}
+        onOpenMenuFromButton={openMessageMenuFromButton}
+        onRowClick={handleSelectRowClick}
+        onTouchEnd={handleMessageTouchEnd}
+        onCallPeer={() => voice.startCall(peer)}
+      />
     )
   }
 
