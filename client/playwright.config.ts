@@ -20,8 +20,13 @@ function serverEnvValue(name: string): string {
     return ''
   }
 }
-const tarnmediaJwtSecret = serverEnvValue('TARNMEDIA_JWT_SECRET')
-const tarnmediaControlSecret = serverEnvValue('TARNMEDIA_CONTROL_SECRET')
+// В CI server/.env нет (файл вне git) — тогда тестовые секреты из env или дефолты:
+const tarnmediaJwtSecret =
+  process.env.TARNMEDIA_JWT_SECRET || serverEnvValue('TARNMEDIA_JWT_SECRET') || 'e2e-tarnmedia-jwt-secret'
+const tarnmediaControlSecret =
+  process.env.TARNMEDIA_CONTROL_SECRET ||
+  serverEnvValue('TARNMEDIA_CONTROL_SECRET') ||
+  'e2e-tarnmedia-control-secret'
 
 export default defineConfig({
   testDir: './e2e',
@@ -47,6 +52,9 @@ export default defineConfig({
         DATABASE_URL: e2eDatabaseUrl,
         JWT_SECRET: 'e2e-jwt-secret-not-for-production',
         DM_ENC_KEY: 'test-dm-enc-key-not-for-production-use',
+        TARNMEDIA_JWT_SECRET: tarnmediaJwtSecret,
+        TARNMEDIA_CONTROL_SECRET: tarnmediaControlSecret,
+        TARNMEDIA_CONTROL_URL: 'http://127.0.0.1:8089',
       },
     },
     {
