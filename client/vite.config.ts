@@ -289,6 +289,15 @@ export default defineConfig({
     // подписями зависели бы от локали тестового окружения.
     setupFiles: ['./src/test/setupLanguage.ts'],
     // Android/Tauri/Electron сюда не попадают: там свои тулчейны и свои прогоны.
-    exclude: ['node_modules/**', 'dist/**', 'android/**', 'src-tauri/**', 'release/**']
+    exclude: ['node_modules/**', 'dist/**', 'android/**', 'src-tauri/**', 'release/**'],
+    coverage: {
+      provider: 'v8',
+      include: ['src/**/*.{ts,tsx}'],
+      exclude: ['**/*.test.{ts,tsx}', 'src/test/**'],
+      reporter: ['text-summary', 'json-summary'],
+      // Пороги — от замеренной базы (lines 58.6 / statements 56.0 / branches 50.5 /
+      // functions 44.8) с запасом около трёх пунктов: гейт ловит регрессию, а не шум.
+      thresholds: { lines: 55, statements: 53, branches: 47, functions: 42 }
+    }
   }
 })

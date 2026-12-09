@@ -17,6 +17,14 @@ export default defineConfig({
       DATABASE_URL: process.env.TEST_DATABASE_URL ?? 'postgresql://postgres:postgres@127.0.0.1:5544/tarnveil_test',
       JWT_SECRET: 'test-jwt-secret-not-for-production-use',
       DM_ENC_KEY: 'test-dm-enc-key-not-for-production-use'
+    },
+    coverage: {
+      provider: 'v8',
+      include: ['src/**/*.{ts,tsx}'],
+      exclude: ['**/*.test.{ts,tsx}'],
+      reporter: ['text-summary', 'json-summary']
+      // Порогов пока нет: сначала CI-артефакт даст базовую цифру по серверу,
+      // пороги выставим следующим шагом от неё, а не на глаз.
     }
   }
 })

@@ -2,6 +2,7 @@
 node_modules/
 
 # сборки
+coverage/
 dist/
 dist-electron/
 out/

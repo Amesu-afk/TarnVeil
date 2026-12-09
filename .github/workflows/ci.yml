@@ -59,8 +59,16 @@ jobs:
         working-directory: server
       - run: npm run typecheck
         working-directory: server
-      - run: npm test
+      # test:coverage вместо test: pretest:coverage накатывает тестовую БД так же,
+      # как pretest, а покрытие уходит артефактом для базовой цифры по серверу.
+      - run: npm run test:coverage
         working-directory: server
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: server-coverage
+          path: server/coverage/
+          retention-days: 14
       - run: npm run build
         working-directory: server
 
@@ -85,8 +93,19 @@ jobs:
         working-directory: client
       - run: npm run i18n:check-en
         working-directory: client
-      - run: npm test
+      # Vitest-часть npm test теперь идёт через test:coverage (pretest:coverage
+      # качает SmartNet-контракт так же, как pretest); остальные сьюты — отдельно.
+      # Пороги в vite.config.ts: покрытие ниже базы роняет джоб.
+      - run: npm run test:coverage
         working-directory: client
+      - run: npm run test:electron && npm run test:release && npm run test:audio-research
+        working-directory: client
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: client-coverage
+          path: client/coverage/
+          retention-days: 14
       - run: npm run build
         working-directory: client
 
