@@ -95,23 +95,35 @@ test.beforeAll(async ({ browser }) => {
   // Document.hidden патчим, чтобы фоновая вкладка не душила таймеры и сокет.
   for (const context of [contextA, contextB]) {
     await context.addInitScript(() => {
-      const audioCtx = new AudioContext()
-      const destination = audioCtx.createMediaStreamDestination()
-      const oscillator = audioCtx.createOscillator()
-      oscillator.connect(destination)
-      oscillator.start()
-      Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
-        value: async () => destination.stream.clone(),
-        writable: true,
-        configurable: true,
-      })
-      Object.defineProperty(Document.prototype, 'hidden', { get: () => false, configurable: true })
-      const keep = audioCtx.createOscillator()
-      const gain = audioCtx.createGain()
-      gain.gain.value = 0.0001
-      keep.connect(gain)
-      gain.connect(audioCtx.destination)
-      keep.start()
+      // Части изолированы: падение аудио-графа (нет устройства в CI-контейнере)
+      // не должно срывать установку остальных фейков.
+      let stream: MediaStream | null = null
+      try {
+        const audioCtx = new AudioContext()
+        const destination = audioCtx.createMediaStreamDestination()
+        const oscillator = audioCtx.createOscillator()
+        oscillator.connect(destination)
+        oscillator.start()
+        stream = destination.stream
+        const keep = audioCtx.createOscillator()
+        const gain = audioCtx.createGain()
+        gain.gain.value = 0.0001
+        keep.connect(gain)
+        gain.connect(audioCtx.destination)
+        keep.start()
+      } catch {
+        stream = null
+      }
+      try {
+        Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+          value: async () => (stream ? stream.clone() : new MediaStream()),
+          writable: true,
+          configurable: true,
+        })
+      } catch {}
+      try {
+        Object.defineProperty(Document.prototype, 'hidden', { get: () => false, configurable: true })
+      } catch {}
     })
   }
   pageA = await contextA.newPage()
@@ -250,9 +262,11 @@ test('звонок между двумя аккаунтами поднимает
   await pageA.goto(`/#/messages/${bId}`)
   await pageA.locator('button.ms-action-call[title="Позвонить"]').click()
 
-  // B получает входящий звонок и принимает.
+  // B получает входящий звонок и принимает. Программный клик: на CI оверлей
+  // входящего перемонтируется от смены состояния звонка, и обычный клик
+  // Playwright бесконечно ждёт стабильного элемента.
   await expect(pageB.locator('.incall')).toBeVisible({ timeout: 30_000 })
-  await pageB.locator('.incall-accept').click()
+  await pageB.locator('.incall-accept').evaluate((el) => (el as HTMLButtonElement).click())
 
   // У обеих сторон активный звонок: экран звонка с кнопкой завершения.
   const endCallA = pageA.locator('button[aria-label="Завершить звонок"]')
