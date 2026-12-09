@@ -6,7 +6,7 @@ import { banActive, banMessage } from '../lib/ban'
 import { requireActiveUser } from '../lib/requireActiveUser'
 import { createSession, describeDevice, reportNewLogin } from '../lib/sessions'
 
-// Вход по QR-коду. Схема — docs/qr-login-draft.md.
+// Вход по QR-коду. Схема — docs/qr-login.md.
 //
 // Десктоп без сессии создаёт тикет и показывает QR. Телефон, где сессия уже есть,
 // сканирует QR (или вводит короткий код), видит «кто просит вход» и подтверждает.

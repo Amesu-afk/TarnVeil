@@ -3,7 +3,7 @@ import type { FastifyInstance } from 'fastify'
 import { createHash } from 'node:crypto'
 import { authHeader, closeApp, makeApp, prisma, registerUser, type TestUser } from './helpers'
 
-// Вход по QR-коду (routes/qrLogin.ts, docs/qr-login-draft.md). Десктоп без
+// Вход по QR-коду (routes/qrLogin.ts, docs/qr-login.md). Десктоп без
 // сессии рисует QR (пара id+secret), телефон с уже живой сессией подтверждает
 // и прикладывает зашифрованный конверт с Master Key, десктоп забирает тикет и
 // получает сессию. Здесь — весь цикл и все отказы: чужой секрет, протухший

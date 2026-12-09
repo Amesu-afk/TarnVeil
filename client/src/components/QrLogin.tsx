@@ -7,7 +7,7 @@ import { generateDeviceKeypair, openMasterKeyEnvelope, type DeviceKeypair } from
 // Вход по QR-коду: десктоп показывает QR, телефон подтверждает, десктоп забирает
 // сессию. Вместе с сессией телефон присылает Master Key, зашифрованный на наш
 // эфемерный ECDH-ключ, — иначе личная переписка осталась бы под замком.
-// Схема и границы — docs/qr-login-draft.md.
+// Схема и границы — docs/qr-login.md.
 
 interface QrUser {
   id: string

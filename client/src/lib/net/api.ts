@@ -282,7 +282,7 @@ export const api = {
   // не показывается; нужен здесь для настройки ключей E2EE при входе)
   guest: (password: string) => request('/auth/guest', { method: 'POST', body: JSON.stringify({ password }) }),
 
-  // --- Вход по QR-коду (docs/qr-login-draft.md) ---
+  // --- Вход по QR-коду (docs/qr-login.md) ---
   // Секрет тикета всегда в теле, а не в адресе: URL попадает в журналы доступа.
   qrStart: (ephPub: string) =>
     request('/auth/qr/start', { method: 'POST', body: JSON.stringify({ ephPub }) }),
