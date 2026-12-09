@@ -262,11 +262,20 @@ test('звонок между двумя аккаунтами поднимает
   await pageA.goto(`/#/messages/${bId}`)
   await pageA.locator('button.ms-action-call[title="Позвонить"]').click()
 
-  // B получает входящий звонок и принимает. Программный клик: на CI оверлей
-  // входящего перемонтируется от смены состояния звонка, и обычный клик
-  // Playwright бесконечно ждёт стабильного элемента.
+  // B получает входящий звонок и принимает. Клик — атомарным query+click
+  // внутри страницы: на CI контролы звонка перемонтируются так часто, что
+  // даже evaluate по локатору не успевает застать элемент живым.
   await expect(pageB.locator('.incall')).toBeVisible({ timeout: 30_000 })
-  await pageB.locator('.incall-accept').evaluate((el) => (el as HTMLButtonElement).click())
+  await pageB.waitForFunction(
+    () => {
+      const btn = document.querySelector<HTMLButtonElement>('.incall-accept')
+      if (!btn) return false
+      btn.click()
+      return true
+    },
+    undefined,
+    { timeout: 30_000 }
+  )
 
   // У обеих сторон активный звонок: экран звонка с кнопкой завершения.
   const endCallA = pageA.locator('button[aria-label="Завершить звонок"]')
@@ -274,15 +283,32 @@ test('звонок между двумя аккаунтами поднимает
   await expect(endCallA).toBeVisible({ timeout: 30_000 })
   await expect(endCallB).toBeVisible({ timeout: 30_000 })
 
-  // A завершает. Программный клик: панель управления анимируется от движения
-  // мыши, и обычный клик Playwright не проходит проверку хитбокса до таймаута.
-  await endCallA.evaluate((el) => (el as HTMLButtonElement).click())
+  // A завершает — тем же атомарным query+click внутри страницы.
+  await pageA.waitForFunction(
+    () => {
+      const btn = document.querySelector<HTMLButtonElement>('button[aria-label="Завершить звонок"]')
+      if (!btn) return false
+      btn.click()
+      return true
+    },
+    undefined,
+    { timeout: 30_000 }
+  )
   await expect(endCallA).toBeHidden({ timeout: 15_000 })
 
   // У B звонок персистентный: экран не закрывается, а уходит в ожидание
   // («Ожидаем участников…») — завершает его уже сам B.
   await expect(pageB.locator('text=Ожидаем участников…').first()).toBeVisible({ timeout: 15_000 })
   await expect(endCallB).toBeVisible()
-  await endCallB.evaluate((el) => (el as HTMLButtonElement).click())
+  await pageB.waitForFunction(
+    () => {
+      const btn = document.querySelector<HTMLButtonElement>('button[aria-label="Завершить звонок"]')
+      if (!btn) return false
+      btn.click()
+      return true
+    },
+    undefined,
+    { timeout: 30_000 }
+  )
   await expect(endCallB).toBeHidden({ timeout: 15_000 })
 })
