@@ -3,6 +3,8 @@ node_modules/
 
 # сборки
 coverage/
+test-results/
+playwright-report/
 dist/
 dist-electron/
 out/

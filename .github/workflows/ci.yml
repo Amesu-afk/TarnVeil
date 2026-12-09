@@ -109,6 +109,40 @@ jobs:
       - run: npm run build
         working-directory: client
 
+  # E2E-дым по настоящему стеку: сервисный postgres, webServer из playwright.config.ts
+  # сам накатывает миграции, собирает сервер и поднимает vite-dev клиента.
+  e2e:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: tarnveil_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d tarnveil_test"
+          --health-interval 2s --health-timeout 3s --health-retries 20
+    env:
+      E2E_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/tarnveil_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: client
+      - run: npm ci --no-audit --no-fund
+        working-directory: server
+      - run: npx playwright install --with-deps chromium
+        working-directory: client
+      - run: npm run test:e2e
+        working-directory: client
+
   tarnmedia:
     runs-on: ubuntu-latest
     steps:
