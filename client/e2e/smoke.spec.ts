@@ -90,39 +90,23 @@ test.beforeAll(async ({ browser }) => {
   // (en-US в CI даст английские подписи кнопок) и селекторы поплывут.
   contextA = await browser.newContext({ locale: 'ru-RU' })
   contextB = await browser.newContext({ locale: 'ru-RU' })
-  // Фейковые медиаустройства для звонкового сценария: настоящий микрофон
-  // в headless-браузере недоступен, а без него звонок не поднимается.
-  // Document.hidden патчим, чтобы фоновая вкладка не душила таймеры и сокет.
+  // Медиаустройства даёт сам Chromium флагами --use-fake-device-for-media-stream
+  // (см. playwright.config.ts). Здесь патчим только Document.hidden, чтобы
+  // фоновая вкладка в headless не душила таймеры и сокет посреди звонка,
+  // и держим тихий осциллятор против троттлинга.
   for (const context of [contextA, contextB]) {
     await context.addInitScript(() => {
-      // Части изолированы: падение аудио-графа (нет устройства в CI-контейнере)
-      // не должно срывать установку остальных фейков.
-      let stream: MediaStream | null = null
+      try {
+        Object.defineProperty(Document.prototype, 'hidden', { get: () => false, configurable: true })
+      } catch {}
       try {
         const audioCtx = new AudioContext()
-        const destination = audioCtx.createMediaStreamDestination()
-        const oscillator = audioCtx.createOscillator()
-        oscillator.connect(destination)
-        oscillator.start()
-        stream = destination.stream
         const keep = audioCtx.createOscillator()
         const gain = audioCtx.createGain()
         gain.gain.value = 0.0001
         keep.connect(gain)
         gain.connect(audioCtx.destination)
         keep.start()
-      } catch {
-        stream = null
-      }
-      try {
-        Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
-          value: async () => (stream ? stream.clone() : new MediaStream()),
-          writable: true,
-          configurable: true,
-        })
-      } catch {}
-      try {
-        Object.defineProperty(Document.prototype, 'hidden', { get: () => false, configurable: true })
       } catch {}
     })
   }

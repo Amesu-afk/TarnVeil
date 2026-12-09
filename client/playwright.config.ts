@@ -37,6 +37,16 @@ export default defineConfig({
   reporter: process.env.CI ? 'list' : 'line',
   use: {
     baseURL: 'http://127.0.0.1:5173',
+    // Физических медиаустройств в CI нет: фейковые микрофон/камера от Chromium.
+    // Подмена getUserMedia на пустой MediaStream не годится — SFU выселяет
+    // peer без аудиотрека, и звонок умирает на старте.
+    launchOptions: {
+      args: [
+        '--use-fake-device-for-media-stream',
+        '--use-fake-ui-for-media-stream',
+        '--autoplay-policy=no-user-gesture-required',
+      ],
+    },
   },
   webServer: [
     {
