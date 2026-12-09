@@ -4,34 +4,26 @@ import { confirmDialog, notifyDialog } from '../components/ui/Dialogs'
 import { useAppCtx } from '../app/AppContext'
 import { useAppData, type Attachment, type DMMessage, type DMReactionSummary, type PersonUser } from '../app/AppData'
 import { api } from '../lib/net/api'
-import { keepFocusOnMouseDown, refocusComposer } from '../lib/composerFocus'
+import { refocusComposer } from '../lib/composerFocus'
 import { decryptList, encryptFile, getStatus } from '../lib/crypto/e2ee'
 import {
   applyMessageUpdate,
   applyReactionUpdate,
   mergeDelivered,
   newDmClientId,
-  replyPreviewText,
   withDeliveryFromRead,
 } from '../lib/dmMessages'
-import { formatDayLabel, formatTime, formatSize, isGifOnly, isStickerOnly, isEmojiOnly, renderContent } from '../lib/format'
+import { formatDayLabel, formatTime } from '../lib/format'
 import { highlight } from '../lib/highlight'
 import { copyText, cx } from '../lib/ui'
 import ChatMediaGallery, { hasChatMedia, type ChatMediaItem, type GalleryTab } from '../components/ChatMediaGallery'
-import DmAttachmentView from '../components/DmAttachmentView'
-import MediaPicker, { type MediaTab } from '../components/MediaPicker'
+import { type MediaTab } from '../components/MediaPicker'
 import ChatFileDropZone from '../components/chat/ChatFileDropZone'
-import ComposerBanner from '../components/chat/ComposerBanner'
-import MessageReactions from '../components/chat/MessageReactions'
-import MessageText from '../components/chat/MessageText'
 import MessageContextMenu from '../components/chat/MessageContextMenu'
-import ReplyQuote from '../components/chat/ReplyQuote'
-import { isVisualAttachment } from '../lib/messagePreview'
-import { isVideoCircle } from '../lib/videoCircle'
+import CallChatMessageRow from './CallChatMessageRow'
+import CallChatComposer from './CallChatComposer'
 import { MAX_ATTACHMENT_BYTES, attachmentTooLargeMessage } from '../lib/uploadLimits'
 import '../pages/messages.css'
-
-import Avatar from '../components/ui/Avatar'
 
 interface Props {
   peer: PersonUser
@@ -505,10 +497,6 @@ export default function CallChatPanel({ peer, open }: Props) {
       setVoiceSending(false)
     }
   }
-  function fmtRec(s: number): string {
-    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
-  }
-
   // ── Изменение высоты панели перетаскиванием (drag resize) ──
   const [panelHeight, setPanelHeight] = useState(CALL_CHAT_DEFAULT_HEIGHT)
   const isDraggingRef = useRef(false)
@@ -827,6 +815,13 @@ export default function CallChatPanel({ peer, open }: Props) {
     showMessageMenu(message, rect.left, rect.bottom + 4)
   }
 
+  function handleMessageDoubleClick(event: ReactMouseEvent<HTMLDivElement>, message: DMMessage) {
+    if (!window.getSelection()?.toString()) {
+      event.preventDefault()
+      beginReply(message)
+    }
+  }
+
   function scrollToMessage(messageId: string): boolean {
     const element = document.querySelector<HTMLElement>(`[data-call-message-id="${messageId}"]`)
     if (!element) return false
@@ -1044,173 +1039,25 @@ export default function CallChatPanel({ peer, open }: Props) {
         <div className="cs-chat-messages" aria-live="polite">
         {loading && <div className="cs-chat-state">Загружаем сообщения…</div>}
         {!loading && messages.length === 0 && <div className="cs-chat-state">Сообщений пока нет</div>}
-        {messages.slice(-visibleCount).map((message) => {
-          const mine = message.senderId === user.id
-          const senderName = mine ? 'Вы' : (message.sender?.displayName || message.sender?.username || nameOf(peer))
-          const senderAvatar = mine ? user.avatarUrl : (message.sender?.avatarUrl ?? peer.avatarUrl)
-
-          // A missed call is an event in the conversation, not an empty message. The
-          // regular DM page renders it as the same centered system marker; keep the
-          // in-call chat consistent and do not expose message actions for the event.
-          if (message.kind === 'missed_call') {
-            return (
-              <div className="ms-system" key={message.id} data-call-message-id={message.id}>
-                <Icon name="phone" size={14} className="ms-system-ic" />
-                <span>{mine ? 'Вы звонили — не дозвонились' : 'Пропущенный звонок'}</span>
-                <span className="ms-system-time">{formatTime(message.createdAt)}</span>
-              </div>
-            )
-          }
-
-          // Пузырь вокруг картинки/видео: от него остаётся только тонкая обводка, как
-          // в обычной переписке (плотная заливка вокруг снимка читается второй рамкой),
-          // а у кружка нет и её. Ровно те же условия, что на странице лички.
-          const circleOnly =
-            !message.deletedAt &&
-            !message.replyTo &&
-            !message.content &&
-            isVideoCircle(message.attachmentName, message.attachmentType || '')
-          const slim = !message.deletedAt && !circleOnly && isVisualAttachment(message)
-          // Одна гифка/стикер или одни эмодзи — тоже без плотного пузыря: вокруг картинки
-          // он читается цветной рамкой, а крупные эмодзи в нём выглядят наклейкой.
-          const bare = !message.deletedAt && !message.attachmentUrl && !message.replyTo && !!message.content
-          const mediaOnly = bare && isGifOnly(message.content)
-          const stickerOnly = bare && isStickerOnly(message.content)
-          const emojiOnly = bare && isEmojiOnly(message.content)
-
-          // Время, «изменено», закрепление и состояние отправки. Без реакций плашка
-          // прижата к правому краю последней строки текста (float). С реакциями она
-          // переезжает в общий подвал пузыря: реакции слева, время справа.
-          const foot = (
-            <div className="cs-chat-msg-foot">
-              {message.editedAt && !message.deletedAt && <small className="cs-chat-edited">изменено</small>}
-              {message.pinned && <Icon name="pin" size={11} />}
-              <span className="cs-chat-msg-time">{formatTime(message.createdAt)}</span>
-              {/* Состояние отправки своими же значками, что и в переписке: часы —
-                  уходит, галочка — доставлено, две — прочитано. Словами «отправка…»
-                  подпись растягивалась вдвое и не влезала плашкой поверх снимка. */}
-              {mine &&
-                (message.delivery === 'error' ? (
-                  <span className="cs-chat-msg-status error">ошибка</span>
-                ) : message.delivery === 'sending' ? (
-                  <span className="ms-delivery sending" title="Отправляется">
-                    <Icon name="clock" size={13} />
-                  </span>
-                ) : message.delivery === 'read' ? (
-                  <span className="ms-delivery read" title="Прочитано">
-                    <Icon name="check-double" size={15} />
-                  </span>
-                ) : (
-                  <span className="ms-delivery" title="Доставлено">
-                    <Icon name="check" size={14} />
-                  </span>
-                ))}
-            </div>
-          )
-          const reactions = !message.deletedAt && message.reactions?.length ? message.reactions : undefined
-
-          return (
-            <div
-              className={cx('cs-chat-msg-row', mine && 'mine', message.pinned && 'pinned')}
-              key={message.id}
-              data-call-message-id={message.id}
-            >
-              <div className="cs-chat-msg-av">
-                <Avatar name={senderName} url={senderAvatar} size={36} />
-              </div>
-              <div className="cs-chat-msg-col">
-                {/* Ни имени автора, ни отдельной строки над пузырём: в личке собеседников
-                    двое, их различает аватар, а время и состояние отправки ушли внутрь
-                    пузыря — в низкой панели звонка каждая строка на счету. */}
-                {copyAction?.messageId === message.id && (
-                  <button
-                    type="button"
-                    className="cs-chat-copy-action"
-                    onClick={() => void runCopyAction()}
-                  >
-                    <Icon name="copy" size={14} />
-                    {copyAction.label}
-                  </button>
-                )}
-                <div
-                  className={cx(
-                    'cs-chat-bubble',
-                    message.deletedAt && 'deleted',
-                    slim && 'slim',
-                    circleOnly && 'circle',
-                    mediaOnly && 'media-only',
-                    stickerOnly && 'sticker-only',
-                    emojiOnly && 'emoji-only'
-                  )}
-                  onClickCapture={(event) => showCopyAction(event, message)}
-                  onDoubleClick={(event) => {
-                    if (!window.getSelection()?.toString()) {
-                      event.preventDefault()
-                      beginReply(message)
-                    }
-                  }}
-                  onContextMenu={(event) => openMessageMenu(event, message)}
-                >
-                  {message.deletedAt ? (
-                    <i>Сообщение удалено</i>
-                  ) : (
-                    <>
-                      {message.replyTo && (
-                        <ReplyQuote
-                          name={
-                            message.replyTo.sender
-                              ? nameOf(message.replyTo.sender)
-                              : message.replyTo.senderId === user.id
-                                ? 'Вы'
-                                : nameOf(peer)
-                          }
-                          preview={replyPreviewText(message.replyTo)}
-                          onClick={() => scrollToMessage(message.replyTo!.id)}
-                        />
-                      )}
-                      {message.content && (
-                        <MessageText
-                          text={message.content}
-                          own={message.senderId === user.id}
-                          render={(value) => renderContent(value, undefined, undefined, undefined, undefined, message.encrypted ? undefined : token)}
-                        />
-                      )}
-                      {message.attachmentUrl && (
-                        <DmAttachmentView
-                          url={message.attachmentUrl}
-                          fileKey={message.fileKey}
-                          mimeType={message.attachmentType || ''}
-                          name={message.attachmentName || 'файл'}
-                        />
-                      )}
-                    </>
-                  )}
-                  {reactions ? (
-                    <div className="cs-chat-msg-bottom">
-                      <MessageReactions
-                        reactions={reactions}
-                        onToggle={(emoji) => void toggleReaction(message, emoji)}
-                      />
-                      {foot}
-                    </div>
-                  ) : (
-                    foot
-                  )}
-                </div>
-              </div>
-              {!message.deletedAt && message.delivery !== 'sending' && message.delivery !== 'error' && (
-                <button
-                  type="button"
-                  className="ms-message-more cs-chat-message-more"
-                  aria-label="Действия сообщения"
-                  onClick={(event) => openMessageMenuFromButton(event, message)}
-                >
-                  ⋯
-                </button>
-              )}
-            </div>
-          )
-        })}
+        {messages.slice(-visibleCount).map((message) => (
+          <CallChatMessageRow
+            key={message.id}
+            message={message}
+            meId={user.id}
+            peer={peer}
+            nameOf={nameOf}
+            ownAvatarUrl={user.avatarUrl}
+            token={token}
+            copyLabel={copyAction?.messageId === message.id ? copyAction.label : null}
+            onCopyAction={runCopyAction}
+            onShowCopyAction={showCopyAction}
+            onReplyDoubleClick={handleMessageDoubleClick}
+            onOpenMenu={openMessageMenu}
+            onOpenMenuFromButton={openMessageMenuFromButton}
+            onToggleReaction={toggleReaction}
+            onScrollToMessage={scrollToMessage}
+          />
+        ))}
         <div ref={bottomRef} />
       </div>
 
@@ -1219,120 +1066,39 @@ export default function CallChatPanel({ peer, open }: Props) {
       {voiceSending && <div className="cs-chat-voice-sending"><Icon name="mic" size={14} /> Отправка голосового…</div>}
       {uploading && <div className="cs-chat-voice-sending"><Icon name="paperclip" size={14} /> Загрузка файла…</div>}
 
-      <form className="cs-chat-compose" onSubmit={send}>
-        <input type="file" ref={fileInputRef} hidden multiple onChange={handleFileSelect} />
-        {!editingMessage && clipboardFiles.length > 0 && (
-          <div className="ms-attach-list" aria-label="Выбранные файлы">
-            {clipboardFiles.map((file, index) => (
-              <div className="ms-attach" key={index}>
-                <Icon name="paperclip" size={16} />
-                <span className="ms-attach-name">{file.name}</span>
-                <span className="ms-attach-size">{formatSize(file.size)}</span>
-                <button type="button" className="ms-attach-x" aria-label={`Убрать ${file.name}`} disabled={uploading}
-                  onClick={() => setClipboardFiles((current) => current.filter((_, itemIndex) => itemIndex !== index))}>
-                  <Icon name="close" size={14} />
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-        <ComposerBanner
-          editing={!!editingMessage}
-          editError={editError}
-          reply={replyTo ? { name: replyTo.senderId === user.id ? 'Вы' : nameOf(peer), preview: replyPreviewText(replyTo) } : null}
-          onCancelEdit={finishEditing}
-          onCancelReply={() => setReplyTo(null)}
-        />
-
-        {/* MediaPicker — выезжает вверх над формой */}
-        {pickerTab && (
-          <MediaPicker
-            tab={pickerTab}
-            onTabChange={setPickerTab}
-            mediaEnabled={!editingMessage}
-            onPickEmoji={(em) => setText((t) => t + em)}
-            onPickGif={(gif) => sendGif(gif.url)}
-            onClose={() => setPickerTab(null)}
-          />
-        )}
-
-        {/* Бар записи голосового */}
-        {recording ? (
-          <div className="cs-rec-bar">
-            <button type="button" className="cs-rec-cancel" title="Отменить запись" onClick={cancelRecording}>
-              <Icon name="trash" size={20} />
-            </button>
-            <div className="cs-rec-info">
-              <span className="cs-rec-dot" />
-              Запись… {fmtRec(recordSeconds)}
-            </div>
-            <button type="button" className="cs-comp-send" title="Отправить голосовое" onClick={sendRecording}>
-              <Icon name="send" size={20} />
-            </button>
-          </div>
-        ) : (
-          /* Обычная строка ввода */
-          <div className="cs-comp-row">
-            <button
-              type="button"
-              className="cs-comp-attach"
-              title="Прикрепить файл"
-              disabled={uploading || voiceSending || !!editingMessage}
-              onClick={() => fileInputRef.current?.click()}
-            >
-              <Icon name="paperclip" size={20} />
-            </button>
-            <div className={cx('cs-comp-field', multiline && 'multiline')}>
-              <textarea
-                ref={textareaRef}
-                value={text}
-                rows={1}
-                onChange={(e) => setText(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape' && editingMessage) {
-                    e.preventDefault()
-                    finishEditing()
-                    return
-                  }
-                  if (e.key === 'Escape' && replyTo) {
-                    e.preventDefault()
-                    setReplyTo(null)
-                    return
-                  }
-                  if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                    e.preventDefault()
-                    void send(e as unknown as FormEvent)
-                  }
-                }}
-                placeholder={editingMessage ? 'Измените сообщение…' : 'Написать сообщение…'}
-                autoFocus={open}
-              />
-              <button
-                type="button"
-                className="cs-comp-emoji"
-                title="Эмодзи, GIF и стикеры"
-                data-picker-toggle
-                onClick={() => setPickerTab((t) => (t ? null : 'emoji'))}
-              >
-                <Icon name="smile" size={20} />
-              </button>
-            </div>
-            <button
-              type={canSubmit ? 'submit' : 'button'}
-              className="cs-comp-send"
-              // Не отдаём кнопке фокус в режиме отправки: иначе поле теряет его ещё до
-              // сабмита и Android прячет клавиатуру (см. composerFocus). В режиме записи
-              // не трогаем — там свой обработчик.
-              onMouseDown={canSubmit ? keepFocusOnMouseDown : undefined}
-              disabled={voiceSending || uploading || editingBusy || (!!editingMessage && !canSubmit)}
-              title={editingMessage ? 'Сохранить изменения' : canSubmit ? 'Отправить' : 'Записать голосовое'}
-              onClick={editingMessage || canSubmit ? undefined : startRecording}
-            >
-              <Icon name={editingMessage || canSubmit ? 'send' : 'mic'} size={20} />
-            </button>
-          </div>
-        )}
-      </form>
+      <CallChatComposer
+        send={send}
+        fileInputRef={fileInputRef}
+        handleFileSelect={handleFileSelect}
+        editingMessage={editingMessage}
+        editError={editError}
+        replyTo={replyTo}
+        meId={user.id}
+        peerName={nameOf(peer)}
+        finishEditing={finishEditing}
+        onCancelReply={() => setReplyTo(null)}
+        pickerTab={pickerTab}
+        setPickerTab={setPickerTab}
+        setText={setText}
+        sendGif={sendGif}
+        clipboardFiles={clipboardFiles}
+        onRemoveClipboardFile={(index) =>
+          setClipboardFiles((current) => current.filter((_, itemIndex) => itemIndex !== index))
+        }
+        uploading={uploading}
+        voiceSending={voiceSending}
+        recording={recording}
+        recordSeconds={recordSeconds}
+        cancelRecording={cancelRecording}
+        sendRecording={sendRecording}
+        startRecording={() => { void startRecording() }}
+        canSubmit={canSubmit}
+        editingBusy={editingBusy}
+        multiline={multiline}
+        textareaRef={textareaRef}
+        text={text}
+        open={open}
+      />
         </ChatFileDropZone>
         </div>
 
