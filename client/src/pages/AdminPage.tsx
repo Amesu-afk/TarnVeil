@@ -8,6 +8,7 @@ import Avatar from '../components/ui/Avatar'
 import { Icon } from '../components/ui/Icon'
 import { confirmDialog } from '../components/ui/Dialogs'
 import Skeleton from '../components/ui/Skeleton'
+import AdminAnnouncementsPanel from './AdminAnnouncementsPanel'
 import { api, ApiError, type AdminServer } from '../lib/net/api'
 import { issueRecoveryFromEscrow, readSealedRecoveryCode, rewrapEscrowedKey } from '../lib/crypto/e2ee'
 import { escrowStoreAvailable, forgetEscrowKey, loadEscrowKey, saveEscrowKey } from '../lib/crypto/escrowStore'
@@ -67,14 +68,6 @@ interface AuditItem {
   targetName?: string | null
   details: string
   createdAt: string
-}
-
-interface AnnouncementItem {
-  id: string
-  title: string
-  body: string
-  createdAt: string
-  createdBy: string
 }
 
 interface AdminSystem {
@@ -340,10 +333,6 @@ export default function AdminPage() {
   // Список сообществ и id того, у которого прямо сейчас переключают отметку «официальное»
   const [adminServers, setAdminServers] = useState<AdminServer[] | null>(null)
   const [officialBusy, setOfficialBusy] = useState<string | null>(null)
-  const [announcements, setAnnouncements] = useState<AnnouncementItem[] | null>(null)
-  const [annTitle, setAnnTitle] = useState('')
-  const [annBody, setAnnBody] = useState('')
-  const [annBusy, setAnnBusy] = useState(false)
   const [q, setQ] = useState('')
   const [onlyKeyless, setOnlyKeyless] = useState(false)
   const [err, setErr] = useState('')
@@ -444,17 +433,15 @@ export default function AdminPage() {
     if (!user.isAdmin) return
     void (async () => {
       try {
-        const [r, a, s, an, srv] = await Promise.all([
+        const [r, a, s, srv] = await Promise.all([
           api.adminListReports(token),
           api.adminAuditLog(token),
           api.adminStats(token),
-          api.listAnnouncements(token),
           api.adminListServers(token)
         ])
         setReports(r.reports)
         setAudit(a.actions)
         setStats(s)
-        setAnnouncements(an.announcements)
         setAdminServers(srv.servers)
       } catch (e) {
         setErr(e instanceof Error ? e.message : 'Не удалось загрузить данные')
@@ -844,33 +831,6 @@ export default function AdminPage() {
       setReports((prev) => prev?.filter((r) => r.id !== id) ?? null)
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Не удалось закрыть жалобу')
-    }
-  }
-
-  // Опубликовать «что нового» — сразу уходит всем подключённым в колокольчик уведомлений.
-  async function doPublishAnnouncement() {
-    if (annBusy || !annTitle.trim() || !annBody.trim()) return
-    setAnnBusy(true)
-    setErr('')
-    try {
-      const res = await api.adminCreateAnnouncement(annTitle.trim(), annBody.trim(), token)
-      setAnnouncements((prev) => [res.announcement, ...(prev ?? [])])
-      setAnnTitle('')
-      setAnnBody('')
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Не удалось опубликовать')
-    } finally {
-      setAnnBusy(false)
-    }
-  }
-  async function doDeleteAnnouncement(id: string) {
-    if (!(await confirmDialog({ title: 'Удалить это объявление?', confirmLabel: 'Удалить', danger: true }))) return
-    setErr('')
-    try {
-      await api.adminDeleteAnnouncement(id, token)
-      setAnnouncements((prev) => prev?.filter((a) => a.id !== id) ?? null)
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Не удалось удалить')
     }
   }
 
@@ -1398,61 +1358,7 @@ export default function AdminPage() {
         )}
 
         {/* --- Что нового (объявления при деплое) --- */}
-        {tab === 'announcements' && (
-          <>
-            <div className="adm-announce-form">
-              <label className="adm-label">Заголовок</label>
-              <input
-                value={annTitle}
-                onChange={(e) => setAnnTitle(e.target.value)}
-                placeholder="Например: Пространственные комнаты"
-                maxLength={100}
-              />
-              <label className="adm-label">Что изменилось</label>
-              <textarea
-                value={annBody}
-                onChange={(e) => setAnnBody(e.target.value)}
-                placeholder={'Коротко, по пунктам — увидят все пользователи в колокольчике:\n· добавили…\n· починили…'}
-                rows={4}
-                maxLength={2000}
-              />
-              <div className="adm-announce-form-actions">
-                <button
-                  className="primary small"
-                  onClick={doPublishAnnouncement}
-                  disabled={annBusy || !annTitle.trim() || !annBody.trim()}
-                >
-                  {annBusy ? 'Публикуем…' : 'Опубликовать'}
-                </button>
-              </div>
-            </div>
-
-            {announcements === null ? (
-              <div className="adm-empty" role="status" aria-label="Загрузка" style={{ display: 'grid', gap: 8 }}><Skeleton width="60%" height={14} /><Skeleton width="40%" height={14} /></div>
-            ) : announcements.length === 0 ? (
-              <div className="adm-empty">Объявлений пока нет</div>
-            ) : (
-              <div className="adm-list">
-                {announcements.map((a) => (
-                  <div className="adm-row" key={a.id}>
-                    <div className="adm-meta">
-                      <div className="adm-name">{a.title}</div>
-                      <div className="adm-announce-body">{a.body}</div>
-                      <div className="adm-sub2">
-                        {a.createdBy} · {formatAgo(a.createdAt)}
-                      </div>
-                    </div>
-                    <div className="adm-actions">
-                      <button className="btn-danger small" onClick={() => doDeleteAnnouncement(a.id)}>
-                        Удалить
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </>
-        )}
+        {tab === 'announcements' && <AdminAnnouncementsPanel />}
       </div>
 
       {/* --- Модалка бана --- */}
