@@ -3,7 +3,6 @@ import { Navigate } from 'react-router-dom'
 import { useAppCtx } from '../app/AppContext'
 import { useLastSeenLabel } from '../app/AppData'
 import PageShell from '../components/ui/PageShell'
-import Modal from '../components/ui/Modal'
 import { Icon } from '../components/ui/Icon'
 import { confirmDialog } from '../components/ui/Dialogs'
 import AdminAnnouncementsPanel from './AdminAnnouncementsPanel'
@@ -13,6 +12,7 @@ import AdminCommunitiesPanel from './AdminCommunitiesPanel'
 import AdminOverviewPanel from './AdminOverviewPanel'
 import AdminUsersPanel, { type AdminUser } from './AdminUsersPanel'
 import AdminAccessRecoveryModal from './AdminAccessRecoveryModal'
+import AdminBanModal from './AdminBanModal'
 import { api, type AdminServer } from '../lib/net/api'
 import { cx } from '../lib/ui'
 import './admin.css'
@@ -39,11 +39,8 @@ export default function AdminPage() {
   const [onlyKeyless, setOnlyKeyless] = useState(false)
   const [err, setErr] = useState('')
 
-  // Цель бана для модалки + её параметры
+  // Цель бана для модалки (причина/срок живут в самой модалке)
   const [banTarget, setBanTarget] = useState<AdminUser | null>(null)
-  const [banReason, setBanReason] = useState('')
-  const [banDays, setBanDays] = useState('0') // '0' = бессрочно
-  const [banBusy, setBanBusy] = useState(false)
   // Единая точка входа в восстановление доступа. Раньше кнопок было две, и администратор
   // обязан был сам знать, чем они отличаются, — хотя сброс пароля уже возвращает переписку
   // сам, а отдельный код нужен только там, где сброс не подходит. Теперь выбор делается
@@ -107,32 +104,6 @@ export default function AdminPage() {
     })()
   }, [token, user.isAdmin])
 
-
-  async function doBan() {
-    if (!banTarget || banBusy) return
-    setBanBusy(true)
-    setErr('')
-    try {
-      const days = Number(banDays) > 0 ? Number(banDays) : null
-      const res = await api.adminBanUser(banTarget.id, banReason.trim(), days, token)
-      const until: string | null = res.bannedUntil ?? null
-      setUsers(
-        (prev) =>
-          prev?.map((u) =>
-            u.id === banTarget.id
-              ? { ...u, bannedAt: new Date().toISOString(), bannedUntil: until, bannedReason: banReason.trim() || null }
-              : u
-          ) ?? null
-      )
-      setBanTarget(null)
-      setBanReason('')
-      setBanDays('0')
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Не удалось забанить')
-    } finally {
-      setBanBusy(false)
-    }
-  }
 
   // Отметка «официальное» — единственная на всю платформу: сервер снимает её с остальных,
   // и локальный список обязан отразить это сразу, иначе в таблице окажется два «официальных».
@@ -304,33 +275,19 @@ export default function AdminPage() {
 
       {/* --- Модалка бана --- */}
       {banTarget && (
-        <Modal title={`Бан · ${banTarget.displayName || banTarget.username}`} onClose={() => setBanTarget(null)} width={420}>
-          <div className="adm-banform">
-            <label className="adm-label">Причина (увидит пользователь при входе)</label>
-            <input
-              className="set-input"
-              value={banReason}
-              onChange={(e) => setBanReason(e.target.value)}
-              placeholder="Например: спам, оскорбления…"
-              maxLength={200}
-            />
-            <label className="adm-label">Срок</label>
-            <select className="settings-select" value={banDays} onChange={(e) => setBanDays(e.target.value)}>
-              <option value="1">1 день</option>
-              <option value="7">7 дней</option>
-              <option value="30">30 дней</option>
-              <option value="0">Бессрочно</option>
-            </select>
-            <div className="adm-banform-actions">
-              <button className="ghost-btn" onClick={() => setBanTarget(null)} disabled={banBusy}>
-                Отмена
-              </button>
-              <button className="btn-danger" onClick={doBan} disabled={banBusy}>
-                {banBusy ? 'Бан…' : 'Забанить'}
-              </button>
-            </div>
-          </div>
-        </Modal>
+        <AdminBanModal
+          target={banTarget}
+          onClose={() => setBanTarget(null)}
+          onBanned={(id, until, reason) =>
+            setUsers((prev) =>
+              prev?.map((u) =>
+                u.id === id
+                  ? { ...u, bannedAt: new Date().toISOString(), bannedUntil: until, bannedReason: reason }
+                  : u
+              ) ?? null
+            )}
+          onError={setErr}
+        />
       )}
 
       {accessTarget && (
