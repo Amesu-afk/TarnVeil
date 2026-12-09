@@ -19,8 +19,8 @@ import { describe, expect, it } from 'vitest'
 const srcRoot = fileURLToPath(new URL('..', import.meta.url))
 
 // Модули, где эти вызовы и должны жить без подтверждения: слой сети, общий провайдер
-// данных и сам модуль подтверждений.
-const definitions = ['lib/net/api.ts', 'app/AppData.tsx', 'lib/relationshipPrompts.ts']
+// данных (AppData и вынесенные из него действия) и сам модуль подтверждений.
+const definitions = ['lib/net/api.ts', 'app/AppData.tsx', 'app/appDataFriendActions.ts', 'lib/relationshipPrompts.ts']
 
 // sites — известные на сегодня кнопки. Список нужен, чтобы сторож не «проходил»
 // молча, если обход исходников однажды перестанет что-либо находить.

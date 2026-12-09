@@ -17,6 +17,7 @@ import { setTabBadge } from '../lib/platform/tabBadge'
 import { useAppCtx } from './AppContext'
 import { useClock } from './Clock'
 import { useAppDataLoaders } from './appDataLoaders'
+import { useAppDataFriendActions } from './appDataFriendActions'
 import {
   registerDmHandlers,
   registerDiscussionHandlers,
@@ -746,83 +747,21 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     nameOfRef.current = nameOf
   }, [nameOf])
 
-  // Оптимистично переключаем сразу; запрос к серверу — в фоне. Ответный favorites_update
-  // прилетит и на этот же таб (лишний, но безобидный refetchFavorites — Set уже совпадает).
-  const toggleFavorite = useCallback(
-    (id: string) => {
-      setFavorites((prev) => {
-        const isFav = prev.has(id)
-        const next = new Set(prev)
-        if (isFav) next.delete(id)
-        else next.add(id)
-        ;(isFav ? api.removeFavorite(id, token) : api.addFavorite(id, token)).catch(() => {})
-        return next
-      })
-    },
-    [token]
-  )
+  // Действия с друзьями и избранным живут в appDataFriendActions.ts.
+  const {
+    toggleFavorite,
+    addFriend,
+    acceptRequest,
+    declineRequest,
+    removeFriend,
+    deleteDmConversation,
+  } = useAppDataFriendActions({
+    token,
+    setFavorites,
+    loadFriends,
+    loadRequests,
+  })
 
-  const addFriend = useCallback(
-    async (name: string): Promise<{ ok: boolean; message: string }> => {
-      const n = name.trim()
-      if (!n) return { ok: false, message: '' }
-      try {
-        const res = await api.sendFriendRequest(n, token)
-        await Promise.all([loadFriends(), loadRequests()])
-        return {
-          ok: true,
-          message: res.status === 'accepted' ? `Теперь вы друзья с ${n} ✓` : `Заявка отправлена: ${n} ✓`,
-        }
-      } catch (err) {
-        return { ok: false, message: err instanceof Error ? err.message : 'Не удалось' }
-      }
-    },
-    [token, loadFriends, loadRequests]
-  )
-  const acceptRequest = useCallback(
-    async (id: string): Promise<FriendActionResult> => {
-      try {
-        await api.acceptFriendRequest(id, token)
-        await Promise.all([loadFriends(), loadRequests()])
-        return { ok: true }
-      } catch (err) {
-        return { ok: false, message: err instanceof Error ? err.message : 'Не удалось принять заявку' }
-      }
-    },
-    [token, loadFriends, loadRequests]
-  )
-  const declineRequest = useCallback(
-    async (id: string): Promise<FriendActionResult> => {
-      try {
-        await api.declineFriendRequest(id, token)
-        await loadRequests()
-        return { ok: true }
-      } catch (err) {
-        return { ok: false, message: err instanceof Error ? err.message : 'Не удалось отклонить заявку' }
-      }
-    },
-    [token, loadRequests]
-  )
-  const removeFriend = useCallback(
-    async (id: string): Promise<FriendActionResult> => {
-      try {
-        await api.removeFriend(id, token)
-        await loadFriends()
-        return { ok: true }
-      } catch (err) {
-        return { ok: false, message: err instanceof Error ? err.message : 'Не удалось удалить друга' }
-      }
-    },
-    [token, loadFriends]
-  )
-  const deleteDmConversation = useCallback(
-    async (id: string, thread?: 'main' | 'secret') => {
-      // Сервер сам шлёт `dm_conversation_deleted` обоим — он же чистит локальный state.
-      // Здесь только дергаем эндпоинт; ошибку пробрасываем наружу, чтобы UI показал alert.
-      await api.deleteDmConversation(id, token, thread)
-    },
-    [token]
-  )
   const reload = useCallback(() => {
     void loadFriends()
     void loadRequests()
