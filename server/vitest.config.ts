@@ -22,9 +22,10 @@ export default defineConfig({
       provider: 'v8',
       include: ['src/**/*.{ts,tsx}'],
       exclude: ['**/*.test.{ts,tsx}'],
-      reporter: ['text-summary', 'json-summary']
-      // Порогов пока нет: сначала CI-артефакт даст базовую цифру по серверу,
-      // пороги выставим следующим шагом от неё, а не на глаз.
+      reporter: ['text-summary', 'json-summary'],
+      // Пороги — от локальной базы (lines 81.0 / statements 74.8 / branches 67.8 /
+      // functions 79.4) с запасом около трёх пунктов, как у клиента.
+      thresholds: { lines: 78, statements: 72, branches: 65, functions: 76 }
     }
   }
 })
