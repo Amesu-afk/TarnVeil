@@ -69,7 +69,7 @@ describe('напоминания о событиях', () => {
         ownerId: organizer.id,
         memberships: {
           create: [
-            { userId: organizer.id, role: 'owner' },
+            { userId: organizer.id, role: 'admin' },
             { userId: going.id, role: 'member' },
             { userId: declined.id, role: 'member' },
             // Бан в реальном API удаляет membership; оставляем его здесь,

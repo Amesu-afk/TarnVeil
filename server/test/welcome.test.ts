@@ -47,7 +47,7 @@ describe('экран первого входа', () => {
       data: { name: `ordinary_${Date.now()}`, ownerId: admin.id }
     })
     ordinaryId = ordinary.id
-    await prisma.membership.create({ data: { userId: admin.id, serverId: officialId, role: 'owner' } })
+    await prisma.membership.create({ data: { userId: admin.id, serverId: officialId, role: 'admin' } })
   })
 
   afterAll(async () => {

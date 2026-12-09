@@ -58,7 +58,7 @@ describe('упоминания в обсуждениях и онбординг',
         memberships: {
           create: [
             { userId: author.id, rulesAccepted: true },
-            { userId: owner.id, role: 'owner', rulesAccepted: false },
+            { userId: owner.id, role: 'admin', rulesAccepted: false },
             { userId: admin.id, role: 'admin', rulesAccepted: false },
             { userId: moderator.id, role: 'moderator', rulesAccepted: false },
             { userId: globalAdmin.id, role: 'member', rulesAccepted: false },
