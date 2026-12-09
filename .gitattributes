@@ -5,3 +5,10 @@
 # эти два файла: на прод должно уехать ровно то, что было подписано.
 client/public/desktop-release.json -text
 client/public/desktop-release.json.sig -text
+
+# Лендинг и скриншоты из публичной истории main: не программные файлы,
+# исключаем из статистики языков на GitHub (linguist).
+index.html linguist-vendored
+*.apk     linguist-vendored
+*.png     linguist-vendored
+*.svg     linguist-vendored
