@@ -110,6 +110,7 @@ flowchart LR
 - 📥 Страница загрузки: [amesu-afk.github.io/TarnVeil](https://amesu-afk.github.io/TarnVeil/)
 - 📦 Все сборки и что нового: [Releases](https://github.com/Amesu-afk/TarnVeil/releases)
 - 🧩 Открытые части: [tarnmedia](https://github.com/Amesu-afk/tarnmedia) (медиасервер) · [tarnveil-denoise](https://github.com/Amesu-afk/tarnveil-denoise) (шумодав)
+- 📚 Документация: [вебхуки сообществ](docs/webhooks.md) · [обычные и секретные чаты](docs/secret-chats.md)
 - 📱 Тема на [4PDA](https://4pda.to/forum/index.php?showtopic=1123988) · страница на [Trashbox](https://trashbox.ru/topics/213245/tarnveil)
 - 🔒 [Политика конфиденциальности](https://tarnveil.ru/privacy.html)
 
