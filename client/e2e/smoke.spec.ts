@@ -1,22 +1,20 @@
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Page, type BrowserContext } from '@playwright/test'
 
 // Сквозной дым по настоящему стеку (сервер + БД + собранный клиент в браузере):
-// регистрация двух аккаунтов, дружба через UI, обмен личными сообщениями
-// в обе стороны с доставкой по сокету без перезагрузки.
+// регистрация трёх аккаунтов, дружба через UI, личка в обе стороны с доставкой
+// по сокету и группа: создание, сообщение с десктопа и правило «мобильный
+// Enter не отправляет» с мобильного контекста.
+// Регистраций в файле ровно три — сервер лимитирует /auth/register (5/5 мин с IP).
 
 const suffix = String(Date.now()).slice(-8)
 const userA = `ea${suffix}`
 const userB = `eb${suffix}`
+const userC = `ec${suffix}`
 const password = 'e2e-password-1'
 
-async function register(page: Page, username: string): Promise<void> {
-  await page.goto('/')
-  await page.getByText('Нет аккаунта? Создать').click()
-  await page.locator('input[placeholder="например, alex"]').fill(username)
-  await page.locator('input[type="password"]').fill(password)
-  await page.getByRole('button', { name: 'Зарегистрироваться' }).click()
+async function confirmRecoveryAndWelcome(page: Page): Promise<void> {
   // После регистрации приложение показывает код восстановления и ждёт подтверждения;
-  // токен в localStorage кладёт onAuth уже после этого клика — ждём экран, а не токен.
+  // токен в localStorage кладёт onAuth уже после этого клика.
   const ack = page.getByRole('button', { name: 'Я сохранил код — продолжить' })
   await ack.waitFor({ state: 'visible', timeout: 15_000 }).catch(() => {})
   if (await ack.isVisible().catch(() => false)) {
@@ -32,6 +30,23 @@ async function register(page: Page, username: string): Promise<void> {
   }
 }
 
+async function register(page: Page, username: string): Promise<void> {
+  await page.goto('/')
+  await page.getByText('Нет аккаунта? Создать').click()
+  await page.locator('input[placeholder="например, alex"]').fill(username)
+  await page.locator('input[type="password"]').fill(password)
+  await page.getByRole('button', { name: 'Зарегистрироваться' }).click()
+  await confirmRecoveryAndWelcome(page)
+}
+
+async function login(page: Page, username: string): Promise<void> {
+  await page.goto('/')
+  await page.locator('input[placeholder="например, alex"]').fill(username)
+  await page.locator('input[type="password"]').fill(password)
+  await page.getByRole('button', { name: 'Войти', exact: true }).click()
+  await confirmRecoveryAndWelcome(page)
+}
+
 async function currentUserId(page: Page): Promise<string> {
   return page.evaluate(async () => {
     const token = localStorage.getItem('token')
@@ -43,54 +58,126 @@ async function currentUserId(page: Page): Promise<string> {
   })
 }
 
-test('двое пользователей: дружба через UI и обмен личными сообщениями', async ({ browser }) => {
-  const contextA = await browser.newContext()
-  const contextB = await browser.newContext()
-  const a = await contextA.newPage()
-  const b = await contextB.newPage()
-  try {
-    await register(a, userA)
-    await register(b, userB)
-    const aId = await currentUserId(a)
-    const bId = await currentUserId(b)
-    expect(aId).toBeTruthy()
-    expect(bId).toBeTruthy()
-    expect(aId).not.toBe(bId)
+async function befriendViaUi(
+  sender: Page,
+  receiver: Page,
+  receiverUsername: string,
+  senderUsername: string
+): Promise<void> {
+  await sender.goto('/#/friends')
+  await sender.getByRole('button', { name: 'Добавить друга' }).first().click()
+  await sender.locator('input[placeholder="например, alex"]').fill(receiverUsername)
+  await sender.getByRole('button', { name: 'Отправить заявку' }).click()
+  await expect(sender.locator('.fr-add-msg.ok')).toBeVisible()
+  await sender.keyboard.press('Escape')
 
-    // A отправляет заявку B через UI друзей.
-    await a.goto('/#/friends')
-    await a.getByRole('button', { name: 'Добавить друга' }).first().click()
-    await a.locator('input[placeholder="например, alex"]').fill(userB)
-    await a.getByRole('button', { name: 'Отправить заявку' }).click()
-    await expect(a.locator('.fr-add-msg.ok')).toBeVisible()
-    await a.keyboard.press('Escape')
+  await receiver.goto('/#/friends')
+  const row = receiver.locator('.fr-row', { hasText: senderUsername })
+  await expect(row).toBeVisible()
+  await row.getByRole('button', { name: 'Принять' }).click()
+  await expect(row.getByText('Хочет добавить вас в друзья')).toBeHidden()
+}
 
-    // B принимает заявку.
-    await b.goto('/#/friends')
-    const row = b.locator('.fr-row', { hasText: userA })
+let contextA: BrowserContext
+let contextB: BrowserContext
+let pageA: Page
+let pageB: Page
+let aId: string
+let bId: string
+
+test.beforeAll(async ({ browser }) => {
+  // Локаль контекста пиним в русскую: иначе язык интерфейса зависит от ОС
+  // (en-US в CI даст английские подписи кнопок) и селекторы поплывут.
+  contextA = await browser.newContext({ locale: 'ru-RU' })
+  contextB = await browser.newContext({ locale: 'ru-RU' })
+  pageA = await contextA.newPage()
+  pageB = await contextB.newPage()
+
+  await register(pageA, userA)
+  await register(pageB, userB)
+  aId = await currentUserId(pageA)
+  bId = await currentUserId(pageB)
+  expect(aId).toBeTruthy()
+  expect(bId).toBeTruthy()
+  expect(aId).not.toBe(bId)
+
+  // Дружба A+B нужна обоим тестам; A+C — только группе (третья регистрация).
+  await befriendViaUi(pageA, pageB, userB, userA)
+  const contextC = await browser.newContext()
+  const pageC = await contextC.newPage()
+  await register(pageC, userC)
+  await befriendViaUi(pageA, pageC, userC, userA)
+  await contextC.close()
+})
+
+test.afterAll(async () => {
+  await contextA.close()
+  await contextB.close()
+})
+
+test('личные сообщения доставляются в обе стороны по сокету', async () => {
+  // A пишет B в личку.
+  await pageA.goto(`/#/messages/${bId}`)
+  const composerA = pageA.locator('textarea[placeholder^="Сообщение для"]')
+  await composerA.fill('Привет из e2e')
+  await composerA.press('Enter')
+  await expect(pageA.locator('.ms-bubble', { hasText: 'Привет из e2e' })).toBeVisible()
+
+  // B видит сообщение в истории и отвечает.
+  await pageB.goto(`/#/messages/${aId}`)
+  await expect(pageB.locator('.ms-bubble', { hasText: 'Привет из e2e' })).toBeVisible()
+  const composerB = pageB.locator('textarea[placeholder^="Сообщение для"]')
+  await composerB.fill('Ответ из e2e')
+  await composerB.press('Enter')
+  await expect(pageB.locator('.ms-bubble', { hasText: 'Ответ из e2e' })).toBeVisible()
+
+  // A получает ответ по сокету, без перезагрузки.
+  await expect(pageA.locator('.ms-bubble', { hasText: 'Ответ из e2e' })).toBeVisible()
+})
+
+test('группа: создание через UI, сообщение с десктопа и мобильный Enter не отправляет', async ({ browser }) => {
+  // A создаёт группу с B и C.
+  await pageA.goto('/')
+  await pageA.locator('button[title="Создать группу"]').click()
+  await pageA.locator('input[placeholder="Например, Поход на выходных"]').fill('E2E группа')
+  for (const username of [userB, userC]) {
+    const row = pageA.locator('.gdm-create-friend', { hasText: username })
     await expect(row).toBeVisible()
-    await row.getByRole('button', { name: 'Принять' }).click()
-    await expect(row.getByText('Хочет добавить вас в друзья')).toBeHidden()
+    await row.locator('input[type="checkbox"]').check()
+  }
+  await pageA.getByRole('button', { name: 'Создать чат' }).click()
+  await pageA.waitForURL('**/messages/group/**')
+  const groupHash = new URL(pageA.url()).hash
+  expect(groupHash).toContain('/messages/group/')
 
-    // A пишет B в личку.
-    await a.goto(`/#/messages/${bId}`)
-    const composerA = a.locator('textarea[placeholder^="Сообщение для"]')
-    await composerA.fill('Привет из e2e')
-    await composerA.press('Enter')
-    await expect(a.locator('.ms-bubble', { hasText: 'Привет из e2e' })).toBeVisible()
+  // A пишет в группу с десктопа: Enter отправляет.
+  const composerA = pageA.locator('textarea[placeholder^="Сообщение в"]')
+  await composerA.fill('Всем привет из группы')
+  await composerA.press('Enter')
+  await expect(pageA.locator('.gdm-bubble', { hasText: 'Всем привет из группы' })).toBeVisible()
 
-    // B видит сообщение в истории и отвечает.
-    await b.goto(`/#/messages/${aId}`)
-    await expect(b.locator('.ms-bubble', { hasText: 'Привет из e2e' })).toBeVisible()
-    const composerB = b.locator('textarea[placeholder^="Сообщение для"]')
-    await composerB.fill('Ответ из e2e')
-    await composerB.press('Enter')
-    await expect(b.locator('.ms-bubble', { hasText: 'Ответ из e2e' })).toBeVisible()
+  // B открывает ту же группу и видит сообщение.
+  await pageB.goto(`/${groupHash}`)
+  await expect(pageB.locator('.gdm-bubble', { hasText: 'Всем привет из группы' })).toBeVisible()
 
-    // A получает ответ по сокету, без перезагрузки.
-    await expect(a.locator('.ms-bubble', { hasText: 'Ответ из e2e' })).toBeVisible()
+  // C с мобильного контекста: Enter переносит строку, а не отправляет.
+  const mobileContext = await browser.newContext({ locale: 'ru-RU', viewport: { width: 390, height: 844 } })
+  const pageC = await mobileContext.newPage()
+  try {
+    await login(pageC, userC)
+    await pageC.goto(`/${groupHash}`)
+    const composerC = pageC.locator('textarea[placeholder^="Сообщение в"]')
+    await expect(composerC).toBeVisible()
+    await composerC.fill('Черновик с мобилки')
+    await composerC.press('Enter')
+    await expect(composerC).toHaveValue(/Черновик с мобилки\n$/)
+    await expect(pageC.locator('.gdm-bubble', { hasText: 'Черновик с мобилки' })).toBeHidden()
+
+    // Отправка кнопкой доходит C сам и B на десктопе.
+    await pageC.locator('.ms-send').click()
+    await expect(pageC.locator('.gdm-bubble', { hasText: 'Черновик с мобилки' })).toBeVisible()
+    await expect(pageB.locator('.gdm-bubble', { hasText: 'Черновик с мобилки' })).toBeVisible()
   } finally {
-    await contextA.close()
-    await contextB.close()
+    await mobileContext.close()
   }
 })
