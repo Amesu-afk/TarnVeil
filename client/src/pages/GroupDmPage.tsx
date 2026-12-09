@@ -5,34 +5,27 @@ import PageShell from '../components/ui/PageShell'
 import { confirmDialog, notifyDialog, reportErrorDialog } from '../components/ui/Dialogs'
 import Avatar from '../components/ui/Avatar'
 import ExpandableAvatar from '../components/ui/ExpandableAvatar'
-import ChatImage from '../components/ui/ChatImage'
-import { ProfileAvatar, ProfileName, useUserProfile } from '../components/ui/UserProfile'
-import VoiceMessage from '../components/VoiceMessage'
+import { ProfileAvatar, useUserProfile } from '../components/ui/UserProfile'
 import { mediaPickerRecentlyUsed, type MediaTab } from '../components/MediaPicker'
 import { pinChatToBottomDuringLayout } from '../lib/platform/keyboardScroll'
 import { captureHistoryScroll, restoreHistoryScroll, type HistoryScrollAnchor } from '../lib/platform/historyScroll'
 import ChatMediaGallery, { hasChatMedia, type ChatMediaItem } from '../components/ChatMediaGallery'
 import ChatFileDropZone from '../components/chat/ChatFileDropZone'
 import GroupDmComposer from '../components/chat/GroupDmComposer'
-import MessageReactions from '../components/chat/MessageReactions'
-import MessageText from '../components/chat/MessageText'
+import GroupDmMessageRow from '../components/chat/GroupDmMessageRow'
 import MessageContextMenu from '../components/chat/MessageContextMenu'
 import MobileInfoSheet from '../components/chat/MobileInfoSheet'
-import ReplyQuote from '../components/chat/ReplyQuote'
 import { Icon } from '../components/ui/Icon'
 import Modal from '../components/ui/Modal'
-import { api, fileUrl } from '../lib/net/api'
-import { isVisualAttachment } from '../lib/messagePreview'
+import { api } from '../lib/net/api'
 import { downscaleImage } from '../lib/image'
 import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENT_MB, MAX_IMAGE_UPLOAD_BYTES, imageTooLargeMessage } from '../lib/uploadLimits'
-import { formatDayLabel, formatTime, isGifOnly, isStickerOnly, isEmojiOnly, renderContent } from '../lib/format'
-import { copyText, cx } from '../lib/ui'
-import { downloadFile } from '../lib/download'
+import { formatDayLabel } from '../lib/format'
+import { copyText } from '../lib/ui'
 import {
   applyGroupMessageUpdate,
   applyGroupReactionUpdate,
   mergeGroupMessage,
-  replyPreviewText,
 } from '../lib/groupDmMessages'
 import { useAppCtx } from '../app/AppContext'
 import { useVoiceCtx } from '../app/VoiceProvider'
@@ -456,6 +449,11 @@ export default function GroupDmPage() {
     showMessageMenu(message, rect.left, rect.bottom + 4)
   }
 
+  function handleMessageDoubleClick(event: MouseEvent<HTMLDivElement>, message: GroupDmMessage) {
+    if (!window.getSelection()?.toString()) beginReply(message)
+    else event.preventDefault()
+  }
+
   function beginReply(message: GroupDmMessage) {
     if (message.deletedAt || message.delivery === 'sending' || message.delivery === 'error') return
     if (editingMessage) cancelEditing()
@@ -680,118 +678,24 @@ export default function GroupDmPage() {
       items.push(<div className="ms-day" key={`day-${message.id}`}>{day}</div>)
       lastDay = day
     }
-    const own = message.senderId === user.id
-    const image = message.attachmentUrl && (message.attachmentType || '').startsWith('image')
-    const audio = message.attachmentUrl && (message.attachmentType || '').startsWith('audio')
-    // Время и состояние отправки. Без реакций стоят прямо в строке текста; когда реакции
-    // есть — переезжают в подвал пузыря, чтобы реакции и время делили одну строку.
-    const meta = (
-      <>
-        <span className="gdm-time">{formatTime(message.createdAt)}</span>
-        {own && message.delivery === 'sending' && <Icon name="clock" size={12} />}
-        {own && message.delivery === 'error' && <Icon name="retry" size={12} />}
-      </>
-    )
-    // Реакции — внутри пузыря, а не отдельной пилюлей под ним.
-    const reactions = !message.deletedAt && message.reactions?.length ? message.reactions : undefined
     items.push(
-      <div className={cx('gdm-row', own && 'own', message.pinned && 'pinned')} key={message.id} data-group-mid={message.id}>
-        {!own && <ProfileAvatar user={message.sender} size={32} online={online.has(message.senderId)} />}
-        {own && !message.deletedAt && message.delivery !== 'sending' && message.delivery !== 'error' && (
-          <button type="button" className="ms-message-more" aria-label="Действия сообщения" onClick={(event) => openSideMenu(event, message)}>⋯</button>
-        )}
-        <div className="gdm-message">
-          {!own && <ProfileName user={message.sender} className="gdm-author" />}
-          {copyAction?.messageId === message.id && (
-            <button
-              type="button"
-              className="ms-copy-action"
-              onClick={() => void runCopyAction()}
-            >
-              <Icon name="copy" size={14} />
-              {copyAction.label}
-            </button>
-          )}
-          <div
-            className={cx(
-              'gdm-bubble',
-              message.deletedAt && 'deleted',
-              !message.deletedAt && !message.attachmentUrl && !message.replyTo && !!message.content && isGifOnly(message.content) && 'media-only',
-              // Стикер компактнее гифки — пузырь не растягивается на мобильную ширину
-              !message.deletedAt && !message.attachmentUrl && !message.replyTo && !!message.content && isStickerOnly(message.content) && 'sticker-only',
-              !message.deletedAt && !message.attachmentUrl && !message.replyTo && !!message.content && isEmojiOnly(message.content) && 'emoji-only',
-              // Картинка/видео — от пузыря только тонкий контур (как в личке)
-              !message.deletedAt && isVisualAttachment(message) && 'slim'
-            )}
-            onClick={(event) => openMessageMenu(event, message)}
-            onMouseUp={(event) => showCopyAction(event, message)}
-            onDoubleClick={(event) => {
-              if (!window.getSelection()?.toString()) beginReply(message)
-              else event.preventDefault()
-            }}
-            onContextMenu={(event) => openMessageMenu(event, message)}
-          >
-            {!message.deletedAt && message.replyTo && (
-              <ReplyQuote
-                name={nameOf(message.replyTo.sender)}
-                preview={replyPreviewText(message.replyTo)}
-                onClick={() => scrollToMessage(message.replyTo!.id)}
-              />
-            )}
-            {message.deletedAt ? (
-              <span className="ms-deleted-text">Сообщение удалено</span>
-            ) : (
-              <>
-                {message.content && (
-                  <MessageText
-                    text={message.content}
-                    own={own}
-                    render={(value) => renderContent(value, membersMap, undefined, undefined, undefined, token)}
-                  />
-                )}
-                {message.attachmentUrl && (image ? (
-                  <ChatImage src={fileUrl(message.attachmentUrl)} alt={message.attachmentName || 'Изображение'} />
-                ) : audio ? (
-                  <VoiceMessage src={fileUrl(message.attachmentUrl)} />
-                ) : (
-                  <a
-                    className="ms-file"
-                    href={fileUrl(message.attachmentUrl)}
-                    download={message.attachmentName || 'файл'}
-                    target="_blank"
-                    rel="noreferrer"
-                    title={`Скачать ${message.attachmentName || 'файл'}`}
-                    onClick={(event) => {
-                      event.preventDefault()
-                      event.stopPropagation()
-                      void downloadFile(fileUrl(message.attachmentUrl!), message.attachmentName || 'файл')
-                    }}
-                    onMouseUp={(event) => event.stopPropagation()}
-                  >
-                    <Icon name="download" size={15} /> {message.attachmentName || 'файл'}
-                  </a>
-                ))}
-              </>
-            )}
-            {message.editedAt && !message.deletedAt && <span className="ms-edited">изменено</span>}
-            {message.pinned && !message.deletedAt && <span className="gdm-pinned" title="Закреплено"><Icon name="pin" size={11} /></span>}
-            {reactions ? (
-              <div className="gdm-bubble-foot">
-                <MessageReactions
-                  reactions={reactions}
-                  onToggle={(emoji) => void toggleGroupReaction(message, emoji)}
-                />
-                {meta}
-              </div>
-            ) : (
-              meta
-            )}
-          </div>
-        </div>
-        {!own && !message.deletedAt && message.delivery !== 'sending' && message.delivery !== 'error' && (
-          <button type="button" className="ms-message-more" aria-label="Действия сообщения" onClick={(event) => openSideMenu(event, message)}>⋯</button>
-        )}
-      </div>
+      <GroupDmMessageRow
+        key={message.id}
+        message={message}
+        meId={user.id}
+        senderOnline={online.has(message.senderId)}
+        membersMap={membersMap}
+        nameOf={nameOf}
+        token={token}
+        copyLabel={copyAction?.messageId === message.id ? copyAction.label : null}
+        onCopyAction={runCopyAction}
+        onShowCopyAction={showCopyAction}
+        onOpenMenu={openMessageMenu}
+        onReplyDoubleClick={handleMessageDoubleClick}
+        onOpenMenuFromButton={openSideMenu}
+        onToggleReaction={toggleGroupReaction}
+        onScrollToMessage={scrollToMessage}
+      />
     )
   }
 
