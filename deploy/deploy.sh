@@ -8,9 +8,10 @@
 #   SERVER_ONLY_DEPLOY=1 bash deploy/deploy.sh — обновить API без пересборки
 #     клиента, загрузки аудиоресурсов и перезапуска TarnMedia
 #
-# Что делает: локальный тайпчек + серверные/Go-тесты → git archive на сервер → npm install + build сервера →
+# Что делает: локальный тайпчек + серверные/Go-тесты → git archive в staging на сервере →
+# сборка сервера и клиента в staging → синхронизация кода и атомарные свапы артефактов →
 # миграции (только если есть неприменённые: stop API → бэкап → migrate deploy) →
-# build клиента → restart API (systemd) + обновление TarnMedia → смоук-тест (health, SFU, статика,
+# restart API (systemd) + обновление TarnMedia → смоук-тест (health, SFU, статика,
 # 401 на закрытом роуте, отсутствие рестарт-лупа).
 set -euo pipefail
 
@@ -106,24 +107,28 @@ else
 fi
 
 echo "== [3/6] Код и TarnMedia на сервер =="
-git -C "$GIT_ROOT" archive --format=tar "$DEPLOY_COMMIT" | ssh -i "$SSH_KEY" "$HOST" "tar xf - -C $APP"
-printf '%s\n' "$DEPLOY_COMMIT" | ssh -i "$SSH_KEY" "$HOST" "cat > $APP/DEPLOYED_COMMIT"
+# Распаковываем в staging внутри $APP (тот же ФС — rename'ы свапов атомарны):
+# живой каталог до успешной сборки в staging не трогаем вовсе.
+git -C "$GIT_ROOT" archive --format=tar "$DEPLOY_COMMIT" | ssh -i "$SSH_KEY" "$HOST" "rm -rf $APP/.staging && mkdir -p $APP/.staging && tar xf - -C $APP/.staging"
 # git archive копирует новые файлы, но НЕ удаляет убранные из git — шлём список актуально
 # отслеживаемых, чтобы сервер снёс орфаны под src/ до сборки (см. remote-часть ниже).
 git -C "$GIT_ROOT" ls-tree -r --name-only "$DEPLOY_COMMIT" | ssh -i "$SSH_KEY" "$HOST" "cat > $APP/.tracked-files"
 if [ "$SERVER_ONLY" = 0 ]; then
-scp -i "$SSH_KEY" "$MEDIA_BINARY" "$HOST:/tmp/tarnmedia.new"
+scp -i "$SSH_KEY" "$MEDIA_BINARY" "$HOST:/usr/local/bin/.tarnmedia.new"
 # Ассеты живут вне git archive, но являются обязательной частью этого релиза.
 # Рантайм onnxruntime — единственное, что осталось от прежней папки GTCRN.
-tar -cf - -C "$ORT_ASSETS" ort | ssh -i "$SSH_KEY" "$HOST" "mkdir -p $APP/server/gtcrn && tar xf - -C $APP/server/gtcrn"
+# Распаковываем во временный каталог и переносим файлы по одному rename'ом:
+# tar поверх живого файла дал бы окну запросов обрезанный wasm/модель на время записи.
+tar -cf - -C "$ORT_ASSETS" ort | ssh -i "$SSH_KEY" "$HOST" "mkdir -p $APP/server/gtcrn/ort $APP/server/.assets-new/gtcrn && tar xf - -C $APP/server/.assets-new/gtcrn && for f in $APP/server/.assets-new/gtcrn/ort/*; do [ -f \"\$f\" ] && mv -f \"\$f\" $APP/server/gtcrn/ort/; done; rm -rf $APP/server/.assets-new"
 # Только текущий чекпоинт: в папке лежат все прежние (177 МБ), на сервере нужен один.
-tar -cf - -C "$SMARTNET_ASSETS" "$SMARTNET_MODEL.onnx" "$SMARTNET_MODEL.json" "$SMARTNET_VAD_MODEL.onnx" | ssh -i "$SSH_KEY" "$HOST" "mkdir -p $APP/server/smartnet && tar xf - -C $APP/server/smartnet"
+tar -cf - -C "$SMARTNET_ASSETS" "$SMARTNET_MODEL.onnx" "$SMARTNET_MODEL.json" "$SMARTNET_VAD_MODEL.onnx" | ssh -i "$SSH_KEY" "$HOST" "mkdir -p $APP/server/smartnet $APP/server/.assets-new/smartnet && tar xf - -C $APP/server/.assets-new/smartnet && for f in $APP/server/.assets-new/smartnet/*; do [ -f \"\$f\" ] && mv -f \"\$f\" $APP/server/smartnet/; done; rm -rf $APP/server/.assets-new"
 fi
 
 echo "== [4/6] Сборка, миграции и рестарт на сервере =="
-ssh -i "$SSH_KEY" "$HOST" "TARNVEIL_RELEASE_VERSION='$RELEASE_VERSION' TARNVEIL_DEPLOY_SERVER_ONLY='$SERVER_ONLY' bash -s" <<'REMOTE'
+ssh -i "$SSH_KEY" "$HOST" "TARNVEIL_RELEASE_VERSION='$RELEASE_VERSION' TARNVEIL_DEPLOY_SERVER_ONLY='$SERVER_ONLY' TARNVEIL_DEPLOY_COMMIT='$DEPLOY_COMMIT' bash -s" <<'REMOTE'
 set -euo pipefail
 APP=/opt/voxgrid
+STAGING="$APP/.staging"
 
 # Прод обязан работать с NODE_ENV=production: код содержит fail-closed гарды,
 # которые срабатывают только в production (отказ старта без JWT_SECRET/DM_ENC_KEY,
@@ -137,6 +142,37 @@ fi
 # API работает под systemd-юзером tarnveil, а не PM2 от root: юнита нет —
 # сначала миграция через deploy/setup.sh, деплой с PM2-раскладкой больше не поддержан.
 test -f /etc/systemd/system/tarnveil-api.service || { echo "tarnveil-api.service is missing; run deploy/setup.sh first (миграция API с PM2 на systemd)" >&2; exit 1; }
+
+# Архив уже распаковали в staging (шаг [3/6]). Живой каталог не трогаем, пока
+# сборка в staging не доказала, что новый код собирается: сорвавшийся билд
+# обязан оставлять прод на старом коде, а не на полураспакованном архиве.
+test -d "$STAGING/server" || { echo "!! staging $STAGING не распаковался — останавливаюсь, живой каталог не тронут" >&2; exit 1; }
+
+# .env и клиентские .env* вне git: сборке и миграциям в staging нужен тот же набор.
+[ -f "$APP/server/.env" ] && cp -a "$APP/server/.env" "$STAGING/server/.env"
+for envf in "$APP"/client/.env*; do
+  [ -e "$envf" ] && cp -a "$envf" "$STAGING/client/"
+done
+
+# Сборка сервера — в staging (ci, не install: ровно lockfile, без тихих апгрейдов).
+cd "$STAGING/server"
+npm ci --no-audit --no-fund --include=dev
+npm run build
+
+# Клиент собираем тоже в staging и сразу в dist-next: живой dist при этом не тронут.
+if [ "${TARNVEIL_DEPLOY_SERVER_ONLY:-0}" = 0 ]; then
+  cd "$STAGING/client"
+  ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --no-audit --no-fund --include=dev
+  rm -rf dist-next
+  npx vite build --outDir dist-next --emptyOutDir
+fi
+
+# Сборки доказаны — синхронизируем код в живой каталог одним tar-пайпом.
+# Рантайм-каталоги вне git (uploads, downloads, dfn3, gtcrn, smartnet,
+# emoji-cache, preview-cache), .env, dist и node_modules в список не входят
+# и не трогаются; собранное ниже поменяется rename'ами.
+cd "$STAGING"
+tar cf - server/src server/test server/prisma server/scripts server/package.json server/package-lock.json server/tsconfig.json client/src client/package.json client/package-lock.json client/index.html client/public client/vite.config.ts deploy | tar xf - -C "$APP"
 
 # git archive с Windows отдаёт скрипты с CRLF — чинит и себя на будущее, и cron-бэкап
 sed -i 's/\r$//' "$APP"/deploy/*.sh
@@ -156,10 +192,22 @@ if [ -s "$APP/.tracked-files" ]; then
   done
 fi
 
+# Собранное меняем атомарно: бандл — установкой во временное имя + rename поверх,
+# node_modules — парой rename'ов. Старый процесс модули уже загрузил в память,
+# рестарт будет после всех свапов и миграций; прежний node_modules лежит рядом
+# до конца блока на случай разбора.
 cd "$APP/server"
-# ci, не install: ставим ровно то, что в package-lock (воспроизводимо, без тихих апгрейдов)
-npm ci --no-audit --no-fund --include=dev
-npm run build
+install -m 0644 "$STAGING/server/dist/index.js" dist/.index.js.new
+mv dist/.index.js.new dist/index.js
+if [ -f "$STAGING/server/dist/index.js.map" ]; then
+  install -m 0644 "$STAGING/server/dist/index.js.map" dist/.index.js.map.new
+  mv dist/.index.js.map.new dist/index.js.map
+fi
+rm -rf node_modules.prev
+if [ -d node_modules ]; then mv node_modules node_modules.prev; fi
+mv "$STAGING/server/node_modules" node_modules
+
+printf '%s\n' "$TARNVEIL_DEPLOY_COMMIT" > "$APP/DEPLOYED_COMMIT"
 
 # Миграции: PostgreSQL умеет DDL на живую, но stop → бэкап → migrate оставлен намеренно —
 # схема меняется без запросов приложения поверх, а бэкап гарантированно свежий.
@@ -192,23 +240,21 @@ if [ -n "$LEGACY_ADMIN_USERS" ]; then
   sed -i '/^ADMIN_USERS=/d' .env
 fi
 
-# Новый API уже собран (npm run build выше), схема готова, bootstrap выполнен —
-# поднимаем его СРАЗУ, не дожидаясь клиентской сборки. npm ci + vite build клиента
-# занимают минуты, и раньше всё это время прод стоял остановленным.
+# Новый API уже собран (в staging выше), схема готова, bootstrap выполнен —
+# поднимаем его СРАЗУ, не дожидаясь публикации клиентской статики. npm ci + vite build
+# клиента уже позади, но перенос dist-next копией — секунды.
 systemctl restart tarnveil-api
 RESTARTED=1
 
 if [ "${TARNVEIL_DEPLOY_SERVER_ONLY:-0}" = 0 ]; then
 cd "$APP/client"
-ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --no-audit --no-fund --include=dev
-# Собираем РЯДОМ, а не поверх dist. Сборка в dist сначала его стирает: пока шла сборка,
-# сайт раздавал полупустую папку, а вкладки, открытые до выката, навсегда теряли файлы
-# своих ленивых страниц (index.html у них старый и ссылается на старые хэши) и падали
-# при первом переходе. Поэтому прежние assets/ переносим в новую сборку (-n: новые файлы
-# не перетираем, -p: сохраняем дату) и держим 14 дней — дольше вкладка без перезагрузки
-# вряд ли живёт, а клиент на такой случай сам перезагрузится (lib/platform/staleBuild.ts).
+# dist-next собран в staging. Переносим его в живой каталог копией (дистрибутив
+# при этом не тронут), дальше прежний порядок: старые assets поверх (-n: новые не
+# перетираем; держим 14 дней — вкладки со старым index.html не теряют ленивые
+# страницы, см. lib/platform/staleBuild.ts), публикация установщиков, затем один
+# mv dist-next в dist.
 rm -rf dist-next
-npx vite build --outDir dist-next --emptyOutDir
+cp -a "$STAGING/client/dist-next" dist-next
 if [ -d dist/assets ]; then
   cp -rpn dist/assets/. dist-next/assets/
   find dist-next/assets -type f -mtime +14 -delete
@@ -230,12 +276,20 @@ fi
 if [ "${TARNVEIL_DEPLOY_SERVER_ONLY:-0}" = 0 ]; then
 id tarnmedia >/dev/null 2>&1 || { echo "tarnmedia user is missing; run deploy/setup.sh first" >&2; exit 1; }
 test -f /etc/systemd/system/tarnmedia.service || { echo "tarnmedia.service is missing; run deploy/setup.sh first" >&2; exit 1; }
-install -o root -g tarnmedia -m 0750 /tmp/tarnmedia.new /usr/local/bin/tarnmedia
-rm -f /tmp/tarnmedia.new
+# Бинарник меняем rename'ом из того же каталога: install поверх живого файла
+# даёт окно с обрезанной серединой, а rename ставит новый файл целиком и сразу;
+# запущенный процесс до рестарта работает со старым inode.
+chmod 0750 /usr/local/bin/.tarnmedia.new
+chgrp tarnmedia /usr/local/bin/.tarnmedia.new
+mv /usr/local/bin/.tarnmedia.new /usr/local/bin/tarnmedia
 systemctl daemon-reload
 systemctl restart tarnmedia
 fi
+systemctl is-active --quiet tarnveil-api
 systemctl is-active --quiet tarnmedia
+
+# Staging и предыдущий node_modules больше не нужны: сервисы поднялись.
+rm -rf "$STAGING" "$APP/server/node_modules.prev"
 REMOTE
 
 echo "== [5/6] Смоук-тест =="

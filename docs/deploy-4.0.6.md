@@ -83,15 +83,16 @@ SERVER_TESTS_ALREADY_PASSED=1 bash deploy/deploy.sh --dirty-ok
 
 1. typecheck сервера и клиента, i18n, client `npm test`, `go test ./...`;
 2. кросс-сборка TarnMedia `linux/amd64`;
-3. `git archive` HEAD → `/opt/voxgrid`, удаление орфанов;
-4. `npm ci && npm run build` сервера;
+3. `git archive` HEAD → `/opt/voxgrid/.staging`, сборка сервера и клиента там же;
+   живой каталог синхронизируется только после успешных сборок, удаление орфанов;
+4. атомарные свапы собранного: `dist/index.js` и `node_modules` сервера — rename'ами,
+   бинарник TarnMedia — rename'ом из того же каталога;
 5. при неприменённых миграциях: `pm2 stop voxgrid` → `backup.sh` (с проверкой места и
    `pg_restore --list`) → `prisma migrate deploy` → `prisma generate`; `trap` на сбой
    возвращает pm2, чтобы прод не остался остановленным;
-6. `pm2 restart voxgrid --update-env` **сразу** после миграций и bootstrap — новый API
-   поднимается до клиентской сборки (раньше простой длился все минуты `npm ci` +
-   `vite build`);
-7. сборка клиента в `dist-next`, перенос старых assets, публикация установщиков
+6. `systemctl restart tarnveil-api` **сразу** после миграций и bootstrap — новый API
+   поднимается до публикации клиентской статики (клиент уже собран в staging);
+7. перенос `dist-next` из staging, перенос старых assets, публикация установщиков
    (только при `RELEASE_ARTIFACTS_VERSION`), атомарная замена `dist`;
 8. установка бинарника и `systemctl restart tarnmedia`;
 9. смоук-тест (включая закреплённые SHA-256 у SmartNet и DFN3-ассетов) и проверка
