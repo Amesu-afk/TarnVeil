@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type FormEvent, type MouseEvent, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { keepFocusOnMouseDown, refocusComposer } from '../lib/composerFocus'
+import { refocusComposer } from '../lib/composerFocus'
 import PageShell from '../components/ui/PageShell'
 import { confirmDialog, notifyDialog, reportErrorDialog } from '../components/ui/Dialogs'
 import Avatar from '../components/ui/Avatar'
@@ -8,12 +8,12 @@ import ExpandableAvatar from '../components/ui/ExpandableAvatar'
 import ChatImage from '../components/ui/ChatImage'
 import { ProfileAvatar, ProfileName, useUserProfile } from '../components/ui/UserProfile'
 import VoiceMessage from '../components/VoiceMessage'
-import MediaPicker, { mediaPickerRecentlyUsed, type MediaTab } from '../components/MediaPicker'
+import { mediaPickerRecentlyUsed, type MediaTab } from '../components/MediaPicker'
 import { pinChatToBottomDuringLayout } from '../lib/platform/keyboardScroll'
 import { captureHistoryScroll, restoreHistoryScroll, type HistoryScrollAnchor } from '../lib/platform/historyScroll'
 import ChatMediaGallery, { hasChatMedia, type ChatMediaItem } from '../components/ChatMediaGallery'
-import ComposerBanner from '../components/chat/ComposerBanner'
 import ChatFileDropZone from '../components/chat/ChatFileDropZone'
+import GroupDmComposer from '../components/chat/GroupDmComposer'
 import MessageReactions from '../components/chat/MessageReactions'
 import MessageText from '../components/chat/MessageText'
 import MessageContextMenu from '../components/chat/MessageContextMenu'
@@ -25,7 +25,7 @@ import { api, fileUrl } from '../lib/net/api'
 import { isVisualAttachment } from '../lib/messagePreview'
 import { downscaleImage } from '../lib/image'
 import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENT_MB, MAX_IMAGE_UPLOAD_BYTES, imageTooLargeMessage } from '../lib/uploadLimits'
-import { formatDayLabel, formatSize, formatTime, isGifOnly, isStickerOnly, isEmojiOnly, renderContent } from '../lib/format'
+import { formatDayLabel, formatTime, isGifOnly, isStickerOnly, isEmojiOnly, renderContent } from '../lib/format'
 import { copyText, cx } from '../lib/ui'
 import { downloadFile } from '../lib/download'
 import {
@@ -956,109 +956,35 @@ export default function GroupDmPage() {
 
         {typingText && <div className="ms-typing">{typingText}</div>}
 
-        <form className="ms-composer" onSubmit={send}>
-          <ComposerBanner
-            editing={!!editingMessage}
-            editError={editError}
-            reply={replyTo ? { name: nameOf(replyTo.sender), preview: replyPreviewText(replyTo) } : null}
-            onCancelEdit={cancelEditing}
-            onCancelReply={() => setReplyTo(null)}
-          />
-          {pickerTab && (
-            <MediaPicker
-              tab={editingMessage ? 'emoji' : pickerTab}
-              onTabChange={setPickerTab}
-              mediaEnabled={!editingMessage}
-              onPickEmoji={(em) => setText((t) => t + em)}
-              onPickGif={(gif) => sendGif(gif.url)}
-              onClose={() => setPickerTab(null)}
-            />
-          )}
-          {!editingMessage && pendingFiles.length > 0 && (
-            <div className="ms-attach-list" aria-label="Выбранные файлы">
-              {pendingFiles.map((file, index) => (
-                <div className="ms-attach" key={`${file.url}:${index}`}>
-                  {file.type.startsWith('image/') ? (
-                    <img className="ms-attach-thumb" src={fileUrl(file.url)} alt="" />
-                  ) : (
-                    <Icon name="link" size={16} />
-                  )}
-                  <span className="ms-attach-name">{file.name}</span>
-                  <span className="ms-attach-size">{formatSize(file.size)}</span>
-                  <button
-                    type="button"
-                    className="ms-attach-x"
-                    aria-label={`Убрать ${file.name}`}
-                    onClick={() => setPendingFiles((current) => current.filter((_, itemIndex) => itemIndex !== index))}
-                  >
-                    <Icon name="close" size={14} />
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-          {!editingMessage && uploading && <div className="ms-attach"><span className="ms-attach-load">Загрузка файлов…</span></div>}
-          {sendError && <div className="ms-attach-err">{sendError}</div>}
-          <div className="ms-comp-row">
-            <input ref={fileRef} type="file" hidden multiple onChange={handleFilePick} />
-            <button type="button" className="ms-comp-ic" title="Прикрепить файл" disabled={uploading || !!editingMessage} onClick={() => fileRef.current?.click()}>
-              <Icon name="paperclip" size={20} />
-            </button>
-            <div className="ms-comp-field">
-              <textarea
-                ref={textareaRef}
-                value={text}
-                onChange={(event) => {
-                  setText(event.target.value)
-                  // При правке уже отправленного сообщения «печатает…» не шлём — событие
-                  // означает новое сообщение, а его в этот момент никто не набирает.
-                  if (event.target.value && !editingMessage) notifyGroupDmTyping(groupId)
-                }}
-                placeholder={`Сообщение в «${group?.name || 'группу'}»`}
-                rows={1}
-                maxLength={2000}
-                // Мобилка: клавиатура сжимает экран — доматываем чат к последнему сообщению
-                onFocus={() => {
-                  if (isMobile) pinChatToBottomDuringLayout(listRef.current)
-                }}
-                onPointerDown={() => {
-                  if (isMobile) pinChatToBottomDuringLayout(listRef.current)
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === 'Escape' && editingMessage) {
-                    event.preventDefault()
-                    cancelEditing()
-                    return
-                  }
-                  if (event.key === 'Enter' && !event.shiftKey) {
-                    event.preventDefault()
-                    event.currentTarget.form?.requestSubmit()
-                  }
-                }}
-              />
-              <button
-                type="button"
-                className="ms-comp-emoji"
-                title="Эмодзи, GIF и стикеры"
-                data-picker-toggle
-                onClick={() => setPickerTab((t) => (t ? null : 'emoji'))}
-              >
-                <Icon name="smile" size={20} />
-              </button>
-            </div>
-            <button
-              className="ms-send"
-              type="submit"
-              // Не отдаём кнопке фокус: иначе поле теряет его ещё до сабмита и Android
-              // прячет клавиатуру после каждого сообщения (см. composerFocus).
-              onMouseDown={keepFocusOnMouseDown}
-              disabled={uploading || editingBusy || (editingMessage ? !text.trim() || text.trim() === editingMessage.content.trim() : !text.trim() && pendingFiles.length === 0)}
-              title={editingMessage ? 'Сохранить изменения' : 'Отправить'}
-            >
-              <Icon name="send" size={20} />
-            </button>
-          </div>
-        </form>
+        <GroupDmComposer
+          send={send}
+          editingMessage={editingMessage}
+          editError={editError}
+          replyTo={replyTo}
+          nameOf={nameOf}
+          cancelEditing={cancelEditing}
+          setReplyTo={setReplyTo}
+          pickerTab={pickerTab}
+          setPickerTab={setPickerTab}
+          setText={setText}
+          sendGif={sendGif}
+          pendingFiles={pendingFiles}
+          removePendingFile={(index) =>
+            setPendingFiles((current) => current.filter((_, itemIndex) => itemIndex !== index))
+          }
+          uploading={uploading}
+          sendError={sendError}
+          fileRef={fileRef}
+          handleFilePick={handleFilePick}
+          textareaRef={textareaRef}
+          text={text}
+          isMobile={isMobile}
+          msgsRef={listRef}
+          groupId={groupId}
+          groupName={group?.name || 'группу'}
+          notifyGroupDmTyping={notifyGroupDmTyping}
+          editingBusy={editingBusy}
+        />
       </ChatFileDropZone>
 
       {isMobile && infoOpen && <MobileInfoSheet onClose={() => setInfoOpen(false)}>{right}</MobileInfoSheet>}
