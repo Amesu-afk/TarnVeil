@@ -1028,6 +1028,7 @@
   "Не удалось загрузить обложку": "Failed to load cover",
   "Не удалось загрузить обновление": "Failed to download update",
   "Не удалось загрузить обсуждения": "Could not load discussions",
+  "Не удалось загрузить объявления": "Could not load announcements",
   "Не удалось загрузить переписку": "Failed to load correspondence",
   "Не удалось загрузить пользователей": "Could not load users",
   "Не удалось загрузить сообщения": "Could not load messages",

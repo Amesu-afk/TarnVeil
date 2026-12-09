@@ -181,6 +181,7 @@
   "Не удалось создать вебхук": "Could not create the webhook",
   "Не удалось загрузить вебхуки": "Could not load webhooks",
   "Не удалось загрузить обсуждения": "Could not load discussions",
+  "Не удалось загрузить объявления": "Could not load announcements",
   "Не удалось отозвать вебхук": "Could not revoke the webhook",
   "Не удалось сохранить вебхук": "Could not save the webhook",
   "Пока нет вебхуков. Создайте первый — токен покажется один раз.": "No webhooks yet. Create the first one — the token will be shown once.",
