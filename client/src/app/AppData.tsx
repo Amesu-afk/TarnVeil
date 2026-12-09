@@ -19,6 +19,7 @@ import { useClock } from './Clock'
 import { useAppDataLoaders } from './appDataLoaders'
 import { useAppDataFriendActions } from './appDataFriendActions'
 import { useAppDataDmActions } from './appDataDmActions'
+import { useAppDataGroupDmActions } from './appDataGroupDmActions'
 import {
   registerDmHandlers,
   registerDiscussionHandlers,
@@ -785,84 +786,22 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     activeDmRef,
     typingSentRef,
   })
-  const sendGroupDm = useCallback(
-    async (
-      groupId: string,
-      content: string,
-      attachment?: Attachment,
-      clientId?: string,
-      replyToId?: string
-    ): Promise<GroupDmMessage> => {
-      const text = content.trim()
-      if (!text && !attachment) throw new Error('Пустое сообщение')
-      if (!socket?.connected) throw new Error('Нет соединения с сервером')
-      const localId = clientId || `groupdm:${Date.now()}:${Math.random().toString(36).slice(2, 10)}`
-      return new Promise<GroupDmMessage>((resolve, reject) => {
-        socket.timeout(15_000).emit(
-          'group_dm_send',
-          { groupId, content: text, attachment: attachment ?? undefined, clientId: localId, replyToId },
-          (timeoutError: Error | null, result?: { ok: boolean; error?: string; message?: GroupDmMessage }) => {
-            if (timeoutError) return reject(new Error('Сервер не подтвердил отправку'))
-            if (!result?.ok || !result.message) return reject(new Error(result?.error || 'Не удалось отправить сообщение'))
-            resolve({ ...result.message, delivery: 'sent' })
-          }
-        )
-      })
-    },
-    [socket]
-  )
-  const editGroupDm = useCallback(
-    async (messageId: string, content: string): Promise<GroupDmMessage> => {
-      const text = content.trim()
-      if (!text) throw new Error('Пустое сообщение')
-      if (!socket?.connected) throw new Error('Нет соединения с сервером')
-      return new Promise<GroupDmMessage>((resolve, reject) => {
-        socket.timeout(15_000).emit(
-          'group_dm_edit',
-          { messageId, content: text },
-          (timeoutError: Error | null, result?: { ok: boolean; error?: string; message?: GroupDmMessage }) => {
-            if (timeoutError) return reject(new Error('Сервер не подтвердил изменение'))
-            if (!result?.ok || !result.message) return reject(new Error(result?.error || 'Не удалось изменить сообщение'))
-            resolve({ ...result.message, delivery: 'sent' })
-          }
-        )
-      })
-    },
-    [socket]
-  )
-  const deleteGroupDm = useCallback(
-    async (messageId: string): Promise<GroupDmMessage> => {
-      if (!socket?.connected) throw new Error('Нет соединения с сервером')
-      return new Promise<GroupDmMessage>((resolve, reject) => {
-        socket.timeout(15_000).emit(
-          'group_dm_delete',
-          { messageId },
-          (timeoutError: Error | null, result?: { ok: boolean; error?: string; message?: GroupDmMessage }) => {
-            if (timeoutError) return reject(new Error('Сервер не подтвердил удаление'))
-            if (!result?.ok || !result.message) return reject(new Error(result?.error || 'Не удалось удалить сообщение'))
-            resolve({ ...result.message, delivery: 'sent' })
-          }
-        )
-      })
-    },
-    [socket]
-  )
-  const markGroupDmRead = useCallback(
-    (groupId: string) => {
-      api.markGroupDmRead(groupId, token).catch(() => {})
-      setUnreadGroupDms((prev) => {
-        if (!prev[groupId]) return prev
-        const next = { ...prev }
-        delete next[groupId]
-        return next
-      })
-      setGroupDms((prev) => prev.map((group) => (group.id === groupId ? { ...group, unreadCount: 0 } : group)))
-    },
-    [token]
-  )
-  const setActiveGroupDm = useCallback((groupId: string | null) => {
-    activeGroupDmRef.current = groupId
-  }, [])
+  // Действия групповых личек живут в appDataGroupDmActions.ts.
+  const {
+    sendGroupDm,
+    editGroupDm,
+    deleteGroupDm,
+    markGroupDmRead,
+    setActiveGroupDm,
+    notifyGroupDmTyping,
+  } = useAppDataGroupDmActions({
+    socket,
+    token,
+    setGroupDms,
+    setUnreadGroupDms,
+    activeGroupDmRef,
+    groupTypingSentRef,
+  })
   const markDiscussionRead = useCallback(
     (discussionId: string) => {
       // Отметку кладём на сервер: раньше непрочитанное в обсуждениях жило только в памяти
@@ -895,17 +834,6 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       }, 500)
     },
     [token]
-  )
-  // Отдельный счётчик от лички: иначе печать в одном чате глушила бы событие в другом,
-  // если переключиться между ними быстрее окна троттлинга.
-  const notifyGroupDmTyping = useCallback(
-    (groupId: string) => {
-      const now = Date.now()
-      if (now - groupTypingSentRef.current < 2500) return
-      groupTypingSentRef.current = now
-      socket?.emit('group_dm_typing', { groupId })
-    },
-    [socket]
   )
   const setStatus = useCallback(
     (text: string): Promise<void> =>
