@@ -1,10 +1,12 @@
 import type { ChangeEvent, Dispatch, FormEvent, RefObject, SetStateAction } from 'react'
 import { Icon } from '../ui/Icon'
 import ComposerBanner from './ComposerBanner'
-import MediaPicker, { type MediaTab } from '../MediaPicker'
+import type { MediaTab } from '../MediaPicker'
 import { keepFocusOnMouseDown } from '../../lib/composerFocus'
 import { pinChatToBottomDuringLayout } from '../../lib/platform/keyboardScroll'
-import { formatSize } from '../../lib/format'
+import ComposerAttachments from './ComposerAttachments'
+import ComposerMediaPicker from './ComposerMediaPicker'
+import ComposerTextField from './ComposerTextField'
 import { replyPreviewText } from '../../lib/groupDmMessages'
 import { fileUrl } from '../../lib/net/api'
 import type { Attachment, GroupDmMessage } from '../../app/AppData'
@@ -82,91 +84,66 @@ export default function GroupDmComposer({
         onCancelEdit={cancelEditing}
         onCancelReply={() => setReplyTo(null)}
       />
-      {pickerTab && (
-        <MediaPicker
-          tab={editingMessage ? 'emoji' : pickerTab}
-          onTabChange={setPickerTab}
-          mediaEnabled={!editingMessage}
-          onPickEmoji={(em) => setText((t) => t + em)}
-          onPickGif={(gif) => sendGif(gif.url)}
-          onClose={() => setPickerTab(null)}
-        />
-      )}
-      {!editingMessage && pendingFiles.length > 0 && (
-        <div className="ms-attach-list" aria-label="Выбранные файлы">
-          {pendingFiles.map((file, index) => (
-            <div className="ms-attach" key={`${file.url}:${index}`}>
-              {file.type.startsWith('image/') ? (
-                <img className="ms-attach-thumb" src={fileUrl(file.url)} alt="" />
-              ) : (
-                <Icon name="link" size={16} />
-              )}
-              <span className="ms-attach-name">{file.name}</span>
-              <span className="ms-attach-size">{formatSize(file.size)}</span>
-              <button
-                type="button"
-                className="ms-attach-x"
-                aria-label={`Убрать ${file.name}`}
-                onClick={() => removePendingFile(index)}
-              >
-                <Icon name="close" size={14} />
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
-      {!editingMessage && uploading && <div className="ms-attach"><span className="ms-attach-load">Загрузка файлов…</span></div>}
-      {sendError && <div className="ms-attach-err">{sendError}</div>}
+      <ComposerMediaPicker
+        tab={pickerTab}
+        editing={!!editingMessage}
+        onTabChange={setPickerTab}
+        onPickEmoji={(em) => setText((t) => t + em)}
+        onPickGif={(gif) => sendGif(gif.url)}
+        onClose={() => setPickerTab(null)}
+      />
+      <ComposerAttachments
+        suppressed={!!editingMessage}
+        items={pendingFiles.map((file, index) => ({
+          key: `${file.url}:${index}`,
+          imageSrc: file.type.startsWith('image/') ? fileUrl(file.url) : null,
+          name: file.name,
+          size: file.size,
+        }))}
+        uploading={uploading}
+        sendError={sendError}
+        removeDisabled={uploading}
+        onRemove={removePendingFile}
+      />
       <div className="ms-comp-row">
         <input ref={fileRef} type="file" hidden multiple onChange={handleFilePick} />
         <button type="button" className="ms-comp-ic" title="Прикрепить файл" disabled={uploading || !!editingMessage} onClick={() => fileRef.current?.click()}>
           <Icon name="paperclip" size={20} />
         </button>
-        <div className="ms-comp-field">
-          <textarea
-            ref={textareaRef}
-            value={text}
-            onChange={(event) => {
-              setText(event.target.value)
-              // При правке уже отправленного сообщения «печатает…» не шлём — событие
-              // означает новое сообщение, а его в этот момент никто не набирает.
-              if (event.target.value && !editingMessage) notifyGroupDmTyping(groupId)
-            }}
-            placeholder={`Сообщение в «${groupName}»`}
-            rows={1}
-            maxLength={2000}
-            // Мобилка: клавиатура сжимает экран — доматываем чат к последнему сообщению
-            onFocus={() => {
-              if (isMobile) pinChatToBottomDuringLayout(msgsRef.current)
-            }}
-            onPointerDown={() => {
-              if (isMobile) pinChatToBottomDuringLayout(msgsRef.current)
-            }}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape' && editingMessage) {
-                event.preventDefault()
-                cancelEditing()
-                return
-              }
-              // Десктоп: Enter — отправить, Shift+Enter — перенос строки.
-              // Мобилка: Enter всегда переносит строку (отправка кнопкой), чтобы можно
-              // было писать в несколько строк. isComposing — не рвать ввод через IME.
-              if (!isMobile && event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-                event.preventDefault()
-                event.currentTarget.form?.requestSubmit()
-              }
-            }}
-          />
-          <button
-            type="button"
-            className="ms-comp-emoji"
-            title="Эмодзи, GIF и стикеры"
-            data-picker-toggle
-            onClick={() => setPickerTab((t) => (t ? null : 'emoji'))}
-          >
-            <Icon name="smile" size={20} />
-          </button>
-        </div>
+        <ComposerTextField
+          textareaRef={textareaRef}
+          text={text}
+          placeholder={`Сообщение в «${groupName}»`}
+          maxLength={2000}
+          onChange={(event) => {
+            setText(event.target.value)
+            // При правке уже отправленного сообщения «печатает…» не шлём — событие
+            // означает новое сообщение, а его в этот момент никто не набирает.
+            if (event.target.value && !editingMessage) notifyGroupDmTyping(groupId)
+          }}
+          // Мобилка: клавиатура сжимает экран — доматываем чат к последнему сообщению
+          onFocus={() => {
+            if (isMobile) pinChatToBottomDuringLayout(msgsRef.current)
+          }}
+          onPointerDown={() => {
+            if (isMobile) pinChatToBottomDuringLayout(msgsRef.current)
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && editingMessage) {
+              event.preventDefault()
+              cancelEditing()
+              return
+            }
+            // Десктоп: Enter — отправить, Shift+Enter — перенос строки.
+            // Мобилка: Enter всегда переносит строку (отправка кнопкой), чтобы можно
+            // было писать в несколько строк. isComposing — не рвать ввод через IME.
+            if (!isMobile && event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+              event.preventDefault()
+              event.currentTarget.form?.requestSubmit()
+            }
+          }}
+          onEmojiClick={() => setPickerTab((t) => (t ? null : 'emoji'))}
+        />
         <button
           className="ms-send"
           type="submit"

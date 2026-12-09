@@ -1,10 +1,12 @@
 import type { ChangeEvent, Dispatch, FormEvent, RefObject, SetStateAction } from 'react'
 import { Icon } from '../ui/Icon'
 import ComposerBanner from './ComposerBanner'
-import MediaPicker, { type MediaTab } from '../MediaPicker'
+import type { MediaTab } from '../MediaPicker'
 import RecordWave from '../RecordWave'
 import { cx } from '../../lib/ui'
-import { formatSize } from '../../lib/format'
+import ComposerAttachments from './ComposerAttachments'
+import ComposerMediaPicker from './ComposerMediaPicker'
+import ComposerTextField from './ComposerTextField'
 import { replyPreviewText } from '../../lib/dmMessages'
 import { fileUrl } from '../../lib/net/api'
 import { keepComposerFocusOnPointerDown, keepFocusOnMouseDown } from '../../lib/composerFocus'
@@ -149,46 +151,28 @@ export default function DmComposer({
             onCancelEdit={cancelEditing}
             onCancelReply={() => setReplyTo(null)}
           />
-          {pickerTab && (
-            <MediaPicker
-              tab={editingMessage ? 'emoji' : pickerTab}
-              onTabChange={setPickerTab}
-              mediaEnabled={!editingMessage}
-              onPickEmoji={(em) => setText((t) => t + em)}
-              onPickGif={(gif) => sendGif(gif.url)}
-              onClose={() => setPickerTab(null)}
-            />
-          )}
-          {!editingMessage && pendingFiles.length > 0 && (
-            <div className="ms-attach-list" aria-label="Выбранные файлы">
-              {pendingFiles.map((item, index) => (
-                <div className="ms-attach" key={`${item.attachment.url}:${index}`}>
-                  {item.attachment.type.startsWith('image/') ? (
-                    // Локальный blob-превью, а не серверный URL — при E2EE сервер хранит шифротекст.
-                    <img className="ms-attach-thumb" src={item.previewUrl ?? fileUrl(item.attachment.url)} alt="" />
-                  ) : (
-                    <Icon name="link" size={16} />
-                  )}
-                  <span className="ms-attach-name">{item.attachment.name}</span>
-                  <span className="ms-attach-size">{formatSize(item.attachment.size)}</span>
-                  <button
-                    type="button"
-                    className="ms-attach-x"
-                    title="Убрать"
-                    aria-label={`Убрать ${item.attachment.name}`}
-                    onClick={() => removePendingFile(index)}
-                  >
-                    <Icon name="close" size={14} />
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-          {!editingMessage && uploading && (
-            <div className="ms-attach"><span className="ms-attach-load">Загрузка файлов…</span></div>
-          )}
-          {!editingMessage && uploadError && <div className="ms-attach-err">{uploadError}</div>}
-          {sendError && <div className="ms-attach-err">{sendError}</div>}
+          <ComposerMediaPicker
+            tab={pickerTab}
+            editing={!!editingMessage}
+            onTabChange={setPickerTab}
+            onPickEmoji={(em) => setText((t) => t + em)}
+            onPickGif={(gif) => sendGif(gif.url)}
+            onClose={() => setPickerTab(null)}
+          />
+          <ComposerAttachments
+            suppressed={!!editingMessage}
+            items={pendingFiles.map((item, index) => ({
+              key: `${item.attachment.url}:${index}`,
+              // Локальный blob-превью, а не серверный URL — при E2EE сервер хранит шифротекст.
+              imageSrc: item.attachment.type.startsWith('image/') ? (item.previewUrl ?? fileUrl(item.attachment.url)) : null,
+              name: item.attachment.name,
+              size: item.attachment.size,
+            }))}
+            uploading={uploading}
+            uploadError={uploadError}
+            sendError={sendError}
+            onRemove={removePendingFile}
+          />
           {voiceSending && (
             <div className="ms-attach">
               <span className="ms-attach-load">Отправка голосового…</span>
@@ -281,54 +265,45 @@ export default function DmComposer({
               >
                 <Icon name={mobileRecording ? 'trash' : 'paperclip'} size={20} />
               </button>
-              <div className={'ms-comp-field' + (multiline ? ' multiline' : '')}>
-                <textarea
-                  ref={textareaRef}
-                  value={text}
-                  rows={1}
-                  disabled={keyChangeBlocksSend}
-                  // Мобилка: клавиатура сжимает экран — доматываем чат к последнему сообщению
-                  onFocus={() => {
-                    if (isMobile) pinChatToBottomDuringLayout(msgsRef.current)
-                  }}
-                  onPointerDown={() => {
-                    if (isMobile) pinChatToBottomDuringLayout(msgsRef.current)
-                  }}
-                  onChange={(e) => {
-                    setText(e.target.value)
-                    if (e.target.value) notifyDmTyping(userId, thread)
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Escape' && editingMessage) {
-                      e.preventDefault()
-                      cancelEditing()
-                      return
-                    }
-                    if (e.key === 'Escape' && replyTo) {
-                      e.preventDefault()
-                      setReplyTo(null)
-                      return
-                    }
-                    // Десктоп: Enter — отправить, Shift+Enter — перенос строки.
-                    // Мобилка: Enter всегда переносит строку (отправка кнопкой), чтобы можно
-                    // было писать в несколько строк. isComposing — не рвать ввод через IME.
-                    if (!isMobile && e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                      e.preventDefault()
-                      submit()
-                    }
-                  }}
-                  placeholder={editingMessage ? 'Измените сообщение…' : isMobile ? 'Сообщение…' : `Сообщение для ${nameOf(peer)}`}
-                />
-                <button
-                  type="button"
-                  className="ms-comp-emoji"
-                  title="Эмодзи, GIF и стикеры"
-                  data-picker-toggle
-                  disabled={mobileRecording}
-                  onClick={() => setPickerTab((t) => (t ? null : 'emoji'))}
-                >
-                  <Icon name="smile" size={20} />
-                </button>
+              <ComposerTextField
+                textareaRef={textareaRef}
+                text={text}
+                disabled={keyChangeBlocksSend}
+                multiline={multiline}
+                // Мобилка: клавиатура сжимает экран — доматываем чат к последнему сообщению
+                onFocus={() => {
+                  if (isMobile) pinChatToBottomDuringLayout(msgsRef.current)
+                }}
+                onPointerDown={() => {
+                  if (isMobile) pinChatToBottomDuringLayout(msgsRef.current)
+                }}
+                onChange={(e) => {
+                  setText(e.target.value)
+                  if (e.target.value) notifyDmTyping(userId, thread)
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape' && editingMessage) {
+                    e.preventDefault()
+                    cancelEditing()
+                    return
+                  }
+                  if (e.key === 'Escape' && replyTo) {
+                    e.preventDefault()
+                    setReplyTo(null)
+                    return
+                  }
+                  // Десктоп: Enter — отправить, Shift+Enter — перенос строки.
+                  // Мобилка: Enter всегда переносит строку (отправка кнопкой), чтобы можно
+                  // было писать в несколько строк. isComposing — не рвать ввод через IME.
+                  if (!isMobile && e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                    e.preventDefault()
+                    submit()
+                  }
+                }}
+                placeholder={editingMessage ? 'Измените сообщение…' : isMobile ? 'Сообщение…' : `Сообщение для ${nameOf(peer)}`}
+                emojiDisabled={mobileRecording}
+                onEmojiClick={() => setPickerTab((t) => (t ? null : 'emoji'))}
+              >
                 {isMobile && recording && (
                   <div
                     className="ms-rec-info ms-record-voice"
@@ -348,7 +323,7 @@ export default function DmComposer({
                 >
                   {recordGesture.cancelReady ? 'Отпустите для отмены' : <><span className="ms-record-track-arrow">‹</span>К корзине для отмены</>}
                 </span>
-              </div>
+              </ComposerTextField>
               {(() => {
                 const isSend = mobileRecording ? recordGesture.locked : !!editingMessage || canSubmitMessage
                 const sendIcon = isSend ? 'send' : mobileRecording && recordGesture.cancelReady ? 'trash' : recordMode === 'mic' ? 'mic' : 'video'
