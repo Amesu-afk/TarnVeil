@@ -21,12 +21,13 @@ import Modal from '../components/ui/Modal'
 import MediaPicker, { mediaPickerRecentlyUsed, type MediaTab } from '../components/MediaPicker'
 import { pinChatToBottomDuringLayout } from '../lib/platform/keyboardScroll'
 import { captureHistoryScroll, restoreHistoryScroll, type HistoryScrollAnchor } from '../lib/platform/historyScroll'
-import ChatMediaGallery, { hasChatMedia, type ChatMediaItem } from '../components/ChatMediaGallery'
+import { hasChatMedia, type ChatMediaItem } from '../components/ChatMediaGallery'
 import ComposerBanner from '../components/chat/ComposerBanner'
 import ChatFileDropZone from '../components/chat/ChatFileDropZone'
 import MessageReactions from '../components/chat/MessageReactions'
 import MessageText from '../components/chat/MessageText'
 import MessageContextMenu from '../components/chat/MessageContextMenu'
+import DmInfoPanel from '../components/chat/DmInfoPanel'
 import MobileInfoSheet from '../components/chat/MobileInfoSheet'
 import ReplyQuote from '../components/chat/ReplyQuote'
 import { Icon } from '../components/ui/Icon'
@@ -2086,75 +2087,26 @@ export default function DmPage() {
   }
 
   const right = (
-    <div>
-      <div className="ms-info-head">
-        <ExpandableAvatar name={nameOf(peer)} url={peer.avatarUrl} size={64} online={isOnline} />
-        <div className="ms-info-name">{nameOf(peer)}</div>
-        <div className={cx('ms-info-status', isOnline && 'online')}>
-          {isOnline ? statusOf(userId) || 'в сети' : lastSeenLabel(userId, peer.lastSeenAt)}
-        </div>
-      </div>
-
-      {isFriend && (
-        <>
-          <div className="ms-info-sec">Ник для друга</div>
-          <input
-            className="ms-info-nick"
-            value={nicknames[userId] || ''}
-            onChange={(e) => setFriendNickname(userId, e.target.value)}
-            placeholder="Как отображать этого друга"
-            maxLength={32}
-          />
-          <div className="ms-info-hint">Видите только вы</div>
-        </>
-      )}
-
-      {pinnedMsgs.length > 0 && (
-        <>
-          <div className="ms-info-sec">Закреплённые</div>
-          <div className="ms-info-list">
-            {pinnedMsgs.map((m) => (
-              <div className="ms-pinned-item" key={m.id}>
-                <Icon name="pin" size={14} />
-                <div className="ms-pinned-body" onClick={() => scrollToMessage(m.id)} title="Перейти к сообщению">
-                  <div className="ms-pinned-text">
-                    {m.content ? renderContent(m.content, membersMap) : (m.attachmentUrl ? `📎 ${m.attachmentName || 'вложение'}` : '')}
-                  </div>
-                  <div className="ms-pinned-meta">
-                    {nameOf(m.sender)} · {formatTime(m.createdAt)}
-                  </div>
-                </div>
-                <button className="ms-pinned-unpin" title="Открепить" onClick={() => togglePin(m)}>
-                  <Icon name="close" size={13} />
-                </button>
-              </div>
-            ))}
-          </div>
-        </>
-      )}
-
-      {commonServers.length > 0 && (
-        <>
-          <div className="ms-info-sec">Общие сообщества</div>
-          <div className="ms-info-list">
-            {commonServers.map((s) => (
-              <button className="ms-common-server" key={s.id} onClick={() => nav(`/communities/${s.id}`)}>
-                <Avatar name={s.name} size={28} />
-                <span>{s.name}</span>
-              </button>
-            ))}
-          </div>
-        </>
-      )}
-
-      <div className="ms-info-sec">Материалы чата</div>
-      <ChatMediaGallery
-        conversationKey={`dm:${userId}`}
-        items={messages.filter(hasChatMedia)}
-        loadAll={loadAllMedia}
-        token={thread === 'main' ? token : undefined}
-      />
-    </div>
+    <DmInfoPanel
+      peer={peer}
+      userId={userId}
+      peerName={nameOf(peer)}
+      statusLabel={isOnline ? statusOf(userId) || 'в сети' : lastSeenLabel(userId, peer.lastSeenAt)}
+      isOnline={isOnline}
+      isFriend={isFriend}
+      nickname={nicknames[userId] || ''}
+      onNicknameChange={(value) => setFriendNickname(userId, value)}
+      pinnedMsgs={pinnedMsgs}
+      membersMap={membersMap}
+      nameOf={nameOf}
+      onScrollToMessage={scrollToMessage}
+      onTogglePin={(m) => void togglePin(m)}
+      commonServers={commonServers}
+      onOpenServer={(id) => { void nav(`/communities/${id}`) }}
+      mediaItems={messages.filter(hasChatMedia)}
+      loadAllMedia={loadAllMedia}
+      token={thread === 'main' ? token : undefined}
+    />
   )
   const sidebar = isMobile ? undefined : <MessagesSidebar />
 
