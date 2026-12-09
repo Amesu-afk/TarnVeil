@@ -9,6 +9,8 @@ import { Icon } from '../components/ui/Icon'
 import { confirmDialog } from '../components/ui/Dialogs'
 import Skeleton from '../components/ui/Skeleton'
 import AdminAnnouncementsPanel from './AdminAnnouncementsPanel'
+import AdminReportsPanel, { type ReportItem } from './AdminReportsPanel'
+import AdminAuditPanel, { type AuditItem } from './AdminAuditPanel'
 import { api, ApiError, type AdminServer } from '../lib/net/api'
 import { issueRecoveryFromEscrow, readSealedRecoveryCode, rewrapEscrowedKey } from '../lib/crypto/e2ee'
 import { escrowStoreAvailable, forgetEscrowKey, loadEscrowKey, saveEscrowKey } from '../lib/crypto/escrowStore'
@@ -40,35 +42,6 @@ interface AdminUser {
 // ключ восстановления); 'code' — выдача самостоятельного кода, в том числе для
 // архивных пар ключей, до которых сброс вообще не дотягивается.
 type AccessStep = 'choose' | 'reset' | 'code'
-
-interface ReportTarget {
-  id: string
-  username: string
-  displayName?: string | null
-}
-interface ReportItem {
-  id: string
-  targetType: string
-  targetId: string
-  reason: string
-  resolved: boolean
-  createdAt: string
-  contentSnapshot?: string | null
-  authorNameSnapshot?: string | null
-  reporter: { id: string; username: string; displayName?: string | null }
-  targetUser?: ReportTarget | null
-}
-
-interface AuditItem {
-  id: string
-  adminName: string
-  action: string
-  targetType: string
-  targetId: string
-  targetName?: string | null
-  details: string
-  createdAt: string
-}
 
 interface AdminSystem {
   cpu: { percent: number; cores: number; load1: number; load5: number; load15: number }
@@ -102,24 +75,6 @@ interface AdminStats {
 }
 
 const nf = new Intl.NumberFormat('ru-RU')
-
-const REPORT_LABELS: Record<string, string> = {
-  user: 'Пользователь',
-  message: 'Сообщение',
-  dm: 'Личное сообщение',
-  discussion: 'Текстовый канал',
-  post: 'Сообщение в текстовом канале'
-}
-const ACTION_LABELS: Record<string, string> = {
-  ban: 'Бан',
-  unban: 'Снятие бана',
-  delete_user: 'Удаление пользователя',
-  reset_password: 'Сброс пароля',
-  restore_key: 'Восстановление ключа переписки',
-  resolve_report: 'Закрытие жалобы',
-  mark_official: 'Сообщество отмечено официальным',
-  unmark_official: 'Снята отметка «официальное»'
-}
 
 function generateTemporaryPassword(): string {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%_-'
@@ -1285,77 +1240,10 @@ export default function AdminPage() {
         )}
 
         {/* --- Жалобы --- */}
-        {tab === 'reports' && (
-          <>
-            {reports === null ? (
-              <div className="adm-empty" role="status" aria-label="Загрузка" style={{ display: 'grid', gap: 8 }}><Skeleton width="60%" height={14} /><Skeleton width="40%" height={14} /></div>
-            ) : reports.length === 0 ? (
-              <div className="adm-empty">Открытых жалоб нет 🎉</div>
-            ) : (
-              <div className="adm-list">
-                {reports.map((r) => (
-                  <div className="adm-row" key={r.id}>
-                    <div className="adm-rep-ic">
-                      <Icon name="bell" size={18} />
-                    </div>
-                    <div className="adm-meta">
-                      <div className="adm-name">
-                        {REPORT_LABELS[r.targetType] || r.targetType}
-                        {r.targetUser && <span className="adm-rep-target">@{r.targetUser.username}</span>}
-                      </div>
-                      {r.reason && <div className="adm-rep-reason">«{r.reason}»</div>}
-                      {r.contentSnapshot && (
-                        <div className="adm-rep-snapshot">
-                          {r.authorNameSnapshot && <b>{r.authorNameSnapshot}: </b>}«{r.contentSnapshot}»
-                        </div>
-                      )}
-                      <div className="adm-sub2">
-                        от @{r.reporter.username} · {formatAgo(r.createdAt)} · {r.targetType}:{r.targetId.slice(0, 8)}
-                      </div>
-                    </div>
-                    <div className="adm-actions">
-                      <button className="primary small" onClick={() => doResolve(r.id)}>
-                        Закрыть
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-            <div className="adm-note">
-              🔒 Личная переписка зашифрована и НЕ просматривается из панели. Модерация лички — только
-              по тому, что приложил жалующийся.
-            </div>
-          </>
-        )}
+        {tab === 'reports' && <AdminReportsPanel reports={reports} onResolve={doResolve} />}
 
         {/* --- Журнал действий --- */}
-        {tab === 'audit' && (
-          <>
-            {audit === null ? (
-              <div className="adm-empty" role="status" aria-label="Загрузка" style={{ display: 'grid', gap: 8 }}><Skeleton width="60%" height={14} /><Skeleton width="40%" height={14} /></div>
-            ) : audit.length === 0 ? (
-              <div className="adm-empty">Действий пока нет</div>
-            ) : (
-              <div className="adm-list">
-                {audit.map((a) => (
-                  <div className="adm-row audit" key={a.id}>
-                    <div className="adm-meta">
-                      <div className="adm-name">
-                        {ACTION_LABELS[a.action] || a.action}
-                        {a.targetName && <span className="adm-rep-target">{a.targetName}</span>}
-                      </div>
-                      {a.details && <div className="adm-rep-reason">{a.details}</div>}
-                      <div className="adm-sub2">
-                        {a.adminName} · {formatAgo(a.createdAt)}
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </>
-        )}
+        {tab === 'audit' && <AdminAuditPanel audit={audit} />}
 
         {/* --- Что нового (объявления при деплое) --- */}
         {tab === 'announcements' && <AdminAnnouncementsPanel />}
