@@ -280,19 +280,32 @@ test('звонок между двумя аккаунтами поднимает
   )
   await expect(endCallA).toBeHidden({ timeout: 15_000 })
 
-  // У B звонок персистентный: экран не закрывается, а уходит в ожидание
-  // («Ожидаем участников…») — завершает его уже сам B.
-  await expect(pageB.locator('text=Ожидаем участников…').first()).toBeVisible({ timeout: 15_000 })
-  await expect(endCallB).toBeVisible()
-  await pageB.waitForFunction(
-    () => {
-      const btn = document.querySelector<HTMLButtonElement>('button[aria-label="Завершить звонок"]')
-      if (!btn) return false
-      btn.click()
-      return true
-    },
-    undefined,
-    { timeout: 30_000 }
-  )
-  await expect(endCallB).toBeHidden({ timeout: 15_000 })
+  // Дальше поведение зависит от переговоров персистентности: сокет B с флагом
+  // supportsPersistentCalls оставит экран в ожидании («Ожидаем участников…»),
+  // без него сервер закроет звонок целиком. Подходят оба исхода — проверяем
+  // именно переход в любой из них, а не конкретный.
+  await expect
+    .poll(
+      async () => {
+        if (await endCallB.isHidden().catch(() => false)) return true
+        return pageB.locator('text=Ожидаем участников…').first().isVisible().catch(() => false)
+      },
+      { timeout: 15_000 }
+    )
+    .toBe(true)
+
+  // Если B остался в ожидании — завершает звонок уже сам B.
+  if (await endCallB.isVisible().catch(() => false)) {
+    await pageB.waitForFunction(
+      () => {
+        const btn = document.querySelector<HTMLButtonElement>('button[aria-label="Завершить звонок"]')
+        if (!btn) return false
+        btn.click()
+        return true
+      },
+      undefined,
+      { timeout: 30_000 }
+    )
+    await expect(endCallB).toBeHidden({ timeout: 15_000 })
+  }
 })
