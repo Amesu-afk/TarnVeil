@@ -20,6 +20,7 @@ import { useAppDataLoaders } from './appDataLoaders'
 import { useAppDataFriendActions } from './appDataFriendActions'
 import { useAppDataDmActions } from './appDataDmActions'
 import { useAppDataGroupDmActions } from './appDataGroupDmActions'
+import { useAppDataMiscActions } from './appDataMiscActions'
 import {
   registerDmHandlers,
   registerDiscussionHandlers,
@@ -503,7 +504,6 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const activeDiscussionRef = useRef<string | null>(null)
   const typingSentRef = useRef(0)
   const groupTypingSentRef = useRef(0)
-  const nickSaveTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
   const onLogoutRef = useRef(onLogout)
   useEffect(() => {
     onLogoutRef.current = onLogout
@@ -802,104 +802,36 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     activeGroupDmRef,
     groupTypingSentRef,
   })
-  const markDiscussionRead = useCallback(
-    (discussionId: string) => {
-      // Отметку кладём на сервер: раньше непрочитанное в обсуждениях жило только в памяти
-      // вкладки, и после перезагрузки индикатор обнулялся сам — «новое» терялось молча.
-      api.markRead('discussion', discussionId, token).catch(() => {})
-      setUnreadDiscussions((prev) => {
-        if (!prev[discussionId]) return prev
-        const n = { ...prev }
-        delete n[discussionId]
-        return n
-      })
-    },
-    [token]
-  )
-  const setActiveDiscussion = useCallback((discussionId: string | null) => {
-    activeDiscussionRef.current = discussionId
-  }, [])
-  const setFriendNickname = useCallback(
-    (userId: string, value: string) => {
-      const v = value.slice(0, 32)
-      setNicknames((prev) => {
-        const next = { ...prev }
-        if (v.trim()) next[userId] = v
-        else delete next[userId]
-        return next
-      })
-      clearTimeout(nickSaveTimers.current[userId])
-      nickSaveTimers.current[userId] = setTimeout(() => {
-        api.setNickname(userId, v.trim(), token).catch(() => {})
-      }, 500)
-    },
-    [token]
-  )
-  const setStatus = useCallback(
-    (text: string): Promise<void> =>
-      new Promise((resolve, reject) => {
-        if (!socket?.connected) {
-          reject(new Error('Нет соединения с сервером'))
-          return
-        }
-        const next = text.trim().slice(0, 80)
-        socket.timeout(10_000).emit(
-          'set_status',
-          { text: next },
-          (timeoutError: Error | null, result?: { ok: boolean; error?: string }) => {
-            if (timeoutError) {
-              reject(new Error('Сервер не подтвердил изменение статуса'))
-              return
-            }
-            if (!result?.ok) {
-              reject(new Error(result?.error || 'Не удалось обновить статус'))
-              return
-            }
-            setOnlineUsers((prev) =>
-              prev.map((person) => (person.id === meId ? { ...person, statusText: next || null } : person))
-            )
-            resolve()
-          }
-        )
-      }),
-    [socket, meId]
-  )
-
-  const unseenAnnouncementCount = useMemo(
-    () => announcements.filter((a) => new Date(a.createdAt).getTime() > seenAnnouncementsAt).length,
-    [announcements, seenAnnouncementsAt]
-  )
-  const unseenSecurityAlertCount = useMemo(
-    () => securityAlerts.filter((a) => new Date(a.createdAt).getTime() > seenSecurityAlertsAt).length,
-    [securityAlerts, seenSecurityAlertsAt]
-  )
-  const markSecurityAlertsSeen = useCallback(async () => {
-    if (unseenSecurityAlertCount === 0) return
-    try {
-      const d = await api.markSecurityAlertsSeen(token)
-      setSeenSecurityAlertsAt(d.seenAt ? new Date(d.seenAt).getTime() : Date.now())
-    } catch {
-      /* курсор не продвинулся — попробуем при следующем открытии колокольчика */
-    }
-  }, [token, unseenSecurityAlertCount])
-
-  const markAnnouncementsSeen = useCallback(async () => {
-    if (unseenAnnouncementCount === 0) return
-    try {
-      const d = await api.markAnnouncementsSeen(token)
-      setSeenAnnouncementsAt(d.seenAt ? new Date(d.seenAt).getTime() : Date.now())
-    } catch {
-      /* курсор не продвинулся — попробуем при следующем открытии колокольчика */
-    }
-  }, [unseenAnnouncementCount, token])
-
-  const dismissEventReminder = useCallback((eventId: string) => {
-    setEventReminders((prev) => prev.filter((r) => r.eventId !== eventId))
-  }, [])
-
-  const dismissMessageToast = useCallback((id: string) => {
-    setMessageToasts((prev) => prev.filter((toast) => toast.id !== id))
-  }, [])
+  // Прочие действия (обсуждения, ники, статус, «видено», dismiss'ы) живут
+  // в appDataMiscActions.ts.
+  const {
+    markDiscussionRead,
+    setActiveDiscussion,
+    setFriendNickname,
+    setStatus,
+    unseenAnnouncementCount,
+    unseenSecurityAlertCount,
+    markSecurityAlertsSeen,
+    markAnnouncementsSeen,
+    dismissEventReminder,
+    dismissMessageToast,
+  } = useAppDataMiscActions({
+    socket,
+    token,
+    meId,
+    setUnreadDiscussions,
+    activeDiscussionRef,
+    setNicknames,
+    setOnlineUsers,
+    announcements,
+    seenAnnouncementsAt,
+    setSeenAnnouncementsAt,
+    securityAlerts,
+    seenSecurityAlertsAt,
+    setSeenSecurityAlertsAt,
+    setEventReminders,
+    setMessageToasts,
+  })
 
   // «Прочитано» нажали в системном уведомлении: сам запрос уже сделал service worker,
   // здесь только гасим счётчик. Сервер о прочтении не оповещает — счётчик живёт в памяти
