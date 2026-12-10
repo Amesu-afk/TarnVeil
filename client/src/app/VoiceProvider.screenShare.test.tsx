@@ -38,7 +38,7 @@ vi.mock('./AppContext', () => ({ useAppCtx: () => ({ token: 'test-token', user: 
 vi.mock('./AppData', () => ({ useAppData: () => ({ socket, servers: [], nameOf: () => 'Алиса' }) }))
 vi.mock('../hooks/useVoice', () => ({
   useVoice: () => voice,
-  DEFAULT_VOICE_TUNING: { inputMode: 'voice', vadThreshold: 0, micGain: 100, pttKey: 'Space' },
+  DEFAULT_VOICE_TUNING: { inputMode: 'voice', vadThreshold: 12, micGain: 100, pttKey: 'Space' },
 }))
 vi.mock('../hooks/useSpatial', () => ({ useSpatial: () => ({}) }))
 vi.mock('../lib/audio/nativeCallAudio', () => ({ setNativeCallAudioActive: vi.fn(async () => {}) }))
@@ -49,6 +49,7 @@ function Controls() {
   const value = useVoiceCtx()
   return <>
     <output data-testid="processing">{JSON.stringify(value.audioProcessing)}</output>
+    <output data-testid="tuning">{JSON.stringify(value.voiceTuning)}</output>
     <button onClick={() => value.setAudioProcessing({ ...value.audioProcessing, noiseSuppression: 'smartnet' })}>Умное</button>
     <button onClick={() => value.setAudioProcessing({ ...value.audioProcessing, noiseSuppression: 'browser' })}>Обычное</button>
     <button onClick={() => value.joinChannel('room-a', 'Комната')}>Войти в комнату</button>
@@ -192,5 +193,36 @@ describe('обычный режим «Умное» после принятия �
     localStorage.setItem('audioProcessing', JSON.stringify({ noiseSuppression, smartnetPreview: true }))
     render(<VoiceProvider><Controls /></VoiceProvider>)
     expect(JSON.parse(screen.getByTestId('processing').textContent!).noiseSuppression).toBe(noiseSuppression)
+  })
+})
+
+describe('порог активации по умолчанию', () => {
+  it('новый пользователь получает порог 12', () => {
+    render(<VoiceProvider><Controls /></VoiceProvider>)
+    expect(JSON.parse(screen.getByTestId('tuning').textContent!).vadThreshold).toBe(12)
+  })
+
+  it('сохранённый прежний дефолт 0 переносится один раз и переживает перезапуск', () => {
+    localStorage.setItem('voiceTuning', JSON.stringify({ inputMode: 'voice', vadThreshold: 0, micGain: 120, pttKey: 'Space' }))
+    const first = render(<VoiceProvider><Controls /></VoiceProvider>)
+    expect(JSON.parse(screen.getByTestId('tuning').textContent!)).toMatchObject({ vadThreshold: 12, micGain: 120 })
+    expect(localStorage.getItem('voiceTuning.vadDefault12')).toBe('1')
+    expect(JSON.parse(localStorage.getItem('voiceTuning')!).vadThreshold).toBe(12)
+    first.unmount()
+    render(<VoiceProvider><Controls /></VoiceProvider>)
+    expect(JSON.parse(screen.getByTestId('tuning').textContent!).vadThreshold).toBe(12)
+  })
+
+  it('после миграции осознанный ноль не возвращается миграцией', () => {
+    localStorage.setItem('voiceTuning.vadDefault12', '1')
+    localStorage.setItem('voiceTuning', JSON.stringify({ inputMode: 'voice', vadThreshold: 0, micGain: 100, pttKey: 'Space' }))
+    render(<VoiceProvider><Controls /></VoiceProvider>)
+    expect(JSON.parse(screen.getByTestId('tuning').textContent!).vadThreshold).toBe(0)
+  })
+
+  it('явно выбранный порог не трогается', () => {
+    localStorage.setItem('voiceTuning', JSON.stringify({ inputMode: 'voice', vadThreshold: 30, micGain: 100, pttKey: 'Space' }))
+    render(<VoiceProvider><Controls /></VoiceProvider>)
+    expect(JSON.parse(screen.getByTestId('tuning').textContent!).vadThreshold).toBe(30)
   })
 })

@@ -267,15 +267,32 @@ function readAudioProcessing(): AudioProcessing {
   return normalized
 }
 
+// Разовый перевод порога активации с прежнего молчаливого дефолта 0 на новый:
+// у тех, кто порог никогда не трогал, в хранилище лежит ровно то же значение,
+// что ставилось по умолчанию, и отличить его от осознанного выбора нельзя.
+// Флаг не даёт вернуть новый дефолт тому, кто после миграции сам предпочёл 0.
+const VAD_DEFAULT_MIGRATION_KEY = 'voiceTuning.vadDefault12'
+
 function readVoiceTuning(): VoiceTuning {
   try {
-    const s = JSON.parse(localStorage.getItem('voiceTuning') || '{}')
-    return {
+    const raw = localStorage.getItem('voiceTuning')
+    const s = JSON.parse(raw || '{}')
+    const tuning: VoiceTuning = {
       inputMode: s.inputMode === 'ptt' ? 'ptt' : 'voice',
       vadThreshold: typeof s.vadThreshold === 'number' ? Math.max(0, Math.min(100, s.vadThreshold)) : DEFAULT_VOICE_TUNING.vadThreshold,
       micGain: typeof s.micGain === 'number' ? Math.max(0, Math.min(200, s.micGain)) : DEFAULT_VOICE_TUNING.micGain,
       pttKey: typeof s.pttKey === 'string' && s.pttKey ? s.pttKey : DEFAULT_VOICE_TUNING.pttKey,
     }
+    if (raw && s.vadThreshold === 0 && !localStorage.getItem(VAD_DEFAULT_MIGRATION_KEY)) {
+      try {
+        localStorage.setItem(VAD_DEFAULT_MIGRATION_KEY, '1')
+        tuning.vadThreshold = DEFAULT_VOICE_TUNING.vadThreshold
+        localStorage.setItem('voiceTuning', JSON.stringify(tuning))
+      } catch {
+        /* приватный режим — миграция повторится при следующем входе */
+      }
+    }
+    return tuning
   } catch {
     return { ...DEFAULT_VOICE_TUNING }
   }

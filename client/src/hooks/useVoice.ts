@@ -64,7 +64,12 @@ export interface VoiceTuning {
 
 export const DEFAULT_VOICE_TUNING: VoiceTuning = {
   inputMode: 'voice',
-  vadThreshold: 0,
+  // Порог активации по умолчанию 12% (RMS 0.03): дыхание и комнатный фон в
+  // паузах не уходят собеседнику даже при полностью открытом режиме передачи.
+  // Уровень рядом с порогом индикации говорящего (SPEAKING_RMS 0.035): тихая
+  // речь с hangover 320 мс проходит, фон — нет. Существующие пользователи
+  // переносятся миграцией в readVoiceTuning (флаг voiceTuning.vadDefault12).
+  vadThreshold: 12,
   micGain: 100,
   pttKey: 'Space',
 }

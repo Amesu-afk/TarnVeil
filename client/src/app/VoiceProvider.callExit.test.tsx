@@ -47,7 +47,7 @@ vi.mock('./AppContext', () => ({ useAppCtx: () => ({ token: 'test-token', user: 
 vi.mock('./AppData', () => ({ useAppData: () => ({ socket, servers: [], friends: [], nameOf: () => 'Боб' }) }))
 vi.mock('../hooks/useVoice', () => ({
   useVoice: voice.useVoice,
-  DEFAULT_VOICE_TUNING: { inputMode: 'voice', vadThreshold: 0, micGain: 100, pttKey: 'Space' },
+  DEFAULT_VOICE_TUNING: { inputMode: 'voice', vadThreshold: 12, micGain: 100, pttKey: 'Space' },
 }))
 vi.mock('../hooks/useSpatial', () => ({ useSpatial: () => ({}) }))
 vi.mock('../lib/audio/nativeCallAudio', () => ({ setNativeCallAudioActive: vi.fn(async () => {}) }))
