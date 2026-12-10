@@ -36,6 +36,12 @@ export function workletBlobUrl(moduleUrl: string, prefix = ''): Promise<string> 
       return URL.createObjectURL(new Blob([prefix, source], { type: 'application/javascript' }))
     })()
     blobUrls.set(moduleUrl, pending)
+    // Упавший fetch не должен отравлять кэш на весь жизненный цикл страницы:
+    // иначе один транзиентный сбой сети навсегда хоронит узел и все повторные
+    // попытки восстановления получают тот же rejected промис.
+    pending.catch(() => {
+      if (blobUrls.get(moduleUrl) === pending) blobUrls.delete(moduleUrl)
+    })
   }
   return pending
 }

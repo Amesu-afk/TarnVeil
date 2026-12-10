@@ -614,6 +614,84 @@ describe('TarnMediaTransport: откат «Умного» при сбое в р�
     expect(internal.restartMicrophone).toHaveBeenCalledOnce()
   })
 
+  it('повторяет шумодав по кулдауну после сбоя, но не больше бюджета попыток', () => {
+    vi.useFakeTimers()
+    const transport = new TarnMediaTransport(session, createOptions({
+      audioProcessing: { ...processing, noiseSuppression: 'smartnet' },
+    }))
+    try {
+      const capture = fakeCapture()
+      capture.noiseSuppressor = false
+      capture.denoiserMode = 'smartnet'
+      const internal = transport as unknown as {
+        microphoneCapture: unknown
+        smartnetRuntimeDisabled: boolean
+        denoiserRecoveryAttempts: number
+        scheduleDenoiserRecovery(mode: string): void
+        clearDenoiserRecovery(): void
+        restartMicrophone: ReturnType<typeof vi.fn>
+      }
+      internal.microphoneCapture = capture
+      internal.smartnetRuntimeDisabled = true
+      internal.restartMicrophone = vi.fn(async () => {})
+
+      internal.scheduleDenoiserRecovery('smartnet')
+      internal.scheduleDenoiserRecovery('smartnet') // дубль таймер не плодит
+      vi.advanceTimersByTime(4_999)
+      expect(internal.restartMicrophone).not.toHaveBeenCalled()
+      vi.advanceTimersByTime(1)
+      expect(internal.smartnetRuntimeDisabled).toBe(false)
+      expect(internal.restartMicrophone).toHaveBeenCalledOnce()
+      expect(internal.denoiserRecoveryAttempts).toBe(1)
+
+      // Успешный захват с живой моделью сбрасывает бюджет.
+      internal.clearDenoiserRecovery()
+      expect(internal.denoiserRecoveryAttempts).toBe(0)
+
+      // Три попытки — и дальше проверка остаётся в честном fallback.
+      for (let i = 0; i < 3; i++) {
+        internal.scheduleDenoiserRecovery('smartnet')
+        vi.advanceTimersByTime(5_000)
+      }
+      expect(internal.restartMicrophone).toHaveBeenCalledTimes(4)
+      internal.scheduleDenoiserRecovery('smartnet')
+      vi.advanceTimersByTime(5_000)
+      expect(internal.restartMicrophone).toHaveBeenCalledTimes(4)
+    } finally {
+      transport.close()
+      vi.useRealTimers()
+    }
+  })
+
+  it('для графа микрофона берёт отдельный 48-кГц контекст, если общий не той частоты', () => {
+    const transport = new TarnMediaTransport(session, createOptions())
+    const shared = { sampleRate: 44100 } as AudioContext
+    let constructed = 0
+    class FakeGraphContext {
+      sampleRate = 48_000
+      constructor() { constructed++ }
+      close() { return Promise.resolve() }
+    }
+    const internal = transport as unknown as {
+      getAudioContext(): AudioContext | null
+      getMicGraphContext(): AudioContext | null
+    }
+    vi.spyOn(internal, 'getAudioContext').mockReturnValue(shared)
+    vi.stubGlobal('AudioContext', FakeGraphContext)
+    try {
+      const first = internal.getMicGraphContext()
+      expect(first).not.toBe(shared)
+      expect(first?.sampleRate).toBe(48_000)
+      // Второй вызов — тот же контекст, а не новый на каждый захват.
+      expect(internal.getMicGraphContext()).toBe(first)
+      expect(constructed).toBe(1)
+    } finally {
+      transport.close()
+      vi.unstubAllGlobals()
+      vi.restoreAllMocks()
+    }
+  })
+
   // In-place fallback (сохранённый source clock/track) не содержит узлов, которые
   // интегрирует модель. Если тумблер их просит — захват пересобираем, иначе
   // подавитель щелчков молча не работает до следующего перезапуска микрофона.

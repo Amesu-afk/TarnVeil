@@ -25,6 +25,8 @@ import {
 } from '../lib/audio/smartnet'
 import { createVoiceLeveler, type VoiceLeveler } from '../lib/audio/voiceLeveler'
 import { createComfortNoise, type ComfortNoise } from '../lib/audio/comfortNoise'
+import { createFrontGainStaging, type FrontGainStaging } from '../lib/audio/frontGainStaging'
+import { readAnalyserRms } from '../lib/audio/analyserRms'
 import MicAbTest from '../components/MicAbTest'
 import {
   formatKeyLabel,
@@ -145,6 +147,8 @@ export default function SettingsVoicePanel() {
     let clickSuppressor: AudioWorkletNode | null = null
     let ownVoiceGate: OwnVoiceGate | null = null
     let voiceLeveler: VoiceLeveler | null = null
+    let frontStaging: FrontGainStaging | null = null
+    let preTapAnalyser: AnalyserNode | null = null
     let comfortNoise: ComfortNoise | null = null
     let disposeInputNoiseHints: (() => void) | null = null
     let sourceForCleanup: MediaStreamAudioSourceNode | null = null
@@ -164,11 +168,12 @@ export default function SettingsVoicePanel() {
       clickSuppressor?.disconnect()
       disposeInputNoiseHints?.()
       voiceLeveler?.disconnect()
+      frontStaging?.disconnect()
       comfortNoise?.stop()
       ownVoiceGate?.disconnect()
       stream?.getTracks().forEach((t) => t.stop())
       denoiser = smartnet = clickSuppressor = null
-      disposeInputNoiseHints = voiceLeveler = comfortNoise = ownVoiceGate = null
+      disposeInputNoiseHints = voiceLeveler = frontStaging = preTapAnalyser = comfortNoise = ownVoiceGate = null
       sourceForCleanup = gainForCleanup = sinkForCleanup = stream = null
       if (ctx && !contextClosed) contextClosed = ctx.close().catch(() => {})
       return contextClosed ?? Promise.resolve()
@@ -268,7 +273,18 @@ export default function SettingsVoicePanel() {
         // стоит ДО модели. Браузерный и выключенный режимы держат прежний порядок — после.
         // Сквозной узел первым звеном: узел, не ведущий к destination, движок
         // вправе не прокачивать, и буфер остался бы нулевым.
-        src.connect(inputTap)
+        // Как в звонке: с живой моделью сырой вход сначала нормируется по уровню
+        // (staging), отвод сырого уровня — последовательно включённый анализатор.
+        if (denoiser) {
+          frontStaging = createFrontGainStaging(ctx)
+          preTapAnalyser = ctx.createAnalyser()
+          preTapAnalyser.fftSize = 512
+          src.connect(preTapAnalyser)
+          preTapAnalyser.connect(frontStaging.inputNode)
+          frontStaging.inputNode.connect(inputTap)
+        } else {
+          src.connect(inputTap)
+        }
         let head: AudioNode = inputTap
         const clickBeforeDenoiser = clickSuppressorRunsBeforeDenoiser(
           ap.noiseSuppression,
@@ -291,6 +307,10 @@ export default function SettingsVoicePanel() {
           head = clickSuppressor
         }
         if (clickSuppressor) disposeInputNoiseHints = installInputNoiseHints(clickSuppressor)
+        if (frontStaging) {
+          head.connect(frontStaging.outputNode)
+          head = frontStaging.outputNode
+        }
         if (voiceLeveler) {
           head.connect(voiceLeveler.node)
           voiceLeveler.node.connect(gain)
@@ -335,6 +355,7 @@ export default function SettingsVoicePanel() {
           for (const s of buf) { const n = (s - 128) / 128; sum += n * n }
           const rms = Math.sqrt(sum / buf.length)
           const now = performance.now()
+          if (frontStaging && preTapAnalyser) frontStaging.update(readAnalyserRms(preTapAnalyser), now)
           voiceLeveler?.update(rms, voiceRef.current.voiceTuning.micGain, now)
           comfortNoise?.update(rms, now)
           if (ownVoiceGate) {

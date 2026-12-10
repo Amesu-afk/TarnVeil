@@ -65,6 +65,7 @@ class TestAudioContext {
   createAnalyser = () => ({
     ...makeNode(), fftSize: 512, frequencyBinCount: 256,
     getByteTimeDomainData: (buffer: Uint8Array) => buffer.fill(128),
+    getFloatTimeDomainData: (buffer: Float32Array) => buffer.fill(0),
     getByteFrequencyData: (buffer: Uint8Array) => buffer.fill(0),
   })
   constructor() { contexts.push(this) }

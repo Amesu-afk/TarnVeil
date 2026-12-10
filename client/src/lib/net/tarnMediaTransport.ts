@@ -3,6 +3,7 @@ import { createSmartNetNode, smartNetOptionsForAudioProcessing, type SmartNetSta
 import { readAnalyserRms } from '../audio/analyserRms'
 import { createDeepFilterNode, onDeepFilterFailure } from '../audio/deepFilterNet'
 import { createComfortNoise, type ComfortNoise } from '../audio/comfortNoise'
+import { createFrontGainStaging, type FrontGainStaging } from '../audio/frontGainStaging'
 import { createOwnVoiceGate, spectralBrightness, type OwnVoiceGate } from '../audio/ownVoiceGate'
 import { createVoiceLeveler, type VoiceLeveler } from '../audio/voiceLeveler'
 import { preferMicrophonePacketDuration, readVoicePacketDuration, type VoicePacketDuration } from './voicePacketDuration'
@@ -30,6 +31,7 @@ import {
   transmitGateOpen,
   type AudioEnergySnapshot,
   type AudioProcessingOptions,
+  type NoiseSuppressionMode,
   type TransmitMode,
 } from '../audio/audioTuning'
 import {
@@ -360,6 +362,9 @@ interface CapturedMicrophone {
   limiter: DynamicsCompressorNode | null
   analyser: AnalyserNode | null
   preGainAnalyser?: AnalyserNode | null
+  // Нормализация уровня до шумодава и её отвод для оценки (только с живой моделью).
+  frontStaging?: FrontGainStaging | null
+  preDenoiserAnalyser?: AnalyserNode | null
   fallbackDelay?: DelayNode | null
   fallbackGain?: GainNode | null
   destination: MediaStreamAudioDestinationNode | null
@@ -427,6 +432,16 @@ const FEEDBACK_RELEASE_LEVEL = 0.2 // тишина, по которой возв
 // Приглушение не косметика: тише динамик → меньше попадает в чужой микрофон →
 // усиление контура падает ниже единицы и вой физически не может нарастать.
 const FEEDBACK_DUCK_GAIN = 0.12
+
+// Восстановление нейрошумодава после сбоя в рантайме или срыва старта. Один
+// транзиентный отказ (overrun под игровой нагрузкой, холодная загрузка модели
+// дольше бюджета) раньше хоронил «Умное» до конца звонка: собеседник слышал
+// сырые щелчки и дыхание, а отказ прятался в мелкой строке настроек. Теперь
+// попытка повторяется по кулдауну, но бюджет ограничен — детерминированно
+// падающая модель не должна каждые несколько секунд дёргать микрофон
+// перезапусками цепочки.
+const DENOISER_RECOVERY_DELAY_MS = 5_000
+const DENOISER_RECOVERY_MAX_ATTEMPTS = 3
 
 export class BrowserMediaTrack implements AttachableMediaTrack {
   readonly mediaStreamTrack: MediaStreamTrack
@@ -537,16 +552,24 @@ export class TarnMediaTransport {
   private micSourceNode: MediaStreamAudioSourceNode | null = null
   private micGainNode: GainNode | null = null
   private micVoiceLeveler: VoiceLeveler | null = null
+  private micFrontStaging: FrontGainStaging | null = null
+  private micPreDenoiserAnalyser: AnalyserNode | null = null
   private micLimiter: DynamicsCompressorNode | null = null
   private micAnalyser: AnalyserNode | null = null
   private micDestination: MediaStreamAudioDestinationNode | null = null
   // Гейт «только мой голос»: решение принимается в опросе уровня микрофона, поэтому
   // узел нужен и здесь, а не только в описании захвата.
   private micOwnVoiceGate: OwnVoiceGate | null = null
-  // После runtime-сбоя модель больше не пробуем в этом звонке: новый захват поднимется
-  // с браузерным шумодавом и не попадёт в цикл «сломался → перезапуск».
+  // После runtime-сбоя новый захват сразу поднимается с браузерным шумодавом
+  // (модель не должна попадать в цикл «сломался → перезапуск» в ту же секунду),
+  // но это не приговор на весь звонок: scheduleDenoiserRecovery повторит попытку
+  // по кулдауну в ограниченном бюджете, а успех сбросит счётчик.
   private smartnetRuntimeDisabled = false
   private deepRuntimeDisabled = false
+  private denoiserRecoveryTimer: ReturnType<typeof setTimeout> | null = null
+  private denoiserRecoveryAttempts = 0
+  // Отдельный контекст графа микрофона на 48 кГц — см. getMicGraphContext.
+  private micGraphContext: AudioContext | null = null
   // The pause gate can fail independently of the main SmartNet worker. Allow
   // one transparent capture restart per call, then stay on the fail-open model
   // output instead of looping microphone restarts. A VAD-only failure no
@@ -728,6 +751,8 @@ export class TarnMediaTransport {
     if (this.boostTimer) { clearInterval(this.boostTimer); this.boostTimer = null }
     this.audioContext?.close().catch(() => {})
     this.audioContext = null
+    this.micGraphContext?.close().catch(() => {})
+    this.micGraphContext = null
     this.options.onSpeaking(new Set())
     this.options.onVideos([])
   }
@@ -869,8 +894,9 @@ export class TarnMediaTransport {
     this.microphoneRestartInFlight = true
     this.options.micId = micId
     const previousNoiseMode = this.options.audioProcessing.noiseSuppression
-    // Явное переключение режима пользователем считается новой попыткой. Внутренний
-    // fallback вызывает restart с тем же режимом и сохраняет блокировку до конца звонка.
+    // Явное переключение режима пользователем считается новой попыткой: блокировки
+    // и бюджет восстановления сбрасываются. Внутренний fallback вызывает restart
+    // с тем же режимом — там блокировку снимает только scheduleDenoiserRecovery.
     if (audioProcessing.noiseSuppression !== 'smartnet' || previousNoiseMode !== 'smartnet') {
       this.smartnetRuntimeDisabled = false
       this.pauseGateRestartAttempted = false
@@ -878,6 +904,7 @@ export class TarnMediaTransport {
     if (audioProcessing.noiseSuppression !== 'deep' || previousNoiseMode !== 'deep') {
       this.deepRuntimeDisabled = false
     }
+    if (audioProcessing.noiseSuppression !== previousNoiseMode) this.clearDenoiserRecovery()
     // A caller may reuse and mutate its settings object. Keep the exact
     // request that was current at this point, not a live reference to it.
     this.options.audioProcessing = { ...audioProcessing }
@@ -1135,7 +1162,7 @@ export class TarnMediaTransport {
     if ((mode === 'smartnet' && this.smartnetRuntimeDisabled) || (mode === 'deep' && this.deepRuntimeDisabled)) {
       return { node: null, active: false, dispose: null, onFailure: null }
     }
-    const ctx = this.getAudioContext()
+    const ctx = this.getMicGraphContext()
     if (!ctx) {
       return { node: null, active: false, dispose: null, onFailure: null }
     }
@@ -1159,7 +1186,7 @@ export class TarnMediaTransport {
   private async prepareClickSuppressor(processing: AudioProcessingOptions, denoiserActive: boolean): Promise<AudioWorkletNode | null> {
     if (!effectiveClickSuppression(processing.noiseSuppression, processing.clickSuppression, denoiserActive)
       || this.options.androidAudioPath) return null
-    const ctx = this.getAudioContext()
+    const ctx = this.getMicGraphContext()
     if (!ctx) return null
     return createClickSuppressorNode(ctx, clickSuppressionProfile(processing.noiseSuppression))
   }
@@ -1260,7 +1287,7 @@ export class TarnMediaTransport {
         connected: false,
       }
     }
-    const ctx = this.getAudioContext()
+    const ctx = this.getMicGraphContext()
     if (!ctx) {
       return {
         track: raw,
@@ -1290,6 +1317,10 @@ export class TarnMediaTransport {
         connected: false,
       }
     }
+    // Контекст мог подняться suspended (создан до жеста пользователя): без
+    // resume граф молчит, а ворклет честно рапортует «работает». Жест для
+    // resume уже был (вход в звонок), промис просто доводит состояние.
+    if (ctx.state === 'suspended') void ctx.resume().catch(() => {})
 
     const source = ctx.createMediaStreamSource(new MediaStream([raw]))
     const gainNode = ctx.createGain()
@@ -1315,6 +1346,12 @@ export class TarnMediaTransport {
     // Observe denoised speech before the leveler, manual gain and limiter.
     const preGainAnalyser = denoiser ? ctx.createAnalyser() : null
     if (preGainAnalyser) preGainAnalyser.fftSize = 512
+    // Нормализация уровня ДО модели: у неё нет собственной нормализации, а
+    // браузерный AGC в нейрорежимах выключен — тихий микрофон модель видит вне
+    // обучающего диапазона уровней. Makeup после шумодава возвращает масштаб.
+    const frontStaging = denoiser ? createFrontGainStaging(ctx) : null
+    const preDenoiserAnalyser = denoiser ? ctx.createAnalyser() : null
+    if (preDenoiserAnalyser) preDenoiserAnalyser.fftSize = 512
     // Keep a native delayed reserve warm for a stopped AudioWorklet processor.
     // Its gain is zero throughout normal processing, so it adds no signal/latency.
     const fallbackDelay = denoiser && request.audioProcessing.noiseSuppression === 'smartnet' ? ctx.createDelay(0.1) : null
@@ -1329,8 +1366,8 @@ export class TarnMediaTransport {
       request.audioProcessing.ownVoiceOnly,
       !!denoiser,
     ) ? createOwnVoiceGate(ctx) : null
-    // Шумодав ставим ПЕРЕД усилением: модель обучена на сигнале в исходном масштабе, а
-    // усиливать уже вычищенный звук правильнее, чем поднимать шум вместе с голосом.
+    // Шумодав ставим ПЕРЕД усилением: модель видит нормализованный staging-ом
+    // уровень, а усиливать уже вычищенный звук правильнее, чем поднимать шум вместе с голосом.
     return {
       track: dest.stream.getAudioTracks()[0],
       rawTrack: raw,
@@ -1364,6 +1401,8 @@ export class TarnMediaTransport {
       limiter,
       analyser,
       preGainAnalyser,
+      frontStaging,
+      preDenoiserAnalyser,
       fallbackDelay,
       fallbackGain,
       destination: dest,
@@ -1401,6 +1440,19 @@ export class TarnMediaTransport {
       // В strong/deep transient-детектор идёт первым: DeepFilterNet размывает фронт
       // удара. В остальных режимах оставляем его после шумодава — на чистом фоне.
       let head: AudioNode = source
+      // Нормализация уровня — первым звеном: анализатор сырого входа включён в
+      // цепь последовательно (висячий отвод движок может не прокачивать), за ним
+      // staging-вход. Дальше по цепи уровень останется поднятым/опущенным до
+      // makeup-узла после шумодава.
+      if (capture.frontStaging) {
+        if (capture.preDenoiserAnalyser) {
+          source.connect(capture.preDenoiserAnalyser)
+          capture.preDenoiserAnalyser.connect(capture.frontStaging.inputNode)
+        } else {
+          source.connect(capture.frontStaging.inputNode)
+        }
+        head = capture.frontStaging.inputNode
+      }
       if (capture.clickSuppressorBeforeDenoiser && capture.clickSuppressor) {
         head.connect(capture.clickSuppressor)
         head = capture.clickSuppressor
@@ -1415,6 +1467,12 @@ export class TarnMediaTransport {
       }
       if (capture.clickSuppressor) {
         capture.inputNoiseHintsDispose = installInputNoiseHints(capture.clickSuppressor)
+      }
+      // Makeup: вернуть исходный масштаб ДО анализатора уровня/leveler-линейки,
+      // чтобы вся остальная цепочка видела сигнал в обычном уровне.
+      if (capture.frontStaging) {
+        head.connect(capture.frontStaging.outputNode)
+        head = capture.frontStaging.outputNode
       }
       if (capture.preGainAnalyser) head.connect(capture.preGainAnalyser)
       if (capture.fallbackDelay && capture.fallbackGain) {
@@ -1466,6 +1524,8 @@ export class TarnMediaTransport {
     this.micSourceNode = capture.sourceNode
     this.micGainNode = capture.gainNode
     this.micVoiceLeveler = capture.voiceLeveler
+    this.micFrontStaging = capture.frontStaging ?? null
+    this.micPreDenoiserAnalyser = capture.preDenoiserAnalyser ?? null
     this.micLimiter = capture.limiter
     this.micAnalyser = capture.analyser
     this.micDestination = capture.destination
@@ -1501,6 +1561,46 @@ export class TarnMediaTransport {
     return (wantsClick && !capture.clickSuppressor) || (wantsGate && !capture.ownVoiceGate)
   }
 
+  // Повторная попытка поднять нейрошумодав после сбоя в рантайме или срыва
+  // старта. Транзиентный отказ (overrun под кратковременной нагрузкой, первая
+  // загрузка модели дольше бюджета) не должен хоронить «Умное» до конца
+  // звонка: собеседник слышал сырые щелчки и дыхание, а пользователь видел
+  // лишь мелкую строку в настройках. Бюджет попыток ограничен счётчиком, а
+  // успешный захват с живой моделью его сбрасывает (clearDenoiserRecovery в
+  // точке подключения захвата) — детерминированно падающая модель в конце
+  // концов остаётся в честном браузерном fallback.
+  private scheduleDenoiserRecovery(mode: NoiseSuppressionMode): void {
+    if (this.closedByClient || this.denoiserRecoveryTimer !== null) return
+    if (!isNeuralMode(mode)) return
+    if (this.options.audioProcessing.noiseSuppression !== mode) return
+    if (this.denoiserRecoveryAttempts >= DENOISER_RECOVERY_MAX_ATTEMPTS) return
+    this.denoiserRecoveryTimer = setTimeout(() => {
+      this.denoiserRecoveryTimer = null
+      if (this.closedByClient) return
+      if (this.options.audioProcessing.noiseSuppression !== mode) return
+      // Живой захват уже чистит сам (успешная замена/переподключение) — не
+      // дёргаем микрофон лишний раз. Нулевой захват (момент пересборки) —
+      // не повод терять попытку: restartMicrophone соберёт его заново.
+      if (this.microphoneCapture?.noiseSuppressor === true) return
+      this.denoiserRecoveryAttempts++
+      if (mode === 'smartnet') {
+        this.smartnetRuntimeDisabled = false
+        this.pauseGateRestartAttempted = false
+      } else {
+        this.deepRuntimeDisabled = false
+      }
+      void this.restartMicrophone(this.options.micId, this.options.audioProcessing).catch(() => {})
+    }, DENOISER_RECOVERY_DELAY_MS)
+  }
+
+  private clearDenoiserRecovery(): void {
+    this.denoiserRecoveryAttempts = 0
+    if (this.denoiserRecoveryTimer !== null) {
+      clearTimeout(this.denoiserRecoveryTimer)
+      this.denoiserRecoveryTimer = null
+    }
+  }
+
   private handleDenoiserRuntimeFailure(capture: CapturedMicrophone): void {
     if (this.microphoneCapture !== capture) return
     const failureRevision = this.microphoneRestartRevision
@@ -1519,6 +1619,9 @@ export class TarnMediaTransport {
       capture.noiseSuppressor = false
       this.options.onNoiseSuppressor?.(false)
     }
+    // Отказ не финальный: по кулдауну попробуем поднять модель снова (бюджет —
+    // DENOISER_RECOVERY_MAX_ATTEMPTS за звонок, сброс — при успешном захвате).
+    this.scheduleDenoiserRecovery(mode)
     if (mode === 'smartnet' && (internalBypass || (capture.fallbackDelay && capture.fallbackGain))) {
       if (!internalBypass && capture.fallbackGain) {
         capture.externalFallbackActive = true
@@ -1582,6 +1685,8 @@ export class TarnMediaTransport {
     this.micSourceNode = null
     this.micGainNode = null
     this.micVoiceLeveler = null
+    this.micFrontStaging = null
+    this.micPreDenoiserAnalyser = null
     this.micLimiter = null
     this.micAnalyser = null
     this.micDestination = null
@@ -1614,6 +1719,8 @@ export class TarnMediaTransport {
     capture.sourceNode?.disconnect()
     capture.gainNode?.disconnect()
     capture.voiceLeveler?.disconnect()
+    capture.frontStaging?.disconnect()
+    capture.preDenoiserAnalyser?.disconnect()
     capture.limiter?.disconnect()
     capture.analyser?.disconnect()
     capture.preGainAnalyser?.disconnect()
@@ -1678,6 +1785,11 @@ export class TarnMediaTransport {
       this.sendMediaState()
     }
     this.options.onNoiseSuppressor?.(capture.noiseSuppressor)
+    // Старт шумодава сорвался (не поднялся узел) — это не приговор: повторим
+    // попытку по кулдауну (холодная загрузка модели/ассетов, транзиентный сбой
+    // ворклета). Живая модель, наоборот, сбрасывает бюджет восстановления.
+    if (capture.noiseSuppressor === true) this.clearDenoiserRecovery()
+    else if (capture.noiseSuppressor === false) this.scheduleDenoiserRecovery(capture.denoiserMode)
     this.options.onClickSuppressor?.(capture.clickSuppressorActive)
     this.sendMediaState()
     return true
@@ -2288,6 +2400,24 @@ export class TarnMediaTransport {
     }
   }
 
+  // Графу микрофона нужна ровно 48 кГц: хопы и окна обеих моделей посчитаны в
+  // отсчётах на 48 кГц, а не-48кГц контекст createSmartNetNode возвращает null
+  // — и звонок тихо уходит в браузерный fallback без шумодава («щелчки слышно
+  // всегда»). Общий контекст транспорта обычно и так 48 кГц; если браузер не
+  // дал запрошенную частоту, для микрофона заводим отдельный контекст — вторая
+  // попытка в том же браузере нередко даёт ровно 48000 (другой вывод).
+  private getMicGraphContext(): AudioContext | null {
+    const ctx = this.getAudioContext()
+    if (!ctx || ctx.sampleRate === 48_000) return ctx
+    if (this.micGraphContext) return this.micGraphContext
+    try {
+      this.micGraphContext = new AudioContext({ sampleRate: 48_000 })
+    } catch {
+      return ctx
+    }
+    return this.micGraphContext
+  }
+
   // Усилитель поднимается по требованию и один раз. Возвращает false, если графа нет
   // (мобильный путь) или браузер не дал узлов — тогда громкость остаётся в пределах
   // ста процентов, а не пропадает.
@@ -2721,6 +2851,12 @@ export class TarnMediaTransport {
     const now = performance.now()
     this.lastLocalLevel = level
     this.options.onLocalLevel?.(level)
+    // Нормализация перед шумодавом питается СЫРЫМ уровнем (до staging) —
+    // иначе петля обратной связи сама себя подвела бы к целевому уровню и
+    // перестала бы видеть, насколько тихий микрофон на самом деле.
+    if (this.micFrontStaging && this.micPreDenoiserAnalyser) {
+      this.micFrontStaging.update(readAnalyserRms(this.micPreDenoiserAnalyser), now)
+    }
     this.micVoiceLeveler?.update(level, this.micGain, now, preGainRms)
     this.microphoneCapture?.comfortNoise?.update(preGainRms ?? level, now)
     // Гейт «только мой голос» кормим из этого же опроса: спектр берём отдельным чтением
@@ -2931,6 +3067,7 @@ export class TarnMediaTransport {
     if (this.stateTimer) clearInterval(this.stateTimer)
     if (this.feedbackTimer) clearInterval(this.feedbackTimer)
     if (this.publishOfferRetryTimer) clearTimeout(this.publishOfferRetryTimer)
+    if (this.denoiserRecoveryTimer) clearTimeout(this.denoiserRecoveryTimer)
     this.connectTimer = null
     this.disconnectTimer = null
     this.lostQualityTimer = null
@@ -2942,5 +3079,6 @@ export class TarnMediaTransport {
     this.lastLocalLevel = 0
     this.feedbackTimer = null
     this.publishOfferRetryTimer = null
+    this.denoiserRecoveryTimer = null
   }
 }
