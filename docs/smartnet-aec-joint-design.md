@@ -195,3 +195,21 @@ FSD50K в пуле. Промежуточный ck12000 и финальные bes
 тянет к учителю, пропускающему эхо. Решение по модели: shipped
 остаётся production clicks-v1 (подтверждено владельцем прослушиванием
 кандидатов — неразличимы).
+
+### Bigdata2: полный пул + freesound_extra (2026-12-11)
+
+`smartnet-v54-clicks-bigdata2`: 24 000 шагов, тот же рецепт, но пул
+полный — FSD50K целиком, freesound_extra (mouse 300 / keyboard 481 /
+fan 400 CC0), DNS5-Russian + Common Voice RU validate в rotating_clean
+(0.35), MIT RIR. Замерены best, ck12000, ck18000: клики поверх речи
+9.0–9.7 дБ против 11.7–11.9 у shipped (−2…−2.7 дБ, spectral-дрейф),
+паузы равны (61–62 дБ; тот же один паузовый клик клавиатуры ≈0.5 дБ
+у всех), чистая речь −21.2…−21.7 дБ (shipped −20.3), double-talk эхо
+≈shipped (+0.2…+0.5 дБ у best), echo-only ERLE ≈shipped
+(4.2/5.1 у best против 4.4/5.3), дыхание +0.02 дБ (best). Вывод тот же:
+frontier не двинут, shipped остаётся клик-оптимумом.
+
+Следующий шаг (запущен 2026-12-11) — клик-маскированный топк-лосс:
+`transient_crest_weight=2.0, share=0.1` (худшие 10% кадров только
+внутри transient-маски против чистого таргета), прогон
+`smartnet-v54-clicks-tcrest`, 12 000 шагов от shipped на пуле bigdata2.
