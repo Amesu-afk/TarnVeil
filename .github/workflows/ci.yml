@@ -16,8 +16,8 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - run: npm ci --no-audit --no-fund
@@ -49,8 +49,8 @@ jobs:
     env:
       TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/tarnveil_test
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -63,7 +63,7 @@ jobs:
       # как pretest, а покрытие уходит артефактом для базовой цифры по серверу.
       - run: npm run test:coverage
         working-directory: server
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: server-coverage
@@ -75,8 +75,8 @@ jobs:
   client:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -85,7 +85,7 @@ jobs:
         working-directory: client
       # pretest скачивает ~34 МБ закреплённой модели SmartNet. Кэш по хэшу контракта:
       # скрипт сам проверяет SHA и чинит битый файл, так что кэш безопасен.
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: client/smartnet-assets
           key: ${{ runner.os }}-smartnet-${{ hashFiles('client/smartnet-assets/smartnet-v54-clicks-v1.json') }}
@@ -100,7 +100,7 @@ jobs:
         working-directory: client
       - run: npm run test:electron && npm run test:release && npm run test:audio-research
         working-directory: client
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: client-coverage
@@ -128,8 +128,8 @@ jobs:
     env:
       E2E_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/tarnveil_test
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -146,8 +146,8 @@ jobs:
   tarnmedia:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           # Версию тулчейна держим в go.mod (там патч-минимум под закрытые CVE),
           # чтобы CI и Docker не разъезжались с ней по отдельным числам.
@@ -175,9 +175,9 @@ jobs:
   rust:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
@@ -208,8 +208,8 @@ jobs:
   release-gates:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -234,13 +234,13 @@ jobs:
   android-debug:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: client/package-lock.json
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           # 21, а не 17: capacitor-android собирается с source release 21, и на 17
