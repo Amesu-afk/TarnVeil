@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { externalMicProcessingHint, micModeOptions, micToggles, noiseSuppressionHint, NOISE_MODES } from './micControls'
+import { externalMicProcessingHint, micModeOptions, micToggles, noiseSuppressionHint, speakerAecHint, NOISE_MODES } from './micControls'
 import type { AudioProcessingOptions } from './audioTuning'
 
 // Настройки звука живут на двух экранах — в профиле и в звонке — и однажды уже
@@ -91,6 +91,14 @@ describe('micControls — общий набор настроек микрофо�
     expect(externalMicProcessingHint('HyperX Cloud III')).toBe('')
     expect(externalMicProcessingHint(undefined)).toBe('')
     expect(externalMicProcessingHint(null)).toBe('')
+  })
+
+  it('подсказка AEC: выбран не системный динамик при включённом эхоустранении', () => {
+    expect(speakerAecHint('Logitech G432', 'Realtek Speakers', true)).toContain('эхоустранение может не видеть')
+    expect(speakerAecHint('Realtek Speakers', 'Realtek Speakers', true)).toBe('')
+    expect(speakerAecHint('Logitech G432', 'Realtek Speakers', false)).toBe('')
+    expect(speakerAecHint(undefined, 'Realtek Speakers', true)).toBe('')
+    expect(speakerAecHint('Logitech G432', undefined, true)).toBe('')
   })
 
   it('режим микрофона: по кнопке — только там, где есть клавиатура', () => {

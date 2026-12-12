@@ -89,6 +89,21 @@ export function externalMicProcessingHint(deviceLabel: string | null | undefined
   return ''
 }
 
+// Браузерный AEC режет эхо по опорному сигналу того устройства вывода,
+// которое система считает дефолтным. Если в приложении явно выбран ДРУГОЙ
+// динамик, рендер идёт туда, а опорный сигнал смотрит не туда — эхо
+// (утечка из наушников в микрофон собеседника) проходит почти без реза.
+// Веб-приложение опорный сигнал не переупорядочинит; честно предупреждаем.
+export function speakerAecHint(
+  selectedSpeakerLabel: string | null | undefined,
+  defaultSpeakerLabel: string | null | undefined,
+  echoCancellation: boolean,
+): string {
+  if (!echoCancellation || !selectedSpeakerLabel || !defaultSpeakerLabel) return ''
+  if (selectedSpeakerLabel === defaultSpeakerLabel) return ''
+  return `Выбран динамик «${selectedSpeakerLabel}», а системный по умолчанию — «${defaultSpeakerLabel}»: эхоустранение может не видеть этот рендер и пропускать эхо. Выберите системное устройство или сделайте его дефолтным в Windows`
+}
+
 export function micToggles(
   ap: AudioProcessingOptions,
   {

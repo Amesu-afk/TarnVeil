@@ -34,6 +34,7 @@ import {
   micToggles,
   noiseSuppressionHint,
   externalMicProcessingHint,
+  speakerAecHint,
   NOISE_MODES,
   type MicToggleKey,
 } from '../lib/audio/micControls'
@@ -125,6 +126,9 @@ export default function SettingsVoicePanel() {
   const noiseHint = noiseSuppressionHint(ap.noiseSuppression, denoiserStatus, androidAudioPath)
   const selectedMicLabel = voice.micId ? mics.find((d) => d.deviceId === voice.micId)?.label : undefined
   const externalMicHint = externalMicProcessingHint(selectedMicLabel)
+  const selectedSpkLabel = voice.spkId ? spks.find((d) => d.deviceId === voice.spkId)?.label : undefined
+  const defaultSpkLabel = spks.find((d) => d.deviceId === 'default')?.label
+  const speakerHint = speakerAecHint(selectedSpkLabel, defaultSpkLabel, ap.echoCancellation)
   const toggles = micToggles(ap, {
     androidAudioPath,
     clickStatus: filterStatus(voice.clickSuppressor, micTestClickSuppressor),
@@ -436,6 +440,7 @@ export default function SettingsVoicePanel() {
                   </option>
                 ))}
               </select>
+              {speakerHint && <div className="settings-hint">{speakerHint}</div>}
 
               <label className="settings-label">Шумоподавление</label>
               {/* Один взаимоисключающий режим, а не набор тумблеров: браузерный и нейросетевой шумодав
