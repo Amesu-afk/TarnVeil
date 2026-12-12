@@ -33,6 +33,7 @@ import {
   micModeOptions,
   micToggles,
   noiseSuppressionHint,
+  externalMicProcessingHint,
   NOISE_MODES,
   type MicToggleKey,
 } from '../lib/audio/micControls'
@@ -122,6 +123,8 @@ export default function SettingsVoicePanel() {
   const filterStatus = <T,>(live: T, test: T): T | null => (voiceCallActive ? live : micTestOn ? test : null)
   const denoiserStatus = filterStatus(voice.noiseSuppressor, micTestNoiseSuppressor)
   const noiseHint = noiseSuppressionHint(ap.noiseSuppression, denoiserStatus, androidAudioPath)
+  const selectedMicLabel = voice.micId ? mics.find((d) => d.deviceId === voice.micId)?.label : undefined
+  const externalMicHint = externalMicProcessingHint(selectedMicLabel)
   const toggles = micToggles(ap, {
     androidAudioPath,
     clickStatus: filterStatus(voice.clickSuppressor, micTestClickSuppressor),
@@ -422,6 +425,7 @@ export default function SettingsVoicePanel() {
                   </option>
                 ))}
               </select>
+              {externalMicHint && <div className="settings-hint">{externalMicHint}</div>}
 
               <label className="settings-label">Динамик</label>
               <select className="settings-select" aria-label="Динамик" value={voice.spkId} onChange={(e) => voice.setSpkId(e.target.value)}>

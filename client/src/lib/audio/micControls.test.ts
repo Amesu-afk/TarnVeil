@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { micModeOptions, micToggles, noiseSuppressionHint, NOISE_MODES } from './micControls'
+import { externalMicProcessingHint, micModeOptions, micToggles, noiseSuppressionHint, NOISE_MODES } from './micControls'
 import type { AudioProcessingOptions } from './audioTuning'
 
 // Настройки звука живут на двух экранах — в профиле и в звонке — и однажды уже
@@ -82,6 +82,15 @@ describe('micControls — общий набор настроек микрофо�
     expect(noiseSuppressionHint('smartnet', null, false)).toBe('')
     expect(noiseSuppressionHint('smartnet', false, false)).toContain('Не удалось включить')
     expect(noiseSuppressionHint('smartnet', false, true)).toContain('управляются системой')
+  })
+
+  it('подсказка о внешней обработке микрофона: виртуальные устройства с шумодавом', () => {
+    expect(externalMicProcessingHint('Logitech G Pro X')).toContain('Blue Voice')
+    expect(externalMicProcessingHint('NVIDIA Broadcast')).toContain('физическое устройство')
+    expect(externalMicProcessingHint('THX Spatial Audio Lift')).not.toBe('')
+    expect(externalMicProcessingHint('HyperX Cloud III')).toBe('')
+    expect(externalMicProcessingHint(undefined)).toBe('')
+    expect(externalMicProcessingHint(null)).toBe('')
   })
 
   it('режим микрофона: по кнопке — только там, где есть клавиатура', () => {

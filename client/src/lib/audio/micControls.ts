@@ -65,6 +65,30 @@ export function noiseSuppressionHint(
   return status === false ? 'Не удалось включить на этом устройстве — работает обычное шумоподавление' : ''
 }
 
+// Внешняя обработка ДО приложения: виртуальные/«улучшайзерные» микрофоны
+// (G HUB Blue Voice, NVIDIA Broadcast, THX, SteelSeries Sonar, Voicemeeter)
+// чистят звук раньше нашей нейросети — второй получает уже перекроенный
+// сигнал, а браузерные ограничения это не отключают: обработка в драйвере.
+// Веб-приложение переупорядочить цепочку не может, но может честно сказать,
+// какое устройство выбрать, чтобы первым работал наш шумодав.
+const EXTERNAL_PROCESSING_DEVICE =
+  /g\s*hub|blue\s*voice|nvidia\s*broadcast|rtx\s*voice|thx\s*spatial|steelseries|sonar|voicemeeter|virtual\s*cable/i
+const LOGITECH_DEVICE = /\blogi(tech)?\b/i
+
+export function externalMicProcessingHint(deviceLabel: string | null | undefined): string {
+  if (!deviceLabel) return ''
+  // Виртуальный стек гарантированно обрабатывает звук до приложения.
+  if (EXTERNAL_PROCESSING_DEVICE.test(deviceLabel)) {
+    return `«${deviceLabel}» обрабатывает звук до приложения (свой шумодав или улучшения). Чтобы первым работал наш шумодав, выберите физическое устройство микрофона выше`
+  }
+  // Физический Logitech: Blue Voice в G HUB — опция, не гарантия; говорим
+  // проверить его, а не утверждаем обработку.
+  if (LOGITECH_DEVICE.test(deviceLabel)) {
+    return 'Если в G HUB включён Blue Voice, он обрабатывает звук до приложения. Выключите Blue Voice, чтобы первым работал наш шумодав'
+  }
+  return ''
+}
+
 export function micToggles(
   ap: AudioProcessingOptions,
   {
