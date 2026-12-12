@@ -465,24 +465,28 @@ export default function SettingsVoicePanel() {
               </div>
               {noiseHint && <div className="settings-hint">{noiseHint}</div>}
 
-              <label className="settings-label">Обработка микрофона</label>
-              <div className="settings-toggles">
-                {toggles.map((toggle) => (
-                  <label className="toggle-row" key={toggle.key}>
-                    <span className="toggle-text">
-                      <span className="toggle-title">{toggle.title}</span>
-                      <span className="toggle-sub">{toggle.sub}</span>
-                    </span>
-                    <input
-                      type="checkbox"
-                      className="toggle-switch"
-                      checked={toggle.checked}
-                      disabled={toggle.disabled}
-                      onChange={() => toggleProc(toggle.key)}
-                    />
-                  </label>
-                ))}
-              </div>
+              {toggles.length > 0 && (
+                <>
+                  <label className="settings-label">Обработка микрофона</label>
+                  <div className="settings-toggles">
+                    {toggles.map((toggle) => (
+                      <label className="toggle-row" key={toggle.key}>
+                        <span className="toggle-text">
+                          <span className="toggle-title">{toggle.title}</span>
+                          <span className="toggle-sub">{toggle.sub}</span>
+                        </span>
+                        <input
+                          type="checkbox"
+                          className="toggle-switch"
+                          checked={toggle.checked}
+                          disabled={toggle.disabled}
+                          onChange={() => toggleProc(toggle.key)}
+                        />
+                      </label>
+                    ))}
+                  </div>
+                </>
+              )}
               <div className="settings-hint">
                 {androidAudioPath
                   ? 'Системная обработка закреплена за прямой дорожкой микрофона и применяется во всех звонках и голосовых комнатах'

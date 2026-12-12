@@ -222,14 +222,18 @@ export function mediaConstraints(
   forceVoiceProcessing = false,
   neuralActive = false,
 ): MediaTrackConstraints {
-  const neuralProcessing = neuralActive && isNeuralMode(processing.noiseSuppression)
+  const neuralMode = isNeuralMode(processing.noiseSuppression)
+  const neuralProcessing = neuralActive && neuralMode
   return {
-    echoCancellation: forceVoiceProcessing || processing.echoCancellation,
+    // В нейрорежимах обработка не настраивается пользователем: AEC всегда
+    // включён (на гарнитуре он почти не заметен, на динамиках без него эхо
+    // вернётся сразу), тумблеры для этих режимов в UI не показываются.
+    echoCancellation: forceVoiceProcessing || neuralMode || processing.echoCancellation,
     noiseSuppression: forceVoiceProcessing || browserNoiseSuppression(processing.noiseSuppression, neuralActive),
     // Browser AGC стоит до Web Audio и поднимает комнатный шум до GTCRN/DFN. Для
     // работающей нейросети пользовательский флаг реализует наш post-denoise leveler;
     // при fallback AGC снова включится вместе с браузерным шумоподавлением.
-    autoGainControl: forceVoiceProcessing || (processing.autoGainControl && !neuralProcessing),
+    autoGainControl: forceVoiceProcessing || (neuralMode ? !neuralProcessing : processing.autoGainControl),
     ...(deviceId ? { deviceId: { exact: deviceId } } : {})
   }
 }

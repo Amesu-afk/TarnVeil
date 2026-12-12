@@ -142,20 +142,24 @@ export function micToggles(
       disabled: false,
     })
   }
-  toggles.push({
-    key: 'echoCancellation',
-    title: 'Эхоподавление',
-    sub: 'Убирает эхо от динамиков, попавшее в микрофон',
-    checked: ap.echoCancellation,
-    disabled: androidAudioPath,
-  })
-  toggles.push({
-    key: 'autoGainControl',
-    title: 'Автоусиление громкости',
-    sub: 'Выравнивает громкость, если говоришь тихо или громко',
-    checked: ap.autoGainControl,
-    disabled: androidAudioPath,
-  })
+  // В нейрорежимах AEC/AGC не настраиваются вручную: AEC включён всегда,
+  // браузерный AGC заменяет наш post-denoise leveler (см. mediaConstraints).
+  if (!isNeuralMode(ap.noiseSuppression)) {
+    toggles.push({
+      key: 'echoCancellation',
+      title: 'Эхоподавление',
+      sub: 'Убирает эхо от динамиков, попавшее в микрофон',
+      checked: ap.echoCancellation,
+      disabled: androidAudioPath,
+    })
+    toggles.push({
+      key: 'autoGainControl',
+      title: 'Автоусиление громкости',
+      sub: 'Выравнивает громкость, если говоришь тихо или громко',
+      checked: ap.autoGainControl,
+      disabled: androidAudioPath,
+    })
+  }
   return toggles
 }
 

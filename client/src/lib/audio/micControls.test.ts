@@ -26,19 +26,17 @@ describe('micControls — общий набор настроек микрофо�
     ])
   })
 
-  it('«Умное» ведёт гейт и щелчки само — отдельных тумблеров нет', () => {
-    expect(titles({ ...base, noiseSuppression: 'smartnet' })).toEqual(['Эхоподавление', 'Автоусиление громкости'])
+  it('«Умное» ведёт гейт, щелчки, AEC и AGC само — отдельных тумблеров нет', () => {
+    expect(titles({ ...base, noiseSuppression: 'smartnet' })).toEqual([])
     // Статус «модель работает» — тумблеры тоже скрыты.
-    expect(titles({ ...base, noiseSuppression: 'smartnet' }, false)).toEqual(['Эхоподавление', 'Автоусиление громкости'])
+    expect(titles({ ...base, noiseSuppression: 'smartnet' }, false)).toEqual([])
   })
 
-  it('упавшая модель возвращает тумблеры: фильтры слушают их во fallback', () => {
+  it('упавшая модель возвращает только фильтры: AEC/AGC в нейрорежиме авто', () => {
     const failed = titles({ ...base, noiseSuppression: 'smartnet' }, false, false)
     expect(failed).toEqual([
       'Приглушать дальние голоса (экспериментально)',
       'Подавление щелчков',
-      'Эхоподавление',
-      'Автоусиление громкости',
     ])
     // checked щелчков во fallback — это тумблер, а не состояние модели.
     const toggles = micToggles(
@@ -48,8 +46,11 @@ describe('micControls — общий набор настроек микрофо�
     expect(toggles.find((t) => t.key === 'clickSuppression')?.checked).toBe(true)
   })
 
-  it('«Сильное» тумблеры сохраняет', () => {
-    expect(titles({ ...base, noiseSuppression: 'deep' })).toHaveLength(4)
+  it('«Сильное» сохраняет только фильтры, AEC/AGC — авто', () => {
+    expect(titles({ ...base, noiseSuppression: 'deep' })).toEqual([
+      'Приглушать дальние голоса (экспериментально)',
+      'Подавление щелчков',
+    ])
   })
 
   it('на мобильном тракте остаются только системные, и те не нажимаются', () => {
@@ -66,7 +67,7 @@ describe('micControls — общий набор настроек микрофо�
 
   it.each([true, false])('does not offer the retired beta toggle even with a saved preference: %s', smartnetPreview => {
     const saved = { ...base, noiseSuppression: 'smartnet' as const, smartnetPreview }
-    expect(titles(saved)).toEqual(['Эхоподавление', 'Автоусиление громкости'])
+    expect(titles(saved)).toEqual([])
   })
 
   it('подпись подавителя щелчков говорит о замеренном состоянии', () => {

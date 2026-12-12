@@ -205,6 +205,24 @@ describe('mediaConstraints', () => {
     expect(constraints.autoGainControl).toBe(true)
   })
 
+  it('нейрорежим включает AEC и AGC сам, игнорируя выключенные флаги', () => {
+    const off: AudioProcessingOptions = {
+      echoCancellation: false,
+      noiseSuppression: 'smartnet',
+      autoGainControl: false,
+      ownVoiceOnly: false,
+      clickSuppression: false,
+    }
+    // Нейросеть поднялась: AEC включён, браузерный AGC выключен (наш leveler).
+    const neural = mediaConstraints(undefined, off, false, true)
+    expect(neural.echoCancellation).toBe(true)
+    expect(neural.autoGainControl).toBe(false)
+    // Fallback без нейросети: AEC и браузерный AGC оба включены.
+    const fallback = mediaConstraints(undefined, off, false, false)
+    expect(fallback.echoCancellation).toBe(true)
+    expect(fallback.autoGainControl).toBe(true)
+  })
+
   it('при работающей нейросети не просит браузерное шумоподавление', () => {
     const processing: AudioProcessingOptions = {
       echoCancellation: true,
