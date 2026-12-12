@@ -412,6 +412,14 @@ export async function createSmartNetNode(ctx: BaseAudioContext, options: SmartNe
     const onWorkerError = () => notifyFailure('inference')
     node.addEventListener('processorerror', onProcessorError)
     activeWorker.addEventListener('error', onWorkerError)
+    // Safari может перевести контекст в 'interrupted' при звонке/фоновом
+    // режиме; без resume граф молча стоит при живом воркере.
+    const onContextStateChange = () => {
+      if (!disposed && (ctx.state === 'interrupted' || ctx.state === 'suspended')) {
+        void ctx.resume().catch(() => {})
+      }
+    }
+    ctx.addEventListener?.('statechange', onContextStateChange)
 
     const statsListeners = new Set<(stats: SmartNetStats) => void>()
     const stats: SmartNetStats = {
@@ -491,6 +499,7 @@ export async function createSmartNetNode(ctx: BaseAudioContext, options: SmartNe
       activeWorker.onmessage = null
       node.removeEventListener('processorerror', onProcessorError)
       activeWorker.removeEventListener('error', onWorkerError)
+      ctx.removeEventListener?.('statechange', onContextStateChange)
       untrackWorker(activeWorker)
       terminateWorker(activeWorker)
       node.disconnect()
@@ -545,6 +554,7 @@ export async function createSmartNetNode(ctx: BaseAudioContext, options: SmartNe
         node.port.onmessage = null
         node.removeEventListener('processorerror', onProcessorError)
         activeWorker.removeEventListener('error', onWorkerError)
+        ctx.removeEventListener?.('statechange', onContextStateChange)
         node.disconnect()
         untrackWorker(activeWorker)
         if (runtimeFailed) terminateWorker(activeWorker)

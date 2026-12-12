@@ -567,7 +567,22 @@ export class TarnMediaTransport {
   private smartnetRuntimeDisabled = false
   private deepRuntimeDisabled = false
   private denoiserRecoveryTimer: ReturnType<typeof setTimeout> | null = null
+  private denoiserRecoveryMode: NoiseSuppressionMode | null = null
   private denoiserRecoveryAttempts = 0
+  // Возврат вкладки: таймер recovery в фоне троттлится браузером до минуты,
+  // а контексты могут уснуть — форсируем немедленную попытку и resume.
+  private readonly onVisibilityChange = () => {
+    if (typeof document === 'undefined' || document.visibilityState !== 'visible' || this.closedByClient) return
+    void this.audioContext?.resume().catch(() => {})
+    void this.micGraphContext?.resume().catch(() => {})
+    if (this.denoiserRecoveryTimer !== null) {
+      clearTimeout(this.denoiserRecoveryTimer)
+      this.denoiserRecoveryTimer = null
+      const mode = this.denoiserRecoveryMode
+      this.denoiserRecoveryMode = null
+      if (mode) this.runDenoiserRecovery(mode)
+    }
+  }
   // Отдельный контекст графа микрофона на 48 кГц — см. getMicGraphContext.
   private micGraphContext: AudioContext | null = null
   // The pause gate can fail independently of the main SmartNet worker. Allow
@@ -639,6 +654,9 @@ export class TarnMediaTransport {
     this.transmitMode = options.androidAudioPath ? 'open' : options.transmitMode ?? 'open'
     this.vadThreshold = Math.max(0, Math.min(1, options.vadThreshold ?? 0.06))
     this.recomputeGate()
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this.onVisibilityChange)
+    }
   }
 
   get participantId(): string {
@@ -724,6 +742,9 @@ export class TarnMediaTransport {
   close() {
     if (this.closedByClient) return
     this.closedByClient = true
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.onVisibilityChange)
+    }
     this.screenCaptureRevision += 1
     this.invalidatePendingMicrophoneRestart()
     this.microphoneRestartInFlight = false
@@ -1574,27 +1595,35 @@ export class TarnMediaTransport {
     if (!isNeuralMode(mode)) return
     if (this.options.audioProcessing.noiseSuppression !== mode) return
     if (this.denoiserRecoveryAttempts >= DENOISER_RECOVERY_MAX_ATTEMPTS) return
+    this.denoiserRecoveryMode = mode
     this.denoiserRecoveryTimer = setTimeout(() => {
       this.denoiserRecoveryTimer = null
-      if (this.closedByClient) return
-      if (this.options.audioProcessing.noiseSuppression !== mode) return
-      // Живой захват уже чистит сам (успешная замена/переподключение) — не
-      // дёргаем микрофон лишний раз. Нулевой захват (момент пересборки) —
-      // не повод терять попытку: restartMicrophone соберёт его заново.
-      if (this.microphoneCapture?.noiseSuppressor === true) return
-      this.denoiserRecoveryAttempts++
-      if (mode === 'smartnet') {
-        this.smartnetRuntimeDisabled = false
-        this.pauseGateRestartAttempted = false
-      } else {
-        this.deepRuntimeDisabled = false
-      }
-      void this.restartMicrophone(this.options.micId, this.options.audioProcessing).catch(() => {})
+      const pendingMode = this.denoiserRecoveryMode
+      this.denoiserRecoveryMode = null
+      if (pendingMode) this.runDenoiserRecovery(pendingMode)
     }, DENOISER_RECOVERY_DELAY_MS)
+  }
+
+  private runDenoiserRecovery(mode: NoiseSuppressionMode): void {
+    if (this.closedByClient) return
+    if (this.options.audioProcessing.noiseSuppression !== mode) return
+    // Живой захват уже чистит сам (успешная замена/переподключение) — не
+    // дёргаем микрофон лишний раз. Нулевой захват (момент пересборки) —
+    // не повод терять попытку: restartMicrophone соберёт его заново.
+    if (this.microphoneCapture?.noiseSuppressor === true) return
+    this.denoiserRecoveryAttempts++
+    if (mode === 'smartnet') {
+      this.smartnetRuntimeDisabled = false
+      this.pauseGateRestartAttempted = false
+    } else {
+      this.deepRuntimeDisabled = false
+    }
+    void this.restartMicrophone(this.options.micId, this.options.audioProcessing).catch(() => {})
   }
 
   private clearDenoiserRecovery(): void {
     this.denoiserRecoveryAttempts = 0
+    this.denoiserRecoveryMode = null
     if (this.denoiserRecoveryTimer !== null) {
       clearTimeout(this.denoiserRecoveryTimer)
       this.denoiserRecoveryTimer = null
@@ -3080,5 +3109,6 @@ export class TarnMediaTransport {
     this.feedbackTimer = null
     this.publishOfferRetryTimer = null
     this.denoiserRecoveryTimer = null
+    this.denoiserRecoveryMode = null
   }
 }
