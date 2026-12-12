@@ -162,6 +162,43 @@ function recordInference(ms: number): void {
   inferenceTimes.length = 0
 }
 
+// Graceful degradation под sustained-нагрузкой (OBS x264 + игра на тех же
+// ядрах): измерено — под AVX-нагрузкой инференс на хоп превышает бюджет
+// 10 мс даже на i9 (медиана 11 мс), и очередь умирает overrun'ом в фолбэк.
+// Вместо падения обрабатываем через хоп, переиспользуя маску прошлого
+// реального кадра (маска выводится делением enhanced/mixture). Децимация
+// включается/выключается по EMA времени блока с гистерезисом — шумоподавление
+// деградирует мягко, а не обрывается.
+let maskReuse: Float32Array | null = null
+let decimate = false
+let decimatePhase = false
+let inferenceEmaMs = 0
+const DECIMATE_ON_MS = 9.5
+const DECIMATE_OFF_MS = 6.5
+const reuseEnhanced = new Float32Array(FINE_LENGTH)
+
+function deriveMask(enhanced: Float32Array, mixture: Float32Array): Float32Array {
+  const mask = new Float32Array(enhanced.length)
+  for (let i = 0; i < enhanced.length; i += 2) {
+    const er = enhanced[i], ei = enhanced[i + 1]
+    const mr = mixture[i], mi = mixture[i + 1]
+    const denom = mr * mr + mi * mi
+    if (denom < 1e-12) continue
+    mask[i] = Math.max(-2, Math.min(2, (er * mr + ei * mi) / denom))
+    mask[i + 1] = Math.max(-2, Math.min(2, (ei * mr - er * mi) / denom))
+  }
+  return mask
+}
+
+function applyMaskReuse(mixture: Float32Array, mask: Float32Array): Float32Array {
+  for (let i = 0; i < mixture.length; i += 2) {
+    const mr = mixture[i], mi = mixture[i + 1]
+    reuseEnhanced[i] = mr * mask[i] - mi * mask[i + 1]
+    reuseEnhanced[i + 1] = mr * mask[i + 1] + mi * mask[i]
+  }
+  return reuseEnhanced
+}
+
 function resetState(): void {
   quietProtection?.reset()
   stateGeneration++
@@ -181,6 +218,10 @@ function resetState(): void {
   if (multires) inputFeed.fine_spectrum = new ort.Tensor(
     'float32', fineSpectrum, [1, 1, SMARTNET_SUBFRAMES, SMARTNET_FINE_BINS, 2])
   inferenceTimes.length = 0
+  maskReuse = null
+  decimate = false
+  decimatePhase = false
+  inferenceEmaMs = 0
 }
 
 function readHiddenSize(active: SmartNetRuntimeSession): number {
@@ -249,7 +290,11 @@ async function loadModel(modelUrl: string): Promise<void> {
   }
 }
 
-async function processBlock(input: Float32Array, timing?: SmartNetDiagnosticTiming): Promise<Float32Array | null> {
+async function processBlock(
+  input: Float32Array,
+  timing?: SmartNetDiagnosticTiming,
+  reuseMask = false,
+): Promise<Float32Array | null> {
   const active = session
   const feed = inputFeed
   if (!active || !feed || swapping || input.length !== SMARTNET_HOP) return null
@@ -258,27 +303,38 @@ async function processBlock(input: Float32Array, timing?: SmartNetDiagnosticTimi
   if (grid) grid.analyze(input, spectrum, fineSpectrum)
   else framer.analyze(input, spectrum)
   if (import.meta.env.DEV && timing) timing.analyzeMs = performance.now() - timing.startedMs
-  const inferenceStarted = import.meta.env.DEV && timing ? performance.now() : 0
-  const outputs = await active.run(feed, pauseSuppression ? [...AUDIO_OUTPUT_NAMES, 'auxiliary_logits'] : AUDIO_OUTPUT_NAMES)
-  const inferenceFinished = import.meta.env.DEV && timing ? performance.now() : 0
-  if (import.meta.env.DEV && timing) timing.inferenceMs = inferenceFinished - inferenceStarted
-  // Reset/model replacement can arrive while ORT is awaiting completion. An
-  // old frame must neither restore old recurrent state nor reach the new call.
-  if (generation !== stateGeneration || active !== session) return null
-  // Do not preserve poisoned recurrent state or send NaN into the audio graph.
-  // A completed inference is not necessarily a valid model result.
-  const nextHidden = validatedOutput(outputs.hidden_out, hiddenSize)
-  const nextMagnitude = validatedOutput(outputs.log_magnitude_out, SMARTNET_BINS)
-  const enhanced = validatedOutput(outputs.enhanced, grid ? FINE_LENGTH : SMARTNET_BINS * 2)
-  if (pauseSuppression) {
-    const logits = outputs.auxiliary_logits?.data
-    const probability = (index: number) => logits instanceof Float32Array && logits.length === 3 && Number.isFinite(logits[index])
-      ? 1 / (1 + Math.exp(-logits[index])) : NaN
-    speechProbability = probability(0)
-    transientProbability = probability(1)
-    interfererProbability = probability(2)
+  let enhanced: Float32Array
+  let nextHidden: Float32Array | null = null
+  let nextMagnitude: Float32Array | null = null
+  let inferenceFinished = import.meta.env.DEV && timing ? performance.now() : 0
+  if (reuseMask && maskReuse) {
+    // Децимация под нагрузкой: маска прошлого реального кадра на текущий
+    // спектр. Состояние GRU и aux-вероятности остаются от прошлого кадра.
+    enhanced = applyMaskReuse(grid ? fineSpectrum : spectrum, maskReuse)
   } else {
-    speechProbability = transientProbability = interfererProbability = NaN
+    const inferenceStarted = import.meta.env.DEV && timing ? performance.now() : 0
+    const outputs = await active.run(feed, pauseSuppression ? [...AUDIO_OUTPUT_NAMES, 'auxiliary_logits'] : AUDIO_OUTPUT_NAMES)
+    inferenceFinished = import.meta.env.DEV && timing ? performance.now() : 0
+    if (import.meta.env.DEV && timing) timing.inferenceMs = inferenceFinished - inferenceStarted
+    // Reset/model replacement can arrive while ORT is awaiting completion. An
+    // old frame must neither restore old recurrent state nor reach the new call.
+    if (generation !== stateGeneration || active !== session) return null
+    // Do not preserve poisoned recurrent state or send NaN into the audio graph.
+    // A completed inference is not necessarily a valid model result.
+    nextHidden = validatedOutput(outputs.hidden_out, hiddenSize)
+    nextMagnitude = validatedOutput(outputs.log_magnitude_out, SMARTNET_BINS)
+    enhanced = validatedOutput(outputs.enhanced, grid ? FINE_LENGTH : SMARTNET_BINS * 2)
+    maskReuse = deriveMask(enhanced, grid ? fineSpectrum : spectrum)
+    if (pauseSuppression) {
+      const logits = outputs.auxiliary_logits?.data
+      const probability = (index: number) => logits instanceof Float32Array && logits.length === 3 && Number.isFinite(logits[index])
+        ? 1 / (1 + Math.exp(-logits[index])) : NaN
+      speechProbability = probability(0)
+      transientProbability = probability(1)
+      interfererProbability = probability(2)
+    } else {
+      speechProbability = transientProbability = interfererProbability = NaN
+    }
   }
   // This transferred hop is owned exclusively by the Worker. Analysis has
   // already copied it into the STFT history, so return its buffer as the audio
@@ -293,8 +349,8 @@ async function processBlock(input: Float32Array, timing?: SmartNetDiagnosticTimi
     framer.synthesize(enhanced, output)
   }
   if (!output.every(Number.isFinite)) throw new Error('Invalid SmartNet audio output')
-  hidden.set(nextHidden)
-  previousLogMagnitude.set(nextMagnitude)
+  if (nextHidden) hidden.set(nextHidden)
+  if (nextMagnitude) previousLogMagnitude.set(nextMagnitude)
   if (import.meta.env.DEV && timing) {
     timing.postprocessMs = performance.now() - inferenceFinished
     timing.hiddenTailAfter = hidden[hidden.length - 1]
@@ -358,9 +414,17 @@ async function handleAudioMessage(event: MessageEvent, receivingPort: MessagePor
           hiddenTailBefore: hidden[hidden.length - 1], hiddenTailAfter: 0,
         } : undefined
         const capturedInput = capture ? block.samples.slice() : null
-        const output = await processBlock(block.samples, timing)
+        const reuse = decimate && decimatePhase && maskReuse !== null
+        decimatePhase = decimate ? !decimatePhase : false
+        const output = await processBlock(block.samples, timing, reuse)
         if (generation !== stateGeneration || port !== audioPort || runtimeFailed) continue
-        recordInference(performance.now() - started)
+        if (!reuse) {
+          const blockMs = performance.now() - started
+          recordInference(blockMs)
+          inferenceEmaMs = inferenceEmaMs === 0 ? blockMs : inferenceEmaMs * 0.92 + blockMs * 0.08
+          if (!decimate && inferenceEmaMs > DECIMATE_ON_MS) decimate = true
+          else if (decimate && inferenceEmaMs < DECIMATE_OFF_MS) decimate = false
+        }
         if (import.meta.env.DEV && output && timing && capture && capture === diagnostic) {
           timing.totalMs = performance.now() - started
           capture.frames.push(timing)

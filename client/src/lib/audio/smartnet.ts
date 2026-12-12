@@ -416,7 +416,7 @@ export async function createSmartNetNode(ctx: BaseAudioContext, options: SmartNe
     // режиме; без resume граф молча стоит при живом воркере.
     const onContextStateChange = () => {
       if (!disposed && (ctx.state === 'interrupted' || ctx.state === 'suspended')) {
-        void ctx.resume().catch(() => {})
+        void (ctx as AudioContext).resume?.().catch(() => {})
       }
     }
     ctx.addEventListener?.('statechange', onContextStateChange)
